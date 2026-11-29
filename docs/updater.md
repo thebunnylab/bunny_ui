@@ -39,7 +39,7 @@ feature, says where its releases are, and shows the state.
 
    ```toml
    [dependencies]
-   bunny-ui = { version = "0.5", features = ["updater"] }
+   bunny-ui = { version = "0.6", features = ["updater"] }
 
    [package.metadata.bunny.updater]
    feed = "https://dl.example.com/my-app/{channel}/latest.json"
