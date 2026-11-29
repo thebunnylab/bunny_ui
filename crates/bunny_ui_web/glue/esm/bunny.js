@@ -246,15 +246,15 @@ export function js_now() {
 }
 
 export function js_viewport_width() {
-  return lastBox[0];
+  return dom ? dom.js_viewport_width() : lastBox[0];
 }
 
 export function js_viewport_height() {
-  return lastBox[1];
+  return dom ? dom.js_viewport_height() : lastBox[1];
 }
 
 export function js_viewport_scale() {
-  return lastBox[2];
+  return dom ? dom.js_viewport_scale() : lastBox[2];
 }
 
 export function js_request_wake() {

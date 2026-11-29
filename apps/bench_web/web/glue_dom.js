@@ -2278,6 +2278,15 @@ const imports = {
     js_now() {
       return performance.now();
     },
+    js_viewport_width() {
+      return mounted[0];
+    },
+    js_viewport_height() {
+      return mounted[1];
+    },
+    js_viewport_scale() {
+      return window.devicePixelRatio || 1;
+    },
     // the canvas shell's host overlay: this page lowers a host to an
     // element of its own (kind 15), so the three verbs answer nothing
     js_host_begin() {},
