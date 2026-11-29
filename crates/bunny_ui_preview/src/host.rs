@@ -1,7 +1,7 @@
 //! The preview host — the app's own binary in preview mode.
 //!
 //! `bunny preview` (or an IDE) starts the app with `BUNNY_PREVIEW_PORT`
-//! set, and `bunny_ui::app!` brings it here instead of opening a window.
+//! set. App startup serves the host instead of opening a window.
 //! The host calls back on that port, says `Hello`, lists the previews the
 //! running code exports (`Ready`), and then renders whatever the tool
 //! selects: one scene per preview variant, laid out headlessly with the

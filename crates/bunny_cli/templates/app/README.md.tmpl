@@ -18,9 +18,8 @@ app can run. On the desktop, `cargo run` works too.
 
 ## Where things are
 
-- `src/lib.rs` — the app. `bunny_ui::app!` at its end starts it on every
-  platform.
-- `src/main.rs` — the desktop and iOS entry; it only calls `run()`.
+- `src/main.rs` holds the app. `main` calls `bunny_ui::mount(home)` to show
+  the first view. `bunny` prepares the Android activity and the browser entry.
 - `Cargo.toml` — `[package.metadata.bunny]` holds the name people read and
   the id every platform files the app under.
 - `android/`, `ios/`, `macos/`, `web/` — each platform's own files. They are

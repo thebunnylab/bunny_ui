@@ -208,8 +208,8 @@ refused before the download, with advice for the user.
 
 ## An app with its own `main`
 
-`app!` runs the Windows update helper before any window. An app that
-starts its own `platform::App` calls these first:
+`bunny_ui::mount` runs the Windows update helper before opening a window.
+An app that starts its own `platform::App` calls these first:
 
 ```rust
 fn main() {

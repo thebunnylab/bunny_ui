@@ -36,12 +36,17 @@ pub fn build_with_diagnostics(
     diagnostics: cargo::Diagnostics,
 ) -> Result<(PathBuf, PathBuf)> {
     let bin = project.require_bin()?;
+    let what = if !more_features.is_empty() && project.uses_mount() {
+        project.mount_target(None, false)?
+    } else {
+        Target::Bin(bin.to_string())
+    };
     let mut features = options.features.clone();
     features.extend(more_features.iter().cloned());
     let built = cargo::build(&cargo::Build {
         manifest: project.manifest.clone(),
         package: project.package.clone(),
-        what: Target::Bin(bin.to_string()),
+        what,
         release: options.release,
         profile: None,
         target: target.map(String::from),

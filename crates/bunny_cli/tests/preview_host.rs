@@ -1,6 +1,6 @@
 //! The preview road end to end, with its clock: a project `bunny new`
 //! writes, built hot with its preview entries and started as a host; the
-//! template's real `app!` root selected and framed; a click on its
+//! template's mounted root selected and framed; a click on its
 //! button answered with a new frame; a save reloaded with the count kept;
 //! a save in a sibling crate's body reloaded too, and a type moved there
 //! a restart, said.
@@ -89,8 +89,7 @@ fn start(lane: Preview<bunny_cli::preview::Idle>) -> Preview<bunny_cli::preview:
             assert!(
                 events.iter().any(
                     |event| matches!(event, Event::Sources { generation: 1, sources: Some(sources) }
-                if sources.files().keys().any(|path| path.ends_with("src/main.rs"))
-                    && sources.files().keys().any(|path| path.ends_with("src/lib.rs")))
+                if sources.files().keys().any(|path| path.ends_with("src/main.rs")))
                 ),
                 "startup provenance: {events:?}"
             );
@@ -120,7 +119,7 @@ fn start(lane: Preview<bunny_cli::preview::Idle>) -> Preview<bunny_cli::preview:
 fn exercise_instances(
     live: &mut Preview<bunny_cli::preview::Live>,
     home: &bunny_ui_preview::wire::PreviewInfo,
-    lib: &std::path::Path,
+    main_source: &std::path::Path,
 ) {
     use bunny_ui_preview::wire::{InstanceCommand as C, InstanceSelection, SceneInstanceId, Size};
     let a = SceneInstanceId::parse("artboard:1").unwrap();
@@ -277,10 +276,10 @@ fn exercise_instances(
         }
         _ => None,
     });
-    let source = fs::read_to_string(lib).unwrap();
+    let source = fs::read_to_string(main_source).unwrap();
     let broken = source.replace("text(\"Tap again\")", "text(missing_reload_value)");
     assert_ne!(source, broken);
-    fs::write(lib, &broken).unwrap();
+    fs::write(main_source, &broken).unwrap();
     let until = Instant::now() + Duration::from_secs(5);
     while live.saved().is_none() {
         assert!(Instant::now() < until);
@@ -297,7 +296,7 @@ fn exercise_instances(
         .find(|problem| problem.level == "error" && problem.message.contains("missing_reload_value"))
         .expect("the failed reload must preserve the compiler diagnostic");
     assert_eq!(problem.code.as_deref(), Some("E0425"));
-    assert_eq!(problem.file.as_deref().map(Path::new), Some(Path::new("src/lib.rs")));
+    assert_eq!(problem.file.as_deref().map(Path::new), Some(Path::new("src/main.rs")));
     let line = broken.lines().nth(problem.line.unwrap() as usize - 1).unwrap();
     assert!(line[problem.column.unwrap() as usize - 1..].starts_with("missing_reload_value"));
     for instance in [&a, &b] {
@@ -325,7 +324,7 @@ fn exercise_instances(
             if instance == &a { "You tapped 1 times" } else { "You tapped 0 times" }
         ));
     }
-    fs::write(lib, source.replace("Tap again", "Tap together")).unwrap();
+    fs::write(main_source, source.replace("Tap again", "Tap together")).unwrap();
     let until = Instant::now() + Duration::from_secs(5);
     while live.saved().is_none() {
         assert!(Instant::now() < until);
@@ -393,10 +392,16 @@ fn the_preview_road_frames_clicks_and_survives_a_swap() {
     let text = fs::read_to_string(&manifest).unwrap();
     assert!(text.contains("[dependencies]\n"), "{text}");
     fs::write(&manifest, text.replacen("[dependencies]\n", "[dependencies]\nui_kit = { path = \"../ui_kit\" }\n", 1)).unwrap();
-    let lib = app.join("src/lib.rs");
-    let source = fs::read_to_string(&lib).unwrap();
+    let main_source = app.join("src/main.rs");
+    let source = fs::read_to_string(&main_source).unwrap();
     assert!(source.contains("text(\"Hello from bunny-ui\")"), "{source}");
-    fs::write(&lib, source.replace("text(\"Hello from bunny-ui\")", "text(ui_kit::greeting())")).unwrap();
+    let source = source
+        .replace("text(\"Hello from bunny-ui\")", "text(ui_kit::greeting())")
+        .replace(
+            "bunny_ui::mount(home);",
+            "bunny_ui::mount_with_config(home, bunny_ui::AppConfig::new().size(420.0, 640.0));",
+        );
+    fs::write(&main_source, source).unwrap();
     // one target directory for the road, shared across runs of this test
     fs::create_dir_all(app.join(".cargo")).unwrap();
     fs::write(
@@ -486,9 +491,9 @@ fn the_preview_road_frames_clicks_and_survives_a_swap() {
     assert!(says(&frame, "You tapped 1 times"), "the count survived the override: {:?}", frame.strings);
 
     // a save: the label changes, the count stays
-    let lib = app.join("src/lib.rs");
-    let source = fs::read_to_string(&lib).unwrap();
-    fs::write(&lib, source.replace("\"Tap me\"", "\"Tap again\"")).unwrap();
+    let main_source = app.join("src/main.rs");
+    let source = fs::read_to_string(&main_source).unwrap();
+    fs::write(&main_source, source.replace("\"Tap me\"", "\"Tap again\"")).unwrap();
     let until = Instant::now() + Duration::from_secs(5);
     while live.saved().is_none() {
         assert!(Instant::now() < until, "the save was not noticed");
@@ -503,7 +508,7 @@ fn the_preview_road_frames_clicks_and_survives_a_swap() {
         _ => None,
     });
     assert!(events.iter().any(|event| matches!(event, Event::Sources { generation, sources: Some(sources) }
-        if *generation == frame.generation && sources.files().iter().any(|(path, source)| fs::canonicalize(path).is_ok_and(|path| path == fs::canonicalize(&lib).unwrap()) && source.contains("Tap again")))), "frame generation {}, path {:?}, receipts {:?}", frame.generation, lib, events.iter().filter_map(|event| match event { Event::Sources { generation, sources } => Some((*generation, sources.as_ref().map(|sources| sources.files().keys().filter(|path| path.ends_with("src/lib.rs")).cloned().collect::<Vec<_>>()))), _ => None }).collect::<Vec<_>>());
+        if *generation == frame.generation && sources.files().iter().any(|(path, source)| fs::canonicalize(path).is_ok_and(|path| path == fs::canonicalize(&main_source).unwrap()) && source.contains("Tap again")))), "frame generation {}, path {:?}, receipts {:?}", frame.generation, main_source, events.iter().filter_map(|event| match event { Event::Sources { generation, sources } => Some((*generation, sources.as_ref().map(|sources| sources.files().keys().filter(|path| path.ends_with("src/main.rs")).cloned().collect::<Vec<_>>()))), _ => None }).collect::<Vec<_>>());
     timing("save", began.elapsed(), Some(Duration::from_millis(800)));
     assert!(says(&frame, "You tapped 1 times"), "the state survived the swap: {:?}", frame.strings);
     assert!(frame.generation >= 2);
@@ -529,7 +534,7 @@ fn the_preview_road_frames_clicks_and_survives_a_swap() {
     timing("sibling_save", began.elapsed(), Some(Duration::from_millis(800)));
     assert!(says(&frame, "You tapped 1 times"), "the state survived the sibling's swap: {:?}", frame.strings);
 
-    exercise_instances(&mut live, home, &lib);
+    exercise_instances(&mut live, home, &main_source);
 
     // a type moved in the sibling: no salt renames its types, so the
     // road asks for a restart and says whose
@@ -595,9 +600,9 @@ fn the_preview_road_frames_clicks_and_survives_a_swap() {
     // offscreen desk, and the picture paints the page where the
     // placeholder was — red, as the document says
     if cfg!(target_os = "macos") {
-        let source = fs::read_to_string(&lib).unwrap();
+        let source = fs::read_to_string(&main_source).unwrap();
         fs::write(
-            &lib,
+            &main_source,
             format!(
                 "{source}\n/// A page from memory, in a box.\n#[bunny_ui::preview]\nfn page_preview() -> impl View {{\n    vstack!(webview_html(\"<body style=\\\"margin:0;background:#ff0000\\\"></body>\", \"\", NetworkPolicy::Deny).frame(200.0, 100.0))\n}}\n"
             ),
@@ -639,9 +644,9 @@ fn the_preview_road_frames_clicks_and_survives_a_swap() {
     assert!(ok && said.contains("new, kept as the golden"), "{said}");
     let (ok, said) = snapshot("snapshot_same");
     assert!(ok && said.contains("same"), "{said}");
-    let source = fs::read_to_string(&lib).unwrap();
+    let source = fs::read_to_string(&main_source).unwrap();
     assert!(source.contains(".padding()"), "{source}");
-    fs::write(&lib, source.replace(".padding()", ".padding_length(40.0)")).unwrap();
+    fs::write(&main_source, source.replace(".padding()", ".padding_length(40.0)")).unwrap();
     let (ok, said) = snapshot("snapshot_differs");
     assert!(!ok, "{said}");
     assert!(said.contains("home_preview.png") && said.contains("pixel(s) differ in a") && said.contains("box at ("), "{said}");

@@ -23,7 +23,9 @@ pub struct Project {
     pub target_dir: PathBuf,
     /// The binary `run` starts on the desktop and iOS.
     pub bin: Option<String>,
+    pub bin_source: Option<PathBuf>,
     pub has_lib: bool,
+    pub facade: String,
     /// The name people read.
     pub name: String,
     /// The reverse-DNS id, when the app has one.
@@ -100,6 +102,11 @@ impl Project {
             .map(String::from)
             .or_else(|| bins.iter().find(|bin| **bin == name).cloned())
             .or_else(|| bins.first().cloned());
+        let bin_source = targets
+            .iter()
+            .find(|target| target.str_at(&["name"]) == bin.as_deref() && kinds(target).iter().any(|kind| kind == "bin"))
+            .and_then(|target| target.str_at(&["src_path"]))
+            .map(PathBuf::from);
         let has_lib = targets.iter().any(|target| kinds(target).iter().any(|kind| kind == "lib" || kind == "cdylib" || kind == "rlib"));
         let bunny = package.path(&["metadata", "bunny"]);
         let field = |key: &str| bunny.and_then(|table| table.str_at(&[key])).map(String::from);
@@ -114,11 +121,13 @@ impl Project {
             None => None,
         };
         // the facade by its package name, under any name the app gives it
-        let updater_feature = package
-            .get("dependencies")
-            .map(Value::as_array)
-            .unwrap_or_default()
-            .iter()
+        let dependencies = package.get("dependencies").map(Value::as_array).unwrap_or_default();
+        let facade = dependencies.iter()
+            .find(|dependency| dependency.str_at(&["name"]) == Some("bunny-ui"))
+            .and_then(|dependency| dependency.str_at(&["rename"]))
+            .unwrap_or("bunny-ui")
+            .replace('-', "_");
+        let updater_feature = dependencies.iter()
             .filter(|dependency| dependency.str_at(&["name"]) == Some("bunny-ui"))
             .flat_map(|dependency| dependency.get("features").map(Value::as_array).unwrap_or_default())
             .filter_map(Value::as_str)
@@ -131,7 +140,9 @@ impl Project {
             workspace_root,
             target_dir,
             bin,
+            bin_source,
             has_lib,
+            facade,
             name: app_name,
             id,
             build,
@@ -156,10 +167,35 @@ impl Project {
         })
     }
 
+    /// New apps build their selected binary on every platform. A project
+    /// with a library can still opt into this path from its binary entry.
+    pub fn uses_mount(&self) -> bool {
+        use bunny_ui_preview::scan;
+
+        self.bin_source.as_ref().is_some_and(|path| {
+            std::fs::read_to_string(path).is_ok_and(|source| {
+                scan::has_mount(&source, &self.facade)
+                    || (!self.has_lib && scan::scan_source(&source, "").app.is_none())
+            })
+        })
+    }
+
+    pub fn mount_target(&self, library: Option<PathBuf>, android: bool) -> Result<cargo::Target> {
+        let bin = self.require_bin()?.to_string();
+        let source = self.bin_source.clone().ok_or_else(|| Error::new("cargo reported no source for the app's binary"))?;
+        Ok(cargo::Target::Mount(cargo::MountTarget {
+            bin,
+            source,
+            facade: self.facade.clone(),
+            library,
+            android,
+        }))
+    }
+
     pub fn require_bin(&self) -> Result<&str> {
         self.bin.as_deref().ok_or_else(|| {
             Error::new(format!("{} has no binary to start", self.package))
-                .hint("add src/main.rs with `fn main() { my_app::run() }`")
+                .hint("add src/main.rs with `fn main() { bunny_ui::mount(home); }`")
         })
     }
 
@@ -183,7 +219,12 @@ impl Project {
     /// A `BUNNY_CHANNEL` that names no channel is left out here; a
     /// release build refuses it before it starts.
     pub fn build_env(&self) -> Vec<(String, OsString)> {
-        let mut env = vec![(String::from("BUNNY_APP_NAME"), OsString::from(&self.name))];
+        let mut env = vec![
+            (String::from("BUNNY_APP_NAME"), OsString::from(&self.name)),
+            (String::from("BUNNY_APP_PACKAGE"), OsString::from(&self.package)),
+            (String::from("BUNNY_APP_VERSION"), OsString::from(&self.version)),
+            (String::from("BUNNY_APP_MANIFEST_DIR"), self.dir.clone().into_os_string()),
+        ];
         if let Some(id) = &self.id {
             env.push((String::from("BUNNY_APP_ID"), OsString::from(id)));
         }

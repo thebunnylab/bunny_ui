@@ -1,5 +1,4 @@
-//! The counter from one line on every platform: `app!` writes the entry
-//! each target expects, and the application never names a shell.
+//! A counter that mounts its first view from `main`.
 //!
 //! cargo run -p bunny-ui --example counter
 
@@ -26,8 +25,6 @@ fn home() -> impl View {
     Counter { count: State::new(0) }
 }
 
-bunny_ui::app!(home, bunny_ui::AppConfig::new().title("bunny_ui").size(280.0, 180.0));
-
 fn main() {
-    run()
+    bunny_ui::mount(home);
 }

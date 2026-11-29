@@ -119,10 +119,10 @@ fn a_built_app_updates_itself() {
         feed.display()
     );
     fs::write(&manifest, text + &table).unwrap();
-    let lib = app.join("src/lib.rs");
-    let code = fs::read_to_string(&lib).unwrap();
+    let main_source = app.join("src/main.rs");
+    let code = fs::read_to_string(&main_source).unwrap();
     let code = code.replacen("fn home() -> impl View {", "fn home() -> impl View {\n    drive();", 1) + DRIVER;
-    fs::write(&lib, code).unwrap();
+    fs::write(&main_source, code).unwrap();
 
     // 1.0.0, installed where the test runs it
     set_version(&app, "1.0.0");

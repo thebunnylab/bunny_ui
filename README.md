@@ -67,25 +67,20 @@ fn home() -> impl View {
     Counter { count: State::new(0) }
 }
 
-// Writes `run()`: it opens the window and puts `home()` in it.
-bunny_ui::app!(home, bunny_ui::AppConfig::new().size(280.0, 180.0));
-
 fn main() {
-    run()
+    // bunny_ui::mount_with_config(home, bunny_ui::AppConfig::new().size(280.0, 180.0));
+    bunny_ui::mount(home);
 }
 ```
 
-`main` calls `run()`, `run()` opens the window, the window shows `home()`, and
-`home()` builds the `Counter`. The text node records the read: a tap changes the
-state and updates that node without running the body again. `text(self.count)`
-also binds directly; `text!("Count: {}", self.count)` adds formatting.
+`mount` calls `home` to build the first view. The text node records its read of
+`count`, so a tap updates only that node. `text(self.count)` also binds directly,
+and `text!("Count: {}", self.count)` adds formatting.
 
-That file runs on macOS, Windows, Linux and iOS. A project from `bunny new`
-keeps the same code in `src/lib.rs`, and `src/main.rs` is the one line
-`my_app::run()` — the package's name, and the `run` that `app!` wrote. Android
-and the web start from the library, not from a `main`: `app!` writes their
-entries too, the Android activity and the page's `start` export. `bunny run`
-reloads that library hot.
+Run `cargo run` on the desktop. A project from `bunny new` uses the same
+`src/main.rs` across platforms. `bunny run` prepares the Android activity and
+the browser entry and supports hot reload on desktop, the iOS Simulator, and
+Android. Existing projects can continue to use the deprecated `bunny_ui::app!`.
 
 Desktop scenes can ask owner-bound Yes/No questions with
 [asynchronous confirmations](docs/confirmations.md).

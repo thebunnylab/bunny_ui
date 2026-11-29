@@ -26,6 +26,7 @@ const EXPECTED_ABI = 28;
 // before this script loads (`bunny run` and `bunny build` write it).
 // There is no default — a page that names none says so.
 const WASM_URL = window.BUNNY_WASM;
+const RUST_MAIN = window.BUNNY_RUST_MAIN === true;
 // The entry export, the same door the element glue has.
 const START_EXPORT = window.BUNNY_START || "start";
 
@@ -33,6 +34,7 @@ let wasm = null;
 let frameArmed = false;
 let wakeArmed = false;
 let lastTick = 0;
+let lastBox = [0, 0, 1];
 
 // The hidden ink canvas: the engine's TextEngine measures and rasters
 // through it. Grow-only, read often (getImageData every raster).
@@ -248,6 +250,15 @@ const imports = {
     // the page's clock, for the engine's stage timers
     js_now() {
       return performance.now();
+    },
+    js_viewport_width() {
+      return lastBox[0];
+    },
+    js_viewport_height() {
+      return lastBox[1];
+    },
+    js_viewport_scale() {
+      return lastBox[2];
     },
     js_blit(pointer, width, height) {
       const context = painter();
@@ -620,11 +631,17 @@ booting.then(
     }
     const scale = window.devicePixelRatio || 1;
     const rect = host.getBoundingClientRect();
-    let lastBox = [rect.width, rect.height, scale];
+    lastBox = [rect.width, rect.height, scale];
     // the languages go in BEFORE the start: the first frame is already
     // the reader's, and no frame is rebuilt for the report
     if (wasm.bunny_set_languages) sendLanguages(readerLanguages());
-    wasm[START_EXPORT](rect.width, rect.height, scale);
+    // Rust exports its C-ABI main shim from a binary, with argc and argv.
+    // The app's mount reads the viewport through the imports above.
+    if (RUST_MAIN) {
+      wasm.main(0, 0);
+    } else {
+      wasm[START_EXPORT](rect.width, rect.height, scale);
+    }
 
     // The box follows the page — the host's own size, and the screen's
     // ratio — so a phone that turns lays the scene out again.

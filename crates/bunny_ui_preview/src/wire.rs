@@ -49,7 +49,7 @@ pub use instances::{ExecutionMode, ExecutionSelection, InstanceCommand, Instance
 /// The version of this wire — what `Hello` announces.
 pub const WIRE_VERSION: u32 = 1;
 
-/// The whole-app scene, exported by `app!` in a preview build.
+/// The whole-app scene in a preview build.
 pub const APP_IDENT: &str = "app";
 
 /// The first bytes of a `Hello`: a reader that sees anything else is on

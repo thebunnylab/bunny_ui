@@ -245,6 +245,18 @@ export function js_now() {
   return performance.now();
 }
 
+export function js_viewport_width() {
+  return dom ? dom.js_viewport_width() : lastBox[0];
+}
+
+export function js_viewport_height() {
+  return dom ? dom.js_viewport_height() : lastBox[1];
+}
+
+export function js_viewport_scale() {
+  return dom ? dom.js_viewport_scale() : lastBox[2];
+}
+
 export function js_request_wake() {
   if (IN_WORKER) {
     wakeChannelOnce().postMessage(0);
@@ -623,7 +635,7 @@ function sendLanguages(list) {
 
 // The host's box in CSS px and the device ratio — what `bunny_resize`
 // takes; the shell multiplies the two itself.
-let lastBox = [0, 0, 0];
+let lastBox = [0, 0, 1];
 function resize() {
   const rect = host.getBoundingClientRect();
   const scale = window.devicePixelRatio || 1;

@@ -111,6 +111,12 @@ unsafe extern "C" {
     /// The page's clock, in milliseconds (`performance.now`) — the stage
     /// timers read it when a page asks for the table (`?stats`).
     fn js_now() -> f64;
+    #[cfg(feature = "canvas")]
+    fn js_viewport_width() -> f64;
+    #[cfg(feature = "canvas")]
+    fn js_viewport_height() -> f64;
+    #[cfg(feature = "canvas")]
+    fn js_viewport_scale() -> f64;
     /// The host overlay, in three verbs — the mac's `host_place` and
     /// `host_sweep` discipline with the glue holding the elements
     /// (`docs/video.md`). `begin` opens a pass; `video` places one
@@ -687,6 +693,17 @@ fn dispatch(event: Event) {
             }
         });
     }
+}
+
+/// Mounts the root on the page that started the app's Rust `main`.
+#[cfg(feature = "canvas")]
+pub fn mount(root: impl View + 'static) {
+    // The loader attaches its imports and measures the host before it
+    // calls the binary's main. These imports take no pointers.
+    let (width, height, scale) = unsafe {
+        (js_viewport_width(), js_viewport_height(), js_viewport_scale())
+    };
+    start(width, height, scale, root);
 }
 
 /// Boots the shell with the app's root view. The demo crate calls this

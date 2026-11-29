@@ -1,7 +1,6 @@
 //! `bunny new`: a project that runs on every platform, from one command.
 //!
-//! The project is a plain cargo package — `src/lib.rs` holds the app and
-//! ends in `bunny_ui::app!`, `src/main.rs` calls `run()` — plus one
+//! The project is a Cargo package with the app in `src/main.rs` and one
 //! folder per platform with that platform's own files. The folders are
 //! the person's from then on: `new` never writes over a file, and run in
 //! an app that already exists it only adds the platforms missing.
@@ -22,7 +21,7 @@ pub const SUMMARY: &str = "Create an app that runs on every platform";
 pub const USAGE: &str = "bunny new <PATH> [OPTIONS]";
 
 pub const ABOUT: &str = "\
-Creates a bunny-ui app in PATH: a cargo package whose src/lib.rs holds the
+Creates a bunny-ui app in PATH: a cargo package whose src/main.rs holds the
 app, and one folder per platform (android, ios, macos, web) with that
 platform's own files, yours to edit. The folder's name is the crate's name.
 

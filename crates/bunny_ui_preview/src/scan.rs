@@ -70,7 +70,7 @@ impl fmt::Display for Site {
 /// Why an attribute was not a preview.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reason {
-    /// `app` belongs to the whole-app entry exported by `app!`.
+    /// `app` belongs to the whole-app preview.
     Reserved,
     /// `#[preview]` on something that is not a free function.
     NotAFunction,
@@ -107,7 +107,7 @@ impl Reason {
 impl fmt::Display for Reason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Reason::Reserved => f.write_str("is reserved for the App scene exported by `app!`; rename the preview"),
+            Reason::Reserved => f.write_str("is reserved for the App scene; rename the preview"),
             Reason::NotAFunction => f.write_str("`#[preview]` must sit on a free function"),
             Reason::Associated => f.write_str("an associated function; a preview is a free function"),
             Reason::Parameters => f.write_str("takes parameters; a preview takes none"),
@@ -509,8 +509,19 @@ enum Block {
 
 /// Scans one file's source. `file` is how the report names it.
 pub fn scan_source(source: &str, file: &str) -> ScanReport {
+    scan(source, file, "bunny_ui").0
+}
+
+/// Detects a qualified call to the facade's `mount` or `mount_with_config`.
+/// `facade` is the dependency's Rust name, including a Cargo rename.
+pub fn has_mount(source: &str, facade: &str) -> bool {
+    scan(source, "", facade).1
+}
+
+fn scan(source: &str, file: &str, facade: &str) -> (ScanReport, bool) {
     let tokens = lex(source);
     let mut report = ScanReport::default();
+    let mut has_mount = false;
     let mut blocks: Vec<Block> = Vec::new();
     // the item keyword seen since the last `;`, `{` or `}` at this level —
     // what the next `{` opens
@@ -562,10 +573,27 @@ pub fn scan_source(source: &str, file: &str) -> ScanReport {
                 let open = i + if word == "macro_rules" { 3 } else { 2 };
                 i = macro_end(&tokens, open).unwrap_or(i + 2);
             }
+            Tok::Ident(word) if word == "mount" || word == "mount_with_config" => {
+                if let Some(start) = mount_call_start(&tokens, i, facade) {
+                    has_mount = true;
+                    report.record_app(Site { file: file.to_string(), line: tokens[start].line, column: tokens[start].column });
+                }
+                i += 1;
+            }
             _ => i += 1,
         }
     }
-    report
+    (report, has_mount)
+}
+
+fn mount_call_start(tokens: &[Token], mount: usize, facade: &str) -> Option<usize> {
+    let crate_segment = mount.checked_sub(3)?;
+    let start = path_start(tokens, mount);
+    let absolute = start + 2 == crate_segment;
+    (tokens.get(mount + 1)?.tok == Tok::Punct('(')
+        && (start == crate_segment || absolute)
+        && matches!(&tokens[crate_segment].tok, Tok::Ident(word) if word == facade))
+    .then_some(start)
 }
 
 fn path_start(tokens: &[Token], mut at: usize) -> usize {

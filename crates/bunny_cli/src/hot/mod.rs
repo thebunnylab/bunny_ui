@@ -20,8 +20,9 @@
 //! An edit that reaches a type ([`classify`]) is compiled first, then
 //! restarts the app. A new build salt cannot distinguish newly inserted
 //! primitive State fields from live fields with the same payload type.
-//! `Cargo.toml`, `build.rs`, the binary's own `src/main.rs`, or a rebuilt
-//! external dependency also require a restart.
+//! `Cargo.toml`, `build.rs`, or a rebuilt external dependency require a
+//! restart. Legacy binaries that hand off to a separate app library also
+//! restart when the binary entry changes.
 //!
 //! The path crates the app builds from — a `ui_kit` beside it — are
 //! watched with it: a save inside one of their function bodies builds
@@ -90,6 +91,7 @@ struct Local {
 
 pub struct Hot {
     project: Project,
+    mount_source: Option<PathBuf>,
     options: Options,
     /// The path crates the app depends on, the framework's among them.
     locals: Vec<Local>,
@@ -182,8 +184,9 @@ impl Hot {
 
     /// [`Hot::prepare`] with what a lane asks beyond `bunny run`'s.
     pub fn prepare_with(project: &Project, options: &Options, device: &Device, extra: Extra) -> std::result::Result<Hot, String> {
-        if !project.has_lib {
-            return Err(String::from("it builds the app's code from src/lib.rs, and this app has none"));
+        let mount_source = project.bin_source.clone().filter(|_| project.uses_mount());
+        if !project.has_lib && mount_source.is_none() {
+            return Err(String::from("the app has neither a binary entry nor a library to reload"));
         }
         let rust = toolchains::rust::detect().ok_or_else(|| String::from("rustc did not answer"))?;
         let (place, target, env, rustc_args) = match (device.platform, device.kind) {
@@ -227,6 +230,7 @@ impl Hot {
             built_sources: None,
             watch: Watch::new_many(&roots),
             project: project.clone(),
+            mount_source,
             options: options.clone(),
             locals,
             extra,
@@ -252,6 +256,9 @@ impl Hot {
     /// Whether a saved file is one the library builds from at all: a
     /// sibling's own binaries are not.
     fn relevant(&self, path: &Path) -> bool {
+        if self.mount_source.as_deref() == Some(path) {
+            return true;
+        }
         match self.local_of(path) {
             Some(local) if !local.framework => {
                 let relative = path.strip_prefix(&local.dir).unwrap_or(path);
@@ -279,7 +286,7 @@ impl Hot {
                 return Change::Restart(format!("{}/{} changed", local.name, relative.display()));
             }
         }
-        change(&self.project.dir, &own)
+        change(&self.project.dir, &own, self.mount_source.as_deref())
     }
 
     /// The library's sources, the path crates' with them: every `.rs`
@@ -384,14 +391,15 @@ impl Hot {
                 let (generation, _) = self.build_generation(self.salt)?;
                 let mut env = vec![(String::from("BUNNY_HOT_PORT"), OsString::from(&port)), (String::from("BUNNY_HOT_GENERATION"), generation.into_os_string())];
                 env.extend(self.extra.env.iter().cloned());
-                let (session, pid) = launch(&executable, &env, &[self.std_libs.clone(), deps(&built)], &self.options, self.extra.process_group)?;
+                let libs = library_paths(&self.std_libs, &built);
+                let (session, pid) = launch(&executable, &env, &libs, &self.options, self.extra.process_group)?;
                 self.pid = Some(pid);
                 (session, false)
             }
             Place::Simulator(device) => {
                 let app = ios::build_simulator_with(&self.project, &self.options, feature)?;
                 let (generation, _) = self.build_generation(self.salt)?;
-                let libs = std::env::join_paths([self.std_libs.clone(), deps(&app.binary)]).unwrap_or_default();
+                let libs = std::env::join_paths(library_paths(&self.std_libs, &app.binary)).unwrap_or_default();
                 let env = [
                     (String::from("BUNNY_HOT_PORT"), OsString::from(&port)),
                     (String::from("BUNNY_HOT_GENERATION"), generation.into_os_string()),
@@ -484,10 +492,24 @@ impl Hot {
         features.extend(self.extra.features.iter().cloned());
         let mut rustc_args = self.rustc_args.clone();
         rustc_args.extend([String::from("-C"), format!("metadata=bunny-salt-{salt}")]);
+        let number = self.next.replace(self.next.get() + 1);
+        let what = if self.mount_source.is_some() {
+            let extension = if self.target.contains("windows") {
+                "dll"
+            } else if self.target.contains("apple") {
+                "dylib"
+            } else {
+                "so"
+            };
+            let generation = self.generations.join(format!("generation-{number}.{extension}"));
+            self.project.mount_target(Some(generation), false)?
+        } else {
+            Target::CdylibLib
+        };
         let built = cargo::build(&cargo::Build {
             manifest: self.project.manifest.clone(),
             package: self.project.package.clone(),
-            what: Target::CdylibLib,
+            what,
             release: false,
             profile: None,
             target: Some(self.target.clone()),
@@ -498,18 +520,23 @@ impl Hot {
             diagnostics: self.extra.diagnostics,
         })?;
         let extension = built.artifact.extension().map(|ext| ext.to_string_lossy().into_owned()).unwrap_or_default();
-        let number = self.next.replace(self.next.get() + 1);
         let generation = self.generations.join(format!("generation-{number}.{extension}"));
-        std::fs::copy(&built.artifact, &generation)
-            .map_err(|error| Error::new(format!("{} → {}: {error}", built.artifact.display(), generation.display())))?;
+        if generation != built.artifact {
+            std::fs::copy(&built.artifact, &generation)
+                .map_err(|error| Error::new(format!("{} → {}: {error}", built.artifact.display(), generation.display())))?;
+        }
         Ok((generation, built.rebuilt))
     }
 }
 
-/// cargo's `deps` folder next to an artifact: where the framework's
-/// shared library is.
-fn deps(artifact: &Path) -> PathBuf {
-    artifact.parent().map(|dir| dir.join("deps")).unwrap_or_default()
+/// Cargo has published dependency libraries in both the profile root
+/// and its deps directory.
+fn library_paths(std_libs: &Path, artifact: &Path) -> Vec<PathBuf> {
+    let mut paths = vec![std_libs.to_path_buf()];
+    if let Some(dir) = artifact.parent() {
+        paths.extend([dir.to_path_buf(), dir.join("deps")]);
+    }
+    paths
 }
 
 /// The app's dependency graph for `target`, as cargo answers it.
@@ -601,11 +628,11 @@ fn framework_has_feature(metadata: &Value, name: &str) -> bool {
 
 /// What a save of the app's own `changed` files asks for: a file the
 /// library does not build from restarts the app.
-fn change(dir: &Path, changed: &[PathBuf]) -> Change {
+fn change(dir: &Path, changed: &[PathBuf], mount_source: Option<&Path>) -> Change {
     for path in changed {
         let relative = path.strip_prefix(dir).unwrap_or(path);
         let binary = relative == Path::new("src/main.rs") || relative.starts_with("src/bin");
-        if binary || relative == Path::new("Cargo.toml") || relative == Path::new("build.rs") {
+        if (binary && Some(path.as_path()) != mount_source) || relative == Path::new("Cargo.toml") || relative == Path::new("build.rs") {
             return Change::Restart(format!("{} changed", relative.display()));
         }
     }
@@ -837,7 +864,7 @@ mod tests {
     #[test]
     fn a_save_outside_the_library_restarts_the_app() {
         let dir = Path::new("/app");
-        let at = |paths: &[&str]| change(dir, &paths.iter().map(|path| dir.join(path)).collect::<Vec<_>>());
+        let at = |paths: &[&str]| change(dir, &paths.iter().map(|path| dir.join(path)).collect::<Vec<_>>(), None);
         assert_eq!(at(&["src/lib.rs", "src/ui/row.rs"]), Change::Code);
         assert_eq!(at(&["src/lib.rs", "Cargo.toml"]), Change::Restart(String::from("Cargo.toml changed")));
         assert_eq!(at(&["src/main.rs"]), Change::Restart(String::from("src/main.rs changed")));

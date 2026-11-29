@@ -53,12 +53,11 @@ macro_rules! template {
 /// The project itself: rendered with the app's names at `new`.
 pub const APP: Set = Set {
     name: "app",
-    revision: 2,
+    revision: 3,
     files: &[
         template!("app/Cargo.toml.tmpl"),
         template!("app/README.md.tmpl"),
         template!("app/gitignore"),
-        template!("app/src/lib.rs.tmpl"),
         template!("app/src/main.rs.tmpl"),
     ],
 };
@@ -66,7 +65,7 @@ pub const APP: Set = Set {
 pub const ANDROID: Set = Set {
     name: "android",
     // 2: .gitignore keeps the upload key and its passwords out of git
-    revision: 2,
+    revision: 3,
     files: &[
         template!("android/build.gradle.kts"),
         template!("android/gitignore"),
@@ -244,7 +243,7 @@ mod tests {
     fn outputs_drop_the_disguises() {
         assert_eq!(APP.files[0].output(&APP), Path::new("Cargo.toml"));
         assert_eq!(template!("app/gitignore").output(&APP), Path::new(".gitignore"));
-        assert_eq!(template!("app/src/lib.rs.tmpl").output(&APP), Path::new("src/lib.rs"));
+        assert_eq!(template!("app/src/main.rs.tmpl").output(&APP), Path::new("src/main.rs"));
         assert_eq!(
             template!("android/app/src/main/AndroidManifest.xml").output(&ANDROID),
             Path::new("app/src/main/AndroidManifest.xml")
@@ -265,7 +264,7 @@ mod tests {
     #[test]
     fn a_changed_template_has_a_new_revision() {
         const PINNED: &[(&str, u32, u64)] = &[
-            ("android", 2, 0xcfae_01f0_446d_c454),
+            ("android", 3, 0xda0baa11f8c3a8e7),
             ("ios", 1, 0x5cb1_ed55_1838_24b1),
             ("macos", 1, 0x87ec_9f66_1e42_0e8f),
             ("web", 1, 0x95b0_b2a8_d63d_f2ce),
