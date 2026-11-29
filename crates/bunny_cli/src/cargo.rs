@@ -11,6 +11,8 @@ use std::process::{Command, Stdio};
 use crate::error::{Error, Result};
 use crate::json::{self, Value};
 
+pub mod compiler;
+
 /// `cargo metadata --no-deps`, as a value.
 pub fn metadata(dir: &Path, manifest_path: Option<&Path>) -> Result<Value> {
     let mut command = Command::new("cargo");
@@ -88,6 +90,18 @@ pub enum Target {
     #[default]
     CdylibLib,
     Bin(String),
+    Mount(MountTarget),
+}
+
+/// A Cargo-selected binary with framework entry points added at compile time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MountTarget {
+    pub bin: String,
+    pub source: PathBuf,
+    pub facade: String,
+    /// The shared library Android or the hot loader opens.
+    pub library: Option<PathBuf>,
+    pub android: bool,
 }
 
 /// What a build produced.
@@ -96,6 +110,8 @@ pub struct Built {
     /// The executable, for a binary; the shared library or the `.wasm`,
     /// for a library.
     pub artifact: PathBuf,
+    /// The framework dynamic library, present in hot builds.
+    pub framework_dylib: Option<PathBuf>,
     /// The folder of every resolved package that matters to `bunny` —
     /// where `bunny-ui-web`'s glue lives.
     pub packages: Vec<(String, PathBuf)>,
@@ -111,18 +127,22 @@ pub struct Built {
 /// so the project's own `.cargo/config.toml` (its target directory, its
 /// rustflags, its linker) is read the way `cargo metadata` reads it, and
 /// not whichever configuration the caller's directory happens to carry.
-fn command(spec: &Build) -> Command {
+fn command(spec: &Build) -> Result<Command> {
     let mut command = Command::new("cargo");
     if let Some(dir) = spec.manifest.parent() {
         command.current_dir(dir);
     }
-    let subcommand = if spec.what == Target::CdylibLib || !spec.rustc_args.is_empty() { "rustc" } else { "build" };
+    let mount = match &spec.what {
+        Target::Mount(mount) => Some(mount),
+        _ => None,
+    };
+    let subcommand = if spec.what == Target::CdylibLib || mount.is_some() || !spec.rustc_args.is_empty() { "rustc" } else { "build" };
     command.arg(subcommand).arg("--manifest-path").arg(&spec.manifest).arg("-p").arg(&spec.package);
     match &spec.what {
         Target::CdylibLib => {
             command.args(["--lib", "--crate-type", "cdylib"]);
         }
-        Target::Bin(name) => {
+        Target::Bin(name) | Target::Mount(MountTarget { bin: name, .. }) => {
             command.arg("--bin").arg(name);
         }
     }
@@ -155,26 +175,30 @@ fn command(spec: &Build) -> Command {
     if std::io::stderr().is_terminal() && spec.diagnostics == Diagnostics::Render {
         command.arg("--color=always");
     }
-    if !spec.rustc_args.is_empty() {
+    if mount.is_some() || !spec.rustc_args.is_empty() {
         command.arg("--").args(&spec.rustc_args);
+    }
+    if let Some(mount) = mount {
+        compiler::configure(&mut command, mount)?;
     }
     for (key, value) in &spec.env {
         command.env(key, value);
     }
-    command
+    Ok(command)
 }
 
 /// Runs the build. Cargo's progress and diagnostics go straight to the
 /// terminal, rendered as cargo renders them; the artifact paths come
 /// from its JSON on stdout.
 pub fn build(spec: &Build) -> Result<Built> {
-    let mut command = command(spec);
+    let mut command = command(spec)?;
     // collected diagnostics leave the terminal alone: cargo's own
     // progress goes nowhere, and what the compiler says is data
     let stderr = if spec.diagnostics == Diagnostics::Collect { Stdio::null() } else { Stdio::inherit() };
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(stderr);
     let mut child = command.spawn().map_err(|error| Error::new(format!("cargo: {error}")))?;
     let mut artifact = None;
+    let mut framework_dylib = None;
     let mut packages = Vec::new();
     let mut rebuilt = Vec::new();
     let mut diagnostics = Vec::new();
@@ -194,6 +218,12 @@ pub fn build(spec: &Build) -> Result<Built> {
             else {
                 continue;
             };
+            if name == "bunny_ui_dylib" {
+                framework_dylib = message.get("filenames").map(Value::as_array).unwrap_or_default()
+                    .iter().filter_map(Value::as_str).map(Path::new)
+                    .find(|path| path.extension().is_some_and(|ext| ext == "so" || ext == "dylib" || ext == "dll"))
+                    .map(Path::to_path_buf).or(framework_dylib);
+            }
             if let Some(dir) = Path::new(manifest).parent() {
                 packages.push((name.to_string(), dir.to_path_buf()));
             }
@@ -206,7 +236,7 @@ pub fn build(spec: &Build) -> Result<Built> {
             let kinds: Vec<&str> =
                 message.path(&["target", "kind"]).map(Value::as_array).unwrap_or_default().iter().filter_map(Value::as_str).collect();
             match &spec.what {
-                Target::Bin(bin) if name == bin && kinds.contains(&"bin") => {
+                Target::Bin(bin) | Target::Mount(MountTarget { bin, .. }) if name == bin && kinds.contains(&"bin") => {
                     artifact = message.str_at(&["executable"]).map(PathBuf::from);
                 }
                 Target::CdylibLib if kinds.iter().any(|kind| matches!(*kind, "lib" | "cdylib" | "rlib")) => {
@@ -229,7 +259,14 @@ pub fn build(spec: &Build) -> Result<Built> {
         return Err(Error::build_failed(diagnostics));
     }
     let artifact = artifact.ok_or_else(|| Error::new("cargo built nothing `bunny` can run"))?;
-    Ok(Built { artifact, packages, rebuilt, diagnostics })
+    let artifact = match &spec.what {
+        Target::Mount(MountTarget { library: Some(path), .. }) if path.is_file() => path.clone(),
+        Target::Mount(MountTarget { library: Some(path), .. }) => {
+            return Err(Error::new(format!("rustc did not produce {}", path.display())));
+        }
+        _ => artifact,
+    };
+    Ok(Built { artifact, framework_dylib, packages, rebuilt, diagnostics })
 }
 
 /// A `compiler-message` as data: the level, the message, the primary
@@ -258,8 +295,8 @@ mod tests {
     #[test]
     fn the_build_runs_from_the_manifests_directory() {
         let spec = Build { manifest: PathBuf::from("/w/app/Cargo.toml"), package: String::from("app"), ..Build::default() };
-        assert_eq!(command(&spec).get_current_dir(), Some(Path::new("/w/app")));
-        let args: Vec<String> = command(&spec).get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        assert_eq!(command(&spec).unwrap().get_current_dir(), Some(Path::new("/w/app")));
+        let args: Vec<String> = command(&spec).unwrap().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
         assert_eq!(&args[..5], ["rustc", "--manifest-path", "/w/app/Cargo.toml", "-p", "app"]);
     }
 }

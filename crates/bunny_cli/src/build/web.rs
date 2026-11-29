@@ -26,10 +26,7 @@ pub fn build(project: &Project, options: &Options, out: &Path, log: &mut Log, in
     if options.release {
         bytes = optimize(bytes, &site.dir, log)?;
     }
-    let entry = match site.mode {
-        web::Mode::Canvas => "start",
-        web::Mode::Dom => "start_dom",
-    };
+    let entry = site.entry;
     let exports = wasm::exports(&bytes).map_err(|why| Error::new(format!("the optimized wasm: {why}")))?;
     if !exports.iter().any(|name| name == entry) {
         return Err(Error::new(format!("the optimized wasm lost its `{entry}` export")));
@@ -50,7 +47,7 @@ pub fn build(project: &Project, options: &Options, out: &Path, log: &mut Log, in
     }
     let template_path = project.platform_dir("web")?.join("index.html");
     let template = fs::read_to_string(&template_path).map_err(error::at(&template_path))?;
-    let page = web::page(&template, &project.name, &wasm_name, &scripts, false)?;
+    let page = web::page(&template, &project.name, &wasm_name, entry, &scripts, false)?;
     fs::write(out.join("index.html"), page).map_err(error::at(out))?;
     let immutable: Vec<&str> = std::iter::once(wasm_name.as_str()).chain(scripts.iter().map(String::as_str)).collect();
     fs::write(out.join("_headers"), headers(&immutable)).map_err(error::at(out))?;

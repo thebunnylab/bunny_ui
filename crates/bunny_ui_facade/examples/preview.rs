@@ -9,6 +9,7 @@
 //! ```
 
 #![forbid(unsafe_code)]
+#![allow(deprecated, reason = "the standalone Cargo example exports its own whole-app preview")]
 
 use bunny_ui::prelude::*;
 

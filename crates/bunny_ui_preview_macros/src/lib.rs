@@ -231,7 +231,7 @@ mod scan {
             return Err(String::from("`#[preview]` must sit on a free function"));
         };
         if ident.trim_start_matches("r#") == "app" {
-            return Err(String::from("`app` is the App scene's ident, exported by `app!`; rename the preview"));
+            return Err(String::from("`app` is reserved for the App scene; rename the preview"));
         }
         at += 2;
         if tokens.get(at) == Some(&Tok::Punct('<')) {
@@ -336,7 +336,7 @@ mod scan {
             for name in ["app", "r#app"] {
                 assert_eq!(
                     signature(&plain_fn(name)).unwrap_err(),
-                    "`app` is the App scene's ident, exported by `app!`; rename the preview"
+                    "`app` is reserved for the App scene; rename the preview"
                 );
             }
         }

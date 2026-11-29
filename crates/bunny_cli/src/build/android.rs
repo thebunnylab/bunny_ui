@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::{Info, Log, Options};
-use crate::cargo::{self, Target};
 use crate::error::{self, Error, Result};
 use crate::formats::zip;
 use crate::ids;
@@ -163,19 +162,14 @@ pub fn build(project: &Project, options: &Options, out: &Path, log: &mut Log, in
     let mut symbols = Vec::new();
     let mut lib_name = String::new();
     for (abi, triple) in &abis {
-        let built = cargo::build(&cargo::Build {
-            manifest: project.manifest.clone(),
-            package: project.package.clone(),
-            what: Target::CdylibLib,
-            release: options.release,
-            profile: None,
-            target: Some((*triple).to_string()),
-            features: options.features.clone(),
-            env: android::cargo_env(project, &toolchain, triple),
-            rustc_args: android::page_args(),
-            quiet: false,
-            diagnostics: cargo::Diagnostics::Render,
-        })?;
+        let built = android::build_library(
+            project,
+            &toolchain,
+            triple,
+            options.release,
+            options.features.clone(),
+            android::page_args(),
+        )?;
         log.note(&format!("cargo built {} for {triple}", built.artifact.display()));
         android::check_entry(&toolchain, &built.artifact)?;
         let file = built.artifact.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();

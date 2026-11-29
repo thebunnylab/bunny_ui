@@ -5,6 +5,7 @@
 //! expansion that platform keeps.
 
 #![forbid(unsafe_code)]
+#![allow(deprecated)]
 
 use bunny_ui::prelude::*;
 

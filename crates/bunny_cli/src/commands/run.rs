@@ -31,8 +31,8 @@ reloads it, and the page's console errors show here.
 A debug run reloads hot — on this computer, in the iOS Simulator and on
 Android: a save builds the app's library again and swaps the code of the
 running app, which keeps its state. An edit that reaches a type starts the
-state of the app's own types over; a change to Cargo.toml, build.rs or
-src/main.rs restarts the app. In the browser, a save rebuilds the page and
+state of the app's own types over; a change to Cargo.toml or build.rs
+restarts the app. In the browser, a save rebuilds the page and
 reloads it.
 
 While it runs: r reloads now (restarts, where there is no hot reload), R

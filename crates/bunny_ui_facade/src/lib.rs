@@ -3,8 +3,7 @@
 //! This is the crate an application adds. It re-exports the core
 //! (`bunny_ui_core`) whole and, with the default `shell` feature, the
 //! shell of the target it compiles for: macOS, iOS, Windows, Linux,
-//! Android or the web. One line starts the app on all of them —
-//! [`app!`] writes the entry each target expects:
+//! Android or the web. Call [`mount`] from `main` to start the app:
 //!
 //! ```no_run
 //! use bunny_ui::prelude::*;
@@ -27,10 +26,8 @@
 //!     Counter { count: State::new(0) }
 //! }
 //!
-//! bunny_ui::app!(home, bunny_ui::AppConfig::new().size(280.0, 180.0));
-//!
 //! fn main() {
-//!     run()
+//!     bunny_ui::mount(home);
 //! }
 //! ```
 //!
@@ -46,10 +43,8 @@
 //!
 //! `bunny run` reloads an app hot on the desktop, the iOS Simulator and
 //! Android. It builds the app
-//! with the `hot` feature: the framework comes in as one shared library,
-//! and [`app!`] makes each new build of the app's library loadable by
-//! the running app, which keeps its state. An app does not turn the
-//! feature on itself.
+//! with the `hot` feature: the framework comes in as one shared library.
+//! The running app loads new builds of the app's code and keeps its state.
 
 #![forbid(unsafe_code)]
 
@@ -65,6 +60,8 @@ extern crate bunny_ui_dylib as _;
 pub use bunny_ui_core::*;
 pub use bunny_ui_preview_macros::preview;
 pub use entry::{__private, AppConfig};
+#[cfg(feature = "shell")]
+pub use entry::{mount, mount_with_config};
 
 /// The self-updater: the state a view reads, the click, the restart (see
 /// `docs/updater.md`). The `updater` feature, on the desktop.
