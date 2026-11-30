@@ -75,7 +75,7 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
         });
         handles.extend(quote_spanned! { field.span() =>
             #(#docs)*
-            #field_visibility #name: ::bunny_ui::prelude::Field<#data, #ty>,
+            #field_visibility #name: ::bunny_ui::model::Field<#data, #ty>,
         });
         made.extend(quote_spanned! { field.span() =>
             #name: model.field(#place, #count, |data| &data.#name, |data| &mut data.#name),
@@ -96,7 +96,7 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
         #visibility struct #model {
             #handles
             #[doc(hidden)]
-            __model: ::bunny_ui::prelude::Observable<#data>,
+            __model: ::bunny_ui::model::Observable<#data>,
         }
 
         impl ::core::clone::Clone for #model {
@@ -112,7 +112,7 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
             #[doc(hidden)]
             #[track_caller]
             pub fn __keep(data: #data) -> Self {
-                let model = ::bunny_ui::prelude::Observable::new(data);
+                let model = ::bunny_ui::model::Observable::new(data);
                 Self {
                     #made
                     __model: model,
@@ -120,7 +120,7 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
             }
 
             #[doc(hidden)]
-            pub fn __model(self) -> ::bunny_ui::prelude::Observable<#data> {
+            pub fn __model(self) -> ::bunny_ui::model::Observable<#data> {
                 self.__model
             }
         }
