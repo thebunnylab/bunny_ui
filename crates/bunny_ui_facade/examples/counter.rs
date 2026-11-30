@@ -11,11 +11,11 @@ struct Counter {
 
 impl View for Counter {
     fn body(self) -> impl View {
-        vstack!(
+        vstack((
             text!("Count: {}", self.count).font(Font::Title),
             spacer(),
             button(text("Tap me!"), move || self.count.add(1)),
-        )
+        ))
         .alignment(HorizontalAlignment::Leading)
         .padding()
     }
