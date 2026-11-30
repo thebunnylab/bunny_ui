@@ -641,7 +641,9 @@ pub mod __private {
     mod capture {
         use std::cell::RefCell;
 
-        use super::{AppConfig, View, hot::Root};
+        use bunny_ui_core::view::Views;
+
+        use super::{AppConfig, hot::Root};
 
         enum Capture {
             Inactive,
