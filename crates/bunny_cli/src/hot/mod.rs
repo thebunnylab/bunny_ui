@@ -184,7 +184,7 @@ impl Hot {
 
     /// [`Hot::prepare`] with what a lane asks beyond `bunny run`'s.
     pub fn prepare_with(project: &Project, options: &Options, device: &Device, extra: Extra) -> std::result::Result<Hot, String> {
-        let mount_source = project.bin_source.clone().filter(|_| project.uses_mount());
+        let mount_source = project.bin_source.clone().filter(|_| project.uses_run_entry());
         if !project.has_lib && mount_source.is_none() {
             return Err(String::from("the app has neither a binary entry nor a library to reload"));
         }

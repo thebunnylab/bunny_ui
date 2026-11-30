@@ -24,7 +24,7 @@ impl Component for Post {
 fn first() -> Post { Post { likes: State::new(7) } }
 fn second() -> Post { Post { likes: State::new(11) } }
 fn root() -> impl View { vstack!(first(), second()).padding() }
-fn main() { bunny_ui::mount(root); }
+fn main() { bunny_ui::run(root); }
 "#;
 
 fn expect<T>(live: &mut Preview<Live>, mut pick: impl FnMut(&ToIde) -> Option<T>) -> T {

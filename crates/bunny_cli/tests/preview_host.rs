@@ -398,8 +398,8 @@ fn the_preview_road_frames_clicks_and_survives_a_swap() {
     let source = source
         .replace("text(\"Hello from bunny-ui\")", "text(ui_kit::greeting())")
         .replace(
-            "bunny_ui::mount(home);",
-            "bunny_ui::mount_with_config(home, bunny_ui::AppConfig::new().size(420.0, 640.0));",
+            "bunny_ui::run(home);",
+            "bunny_ui::run_with_config(home, bunny_ui::AppConfig::new().size(420.0, 640.0));",
         );
     fs::write(&main_source, source).unwrap();
     // one target directory for the road, shared across runs of this test

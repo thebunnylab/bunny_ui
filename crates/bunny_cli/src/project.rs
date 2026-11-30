@@ -169,12 +169,12 @@ impl Project {
 
     /// New apps build their selected binary on every platform. A project
     /// with a library can still opt into this path from its binary entry.
-    pub fn uses_mount(&self) -> bool {
+    pub fn uses_run_entry(&self) -> bool {
         use bunny_ui_preview::scan;
 
         self.bin_source.as_ref().is_some_and(|path| {
             std::fs::read_to_string(path).is_ok_and(|source| {
-                scan::has_mount(&source, &self.facade)
+                scan::has_run_entry(&source, &self.facade)
                     || (!self.has_lib && scan::scan_source(&source, "").app.is_none())
             })
         })
@@ -195,7 +195,7 @@ impl Project {
     pub fn require_bin(&self) -> Result<&str> {
         self.bin.as_deref().ok_or_else(|| {
             Error::new(format!("{} has no binary to start", self.package))
-                .hint("add src/main.rs with `fn main() { bunny_ui::mount(home); }`")
+                .hint("add src/main.rs with `fn main() { bunny_ui::run(home); }`")
         })
     }
 

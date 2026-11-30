@@ -512,16 +512,16 @@ pub fn scan_source(source: &str, file: &str) -> ScanReport {
     scan(source, file, "bunny_ui").0
 }
 
-/// Detects a qualified call to the facade's `mount` or `mount_with_config`.
+/// Detects a qualified call to the facade's `run` or `run_with_config`.
 /// `facade` is the dependency's Rust name, including a Cargo rename.
-pub fn has_mount(source: &str, facade: &str) -> bool {
+pub fn has_run_entry(source: &str, facade: &str) -> bool {
     scan(source, "", facade).1
 }
 
 fn scan(source: &str, file: &str, facade: &str) -> (ScanReport, bool) {
     let tokens = lex(source);
     let mut report = ScanReport::default();
-    let mut has_mount = false;
+    let mut has_run_entry = false;
     let mut blocks: Vec<Block> = Vec::new();
     // the item keyword seen since the last `;`, `{` or `}` at this level —
     // what the next `{` opens
@@ -573,9 +573,9 @@ fn scan(source: &str, file: &str, facade: &str) -> (ScanReport, bool) {
                 let open = i + if word == "macro_rules" { 3 } else { 2 };
                 i = macro_end(&tokens, open).unwrap_or(i + 2);
             }
-            Tok::Ident(word) if word == "mount" || word == "mount_with_config" => {
-                if let Some(start) = mount_call_start(&tokens, i, facade) {
-                    has_mount = true;
+            Tok::Ident(word) if word == "run" || word == "run_with_config" => {
+                if let Some(start) = run_call_start(&tokens, i, facade) {
+                    has_run_entry = true;
                     report.record_app(Site { file: file.to_string(), line: tokens[start].line, column: tokens[start].column });
                 }
                 i += 1;
@@ -583,14 +583,14 @@ fn scan(source: &str, file: &str, facade: &str) -> (ScanReport, bool) {
             _ => i += 1,
         }
     }
-    (report, has_mount)
+    (report, has_run_entry)
 }
 
-fn mount_call_start(tokens: &[Token], mount: usize, facade: &str) -> Option<usize> {
-    let crate_segment = mount.checked_sub(3)?;
-    let start = path_start(tokens, mount);
+fn run_call_start(tokens: &[Token], run: usize, facade: &str) -> Option<usize> {
+    let crate_segment = run.checked_sub(3)?;
+    let start = path_start(tokens, run);
     let absolute = start + 2 == crate_segment;
-    (tokens.get(mount + 1)?.tok == Tok::Punct('(')
+    (tokens.get(run + 1)?.tok == Tok::Punct('(')
         && (start == crate_segment || absolute)
         && matches!(&tokens[crate_segment].tok, Tok::Ident(word) if word == facade))
     .then_some(start)

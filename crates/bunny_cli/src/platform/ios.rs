@@ -46,7 +46,7 @@ pub fn build_simulator_with(project: &Project, options: &Options, more_features:
     let bin = project.require_bin()?;
     let plist_path = project.platform_dir("ios")?.join("Info.plist");
     let env = build_env(project)?;
-    let what = if !more_features.is_empty() && project.uses_mount() {
+    let what = if !more_features.is_empty() && project.uses_run_entry() {
         project.mount_target(None, false)?
     } else {
         Target::Bin(bin.to_string())

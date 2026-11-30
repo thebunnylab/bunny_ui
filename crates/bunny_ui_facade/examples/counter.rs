@@ -26,5 +26,5 @@ fn home() -> impl View {
 }
 
 fn main() {
-    bunny_ui::mount(home);
+    bunny_ui::run(home);
 }

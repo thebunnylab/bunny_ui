@@ -3,7 +3,7 @@
 //! This is the crate an application adds. It re-exports the core
 //! (`bunny_ui_core`) whole and, with the default `shell` feature, the
 //! shell of the target it compiles for: macOS, iOS, Windows, Linux,
-//! Android or the web. Call [`mount`] from `main` to start the app:
+//! Android or the web. Call [`run`] from `main` to start the app:
 //!
 //! ```no_run
 //! use bunny_ui::prelude::*;
@@ -27,7 +27,7 @@
 //! }
 //!
 //! fn main() {
-//!     bunny_ui::mount(home);
+//!     bunny_ui::run(home);
 //! }
 //! ```
 //!
@@ -61,7 +61,7 @@ pub use bunny_ui_core::*;
 pub use bunny_ui_preview_macros::preview;
 pub use entry::{__private, AppConfig};
 #[cfg(feature = "shell")]
-pub use entry::{mount, mount_with_config};
+pub use entry::{run, run_with_config};
 
 /// The self-updater: the state a view reads, the click, the restart (see
 /// `docs/updater.md`). The `updater` feature, on the desktop.

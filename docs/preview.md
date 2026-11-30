@@ -53,7 +53,7 @@ legacy payloads.
 
 `bunny preview` builds the app with the reserved `app` entry. The host lists
 it first, under **App**, at the window size set by `AppConfig`. Its source
-reference is the `bunny_ui::mount` or `bunny_ui::mount_with_config` call.
+reference is the `bunny_ui::run` or `bunny_ui::run_with_config` call.
 The host builds the real root and state headlessly, with the same scene
 boundary, panic reporting, input and hot reload as marked previews. The
 name `app` is reserved for this scene.

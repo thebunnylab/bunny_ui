@@ -8,7 +8,7 @@
 //! }
 //!
 //! fn main() {
-//!     bunny_ui::mount(home);
+//!     bunny_ui::run(home);
 //! }
 //! ```
 
@@ -67,13 +67,13 @@ impl Default for AppConfig {
 /// Preview and hot reload can run `main` again to get the root view, so
 /// keep one-time initialization separate from the app entry.
 #[cfg(feature = "shell")]
-pub fn mount<V: bunny_ui_core::view::View>(root: impl Fn() -> V + 'static) {
-    mount_with_config(root, AppConfig::new());
+pub fn run<V: bunny_ui_core::view::View>(root: impl Fn() -> V + 'static) {
+    run_with_config(root, AppConfig::new());
 }
 
 /// Starts the app with the given root view factory and configuration.
 #[cfg(feature = "shell")]
-pub fn mount_with_config<V: bunny_ui_core::view::View>(
+pub fn run_with_config<V: bunny_ui_core::view::View>(
     root: impl Fn() -> V + 'static,
     config: AppConfig,
 ) {
@@ -150,7 +150,7 @@ fn default_app_name() -> &'static str {
 /// (`[package.metadata.bunny]`); a plain `cargo build` names the app
 /// after its package.
 #[macro_export]
-#[deprecated(note = "call bunny_ui::mount(home) or bunny_ui::mount_with_config(home, config) from main()")]
+#[deprecated(note = "call bunny_ui::run(home) or bunny_ui::run_with_config(home, config) from main()")]
 macro_rules! app {
     ($root:expr $(,)?) => {
         $crate::app!($root, $crate::AppConfig::new());
@@ -661,7 +661,7 @@ pub mod __private {
             }
         }
 
-        /// Runs the app entry to collect what its call to `mount` would show.
+        /// Runs the app entry to collect what its call to `run` would show.
         pub fn capture_mount(main: fn()) -> (Root, AppConfig) {
             CAPTURE.with_borrow_mut(|capture| {
                 assert!(matches!(capture, Capture::Inactive), "cannot collect the app root recursively");
@@ -670,7 +670,7 @@ pub mod __private {
             let _reset = Reset;
             main();
             let Capture::Mounted(root, config) = CAPTURE.replace(Capture::Inactive) else {
-                panic!("main() must call bunny_ui::mount() to provide the app root");
+                panic!("main() must call bunny_ui::run or bunny_ui::run_with_config to provide the app root");
             };
             (root, config)
         }
