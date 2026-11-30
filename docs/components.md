@@ -141,9 +141,23 @@ In a tuple of children, or before a modifier, the compiler names the
 type in place of that sentence: `Row_incomplete<_, Row_needs_index>`.
 
 Until each required field is set, the value is a draft of the view, not
-the struct. Where the code needs the struct itself, such as a field of
-type `Row`, write the struct literal, or
-`Row::from(row().vm(vm).index(3))`.
+the struct. This has two effects:
+
+- Where the code needs the struct itself, such as a field of type `Row`
+  or a function that returns `Row`, write the struct literal, or
+  `Row::from(row().vm(vm).index(3))`.
+- A method that you wrote in `impl Row` is not a method of the draft.
+  `row().vm(vm).index(3).highlighted()` does not compile. Write
+  `Row::from(row().vm(vm).index(3)).highlighted()`. A view modifier,
+  such as `padding`, has no such limit.
+
+The derive writes the name of the crate as `bunny_ui`. If your crate
+gives `bunny-ui` a different name in its `Cargo.toml`, add this line to
+the root of the crate:
+
+```rust
+extern crate bunny_ui_app as bunny_ui;
+```
 
 ### Attributes of the struct
 
