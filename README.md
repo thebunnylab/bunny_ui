@@ -55,10 +55,10 @@ struct Counter {
 
 impl View for Counter {
     fn body(self) -> impl View {
-        vstack!(
+        vstack((
             text!("Count: {}", self.count),
             button(text("Tap"), move || self.count.add(1)),
-        )
+        ))
     }
 }
 
@@ -156,10 +156,10 @@ struct Counter {
 
 impl View for Counter {
     fn body(self) -> impl View {
-        vstack!(
+        vstack((
             text(self.vm.count),
             button(text("Increment"), move || self.vm.increment()),
-        )
+        ))
     }
 }
 ```

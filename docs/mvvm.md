@@ -37,10 +37,10 @@ struct Counter {
 
 impl View for Counter {
     fn body(self) -> impl View {
-        vstack!(
+        vstack((
             text(self.vm.caption()),
             button(text("Increment"), move || self.vm.increment()),
-        )
+        ))
     }
 }
 

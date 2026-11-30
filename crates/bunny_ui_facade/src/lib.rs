@@ -15,10 +15,10 @@
 //!
 //! impl View for Counter {
 //!     fn body(self) -> impl View {
-//!         vstack!(
+//!         vstack((
 //!             text!("Count: {}", self.count),
 //!             button(text("Tap"), move || self.count.add(1)),
-//!         )
+//!         ))
 //!     }
 //! }
 //!
