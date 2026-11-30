@@ -315,7 +315,7 @@ struct Part {
 fn draft(input: &DeriveInput, function: &Ident, parts: &[Part]) -> Result<Tokens, Error> {
     let name = &input.ident;
     let vis = &input.vis;
-    let draft = format_ident!("__{}Draft", name);
+    let draft = format_ident!("{}_incomplete", name);
     let lower = snake_case(&name.to_string());
 
     // the struct's own parameters, as the draft repeats them
@@ -343,8 +343,23 @@ fn draft(input: &DeriveInput, function: &Ident, parts: &[Part]) -> Result<Tokens
 
     let needed = parts.iter().filter(|part| part.required).collect::<Vec<_>>();
     let states = (0..needed.len()).map(|place| format_ident!("__S{}", place)).collect::<Vec<_>>();
-    let markers = needed.iter().map(|part| format_ident!("__{}_needs_{}", lower, part.ident)).collect::<Vec<_>>();
+    let markers = needed.iter().map(|part| format_ident!("{}_needs_{}", name, part.ident)).collect::<Vec<_>>();
     let needed_types = needed.iter().map(|part| &part.ty).collect::<Vec<_>>();
+    // one trait for each required field: the field's type has it, the
+    // marker does not, and its message says which field is not set
+    let has = needed.iter().map(|part| format_ident!("__{}_has_{}", lower, part.ident)).collect::<Vec<_>>();
+    let messages = needed.iter().map(|part| {
+        let field = part.ident.to_string();
+        let field = field.strip_prefix("r#").unwrap_or(&field).to_owned();
+        (
+            format!("`{name}` needs `{field}`: call `.{field}(…)` to set it"),
+            format!("`{field}` is not set"),
+            format!("`{field}` is a required field of `{name}`: its method must be called before the value is a view"),
+        )
+    });
+    let message = messages.clone().map(|(message, _, _)| message);
+    let label = messages.clone().map(|(_, label, _)| label);
+    let note = messages.map(|(_, _, note)| note);
 
     // the fields of the draft: a state for a required field, the type for the others
     let mut place = 0;
@@ -368,7 +383,12 @@ fn draft(input: &DeriveInput, function: &Ident, parts: &[Part]) -> Result<Tokens
                 default_bounds.push(quote_spanned!(ty.span()=> #ty: ::core::default::Default));
             }
         }
-        finished.push(quote!(#ident: ::core::clone::Clone::clone(&draft.#ident)));
+        if part.required {
+            let has = format_ident!("__{}_has_{}", lower, part.ident);
+            finished.push(quote!(#ident: #has::__value(&draft.#ident)));
+        } else {
+            finished.push(quote!(#ident: ::core::clone::Clone::clone(&draft.#ident)));
+        }
     }
     // the struct's type parameters stand in the draft even while the
     // field that names them is still a marker
@@ -438,6 +458,7 @@ fn draft(input: &DeriveInput, function: &Ident, parts: &[Part]) -> Result<Tokens
 
         #[doc = #draft_doc]
         #[doc(hidden)]
+        #[allow(non_camel_case_types)]
         #[derive(::core::clone::Clone)]
         #vis struct #draft<#(#own_params,)* #(#states),*> where #(#own_where,)* {
             #(#draft_fields,)*
@@ -470,11 +491,30 @@ fn draft(input: &DeriveInput, function: &Ident, parts: &[Part]) -> Result<Tokens
             }
         }
 
-        // with every required field given, the draft is the view
+        #(
+            #[doc(hidden)]
+            #[allow(non_camel_case_types)]
+            #[diagnostic::on_unimplemented(message = #message, label = #label, note = #note)]
+            #vis trait #has<__Value> {
+                fn __value(&self) -> __Value;
+            }
+
+            #[automatically_derived]
+            impl<__Value: ::core::clone::Clone> #has<__Value> for __Value {
+                #[inline]
+                fn __value(&self) -> __Value {
+                    ::core::clone::Clone::clone(self)
+                }
+            }
+        )*
+
+        // with every required field given, the draft is the view; a
+        // field that is not set fails its own trait, which names it
         #[automatically_derived]
-        impl<#(#own_params),*> ::bunny_ui::view::View for #draft<#(#own_args,)* #(#needed_types),*>
+        impl<#(#own_params,)* #(#states),*> ::bunny_ui::view::View for #draft<#(#own_args,)* #(#states),*>
         where
             #name<#(#own_args),*>: ::bunny_ui::view::View,
+            #(#states: #has<#needed_types> + ::core::clone::Clone + 'static,)*
             #(#own_where,)*
         {
             ::bunny_ui::__draft_view!(#name<#(#own_args),*>, draft => #name { #(#finished),* });

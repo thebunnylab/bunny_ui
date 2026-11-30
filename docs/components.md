@@ -127,10 +127,23 @@ There is no method that finishes the view. With each required field
 set, the value is a view: it takes modifiers, and it is a child of a
 stack.
 
-Until then the value is a draft of the view, not the struct. The error
-for a field that is not set names it: `__row_needs_index`. Where the code
-needs the struct itself, such as a field of type `Row`, write the struct
-literal, or `Row::from(row().vm(vm).index(3))`.
+A field that is not set is an error that names it:
+
+```text
+error[E0277]: `Row` needs `index`: call `.index(…)` to set it
+  |
+  |     row().vm(vm)
+  |     ^^^^^^^^^^^^ `index` is not set
+  = note: `index` is a required field of `Row`: its method must be called before the value is a view
+```
+
+In a tuple of children, or before a modifier, the compiler names the
+type in place of that sentence: `Row_incomplete<_, Row_needs_index>`.
+
+Until each required field is set, the value is a draft of the view, not
+the struct. Where the code needs the struct itself, such as a field of
+type `Row`, write the struct literal, or
+`Row::from(row().vm(vm).index(3))`.
 
 ### Attributes of the struct
 
