@@ -72,5 +72,5 @@ fn main() {
         "1.0.0".parse().expect("a version"),
     );
     bunny_ui::updater::start_with(config, Arc::new(Nowhere), Schedule::Manual);
-    bunny_ui::mount_with_config(home, bunny_ui::AppConfig::new().title("updater").size(420.0, 420.0));
+    bunny_ui::run_with_config(home, bunny_ui::AppConfig::new().title("updater").size(420.0, 420.0));
 }

@@ -148,7 +148,7 @@ pub fn build_library(
     features: Vec<String>,
     rustc_args: Vec<String>,
 ) -> Result<cargo::Built> {
-    let what = if project.uses_mount() {
+    let what = if project.uses_run_entry() {
         let name = project.require_bin()?.replace('-', "_");
         let library = project.out_dir("android", triple, release).join(format!("lib{name}.so"));
         project.mount_target(Some(library), true)?
@@ -213,7 +213,7 @@ pub fn check_entry(toolchain: &Toolchain, shared: &Path) -> Result<()> {
         .map_err(|error| Error::new(format!("llvm-nm: {error}")))?;
     if !out.stdout.lines().any(|line| line.ends_with(" ANativeActivity_onCreate")) {
         return Err(Error::new("the library exports no ANativeActivity_onCreate: Android has nothing to start")
-            .hint("start the app with `bunny_ui::mount(home)` in src/main.rs"));
+            .hint("start the app with `bunny_ui::run(home)` in src/main.rs"));
     }
     Ok(())
 }

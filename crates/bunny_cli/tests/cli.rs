@@ -78,7 +78,7 @@ fn new_writes_a_project_for_every_platform() {
     assert!(manifest.contains(&format!("bunny-ui = {{ version = \"{}\" }}", env!("CARGO_PKG_VERSION"))));
     let main = fs::read_to_string(app.join("src/main.rs")).unwrap();
     assert!(main.contains("fn home() -> impl View"));
-    assert!(main.contains("bunny_ui::mount(home);"));
+    assert!(main.contains("bunny_ui::run(home);"));
     assert!(!app.join("src/lib.rs").exists());
     assert!(app.join(".gitignore").is_file());
     for platform in ["android", "ios", "macos", "web"] {

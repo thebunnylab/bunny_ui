@@ -36,7 +36,7 @@ pub fn build_with_diagnostics(
     diagnostics: cargo::Diagnostics,
 ) -> Result<(PathBuf, PathBuf)> {
     let bin = project.require_bin()?;
-    let what = if !more_features.is_empty() && project.uses_mount() {
+    let what = if !more_features.is_empty() && project.uses_run_entry() {
         project.mount_target(None, false)?
     } else {
         Target::Bin(bin.to_string())

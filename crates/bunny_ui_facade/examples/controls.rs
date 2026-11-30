@@ -204,5 +204,5 @@ fn home() -> impl View {
 }
 
 fn main() {
-    bunny_ui::mount_with_config(home, bunny_ui::AppConfig::new().title("Controls").size(460.0, 560.0));
+    bunny_ui::run_with_config(home, bunny_ui::AppConfig::new().title("Controls").size(460.0, 560.0));
 }

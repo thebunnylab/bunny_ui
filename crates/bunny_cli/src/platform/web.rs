@@ -61,8 +61,8 @@ pub struct Site {
 /// Builds the app for the browser and assembles its page. `dev` adds the
 /// script that reloads the page and reports its errors to `bunny run`.
 pub fn build(project: &Project, options: &Options, dev: bool) -> Result<Site> {
-    let uses_mount = project.uses_mount();
-    let target = if uses_mount || !project.has_lib {
+    let uses_run_entry = project.uses_run_entry();
+    let target = if uses_run_entry || !project.has_lib {
         Target::Bin(project.require_bin()?.to_string())
     } else {
         Target::CdylibLib
@@ -84,7 +84,7 @@ pub fn build(project: &Project, options: &Options, dev: bool) -> Result<Site> {
     let bytes = fs::read(&built.artifact).map_err(error::at(&built.artifact))?;
     let exports = wasm::exports(&bytes).map_err(|why| Error::new(format!("{}: {why}", built.artifact.display())))?;
     let has_export = |expected: &str| exports.iter().any(|name| name == expected);
-    let (entry, mode) = if uses_mount && has_export("main") {
+    let (entry, mode) = if uses_run_entry && has_export("main") {
         ("main", Mode::Canvas)
     } else if has_export("start") {
         ("start", Mode::Canvas)
@@ -92,7 +92,7 @@ pub fn build(project: &Project, options: &Options, dev: bool) -> Result<Site> {
         ("start_dom", Mode::Dom)
     } else {
         return Err(Error::new("the wasm exports no Bunny UI entry for the page to call")
-            .hint("call `bunny_ui::mount(home)` from src/main.rs"));
+            .hint("call `bunny_ui::run(home)` from src/main.rs"));
     };
     let glue = package_dir(&built.packages, "bunny_ui_web")
         .map(|dir| dir.join("glue"))

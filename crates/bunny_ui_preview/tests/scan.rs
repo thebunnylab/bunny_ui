@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use bunny_ui_preview::scan::{ScanReport, has_mount, scan_dir, scan_source};
+use bunny_ui_preview::scan::{ScanReport, has_run_entry, scan_dir, scan_source};
 
 fn check(report: &ScanReport, expected: &str) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/scan/expected").join(expected);
@@ -78,7 +78,7 @@ fn the_app_has_one_site_and_reserves_its_preview_ident() {
 #[test]
 fn duplicate_app_entries_are_visible_and_keep_the_first_site() {
     let mut report = scan_source("app!(first);", "src/a.rs");
-    report.merge(scan_source("fn main() {\n    bunny_ui::mount(second);\n}", "src/b.rs"));
+    report.merge(scan_source("fn main() {\n    bunny_ui::run(second);\n}", "src/b.rs"));
     assert_eq!(report.app.as_ref().unwrap().file, "src/a.rs");
     assert_eq!(report.duplicates.len(), 1);
     assert_eq!(report.duplicates[0].ident, "app");
@@ -86,17 +86,18 @@ fn duplicate_app_entries_are_visible_and_keep_the_first_site() {
 }
 
 #[test]
-fn a_mount_call_is_the_app_site() {
+fn a_run_call_is_the_app_site() {
     let source = r#"
-use another::mount;
-use bunny_ui::mount_with_config;
-const EXAMPLE: &str = "bunny_ui::mount(fake)";
-macro_rules! example { () => { bunny_ui::mount(fake); }; }
+use another::run;
+use bunny_ui::run_with_config;
+const EXAMPLE: &str = "bunny_ui::run(fake)";
+macro_rules! example { () => { bunny_ui::run(fake); }; }
 
 fn main() {
-    external::bunny_ui::mount(fake);
-    mount(fake);
-    ::bunny_ui::mount_with_config(home, config());
+    external::bunny_ui::run(fake);
+    run(fake);
+    ::bunny_ui::run_with_config(home, config());
+    bunny_ui::prelude::run("styled text");
 }
 "#;
     let report = scan_source(source, "src/main.rs");
@@ -105,17 +106,17 @@ fn main() {
 }
 
 #[test]
-fn mount_detection_follows_the_dependency_name() {
+fn run_entry_detection_follows_the_dependency_name() {
     let source = r#"
-const EXAMPLE: &str = "bunny_ui::mount(fake)";
-macro_rules! example { () => { bunny_ui::mount(fake); }; }
+const EXAMPLE: &str = "bunny_ui::run(fake)";
+macro_rules! example { () => { bunny_ui::run(fake); }; }
 fn main() {
-    // bunny_ui::mount(fake);
-    other::ui::mount(fake);
-    ::ui :: mount(home);
+    // bunny_ui::run(fake);
+    other::ui::run(fake);
+    ::ui :: run(home);
 }
 "#;
-    assert!(has_mount(source, "ui"));
-    assert!(!has_mount(source, "bunny_ui"));
-    assert!(!has_mount("bunny_ui::app!(home);", "bunny_ui"));
+    assert!(has_run_entry(source, "ui"));
+    assert!(!has_run_entry(source, "bunny_ui"));
+    assert!(!has_run_entry("bunny_ui::app!(home);", "bunny_ui"));
 }

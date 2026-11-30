@@ -68,12 +68,12 @@ fn home() -> impl View {
 }
 
 fn main() {
-    // bunny_ui::mount_with_config(home, bunny_ui::AppConfig::new().size(280.0, 180.0));
-    bunny_ui::mount(home);
+    // bunny_ui::run_with_config(home, bunny_ui::AppConfig::new().size(280.0, 180.0));
+    bunny_ui::run(home);
 }
 ```
 
-`mount` calls `home` to build the first view. The text node records its read of
+`run` calls `home` to build the first view. The text node records its read of
 `count`, so a tap updates only that node. `text(self.count)` also binds directly,
 and `text!("Count: {}", self.count)` adds formatting.
 
