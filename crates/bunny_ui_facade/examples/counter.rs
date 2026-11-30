@@ -4,12 +4,12 @@
 
 use bunny_ui::prelude::*;
 
-#[derive(Clone, Copy)]
+#[derive(Component, Clone, Copy)]
 struct Counter {
     count: State<i32>,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         vstack!(
             text!("Count: {}", self.count).font(Font::Title),
@@ -22,7 +22,7 @@ impl Component for Counter {
 }
 
 fn home() -> impl View {
-    Counter { count: State::new(0) }
+    counter()
 }
 
 fn main() {

@@ -101,6 +101,7 @@ dependencies = [
  "bunny-ui-ios",
  "bunny-ui-linux",
  "bunny-ui-macos",
+ "bunny-ui-macros",
  "bunny-ui-preview",
  "bunny-ui-preview-macros",
  "bunny-ui-updater",
@@ -196,6 +197,15 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+]
+
+[[package]]
+name = "bunny-ui-macros"
+version = "0.7.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

@@ -13,6 +13,7 @@ on:
       - 'crates/bunny_ui_release/**'
       - 'crates/bunny_ui_updater/**'
       - 'crates/bunny_ui_preview_macros/**'
+      - 'crates/bunny_ui_macros/**'
       - 'crates/bunny_ui_web/glue/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
