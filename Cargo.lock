@@ -101,7 +101,6 @@ dependencies = [
  "bunny-ui-ios",
  "bunny-ui-linux",
  "bunny-ui-macos",
- "bunny-ui-macros",
  "bunny-ui-preview",
  "bunny-ui-preview-macros",
  "bunny-ui-updater",
@@ -134,6 +133,7 @@ dependencies = [
 name = "bunny-ui-core"
 version = "0.7.0"
 dependencies = [
+ "bunny-ui-macros",
  "bunny-ui-motor",
 ]
 

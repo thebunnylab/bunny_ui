@@ -59,8 +59,6 @@ extern crate bunny_ui_dylib as _;
 
 pub use bunny_ui_core::*;
 pub use bunny_ui_preview_macros::preview;
-#[cfg(feature = "derive")]
-pub use bunny_ui_macros::{Component, component, observable};
 pub use entry::{__private, AppConfig};
 #[cfg(feature = "shell")]
 pub use entry::{run, run_with_config};
@@ -70,8 +68,6 @@ pub use entry::{run, run_with_config};
 /// feature is on.
 pub mod prelude {
     pub use bunny_ui_core::prelude::*;
-    #[cfg(feature = "derive")]
-    pub use bunny_ui_macros::{Component, component, observable};
 }
 
 /// The self-updater: the state a view reads, the click, the restart (see

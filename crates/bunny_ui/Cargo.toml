@@ -9,6 +9,10 @@ readme = "../../README.md"
 
 [features]
 default = ["canvas"]
+# `#[derive(Component)]`, `#[component]` and `#[observable]`, in the
+# prelude. Off by default: the macros bring `syn`, at build time only.
+# The `bunny-ui` crate turns this on by its own `derive` feature.
+derive = ["dep:bunny-ui-macros"]
 # The pixel half: the CPU rasterizer, canvas islands, and the APIs
 # that claim them. A web page that never paints a pixel of its own
 # opts out (`default-features = false`) and the whole path — raster,
@@ -40,6 +44,7 @@ codec = []
 gltf = ["3d"]
 
 [dependencies]
+bunny-ui-macros = { workspace = true, optional = true }
 motor.workspace = true
 
 [[example]]
