@@ -127,7 +127,7 @@ pub fn snapshot(dependencies: &[DepKey]) -> Result<Vec<Observation>, Unavailable
         .iter()
         .filter_map(|dep| match dep {
             DepKey::State(id) => Some(*id),
-            DepKey::Store(_) => None,
+            DepKey::Store(_) | DepKey::Field(..) => None,
         })
         .collect();
     let mut found = HashMap::default();
@@ -148,7 +148,7 @@ pub fn snapshot(dependencies: &[DepKey]) -> Result<Vec<Observation>, Unavailable
             dependency: *dep,
             evidence: match dep {
                 DepKey::State(id) => found.remove(id).map_or(Evidence::Missing, Evidence::State),
-                DepKey::Store(_) => Evidence::Unsupported,
+                DepKey::Store(_) | DepKey::Field(..) => Evidence::Unsupported,
             },
         })
         .collect())

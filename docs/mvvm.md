@@ -53,6 +53,139 @@ or temporarily hidden without disposing of that externally owned state. A
 `vm` field stores the supplied handles; it does not implicitly initialize,
 reinitialize or adopt them into the receiving component's lifetime.
 
+## A model written with `#[observable]`
+
+`#[observable]` is a second way to write the same model. The fields are
+ordinary values, not `State` handles, and a method reads and assigns them as
+plain Rust.
+
+```rust
+#[observable]
+#[derive(Default)]
+struct CounterModel {
+    count: i32,
+    label: String,
+}
+
+#[observable]
+impl CounterModel {
+    fn new(label: String) -> Self {
+        Self { count: 0, label }
+    }
+
+    fn increment(&mut self) {
+        self.count += 1;
+    }
+
+    fn new_value(&mut self, n: i32) {
+        self.count = n;
+    }
+
+    fn caption(&self) -> String {
+        format!("{}: {}", self.label, self.count)
+    }
+}
+```
+
+Put the attribute on the struct and on its `impl`. The view does not change:
+
+```rust
+#[derive(Clone, Copy)]
+struct Counter {
+    vm: CounterModel,
+}
+
+impl View for Counter {
+    fn body(self) -> impl View {
+        vstack((
+            text(self.vm.caption()),
+            button(text("Increment"), move || self.vm.increment()),
+        ))
+    }
+}
+
+let counter = Counter { vm: CounterModel::new("Count".to_owned()) };
+```
+
+### What the macro writes
+
+`CounterModel` becomes a `Copy` handle. The fields go to a struct with the
+name `CounterModelData`, and the methods that you wrote stay on it.
+
+| For | The handle gets |
+|---|---|
+| each field `count` | a field `count` that is a handle to that field |
+| a method with `&mut self` | the same method. It changes the model and tells the readers. |
+| a method with `&self` | the same method. Its caller becomes a reader. |
+| a function that returns `Self` | the same function. It returns the handle. |
+| `#[derive(Default)]` on the struct | `CounterModel::default()` |
+
+A method of the handle takes `self` by value, so a closure can take the
+handle with `move`.
+
+### A field from outside the model
+
+In a method of the model, `self.count` is the value. In a view, `vm.count` is
+a handle to the field. It reads and writes as a `State` does:
+
+```rust
+text(vm.count)                 // shows the field, and follows it
+vm.count.get()                 // reads the value
+vm.count.set(5)                // writes the value
+vm.count.add(1)
+vm.count.update(|count| *count *= 2)
+text_field("Label", vm.label.binding())
+```
+
+A write from outside tells the same readers as a write in a method: the
+readers of that field, and no others.
+
+### One field at a time
+
+The macro reads the body of each method and finds the fields of `self` that
+it reads and writes. `increment` writes `count`, so only the readers of
+`count` run. A view that shows `label` stays as it is.
+
+When the macro cannot follow what a method does, it counts every field. More
+readers run than necessary, but none is missed. This occurs when a method:
+
+- calls a different method of the model: `self.reset()`;
+- gives `self` to a function: `helper(self)`;
+- names `self` in a macro that is not a list of expressions.
+
+A method call on a field in a `&mut self` method, such as
+`self.items.len()`, counts as a write to that field.
+
+### Test the model with no framework
+
+The data struct is an ordinary struct. A test can make it and call its methods
+directly:
+
+```rust
+let mut model = CounterModelData { count: 1, label: "n".to_owned() };
+model.increment();
+assert_eq!(model.caption(), "n: 2");
+```
+
+### Limits
+
+- The data struct is `Clone`, so each field's type is `Clone`.
+- The struct has named fields, 63 at most, and no generic parameters.
+- A method is not `async` and not generic. It takes `&self` or `&mut self`.
+- A method cannot return a reference to a field. Return a copy.
+- `#[observable]` comes with the `derive` feature of `bunny-ui`.
+
+### Which one to use
+
+| | `State` fields | `#[observable]` |
+|---|---|---|
+| A field in a method | `self.count.get()`, `self.count.set(n)` | `self.count`, `self.count = n` |
+| A field in a view | `text(self.vm.count)`, `self.vm.count.set(n)` | the same |
+| Needs a macro | no | yes |
+| A reader depends on | the `State` that it reads | the fields that it reads |
+
+Both forms work with a `vm` field and with `view_model`.
+
 ## A model owned by a component
 
 Declaring a model in a body remains valid when that component should manage

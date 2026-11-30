@@ -2,7 +2,7 @@
 name = "bunny-ui-macros"
 version.workspace = true
 edition.workspace = true
-description = "The macros of bunny-ui — #[derive(Component)] and #[component] write the function that makes a component and one method for each field"
+description = "The macros of bunny-ui — #[derive(Component)] and #[component] write a component, and #[observable] writes a view model from an ordinary struct"
 license-file.workspace = true
 repository.workspace = true
 readme = "../../README.md"
@@ -19,4 +19,4 @@ proc-macro = true
 [dependencies]
 proc-macro2 = "1"
 quote = "1"
-syn = { version = "2", default-features = false, features = ["clone-impls", "derive", "full", "parsing", "printing", "proc-macro"] }
+syn = { version = "2", default-features = false, features = ["clone-impls", "derive", "full", "parsing", "printing", "proc-macro", "visit"] }

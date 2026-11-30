@@ -51,6 +51,9 @@ pub use mounted::MountedId;
 pub enum DepKey {
     State(u64),
     Store(u64),
+    /// One field of the value a `State` holds: the state's identity and
+    /// the field's place. A model reads and writes its fields by these.
+    Field(u64, u8),
 }
 
 #[derive(Default)]
@@ -1657,6 +1660,7 @@ pub fn binding_dependencies(key: &Rc<str>) -> Option<Vec<DepKey>> {
         dependencies.sort_by_key(|dependency| match dependency {
             DepKey::State(id) => (0, *id),
             DepKey::Store(id) => (1, *id),
+            DepKey::Field(id, _) => (2, *id),
         });
         Some(dependencies)
     })
