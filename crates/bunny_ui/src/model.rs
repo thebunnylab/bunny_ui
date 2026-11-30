@@ -93,3 +93,127 @@ impl<T: std::fmt::Display + 'static> crate::text_value::IntoText for Derived<T> 
         crate::views::text_with(move || crate::bind::shared_text(format_args!("{}", self.get())))
     }
 }
+
+/// The handle of a model that `#[observable]` wrote: one value, kept by the
+/// framework, that the views read and change field by field.
+///
+/// The handle is `Copy`. A view keeps it in a field, and a closure takes
+/// it by `move`. Application code does not use this type directly: the
+/// macro writes a type with the name of the model around it.
+pub struct Observable<T>(motor::state::State<T>);
+
+impl<T> Clone for Observable<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Observable<T> {}
+
+impl<T: Clone + 'static> Observable<T> {
+    /// Keeps `value` as a model.
+    #[track_caller]
+    pub fn new(value: T) -> Self {
+        Self(motor::state::State::new(value))
+    }
+
+    /// Reads the fields that `fields` names. The reader depends on those
+    /// fields only.
+    pub fn read<R>(self, fields: u64, f: impl FnOnce(&T) -> R) -> R {
+        self.0.read_fields(fields, f)
+    }
+
+    /// Changes the fields that `fields` names, of the `count` the model has.
+    pub fn write<R>(self, fields: u64, count: u8, f: impl FnOnce(&mut T) -> R) -> R {
+        self.0.write_fields(fields, count, f)
+    }
+}
+
+impl<D: Clone + 'static> Observable<D> {
+    /// The handle of one field: its place among the `count` fields of the
+    /// model, and how to reach it in the data.
+    pub fn field<T>(self, place: u8, count: u8, get: fn(&D) -> &T, get_mut: fn(&mut D) -> &mut T) -> Field<D, T> {
+        Field { model: self, place, count, get, get_mut }
+    }
+}
+
+/// One field of a model that `#[observable]` wrote, as a view sees it.
+///
+/// It reads and writes as a `State` does: `get`, `set`, `update`, `add`
+/// and `binding`, and `text(field)` shows it. A reader depends on this
+/// field only.
+pub struct Field<D, T> {
+    model: Observable<D>,
+    place: u8,
+    count: u8,
+    get: fn(&D) -> &T,
+    get_mut: fn(&mut D) -> &mut T,
+}
+
+impl<D, T> Clone for Field<D, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<D, T> Copy for Field<D, T> {}
+
+impl<D: Clone + 'static, T: 'static> Field<D, T> {
+    /// Reads the value in place, with no copy.
+    pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        let get = self.get;
+        self.model.read(1u64 << self.place, |model| f(get(model)))
+    }
+
+    /// Reads the value.
+    #[track_caller]
+    pub fn get(&self) -> T
+    where
+        T: Clone,
+    {
+        crate::diagnostics::read();
+        self.with(T::clone)
+    }
+
+    /// Writes the value.
+    pub fn set(&self, value: T) {
+        self.update(|held| *held = value);
+    }
+
+    /// Changes the value in place.
+    pub fn update<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let get_mut = self.get_mut;
+        self.model.write(1u64 << self.place, self.count, |model| f(get_mut(model)))
+    }
+
+    /// `field.add(1)`: the `+=` that works in a closure.
+    pub fn add(&self, delta: T)
+    where
+        T: std::ops::AddAssign<T>,
+    {
+        self.update(|value| *value += delta);
+    }
+
+    /// A two-way binding to this field, for a control that edits it.
+    pub fn binding(&self) -> motor::state::Binding<T>
+    where
+        T: Clone,
+    {
+        let field = *self;
+        motor::state::Binding::new(move || field.with(T::clone), move |value| field.set(value))
+    }
+}
+
+/// Showing a field reads it: the dependency records itself, as a
+/// `State`'s does.
+impl<D: Clone + 'static, T: std::fmt::Display + 'static> std::fmt::Display for Field<D, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.with(|value| value.fmt(f))
+    }
+}
+
+impl<D: Clone + 'static, T: std::fmt::Display + 'static> crate::text_value::IntoText for Field<D, T> {
+    fn into_text(self) -> crate::views::Text {
+        crate::views::text_with(move || crate::bind::shared_text(format_args!("{self}")))
+    }
+}

@@ -1031,6 +1031,64 @@ impl<T: Clone + 'static> State<T> {
         result
     }
 
+    /// Reads some fields of the value in place. `fields` has one bit for
+    /// each field that `f` reads; the read records itself for those fields
+    /// only, so a write to a different field wakes nobody here. A mask of
+    /// all ones reads the whole value, as [`State::with`] does.
+    pub fn read_fields<R>(&self, fields: u64, f: impl FnOnce(&T) -> R) -> R {
+        if fields == u64::MAX {
+            return self.with(f);
+        }
+        let mut rest = fields;
+        while rest != 0 {
+            let field = rest.trailing_zeros();
+            crate::identity::record_read(crate::identity::DepKey::Field(self.dep, field as u8));
+            rest &= rest - 1;
+        }
+        with_arena_ref::<T, _>(|arena| {
+            let slot = arena
+                .slots
+                .get(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .expect(DEAD_STATE);
+            f(slot.value.as_ref().expect(DEAD_STATE))
+        })
+    }
+
+    /// Changes some fields of the value in place. `fields` has one bit for
+    /// each field that `f` can write, and `count` is the number of fields
+    /// the value has. The write wakes the readers of those fields and the
+    /// readers of the whole value. A mask of all ones writes every field.
+    pub fn write_fields<R>(&self, fields: u64, count: u8, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut value = with_arena::<T, _>(|arena| {
+            arena
+                .slots
+                .get_mut(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .and_then(|slot| slot.value.take())
+                .expect(DEAD_STATE)
+        });
+        let result = f(&mut value);
+        with_arena::<T, _>(|arena| {
+            let slot = arena
+                .slots
+                .get_mut(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .expect(DEAD_STATE);
+            slot.value = Some(value);
+            slot.writes += 1;
+        });
+        let every = if count >= 64 { u64::MAX } else { (1u64 << count) - 1 };
+        let mut rest = fields & every;
+        while rest != 0 {
+            let field = rest.trailing_zeros();
+            crate::identity::record_write(crate::identity::DepKey::Field(self.dep, field as u8));
+            rest &= rest - 1;
+        }
+        crate::identity::record_write(crate::identity::DepKey::State(self.dep));
+        result
+    }
+
     /// `$x` — the binding projection.
     pub fn binding(&self) -> Binding<T> {
         let for_set = *self;

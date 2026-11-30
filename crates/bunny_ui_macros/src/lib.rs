@@ -94,6 +94,12 @@
 //! #[derive(bunny_ui_macros::Component)]
 //! struct Pair(i32, i32); // unnamed fields
 //! ```
+//!
+//! # `#[observable]`
+//!
+//! `#[observable]` on a struct and on its `impl` writes a view model from
+//! ordinary Rust: the fields are plain values, and a method assigns them
+//! with `self.count = n`. The guide is `docs/mvvm.md`.
 
 use proc_macro::TokenStream;
 use proc_macro2::{Span, TokenStream as Tokens};
@@ -101,7 +107,16 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Attribute, Data, DeriveInput, Error, Fields, FnArg, Ident, ItemFn, LitBool, Pat, ReturnType, Type, TypeParamBound};
 
+mod observable;
 mod modifiers;
+
+/// Writes a view model from an ordinary struct and its `impl`: a `Copy`
+/// handle with the name of the model, one reader for each field, and one
+/// method for each method of the `impl`.
+#[proc_macro_attribute]
+pub fn observable(_arguments: TokenStream, item: TokenStream) -> TokenStream {
+    observable::expand(item.into()).unwrap_or_else(|error| error.to_compile_error()).into()
+}
 
 /// Writes the function that makes the component and one method for each
 /// field — see the crate docs.

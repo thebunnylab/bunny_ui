@@ -135,6 +135,16 @@ execution counters that verify update granularity.
 Keep presentation properties and commands on a model and supply it through a
 `vm` field. Each property remains independently reactive.
 
+There are two ways to write the model. The view is the same for both:
+`text(self.vm.count)` shows a field, and `self.vm.count.set(5)` writes it.
+
+| You write | A method changes a field with | Use it when |
+|---|---|---|
+| a struct of `State` fields | `self.count.add(1)`, `self.count.set(n)` | you want to see each reactive property in the code |
+| a struct with `#[observable]` | `self.count += 1`, `self.count = n` | you want the model to read as plain Rust |
+
+### A struct of `State` fields
+
 ```rust
 use bunny_ui::prelude::*;
 
@@ -163,6 +173,51 @@ impl View for Counter {
     }
 }
 ```
+
+### A struct with `#[observable]`
+
+```rust
+use bunny_ui::prelude::*;
+
+#[observable]
+struct CounterModel {
+    count: i32,
+}
+
+#[observable]
+impl CounterModel {
+    fn new() -> Self {
+        Self { count: 0 }
+    }
+
+    fn increment(&mut self) {
+        self.count += 1;
+    }
+
+    fn new_value(&mut self, n: i32) {
+        self.count = n;
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Counter {
+    vm: CounterModel,
+}
+
+impl View for Counter {
+    fn body(self) -> impl View {
+        vstack((
+            text(self.vm.count),
+            button(text("Increment"), move || self.vm.increment()),
+        ))
+    }
+}
+```
+
+The fields are ordinary values, and a method reads and assigns them as plain
+Rust. `CounterModel` is a `Copy` handle, and each of its fields is a handle
+that a view reads and writes as it does a `State`. A reader of one field does
+not run when a different field changes.
 
 The model's commands can be tested without a window. Domain models and services
 remain independent of Bunny UI. Prefer separate `State` properties when fields
