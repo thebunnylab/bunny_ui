@@ -46,7 +46,7 @@ impl View for Home {
     fn body(self) -> impl View {
         vstack((
             // the function, the struct literal and a modifier, side by side
-            counter(2).count(self.first),
+            counter().step(2).count(self.first),
             Counter { count: State::new(40), step: 5 },
             badge().label("Inbox").count(Some(3)).padding(),
             badge(),
@@ -65,7 +65,7 @@ fn the_function_and_the_methods_make_a_component_that_renders() {
 
 #[test]
 fn a_state_at_its_default_is_a_live_state() {
-    let made = counter(3);
+    let made: Counter = counter().step(3).into();
     assert_eq!(made.count.get(), 0);
     let runtime = Runtime::scene("derive-counter");
     assert!(runtime.render_stable(&made).contains("count 0 step 3"));
@@ -199,4 +199,85 @@ fn a_function_component_under_a_condition_is_not_reported() {
     root.show_extra.set(false);
     runtime.render_stable(&root);
     assert!(bunny_ui::diagnostics::take_state_count_changes().is_empty());
+}
+
+// MARK: - Required fields
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Host(u8);
+
+/// A row: three fields with no default.
+#[derive(Component, Clone)]
+struct Row {
+    #[required]
+    name: &'static str,
+    #[required]
+    index: usize,
+    #[required]
+    host: Host,
+    muted: bool,
+}
+
+impl View for Row {
+    fn body(self) -> impl View {
+        text(format!("{}#{} on {} muted={}", self.name, self.index, self.host.0, self.muted))
+    }
+}
+
+#[test]
+fn a_required_field_is_set_by_its_method_and_the_result_is_a_view() {
+    let runtime = Runtime::scene("derive-required");
+    let tree = runtime.render_stable(&row().name("a").index(2).host(Host(7)));
+    assert!(tree.contains("a#2 on 7 muted=false"), "{tree}");
+}
+
+#[test]
+fn the_methods_come_in_any_order_and_a_modifier_follows_them() {
+    let runtime = Runtime::scene("derive-required-order");
+    let made = row().host(Host(1)).muted(true).index(4).name("b").padding();
+    assert!(runtime.render_stable(&made).contains("b#4 on 1 muted=true"));
+    // in a stack, as any view
+    let tree = runtime.render_stable(&vstack((row().name("c").index(0).host(Host(0)), row().name("d").index(1).host(Host(0)))));
+    assert!(tree.contains("c#0") && tree.contains("d#1"), "{tree}");
+}
+
+#[test]
+fn a_complete_draft_becomes_the_struct_and_the_literal_still_works() {
+    let made: Row = row().name("e").index(5).host(Host(2)).into();
+    assert_eq!((made.name, made.index, made.host, made.muted), ("e", 5, Host(2), false));
+    let runtime = Runtime::scene("derive-required-literal");
+    let literal = Row { name: "f", index: 6, host: Host(3), muted: false };
+    assert!(runtime.render_stable(&literal).contains("f#6 on 3"));
+}
+
+/// A generic component with a required field.
+#[derive(Component, Clone)]
+struct Frame<C: View> {
+    #[required]
+    content: C,
+    #[component(into)]
+    title: String,
+}
+
+impl<C: View> View for Frame<C> {
+    fn body(self) -> impl View {
+        vstack((text(self.title), self.content))
+    }
+}
+
+#[test]
+fn a_generic_component_takes_its_required_field_by_method() {
+    let runtime = Runtime::scene("derive-required-generic");
+    let tree = runtime.render_stable(&frame().content(text("inside")).title("Top"));
+    assert!(tree.contains("Top") && tree.contains("inside"), "{tree}");
+}
+
+/// A component with state keeps it when it is made by the function.
+#[test]
+fn a_view_made_by_its_function_keeps_its_state_between_renders() {
+    let root = home();
+    let runtime = Runtime::scene("derive-required-state");
+    runtime.render_stable(&root);
+    root.first.set(9);
+    assert!(runtime.render_stable(&root).contains("count 9 step 2"));
 }

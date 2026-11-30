@@ -86,7 +86,7 @@ badge().padding().label("Inbox".to_owned())    // does not compile
 
 | Attribute | Effect |
 |---|---|
-| `#[required]` | The field has no default. It becomes an argument of the function, in the order of the fields. |
+| `#[required]` | The field has no default. You must give it a value with its method. |
 | `#[component(into)]` | The method takes `impl Into<T>`. `.label("Inbox")` then sets a `String`. |
 | `#[component(skip)]` | The field gets no method. |
 
@@ -98,8 +98,65 @@ struct Counter {
     step: i32,
 }
 
-counter(2)                           // `step` is required
-counter(2).count(State::new(10))
+counter().step(2)                    // `step` is required
+counter().step(2).count(State::new(10))
+```
+
+### A required field
+
+A required field has a method, as each other field has. The difference is
+that the compiler does not accept the view until you call it:
+
+```rust
+#[derive(Component, Clone)]
+struct Row {
+    #[required]
+    vm: RowModel,
+    #[required]
+    index: usize,
+    muted: bool,
+}
+
+row().vm(vm).index(3)                    // a view
+row().index(3).vm(vm).muted(true)        // the methods come in any order
+row().vm(vm).index(3).padding()          // a modifier follows them
+row().vm(vm)                             // does not compile: `index` is not set
+```
+
+There is no method that finishes the view. With each required field
+set, the value is a view: it takes modifiers, and it is a child of a
+stack.
+
+A field that is not set is an error that names it:
+
+```text
+error[E0277]: `Row` needs `index`: call `.index(…)` to set it
+  |
+  |     row().vm(vm)
+  |     ^^^^^^^^^^^^ `index` is not set
+  = note: `index` is a required field of `Row`: its method must be called before the value is a view
+```
+
+In a tuple of children, or before a modifier, the compiler names the
+type in place of that sentence: `Row_incomplete<_, Row_needs_index>`.
+
+Until each required field is set, the value is a draft of the view, not
+the struct. This has two effects:
+
+- Where the code needs the struct itself, such as a field of type `Row`
+  or a function that returns `Row`, write the struct literal, or
+  `Row::from(row().vm(vm).index(3))`.
+- A method that you wrote in `impl Row` is not a method of the draft.
+  `row().vm(vm).index(3).highlighted()` does not compile. Write
+  `Row::from(row().vm(vm).index(3)).highlighted()`. A view modifier,
+  such as `padding`, has no such limit.
+
+The derive writes the name of the crate as `bunny_ui`. If your crate
+gives `bunny-ui` a different name in its `Cargo.toml`, add this line to
+the root of the crate:
+
+```rust
+extern crate bunny_ui_app as bunny_ui;
 ```
 
 ### Attributes of the struct
@@ -139,7 +196,7 @@ The struct has the name of the function in `CamelCase`: `Badge`. To give
 it a different name, write `#[component(name = InboxBadge)]`.
 
 The function that you call has no parameters. You set each parameter
-with its method. A parameter with `#[required]` stays an argument:
+with its method. A parameter with `#[required]` must be set:
 
 ```rust
 #[component]
@@ -147,7 +204,7 @@ fn counter(#[required] step: i32, #[component(into)] unit: String) -> impl View 
     /* ... */
 }
 
-counter(2).unit("px")
+counter().step(2).unit("px")
 ```
 
 The body of the function is the body of the view. A `State::new` in it
