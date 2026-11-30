@@ -48,12 +48,12 @@ bunny new my_app
 use bunny_ui::prelude::*;
 
 // A component: its state, and the body that shows it.
-#[derive(Clone, Copy)]
+#[derive(Component, Clone, Copy)]
 struct Counter {
     count: State<i32>,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         vstack!(
             text!("Count: {}", self.count),
@@ -64,7 +64,7 @@ impl Component for Counter {
 
 // The first view the app shows.
 fn home() -> impl View {
-    Counter { count: State::new(0) }
+    counter()
 }
 
 fn main() {
@@ -72,6 +72,25 @@ fn main() {
     bunny_ui::run(home);
 }
 ```
+
+`#[derive(Component)]` writes `counter()`, which makes a `Counter` with
+each field at its default, and one method for each field:
+`counter().count(State::new(10))`. The struct literal
+`Counter { count: State::new(0) }` works too. A component can also be a
+function:
+
+```rust
+#[component]
+fn badge(label: String) -> impl View {
+    let taps = State::new(0);
+    button(text!("{} ({})", label, taps), move || taps.add(1))
+}
+
+// badge().label("Inbox".to_owned()).padding()
+```
+
+The [components guide](docs/components.md) explains the three ways to
+write a view, and when a view is one view or a group.
 
 `run` calls `home` to build the first view. The text node records its read of
 `count`, so a tap updates only that node. `text(self.count)` also binds directly,
@@ -135,7 +154,7 @@ struct Counter {
     vm: CounterModel,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         vstack!(
             text(self.vm.count),
