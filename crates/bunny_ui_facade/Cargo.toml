@@ -15,7 +15,7 @@ default = ["shell", "canvas", "derive"]
 # component and one method for each field. Off, a component is still
 # complete: write the struct, its `impl View` and the struct literal.
 # The macros bring `syn`, at build time only.
-derive = ["dep:bunny-ui-macros"]
+derive = ["bunny-ui-core/derive"]
 # The shell of the target: macOS, iOS, Windows, Linux, Android or the
 # web, behind `run_window` and `platform`. Off for a crate that only
 # builds views — a component library, a theme — and leaves the window
@@ -71,7 +71,6 @@ bunny-ui-core.workspace = true
 # The `#[preview]` attribute itself: always there, so a marked function
 # compiles in every build; what it exports follows the feature above.
 bunny-ui-preview-macros.workspace = true
-bunny-ui-macros = { workspace = true, optional = true }
 
 # The target picks the shell; the application never names one.
 [target.'cfg(target_os = "macos")'.dependencies]

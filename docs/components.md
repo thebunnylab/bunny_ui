@@ -281,6 +281,9 @@ of `bunny-ui`. The feature is on by default.
 bunny-ui = { version = "0.7", default-features = false, features = ["shell", "canvas"] }
 ```
 
+An application that depends on `bunny-ui-core` directly gets the same macros
+from the `derive` feature of that crate. There the feature is off by default.
+
 With the feature off, a component is still complete. Write the struct,
 its `impl View`, and make it with the struct literal.
 

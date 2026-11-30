@@ -85,6 +85,8 @@ pub mod line_chart;
 pub mod menu;
 mod loans;
 pub mod modifier;
+#[cfg(feature = "derive")]
+pub use bunny_ui_macros::{Component, component, observable};
 pub mod model;
 pub mod nav;
 pub mod one_of;
@@ -293,6 +295,8 @@ pub mod prelude {
     pub use crate::state_ext::{BindingExt, StateExt};
     pub use crate::text_value::IntoText;
     pub use crate::model::{Derived, Field, Observable, derived, view_model};
+    #[cfg(feature = "derive")]
+    pub use bunny_ui_macros::{Component, component, observable};
     pub use crate::task;
     pub use crate::view::{Either, View, Views};
     pub use crate::views::*;
