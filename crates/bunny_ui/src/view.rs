@@ -14,6 +14,8 @@
 //! [`Erased`]: crate::erased::Erased
 
 use motor::state::Context;
+#[doc(hidden)]
+pub use motor::state::Context as RenderContext;
 use motor::view::RenderNode;
 
 /// Zero, one or many views: what a container takes as its children. Every
@@ -134,6 +136,26 @@ macro_rules! __no_body {
     () => {
         fn body(self) -> impl $crate::view::View {
             $crate::view::never()
+        }
+    };
+}
+
+/// Writes the `impl View` of a draft that `#[derive(Component)]` made: the
+/// draft renders as the view it is a draft of, with no node and no scope
+/// of its own.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __draft_view {
+    ($view:ty, $draft:ident => $made:expr) => {
+        const KEYED_LIST: bool = <$view as $crate::view::View>::KEYED_LIST;
+
+        fn body(self) -> impl $crate::view::View {
+            $crate::view::never()
+        }
+
+        fn render_node(&self, ctx: &$crate::view::RenderContext, out: &mut $crate::view::NodeList) {
+            let $draft = self;
+            $crate::view::View::render_node(&$made, ctx, out)
         }
     };
 }

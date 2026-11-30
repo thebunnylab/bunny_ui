@@ -78,8 +78,8 @@ mod the_function_that_makes_the_struct {
             badge().label("Inbox".to_owned()).count(Some(3)),
             Badge { label, tone, count },
             badge().label("Inbox".to_owned()).padding(),
-            counter(2),
-            counter(2).count(State::new(10)),
+            counter().step(2),
+            counter().step(2).count(State::new(10)),
         ))
     }
 }
@@ -106,8 +106,8 @@ mod a_component_written_as_a_function {
     pub fn all() -> impl View {
         vstack((
             badge().label("Inbox".to_owned()).tone(Tone::Info).padding(),
-            counter(2).unit("px"),
-            card(counter(1)),
+            counter().step(2).unit("px"),
+            card().content(counter().step(1)),
         ))
     }
 }
@@ -153,7 +153,7 @@ mod a_plain_function {
             Banner { message: Some("banner".to_owned()) },
             Banner { message: None }.padding(),
             title("Inbox").padding(),
-            a_component_written_as_a_function::counter(1),
+            a_component_written_as_a_function::counter().step(1),
             tally("a"),
             vstack(rows(vec!["x".to_owned(), "y".to_owned()])),
             Pair,

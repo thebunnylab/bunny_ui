@@ -56,28 +56,28 @@ fn the_struct_has_the_name_of_the_function_in_camel_case() {
 }
 
 #[component]
-fn counter(#[required] start: i32, #[component(into)] unit: String, mut step: i32) -> impl View {
+fn counter(start: i32, #[component(into)] unit: String, mut step: i32) -> impl View {
     step += 1;
     Text(format!("{start}{unit}+{step}"))
 }
 
 #[test]
 fn a_parameter_takes_the_attributes_of_a_field() {
-    assert_eq!(counter(10).shown(), "10+1");
-    assert_eq!(counter(10).unit("px").step(4).shown(), "10px+5");
+    assert_eq!(counter().start(10).shown(), "10+1");
+    assert_eq!(counter().start(10).unit("px").step(4).shown(), "10px+5");
 }
 
 #[component(name = WideCard)]
-fn card<C>(#[required] content: C, title: String) -> impl View
+fn card<C>(content: Option<C>, title: String) -> impl View
 where
     C: View,
 {
-    Text(format!("{title}[{}]", content.shown()))
+    Text(format!("{title}[{}]", content.map(|content| content.shown()).unwrap_or_default()))
 }
 
 #[test]
 fn generics_a_where_clause_and_a_given_name_pass_through() {
-    let made: WideCard<Text> = card(Text("in".to_owned())).title("t".to_owned());
+    let made: WideCard<Text> = card().content(Some(Text("in".to_owned()))).title("t".to_owned());
     assert_eq!(made.shown(), "t[in]");
 }
 

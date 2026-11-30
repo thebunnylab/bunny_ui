@@ -1,5 +1,6 @@
 //! What `#[derive(Component)]` writes, on structs with no view in them:
-//! the derive needs nothing of the framework.
+//! with no required field, the derive needs nothing of the framework. A
+//! required field is tested with the framework, in `bunny-ui`.
 
 use bunny_ui_macros::Component;
 
@@ -37,21 +38,6 @@ fn the_struct_literal_and_the_function_mix() {
 }
 
 #[derive(Component, Debug, PartialEq)]
-struct Counter {
-    #[required]
-    start: i32,
-    step: i32,
-    #[required]
-    name: &'static str,
-}
-
-#[test]
-fn a_required_field_is_an_argument_in_field_order() {
-    assert_eq!(counter(10, "a"), Counter { start: 10, step: 0, name: "a" });
-    assert_eq!(counter(10, "a").step(2).start(11), Counter { start: 11, step: 2, name: "a" });
-}
-
-#[derive(Component, Debug, PartialEq)]
 struct Title {
     #[component(into)]
     text: String,
@@ -71,14 +57,13 @@ where
 {
     content: C,
     extra: T,
-    #[required]
-    sides: [u8; N],
+    sides: Option<[u8; N]>,
 }
 
 #[test]
 fn generics_bounds_and_const_parameters_pass_through() {
-    let made: Card<String, u8, 2> = card([1, 2]).content("x".to_owned());
-    assert_eq!(made, Card { content: "x".to_owned(), extra: 0, sides: [1, 2] });
+    let made: Card<String, u8, 2> = card().content("x".to_owned()).sides(Some([1, 2]));
+    assert_eq!(made, Card { content: "x".to_owned(), extra: 0, sides: Some([1, 2]) });
 }
 
 #[derive(Component, Debug, PartialEq)]

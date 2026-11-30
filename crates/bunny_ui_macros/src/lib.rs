@@ -45,8 +45,8 @@
 //! body of that view: it has its own identity, so a `State::new` in it
 //! belongs to it. A parameter takes the same attributes as a field.
 //!
-//! The function you call has no parameters, unless one is `#[required]`:
-//! each parameter is set by its method. A parameter is a field, so its
+//! The function you call has no parameters: each parameter is set by its
+//! method. A parameter is a field, so its
 //! type is an owned type that is `Clone` (`String`, not `&str`), and it
 //! cannot be `impl Trait`.
 //!
@@ -54,8 +54,9 @@
 //!
 //! On a field:
 //!
-//! - `#[required]` — the field has no default. It becomes an argument of
-//!   the function, in the order of the fields: `counter(State::new(10))`.
+//! - `#[required]` — the field has no default. Its method must be called
+//!   before the value is a view: `counter().count(State::new(10))`. There
+//!   is no method that finishes the view.
 //! - `#[component(into)]` — the method takes `impl Into<T>`, so
 //!   `.label("Inbox")` sets a `String`.
 //! - `#[component(skip)]` — no method for this field.
@@ -175,10 +176,11 @@ fn expand(input: &DeriveInput) -> Result<Tokens, Error> {
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
 
     let mut errors: Option<Error> = None;
-    let mut arguments = Vec::new();
     let mut values = Vec::new();
     let mut setters = Vec::new();
     let mut defaulted_types = Vec::new();
+    // every field, for the draft of a struct with required fields
+    let mut parts: Vec<Part> = Vec::new();
 
     for field in &fields {
         let ident = field.ident.as_ref().expect("a named field has a name");
@@ -191,8 +193,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens, Error> {
             }
         };
 
+        parts.push(Part { ident: ident.clone(), ty: ty.clone(), required: options.required, into: options.into, method: false, docs: quote!() });
         if options.required {
-            arguments.push(quote!(#ident: #ty));
             values.push(quote!(#ident));
         } else {
             // the span is the field's type: a type with no default is
@@ -223,6 +225,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens, Error> {
         } else {
             (quote!(#ty), quote!(#ident))
         };
+        if let Some(part) = parts.last_mut() {
+            part.method = true;
+            part.docs = docs.clone();
+        }
         setters.push(quote! {
             #docs
             #[must_use]
@@ -238,8 +244,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens, Error> {
         return Err(errors);
     }
 
+    let required = parts.iter().filter(|part| part.required).count();
     let function = match init {
         Init::None => quote!(),
+        Init::Named(function) if required > 0 => draft(input, &function, &parts)?,
         Init::Named(function) => {
             // A generic struct says which of its types need a default, so
             // the error names the type at the call. A struct with no
@@ -252,11 +260,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens, Error> {
                 }
             }
             let (function_generics, _, function_where) = generics.split_for_impl();
-            let doc = if arguments.is_empty() {
-                format!(" Makes a [`{name}`] with each field at its default value.")
-            } else {
-                format!(" Makes a [`{name}`] from its required fields, with each other field at its default value.")
-            };
+            let doc = format!(" Makes a [`{name}`] with each field at its default value.");
             quote! {
                 #[doc = #doc]
                 #[must_use]
@@ -265,7 +269,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens, Error> {
                 // the struct may bound a type where it declares it; the
                 // default bound of that type is added here, in the clause
                 #[allow(clippy::multiple_bound_locations)]
-                #vis fn #function #function_generics(#(#arguments),*) -> #name #type_generics #function_where {
+                #vis fn #function #function_generics() -> #name #type_generics #function_where {
                     #name { #(#values),* }
                 }
             }
@@ -286,6 +290,195 @@ fn expand(input: &DeriveInput) -> Result<Tokens, Error> {
     Ok(quote! {
         #function
         #methods
+    })
+}
+
+/// One field of the struct, as the draft needs it.
+struct Part {
+    ident: Ident,
+    ty: Type,
+    required: bool,
+    into: bool,
+    /// The field has a method (it is not `#[component(skip)]`).
+    method: bool,
+    docs: Tokens,
+}
+
+/// The function of a struct with required fields, and the draft it
+/// returns.
+///
+/// A required field has no default, so the function cannot make the
+/// struct. It makes a draft: a value with the same fields, where each
+/// required field is a marker until its method gives it a value. When no
+/// marker is left, the draft is a view. There is no method that finishes
+/// it.
+fn draft(input: &DeriveInput, function: &Ident, parts: &[Part]) -> Result<Tokens, Error> {
+    let name = &input.ident;
+    let vis = &input.vis;
+    let draft = format_ident!("__{}Draft", name);
+    let lower = snake_case(&name.to_string());
+
+    // the struct's own parameters, as the draft repeats them
+    let own_params = input.generics.params.iter().collect::<Vec<_>>();
+    let own_args = input
+        .generics
+        .params
+        .iter()
+        .map(|param| match param {
+            syn::GenericParam::Lifetime(lifetime) => {
+                let lifetime = &lifetime.lifetime;
+                quote!(#lifetime)
+            }
+            syn::GenericParam::Type(ty) => {
+                let ident = &ty.ident;
+                quote!(#ident)
+            }
+            syn::GenericParam::Const(constant) => {
+                let ident = &constant.ident;
+                quote!(#ident)
+            }
+        })
+        .collect::<Vec<_>>();
+    let own_where = input.generics.where_clause.as_ref().map(|clause| clause.predicates.iter().collect::<Vec<_>>()).unwrap_or_default();
+
+    let needed = parts.iter().filter(|part| part.required).collect::<Vec<_>>();
+    let states = (0..needed.len()).map(|place| format_ident!("__S{}", place)).collect::<Vec<_>>();
+    let markers = needed.iter().map(|part| format_ident!("__{}_needs_{}", lower, part.ident)).collect::<Vec<_>>();
+    let needed_types = needed.iter().map(|part| &part.ty).collect::<Vec<_>>();
+
+    // the fields of the draft: a state for a required field, the type for the others
+    let mut place = 0;
+    let mut draft_fields = Vec::new();
+    let mut first_values = Vec::new();
+    let mut finished = Vec::new();
+    let mut default_bounds = Vec::new();
+    for part in parts {
+        let ident = &part.ident;
+        let ty = &part.ty;
+        if part.required {
+            let state = &states[place];
+            let marker = &markers[place];
+            draft_fields.push(quote!(#ident: #state));
+            first_values.push(quote!(#ident: #marker));
+            place += 1;
+        } else {
+            draft_fields.push(quote!(#ident: #ty));
+            first_values.push(quote_spanned!(ty.span()=> #ident: <#ty as ::core::default::Default>::default()));
+            if !own_params.is_empty() {
+                default_bounds.push(quote_spanned!(ty.span()=> #ty: ::core::default::Default));
+            }
+        }
+        finished.push(quote!(#ident: ::core::clone::Clone::clone(&draft.#ident)));
+    }
+    // the struct's type parameters stand in the draft even while the
+    // field that names them is still a marker
+    let own_types = input.generics.type_params().map(|ty| &ty.ident).collect::<Vec<_>>();
+    let keeps = quote!(__types: ::core::marker::PhantomData<fn() -> (#(#own_types,)*)>);
+    let kept = quote!(__types: ::core::marker::PhantomData);
+    let moved = parts.iter().map(|part| {
+        let ident = &part.ident;
+        quote!(#ident: draft.#ident)
+    });
+
+    // one method for each field
+    let mut methods = Vec::new();
+    let mut place = 0;
+    for part in parts {
+        let ident = &part.ident;
+        let ty = &part.ty;
+        let docs = &part.docs;
+        let (parameter, value) = if part.into {
+            (quote!(impl ::core::convert::Into<#ty>), quote!(::core::convert::Into::into(#ident)))
+        } else {
+            (quote!(#ty), quote!(#ident))
+        };
+        if part.required {
+            // the method gives the field its value: the state becomes the type
+            let after = states.iter().enumerate().map(|(index, state)| if index == place { quote!(#ty) } else { quote!(#state) });
+            let rest = parts.iter().filter(|other| other.ident != part.ident).map(|other| {
+                let other = &other.ident;
+                quote!(#other: self.#other)
+            });
+            let docs = if part.method { quote!(#docs) } else { quote!(#[doc(hidden)]) };
+            // the short form when the value is the parameter itself
+            let assigned = if part.into { quote!(#ident: #value) } else { quote!(#ident) };
+            methods.push(quote! {
+                #docs
+                #[must_use]
+                #[inline]
+                #vis fn #ident(self, #ident: #parameter) -> #draft<#(#own_args,)* #(#after),*> {
+                    #draft { #assigned, #(#rest,)* #kept }
+                }
+            });
+            place += 1;
+        } else if part.method {
+            methods.push(quote! {
+                #docs
+                #[must_use]
+                #[inline]
+                #vis fn #ident(mut self, #ident: #parameter) -> Self {
+                    self.#ident = #value;
+                    self
+                }
+            });
+        }
+    }
+
+    let doc = format!(
+        " Starts a [`{name}`]. Give each required field its value with the method of its name; the result is then a view."
+    );
+    let draft_doc = format!(" A [`{name}`] that is not complete yet: see the function that makes it.");
+    Ok(quote! {
+        #(
+            #[doc(hidden)]
+            #[allow(non_camel_case_types)]
+            #[derive(::core::clone::Clone, ::core::marker::Copy)]
+            #vis struct #markers;
+        )*
+
+        #[doc = #draft_doc]
+        #[doc(hidden)]
+        #[derive(::core::clone::Clone)]
+        #vis struct #draft<#(#own_params,)* #(#states),*> where #(#own_where,)* {
+            #(#draft_fields,)*
+            #keeps,
+        }
+
+        #[doc = #doc]
+        #[must_use]
+        #[inline]
+        #[track_caller]
+        #[allow(clippy::multiple_bound_locations)]
+        #vis fn #function<#(#own_params),*>() -> #draft<#(#own_args,)* #(#markers),*>
+        where #(#own_where,)* #(#default_bounds,)*
+        {
+            #draft { #(#first_values,)* #kept }
+        }
+
+        #[automatically_derived]
+        impl<#(#own_params,)* #(#states),*> #draft<#(#own_args,)* #(#states),*> where #(#own_where,)* {
+            #(#methods)*
+        }
+
+        #[automatically_derived]
+        impl<#(#own_params),*> ::core::convert::From<#draft<#(#own_args,)* #(#needed_types),*>> for #name<#(#own_args),*>
+        where #(#own_where,)*
+        {
+            #[inline]
+            fn from(draft: #draft<#(#own_args,)* #(#needed_types),*>) -> Self {
+                #name { #(#moved),* }
+            }
+        }
+
+        // with every required field given, the draft is the view
+        #[automatically_derived]
+        impl<#(#own_params),*> ::bunny_ui::view::View for #draft<#(#own_args,)* #(#needed_types),*>
+        where
+            #name<#(#own_args),*>: ::bunny_ui::view::View,
+            #(#own_where,)*
+        {
+            ::bunny_ui::__draft_view!(#name<#(#own_args),*>, draft => #name { #(#finished),* });
+        }
     })
 }
 
