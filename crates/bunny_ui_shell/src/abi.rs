@@ -5,7 +5,7 @@
 
 use std::alloc::{self, Layout};
 
-use bunny_ui_core::view::View;
+use bunny_ui_core::view::Views;
 
 use crate::guest::Guest;
 
@@ -16,7 +16,7 @@ type Turn = dyn FnMut(&[u8]) -> Vec<u8>;
 pub struct Erased(Box<Turn>);
 
 impl Erased {
-    pub fn new<V: View + 'static>(mut guest: Guest<V>) -> Erased {
+    pub fn new<V: Views + 'static>(mut guest: Guest<V>) -> Erased {
         Erased(Box::new(move |input| guest.call(input)))
     }
 

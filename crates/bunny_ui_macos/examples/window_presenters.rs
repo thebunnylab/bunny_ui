@@ -12,7 +12,7 @@ fn main() {
 
     #[derive(Clone, Copy)]
     struct Pane(State<Color>);
-    impl Component for Pane {
+    impl View for Pane {
         fn body(self) -> impl View {
             spacer().background_color(self.0.get())
         }

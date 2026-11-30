@@ -20,7 +20,7 @@ struct Plot {
     data: State<LineSeries>,
     selected: State<Option<u64>>,
 }
-impl Component for Plot {
+impl View for Plot {
     fn body(self) -> impl View {
         line_chart(move || self.data.get())
             .inspection(self.selected.binding(), |s| {

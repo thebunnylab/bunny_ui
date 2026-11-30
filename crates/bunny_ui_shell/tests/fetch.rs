@@ -25,7 +25,7 @@ struct Rates {
     asked: State<Option<u64>>,
 }
 
-impl Component for Rates {
+impl View for Rates {
     fn body(self) -> impl View {
         let page = self.page;
         let shown = match self.asked.get().and_then(|fetch| page.fetched(fetch)) {

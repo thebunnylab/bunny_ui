@@ -184,7 +184,7 @@ fn all_four_macros_keep_64_flat_children() {
 
 #[derive(Clone, Copy)]
 struct Counter(usize);
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         let value = State::new(0usize);
         button(text(format!("{}:{}", self.0, value.get())), move || {

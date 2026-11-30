@@ -22,12 +22,12 @@ pub const GROUND: Color = Color::rgb(0xf2, 0xf2, 0xf7);
 /// The page: `width × height`, white, the content at its top-left
 /// corner, in the corpus's face at 16 px — the `body` and `.page` rules
 /// every `case.html` starts with.
-pub fn page(width: f64, height: f64, content: impl View<Arity = Single>) -> impl View {
+pub fn page(width: f64, height: f64, content: impl View) -> impl View {
     page_on(WHITE, width, height, content)
 }
 
 /// [`page`] on another ground.
-pub fn page_on(ground: Color, width: f64, height: f64, content: impl View<Arity = Single>) -> impl View {
+pub fn page_on(ground: Color, width: f64, height: f64, content: impl View) -> impl View {
     content
         .frame_aligned(width, height, Alignment::TopLeading)
         .background_color(ground)
@@ -40,6 +40,6 @@ pub fn page_on(ground: Color, width: f64, height: f64, content: impl View<Arity 
 /// A filled box of a fixed size: a `div` with a width, a height and a
 /// background.
 #[must_use]
-pub fn block(width: f64, height: f64, color: Color, id: &str) -> impl View<Arity = Single> + use<> {
+pub fn block(width: f64, height: f64, color: Color, id: &str) -> impl View + use<> {
     rectangle().foreground_color(color).frame(width, height).test_id(id)
 }

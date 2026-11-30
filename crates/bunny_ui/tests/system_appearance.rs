@@ -46,7 +46,7 @@ fn system_observations_and_explicit_palette_ownership_are_independent() {
 
 #[derive(Clone)]
 struct Reader(Rc<Cell<usize>>, Rc<Cell<Option<Appearance>>>);
-impl Component for Reader {
+impl View for Reader {
     fn body(self) -> impl View {
         self.0.set(self.0.get() + 1);
         let appearance = theme::system_appearance();
@@ -104,7 +104,7 @@ fn custom_palette_observers_rebuild_every_retained_scene_and_survive_first_scene
 
 #[derive(Clone)]
 struct PaletteReader(Rc<Cell<Theme>>);
-impl Component for PaletteReader {
+impl View for PaletteReader {
     fn body(self) -> impl View {
         self.0.set(theme::current());
         text("palette").foreground_color(theme::fg())

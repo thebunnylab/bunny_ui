@@ -20,7 +20,7 @@ fn new_code_runs_every_body_again_and_keeps_the_state() {
         count: State<i32>,
         runs: Rc<Cell<usize>>,
     }
-    impl Component for Counter {
+    impl View for Counter {
         fn body(self) -> impl View {
             self.runs.set(self.runs.get() + 1);
             text!("Count: {}", self.count)
@@ -51,7 +51,7 @@ struct Moved {
     model: Rc<Cell<Option<Model>>>,
 }
 
-impl Component for Moved {
+impl View for Moved {
     fn body(self) -> impl View {
         let model = if !self.edited.get() {
             view_model(|| Model { count: State::new(0) })
@@ -84,7 +84,7 @@ struct Worker {
     starts: Rc<Cell<usize>>,
 }
 
-impl Component for Worker {
+impl View for Worker {
     fn body(self) -> impl View {
         let starts = Rc::clone(&self.starts);
         let work = move || {

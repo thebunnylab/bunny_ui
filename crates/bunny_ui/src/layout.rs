@@ -1203,7 +1203,7 @@ pub enum LayoutNode {
         /// elements — can still say it. `None` is the placeholder.
         label: Option<Arc<str>>,
     },
-    /// View boundary (`Component`): records the frame at the identity
+    /// View boundary (a view with a `body`): records the frame at the identity
     /// path — the address for tests and, later on, for hit-testing.
     Boundary {
         path: Rc<str>,

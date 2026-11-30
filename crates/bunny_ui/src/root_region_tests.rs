@@ -15,8 +15,8 @@ struct RootView {
     enabled: bool,
 }
 impl View for RootView {
-    type Arity = crate::view::Single;
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    crate::__no_body!();
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let root = motor::identity::current_pass_root().unwrap();
         if self.enabled {
             attribute_context(root.clone(), self.context, false);

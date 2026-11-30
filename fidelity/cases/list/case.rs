@@ -2,7 +2,7 @@ use crate::prelude::*;
 
 const SEPARATOR: Color = Color::rgb(0xe5, 0xe5, 0xea);
 
-fn row(icon: Color, title: &str, subtitle: &str, id: &str) -> impl View<Arity = Single> + use<> {
+fn row(icon: Color, title: &str, subtitle: &str, id: &str) -> impl View + use<> {
     hstack!(
         spacer().frame(28.0, 28.0).background_color(icon).corner_radius(7.0).test_id(format!("{id}-icon")),
         vstack!(
@@ -22,7 +22,7 @@ fn row(icon: Color, title: &str, subtitle: &str, id: &str) -> impl View<Arity = 
     .test_id(id)
 }
 
-fn separator(id: &str) -> impl View<Arity = Single> + use<> {
+fn separator(id: &str) -> impl View + use<> {
     rectangle().foreground_color(SEPARATOR).frame_height(1.0).test_id(id).padding_edge(Edge::Leading, 56.0)
 }
 

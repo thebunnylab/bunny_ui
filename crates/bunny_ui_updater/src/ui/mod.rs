@@ -21,7 +21,7 @@ pub mod words;
 
 use bunny_ui_core::layout::{Color, Truncation, UnitPoint};
 use bunny_ui_core::prelude::{Context, Edge, Locale, ViewExt};
-use bunny_ui_core::view::{NodeList, Single, View};
+use bunny_ui_core::view::{NodeList, View, Views};
 use bunny_ui_core::views::{Alignment, empty, grid, text};
 
 use model::Tone;
@@ -65,9 +65,9 @@ impl UpdatePill {
 }
 
 impl View for UpdatePill {
-    type Arity = Single;
+    bunny_ui_core::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         // reading the state here makes this view follow it
         let state = crate::state().map(|state| state.wrappedValue()).unwrap_or_default();
         let words = words::WORDS.pick(&ctx.environment::<Locale>());
@@ -93,7 +93,7 @@ impl View for UpdatePill {
 }
 
 /// The words on the pill's ground, with the click when there is one.
-fn finish<V: View<Arity = Single>>(words: V, ground: Ground, clickable: bool, ctx: &Context, out: &mut NodeList) {
+fn finish<V: View>(words: V, ground: Ground, clickable: bool, ctx: &Context, out: &mut NodeList) {
     let label = words
         .padding_edge(Edge::Leading, 8.0)
         .padding_edge(Edge::Trailing, 8.0)
@@ -127,9 +127,9 @@ struct Ground {
 }
 
 impl View for Ground {
-    type Arity = Single;
+    bunny_ui_core::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let units = self.filled.map_or(0, |share| (f64::from(share.clamp(0.0, 1.0)) * RESOLUTION as f64).round() as usize);
         let fill = (units > 0).then(|| {
             empty()
@@ -152,15 +152,15 @@ impl View for Ground {
 }
 
 /// `.update_banner()` on any view.
-pub trait UpdateBannerExt: View<Arity = Single> + Sized {
+pub trait UpdateBannerExt: View + Sized {
     /// The view with the update control over its top trailing corner,
     /// for a window with no title bar or toolbar to hold it.
-    fn update_banner(self) -> impl View<Arity = Single> {
+    fn update_banner(self) -> impl View {
         self.overlay(UnitPoint::TOP_TRAILING, update_pill().padding_edge(Edge::Top, 8.0).padding_edge(Edge::Trailing, 8.0))
     }
 }
 
-impl<V: View<Arity = Single>> UpdateBannerExt for V {}
+impl<V: View> UpdateBannerExt for V {}
 
 #[cfg(test)]
 #[path = "ui_tests.rs"]

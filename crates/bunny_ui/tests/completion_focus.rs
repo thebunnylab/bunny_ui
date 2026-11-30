@@ -17,7 +17,7 @@ struct Completion {
     selected: State<usize>,
 }
 
-impl Component for Completion {
+impl View for Completion {
     fn body(self) -> impl View {
         vstack!(
             text_field("Template", self.value.binding()).id("template"),

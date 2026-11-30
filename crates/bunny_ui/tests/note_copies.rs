@@ -53,7 +53,7 @@ struct Panel {
     note: State<String>,
 }
 
-impl Component for Panel {
+impl View for Panel {
     fn body(self) -> impl View {
         text_editor("note", self.note.binding()).frame(400.0, 300.0)
     }

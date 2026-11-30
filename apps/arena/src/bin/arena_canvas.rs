@@ -38,7 +38,7 @@ impl Paint {
     }
 }
 
-impl Component for Dial {
+impl View for Dial {
     fn body(self) -> impl View {
         let probe = self.probe.clone();
         vstack!(

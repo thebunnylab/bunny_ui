@@ -17,14 +17,14 @@ struct Room {
     seam: State<f64>,
 }
 
-impl Component for Room {
+impl View for Room {
     fn body(self) -> impl View {
         hsplit(self.seam.binding(), text!("a").on_click(|| {}).id("a"), text!("b").on_click(|| {}).id("b"))
             .min_sizes(50.0, 50.0)
     }
 }
 
-fn x_of(runtime: &Runtime, view: &impl View, name: &str) -> f64 {
+fn x_of(runtime: &Runtime, view: &impl Views, name: &str) -> f64 {
     runtime
         .settled_layout(view, Proposal::exact(SIZE))
         .hits

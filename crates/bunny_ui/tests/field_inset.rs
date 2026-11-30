@@ -5,7 +5,7 @@ extern crate bunny_ui_core as bunny_ui;
 use bunny_ui::layout::{DrawCommand, FIELD_INSET, LayoutResult};
 use bunny_ui::prelude::*;
 
-fn laid(runtime: &Runtime, view: &impl View, proposal: Proposal) -> LayoutResult {
+fn laid(runtime: &Runtime, view: &impl Views, proposal: Proposal) -> LayoutResult {
     runtime.render_stable(view);
     runtime.layout(view, proposal)
 }
@@ -104,7 +104,7 @@ struct Search {
     inset: Option<Edges>,
 }
 
-impl Component for Search {
+impl View for Search {
     fn body(self) -> impl View {
         let field = text_field("Search", self.value.binding());
         match self.inset {

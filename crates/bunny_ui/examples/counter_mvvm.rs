@@ -31,7 +31,7 @@ struct Counter {
     vm: CounterModel,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         vstack!(
             text(self.vm.greeting()),

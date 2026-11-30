@@ -11,7 +11,7 @@ const BOX: Size = Size { width: 200.0, height: 100.0 };
 #[derive(Clone, Copy)]
 struct Section(usize);
 
-impl Component for Section {
+impl View for Section {
     fn body(self) -> impl View {
         text(format!("section {}", self.0)).frame_height(40.0)
     }
@@ -19,7 +19,7 @@ impl Component for Section {
 
 /// A 100 pt heading over ten keyed sections, two stacks deep in the
 /// scrolled content: section `i` spans `100 + 40 i` to `140 + 40 i`.
-fn document() -> impl View<Arity = Single> {
+fn document() -> impl View {
     vstack!(
         text("Agreement").frame_height(100.0),
         vstack!(for_each((0..10).collect::<Vec<usize>>(), |i| i.to_string(), |&i| Section(i).id(format!("s-{i}"))))
@@ -33,7 +33,7 @@ struct Desk {
     anchor: Option<UnitPoint>,
 }
 
-impl Component for Desk {
+impl View for Desk {
     fn body(self) -> impl View {
         let desk = scroll(document());
         match self.anchor {
@@ -43,7 +43,7 @@ impl Component for Desk {
     }
 }
 
-fn offset_after_reveal(view: &impl Component) -> f64 {
+fn offset_after_reveal(view: &impl View) -> f64 {
     let runtime = Runtime::new();
     runtime.render_stable(view);
     let layout = runtime.layout(view, Proposal::exact(BOX));
@@ -62,7 +62,7 @@ fn a_keyed_component_deep_in_the_content_is_revealed() {
 #[derive(Clone, Copy)]
 struct Nested;
 
-impl Component for Nested {
+impl View for Nested {
     fn body(self) -> impl View {
         // the keyed section lives in an inner region: it is that region's
         // to reveal, and the outer one stays where it is
@@ -85,7 +85,7 @@ struct Moving {
     target: State<usize>,
 }
 
-impl Component for Moving {
+impl View for Moving {
     fn body(self) -> impl View {
         scroll(document()).scroll_target_anchored(format!("s-{}", self.target.get()), UnitPoint::CENTER)
     }

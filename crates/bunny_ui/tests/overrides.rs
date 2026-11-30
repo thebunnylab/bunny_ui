@@ -15,7 +15,7 @@ const SIZE: Size = Size { width: 240.0, height: 120.0 };
 #[derive(Clone)]
 struct Page;
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         vstack!(text!("hello").padding_length(4.0)).background_color(theme::canvas())
     }

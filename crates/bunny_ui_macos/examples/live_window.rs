@@ -29,7 +29,7 @@ const BAR_H: f64 = 44.0;
 #[derive(Clone, Copy)]
 struct LiveDemo;
 
-impl Component for LiveDemo {
+impl View for LiveDemo {
     fn body(self) -> impl View {
         let ring = canvas(|ctx, painter| {
             // one slow breath per loop: the phase turns into a radius

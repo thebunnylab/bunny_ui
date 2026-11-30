@@ -32,7 +32,7 @@ impl ImageView {
     }
 }
 
-impl Component for ImageView {
+impl View for ImageView {
     fn body(self) -> impl View {
         match self.image.get() {
             Loadable::NotRequested => OneOf4::A(self.default_view()),
@@ -58,16 +58,16 @@ impl ImageView {
 // MARK: - Content
 
 impl ImageView {
-    fn default_view(self) -> impl UnaryView {
+    fn default_view(self) -> impl View {
         let injected = environment::<DIContainer>();
         text("").on_appear(move || self.load_image(&injected))
     }
 
-    fn loading_view() -> impl UnaryView {
+    fn loading_view() -> impl View {
         progress_view().progress_style(ProgressViewStyle::Circular)
     }
 
-    fn failed_view(error: LoadError) -> impl UnaryView {
+    fn failed_view(error: LoadError) -> impl View {
         let _ = error; // `error.localizedDescription` does not show in the Swift UI
         text("Unable to load image")
             .font(Font::Footnote)
@@ -75,7 +75,7 @@ impl ImageView {
             .padding()
     }
 
-    fn loaded_view(image: UIImage) -> impl UnaryView {
+    fn loaded_view(image: UIImage) -> impl View {
         image_ui(image).resizable().aspect_ratio(ContentMode::Fit)
     }
 }

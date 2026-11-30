@@ -2,7 +2,7 @@ use crate::prelude::*;
 
 /// A label over a field: the words 12 px from the field's edge, the
 /// stroke drawn over the box.
-fn group(label: &str, placeholder: &str, id: &str) -> impl View<Arity = Single> + use<> {
+fn group(label: &str, placeholder: &str, id: &str) -> impl View + use<> {
     vstack!(
         text(label.to_owned()).font_size(13.0).foreground_color(GRAY).test_id(format!("{id}-label")),
         text(placeholder.to_owned())

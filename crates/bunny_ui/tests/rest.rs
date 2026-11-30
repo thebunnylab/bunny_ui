@@ -78,7 +78,7 @@ struct Page {
     meter: State<u32>,
 }
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         let status = self.status;
         let count = self.count;

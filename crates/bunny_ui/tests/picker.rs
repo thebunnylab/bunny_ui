@@ -38,7 +38,7 @@ impl Prefs {
     }
 }
 
-impl Component for Prefs {
+impl View for Prefs {
     fn body(self) -> impl View {
         vstack!(
             text_field("Name", self.name.binding()).id("name"),

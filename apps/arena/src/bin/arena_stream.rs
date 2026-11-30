@@ -9,7 +9,7 @@ struct Chat {
     messages: State<std::rc::Rc<Vec<String>>>,
 }
 
-impl Component for Chat {
+impl View for Chat {
     fn body(self) -> impl View {
         let messages = self.messages.get();
         let count = messages.len();

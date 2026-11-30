@@ -8,7 +8,7 @@ use bunny_ui::prelude::*;
 
 const BOX: Size = Size { width: 200.0, height: 100.0 };
 
-fn laid(runtime: &Runtime, view: &impl View) -> LayoutResult {
+fn laid(runtime: &Runtime, view: &impl Views) -> LayoutResult {
     runtime.layout(view, Proposal::exact(BOX))
 }
 
@@ -18,7 +18,7 @@ struct Floor {
     passive: bool,
 }
 
-impl Component for Floor {
+impl View for Floor {
     fn body(self) -> impl View {
         let presses = self.presses;
         let plants = canvas(|ctx, p| {
@@ -95,7 +95,7 @@ fn ring(layout: &LayoutResult) -> bool {
 #[derive(Clone, Copy)]
 struct Pair;
 
-impl Component for Pair {
+impl View for Pair {
     fn body(self) -> impl View {
         hstack!(
             button(text("Ports"), || {}).id("ports"),
@@ -126,7 +126,7 @@ struct List {
     anchor: Option<UnitPoint>,
 }
 
-impl Component for List {
+impl View for List {
     fn body(self) -> impl View {
         // forty 20 pt rows; a list records each row's frame under its key
         let rows = list(

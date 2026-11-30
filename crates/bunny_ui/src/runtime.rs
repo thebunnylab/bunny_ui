@@ -36,7 +36,7 @@ use crate::image_engine::{ImageEngine, RawImages};
 use crate::text_engine::{FontSpec, MeasureCache, PixelFont, TextEngine, line_caret_x, line_hit};
 use crate::text_geometry::{CaretAffinity, CaretHit};
 use crate::text_input::{CaretState, EditCommand, word_around};
-use crate::view::{NodeList, View};
+use crate::view::{NodeList, Views};
 
 /// The result of an edit command: `applied` = a focused field was there
 /// to receive it (the shell repaints); `output` = the text that `Read`/
@@ -2115,7 +2115,7 @@ impl Runtime {
     /// One incremental pass: walk with skips, isolated re-runs of dirty
     /// views the walk missed, effect-queue reassembly, and the sweep.
     /// Returns both outputs (print and layout) still holding references.
-    fn render_pass<R: View>(&self, root: &R) -> NodeList {
+    fn render_pass<R: Views>(&self, root: &R) -> NodeList {
         // the tokens the bodies read are this runtime's, not the last scene's
         self.enter_theme();
         let _accessibility = crate::accessibility::CaptureScope::enter(self.accessibility.borrow().enabled);
@@ -2230,6 +2230,7 @@ impl Runtime {
 
         crate::stats::time(crate::stats::Stage::Sweep, || {
             let dead = motor::identity::end_pass();
+            crate::diagnostics::pass_ended();
             reconciler::forget(&dead);
             if let Some(pass_root) = &pass_root {
                 // the twin of the sweep above, for views with no state of their own
@@ -5901,7 +5902,7 @@ impl Runtime {
     #[cfg(feature = "canvas")]
     pub fn frame(
         &self,
-        root: &impl View,
+        root: &impl Views,
         size: crate::layout::Size,
         scale: usize,
         background: crate::layout::Color,
@@ -5924,7 +5925,7 @@ impl Runtime {
     /// its retained [`Surface`] and blits only the damage.
     ///
     /// [`Surface`]: crate::raster::Surface
-    pub fn display_frame<R: View>(
+    pub fn display_frame<R: Views>(
         &self,
         root: &R,
         size: crate::layout::Size,
@@ -5961,7 +5962,7 @@ impl Runtime {
     /// at rest, that is nearly every frame.
     fn reread_hover(
         &self,
-        root: &impl View,
+        root: &impl Views,
         size: crate::layout::Size,
         first: &crate::layout::LayoutResult,
     ) -> Option<crate::layout::LayoutResult> {
@@ -6270,7 +6271,7 @@ impl Runtime {
     /// the real-event path (the documented contract). Hover still
     /// re-resolves: content slides under a still pointer while
     /// something animates.
-    pub fn animation_frame<R: View>(
+    pub fn animation_frame<R: Views>(
         &self,
         root: &R,
         size: crate::layout::Size,
@@ -6302,7 +6303,7 @@ impl Runtime {
     /// hover never re-resolves (the glue sends no pointer moves —
     /// `:hover` belongs to the browser, and the scene is pointer-
     /// invariant by construction).
-    pub fn dom_frame<R: View>(
+    pub fn dom_frame<R: Views>(
         &self,
         root: &R,
         size: crate::layout::Size,
@@ -6485,7 +6486,7 @@ impl Runtime {
     /// holds these elements, ids assigned by the same pre-order. The
     /// next [`Runtime::dom_frame`] diffs against a page that is
     /// already true and says nothing.
-    pub fn dom_adopt<R: View>(&self, root: &R, size: crate::layout::Size) {
+    pub fn dom_adopt<R: Views>(&self, root: &R, size: crate::layout::Size) {
         // the build's frame knew its window: a body that bends with the
         // width must see the same one here, or it adopts another scene
         self.note_viewport(crate::layout::Proposal::exact(size));
@@ -7705,7 +7706,7 @@ impl Runtime {
         self.text.families()
     }
 
-    pub fn render(&self, root: &impl View) -> String {
+    pub fn render(&self, root: &impl Views) -> String {
         // retention built without print has no line to expand —
         // rebuild once and go back to normal incremental
         if self.printless.get() {
@@ -8049,7 +8050,7 @@ impl Runtime {
     /// The FRAME-path pass: identical to the print one, but the printed
     /// tree's lines are not even formatted (printing is for people;
     /// frames are for pixels).
-    fn frame_pass(&self, root: &impl View) -> NodeList {
+    fn frame_pass(&self, root: &impl Views) -> NodeList {
         crate::stats::note_body_pass();
         crate::view::set_print(false);
         self.printless.set(true);
@@ -8068,7 +8069,7 @@ impl Runtime {
     /// exactly what a headless probe writes first.
     pub fn settled_layout(
         &self,
-        root: &impl View,
+        root: &impl Views,
         proposal: crate::layout::Proposal,
     ) -> crate::layout::LayoutResult {
         self.settle(root);
@@ -8084,7 +8085,7 @@ impl Runtime {
     /// pair a probe wants.
     pub fn layout(
         &self,
-        root: &impl View,
+        root: &impl Views,
         proposal: crate::layout::Proposal,
     ) -> crate::layout::LayoutResult {
         let mut result = self.layout_once(root, proposal);
@@ -8429,14 +8430,14 @@ impl Runtime {
 
     fn layout_once(
         &self,
-        root: &impl View,
+        root: &impl Views,
         proposal: crate::layout::Proposal,
     ) -> crate::layout::LayoutResult {
         self.layout_once_with(root, proposal, false, true).0
     }
 
     /// One layout pass, optionally with the Dom capture riding it.
-    fn layout_once_with<R: View>(
+    fn layout_once_with<R: Views>(
         &self,
         root: &R,
         proposal: crate::layout::Proposal,
@@ -8651,7 +8652,7 @@ impl Runtime {
     /// Forces every body (drops the retention before the pass) — the
     /// test oracle: incremental must print byte-for-byte what full
     /// prints.
-    pub fn render_full(&self, root: &impl View) -> String {
+    pub fn render_full(&self, root: &impl Views) -> String {
         reconciler::clear();
         self.render(root)
     }
@@ -8660,7 +8661,7 @@ impl Runtime {
     /// proposal and rasterization of the display list — what the
     /// platform backend blits to the window.
     #[cfg(feature = "canvas")]
-    pub fn paint(&self, root: &impl View, size: crate::layout::Size) -> crate::raster::Bitmap {
+    pub fn paint(&self, root: &impl Views, size: crate::layout::Size) -> crate::raster::Bitmap {
         self.paint_at_scale(root, size, 1)
     }
 
@@ -8669,7 +8670,7 @@ impl Runtime {
     #[cfg(feature = "canvas")]
     pub fn paint_at_scale(
         &self,
-        root: &impl View,
+        root: &impl Views,
         size: crate::layout::Size,
         scale: usize,
     ) -> crate::raster::Bitmap {
@@ -8776,7 +8777,7 @@ impl Runtime {
     /// Stable = printed tree still, no effect observed a change, and no
     /// view dirty. The dirt check PEEKS without draining — pending dirt
     /// is input for the next pass, not for the loop.
-    pub fn render_stable(&self, root: &impl View) -> String {
+    pub fn render_stable(&self, root: &impl Views) -> String {
         let mut previous = String::new();
         self.pump_fresh.set(true);
         for _ in 0..8 {
@@ -8807,7 +8808,7 @@ impl Runtime {
     /// observed a change and no view is dirty — bodies having run asks
     /// for no confirmation (a pass with no new dirt produced a
     /// consistent tree by definition; the next pass would be all-skip).
-    pub fn settle<R: View>(&self, root: &R) {
+    pub fn settle<R: Views>(&self, root: &R) {
         crate::stats::time(crate::stats::Stage::Settle, || {
             // the frame that was asked for is this one. A request made
             // DURING the settle — a pump that scrolls, a task that asks —
@@ -8875,7 +8876,7 @@ impl Runtime {
     /// `BUNNY_PARANOID=settle`: the round the quiet settle skipped is run
     /// anyway, and must come out empty — no body ran, no effect observed a
     /// change, nothing dirty, nothing fell.
-    fn assert_quiet_settle(&self, root: &impl View) {
+    fn assert_quiet_settle(&self, root: &impl Views) {
         let retained = reconciler::retained_snapshot();
         // the check's own pass counts for nobody
         let counted = crate::stats::snapshot();

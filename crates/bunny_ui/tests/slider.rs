@@ -8,7 +8,7 @@ struct Control {
     disabled: State<bool>,
     range: SliderRange,
 }
-impl Component for Control {
+impl View for Control {
     fn body(self) -> impl View {
         slider(self.value.binding(), self.range)
             .disabled(self.disabled.get())
@@ -424,7 +424,7 @@ fn captured_escape_is_delivered_once_and_cancels_a_risen_parent_click() {
         input: BoxInput,
         clicks: Rc<Cell<u32>>,
     }
-    impl Component for Pane {
+    impl View for Pane {
         fn body(self) -> impl View {
             custom(self.input)
                 .frame(100.0, 40.0)
@@ -475,7 +475,7 @@ fn named_focus_rejects_ambiguous_groups_and_prefers_an_exact_field() {
         input: State<String>,
         with_field: bool,
     }
-    impl Component for Pair {
+    impl View for Pair {
         fn body(self) -> impl View {
             let range = SliderRange::new(0.0..=1.0).unwrap();
             vstack((

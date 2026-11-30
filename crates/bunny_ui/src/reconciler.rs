@@ -1,6 +1,6 @@
 //! The reconciler — the tree retained by identity.
 //!
-//! Each view boundary (`Component`) leaves an [`Entry`] here: the
+//! Each view boundary (a view with a `body`) leaves an [`Entry`] here: the
 //! view's VALUE (re-runnable, erased behind an `Erased`), the `Context`
 //! it rendered with (ancestor environment already applied), the printed
 //! output, and the effects the body registered.
@@ -1112,7 +1112,7 @@ impl LastRun {
 
     /// The list the last run was built from, when it was a `V`: the shape
     /// that run stood its rows in is read off it.
-    pub(crate) fn value<V: crate::view::View>(&self) -> Option<&V> {
+    pub(crate) fn value<V: crate::view::Views>(&self) -> Option<&V> {
         self.value.downcast_ref()
     }
 
@@ -1807,7 +1807,7 @@ pub(crate) fn run_isolated(root: &str) {
         };
         let _frames = motor::identity::seed_from(&path, &parents);
         let mut scratch = crate::view::NodeList::new();
-        use crate::view::View;
+        use crate::view::Views;
         // the retained value re-renders through the blanket's normal
         // path: the boundary is in the dirty snapshot, so it runs and
         // re-retains
@@ -3343,7 +3343,7 @@ mod tests {
             armed: State<bool>,
         }
 
-        impl Component for Carrier {
+        impl View for Carrier {
             fn body(self) -> impl View {
                 if self.armed.get() {
                     Either::First(text("armed").on_action(POKE, || {}).key_context("carrier").on_appear(|| {}))
@@ -3359,7 +3359,7 @@ mod tests {
             armed: State<bool>,
         }
 
-        impl Component for Holder {
+        impl View for Holder {
             fn body(self) -> impl View {
                 if self.mounted.get() {
                     Either::First(Carrier { armed: self.armed })
@@ -3413,7 +3413,7 @@ mod tests {
         label: State<Rc<str>>,
     }
 
-    impl Component for Line {
+    impl View for Line {
         fn body(self) -> impl View {
             crate::text!(self.label)
         }
@@ -3425,7 +3425,7 @@ mod tests {
         lines: State<Rc<Vec<Line>>>,
     }
 
-    impl Component for Lines {
+    impl View for Lines {
         fn body(self) -> impl View {
             crate::views::for_each(self.lines, |line| line.id.to_string(), |line| *line)
         }
@@ -3569,7 +3569,7 @@ mod tests {
         presses: State<usize>,
     }
 
-    impl Component for Pressable {
+    impl View for Pressable {
         fn body(self) -> impl View {
             let presses = self.presses;
             let words = format!("row {}", self.id);
@@ -3586,7 +3586,7 @@ mod tests {
         rows: State<Rc<Vec<Pressable>>>,
     }
 
-    impl Component for Pressables {
+    impl View for Pressables {
         fn body(self) -> impl View {
             crate::views::for_each(self.rows, |row| row.id.to_string(), |row| *row)
         }
@@ -3741,7 +3741,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Note(&'static str);
 
-        impl Component for Note {
+        impl View for Note {
             fn body(self) -> impl View {
                 text(self.0)
             }
@@ -3750,7 +3750,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Footer;
 
-        impl Component for Footer {
+        impl View for Footer {
             fn body(self) -> impl View {
                 crate::vstack!(Note("first"), Note("second"), Note("third"), Note("fourth"))
             }
@@ -3761,7 +3761,7 @@ mod tests {
             lines: State<Rc<Vec<Line>>>,
         }
 
-        impl Component for Framed {
+        impl View for Framed {
             fn body(self) -> impl View {
                 crate::vstack!(Note("head"), Lines { lines: self.lines }, Footer)
             }
@@ -3872,7 +3872,7 @@ mod tests {
         label: State<Rc<str>>,
     }
 
-    impl Component for ReadingLine {
+    impl View for ReadingLine {
         fn body(self) -> impl View {
             text(self.label.get().to_string())
         }
@@ -3883,7 +3883,7 @@ mod tests {
         lines: State<Rc<Vec<ReadingLine>>>,
     }
 
-    impl Component for ReadingLines {
+    impl View for ReadingLines {
         fn body(self) -> impl View {
             crate::views::for_each(self.lines, |line| line.id.to_string(), |line| *line)
         }
@@ -3930,8 +3930,11 @@ mod tests {
         counts: Counts,
     }
 
-    impl Component for Holder {
-        fn body(self) -> impl View {
+    impl View for Holder {
+        crate::__no_body!();
+
+        // a group: the children of the boundary itself
+        fn body_views(self) -> impl crate::view::Views {
             (text(format!("holder {}", self.id)), Tap { id: self.id, counts: self.counts })
         }
     }
@@ -3943,8 +3946,11 @@ mod tests {
         counts: Counts,
     }
 
-    impl Component for Tap {
-        fn body(self) -> impl View {
+    impl View for Tap {
+        crate::__no_body!();
+
+        // a group: the children of the boundary itself
+        fn body_views(self) -> impl crate::view::Views {
             let taps = State::new(0usize);
             self.counts.borrow_mut().insert((self.id, 1), taps);
             (text(format!("taps {} {}", self.id, taps.get())), Deep { id: self.id, counts: self.counts })
@@ -3957,7 +3963,7 @@ mod tests {
         counts: Counts,
     }
 
-    impl Component for Deep {
+    impl View for Deep {
         fn body(self) -> impl View {
             let deep = State::new(0usize);
             self.counts.borrow_mut().insert((self.id, 2), deep);
@@ -3972,7 +3978,7 @@ mod tests {
         once: bool,
     }
 
-    impl Component for Holders {
+    impl View for Holders {
         fn body(self) -> impl View {
             let counts = self.counts;
             let row = move |id: &usize| Holder { id: *id, counts: counts.clone() };
@@ -4028,7 +4034,7 @@ mod tests {
         id: usize,
     }
 
-    impl Component for Still {
+    impl View for Still {
         fn body(self) -> impl View {
             text(format!("still {}", self.id))
         }
@@ -4041,8 +4047,11 @@ mod tests {
         counts: Counts,
     }
 
-    impl Component for Dropper {
-        fn body(self) -> impl View {
+    impl View for Dropper {
+        crate::__no_body!();
+
+        // a group: the children of the boundary itself
+        fn body_views(self) -> impl crate::view::Views {
             let shown = State::new(0usize);
             self.counts.borrow_mut().insert((self.id, 1), shown);
             let still = (shown.get() == 0).then_some(Still { id: self.id });
@@ -4057,8 +4066,11 @@ mod tests {
         counts: Counts,
     }
 
-    impl Component for DropHolder {
-        fn body(self) -> impl View {
+    impl View for DropHolder {
+        crate::__no_body!();
+
+        // a group: the children of the boundary itself
+        fn body_views(self) -> impl crate::view::Views {
             (text(format!("holder {}", self.id)), Dropper { id: self.id, counts: self.counts })
         }
     }
@@ -4069,7 +4081,7 @@ mod tests {
         counts: Counts,
     }
 
-    impl Component for DropHolders {
+    impl View for DropHolders {
         fn body(self) -> impl View {
             let counts = self.counts;
             crate::views::for_each(self.ids, |id| id.to_string(), move |id: &usize| DropHolder {
@@ -4146,7 +4158,7 @@ mod tests {
             word: Rc<str>,
         }
 
-        impl Component for Leaf {
+        impl View for Leaf {
             fn body(self) -> impl View {
                 text(self.word.to_string())
             }
@@ -4157,7 +4169,7 @@ mod tests {
             key: Rc<str>,
         }
 
-        impl Component for Row {
+        impl View for Row {
             fn body(self) -> impl View {
                 Leaf { word: Rc::clone(&self.key) }
             }
@@ -4168,7 +4180,7 @@ mod tests {
             keys: State<Rc<Vec<Rc<str>>>>,
         }
 
-        impl Component for Page {
+        impl View for Page {
             fn body(self) -> impl View {
                 crate::views::for_each(self.keys, |key| key.to_string(), |key| Row { key: Rc::clone(key) })
             }
@@ -4264,7 +4276,7 @@ mod tests {
             on: State<bool>,
         }
 
-        impl Component for Toggle {
+        impl View for Toggle {
             fn body(self) -> impl View {
                 TOGGLE_RUNS.with(|runs| runs.set(runs.get() + 1));
                 if self.on.get() { Either::First(text("on")) } else { Either::Second(text("off")) }
@@ -4276,7 +4288,7 @@ mod tests {
             toggles: State<Rc<Vec<Toggle>>>,
         }
 
-        impl Component for Toggles {
+        impl View for Toggles {
             fn body(self) -> impl View {
                 crate::views::for_each(self.toggles, |toggle| toggle.id.to_string(), |toggle| toggle.element("tr"))
             }

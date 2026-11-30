@@ -10,7 +10,7 @@ struct DirectText {
     runs: Rc<Cell<usize>>,
 }
 
-impl Component for DirectText {
+impl View for DirectText {
     fn body(self) -> impl View {
         self.runs.set(self.runs.get() + 1);
         vstack((text(self.count), text(self.count.binding())))
@@ -35,7 +35,7 @@ fn direct_text_updates_without_rebuilding_its_component() {
 #[derive(Clone, Copy)]
 struct LocaleLabel;
 
-impl Component for LocaleLabel {
+impl View for LocaleLabel {
     fn body(self) -> impl View {
         text(environment::<Locale>().identifier())
     }
@@ -55,7 +55,7 @@ fn retained_environment_reads_stay_with_their_scene_and_nested_override() {
         revision: State<u32>,
         observed: Rc<std::cell::RefCell<String>>,
     }
-    impl Component for Reader {
+    impl View for Reader {
         fn body(self) -> impl View {
             let revision = self.revision.get();
             let locale = environment::<Locale>();
@@ -147,7 +147,7 @@ struct ModelOwner {
 #[derive(Clone)]
 struct ModelBody(ModelOwner);
 
-impl Component for ModelBody {
+impl View for ModelBody {
     fn body(self) -> impl View {
         let owner = self.0;
         let model = view_model(|| {
@@ -165,7 +165,7 @@ impl Component for ModelBody {
     }
 }
 
-impl Component for ModelOwner {
+impl View for ModelOwner {
     fn body(self) -> impl View {
         self.visible.get().then_some(ModelBody(self))
     }
@@ -207,7 +207,7 @@ fn view_model_properties_have_independent_subscriptions() {
         count_reads: Rc<Cell<usize>>,
         name_reads: Rc<Cell<usize>>,
     }
-    impl Component for Properties {
+    impl View for Properties {
         fn body(self) -> impl View {
             let count = derived(move || {
                 self.count_reads.set(self.count_reads.get() + 1);
@@ -242,7 +242,7 @@ fn view_model_properties_have_independent_subscriptions() {
 fn an_eager_text_rebuild_has_one_actionable_debug_hint() {
     #[derive(Clone, Copy)]
     struct Eager(State<String>);
-    impl Component for Eager {
+    impl View for Eager {
         fn body(self) -> impl View {
             text(self.0.get())
         }
@@ -275,7 +275,7 @@ fn keyed_models_keep_their_values_when_reordered_and_drop_when_removed() {
         models: Models,
         initializations: Rc<Cell<usize>>,
     }
-    impl Component for Row {
+    impl View for Row {
         fn body(self) -> impl View {
             let model = view_model(|| {
                 self.initializations.set(self.initializations.get() + 1);
@@ -291,7 +291,7 @@ fn keyed_models_keep_their_values_when_reordered_and_drop_when_removed() {
         models: Models,
         initializations: Rc<Cell<usize>>,
     }
-    impl Component for Rows {
+    impl View for Rows {
         fn body(self) -> impl View {
             for_each(self.keys, String::clone, move |key| Row {
                 key: key.clone(),
@@ -336,7 +336,7 @@ fn model_declarations_in_one_body_have_separate_storage() {
         rebuild: State<bool>,
         models: Rc<Cell<Option<(CounterModel, CounterModel)>>>,
     }
-    impl Component for Pair {
+    impl View for Pair {
         fn body(self) -> impl View {
             let first = view_model(CounterModel::new);
             let second = view_model(CounterModel::new);
@@ -396,7 +396,7 @@ fn reactive_text_does_not_report_an_eager_snapshot() {
 fn release_collects_no_eager_text_diagnostics() {
     #[derive(Clone, Copy)]
     struct Eager(State<String>);
-    impl Component for Eager {
+    impl View for Eager {
         fn body(self) -> impl View {
             text(self.0.get())
         }

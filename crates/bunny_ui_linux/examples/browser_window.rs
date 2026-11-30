@@ -151,7 +151,7 @@ struct Browser {
     fired: State<bool>,
 }
 
-impl Component for Browser {
+impl View for Browser {
     fn body(self) -> impl View {
         let (page, shown) = (self.page, self.shown);
         let (address, posted, title) = (self.address, self.posted, self.title);

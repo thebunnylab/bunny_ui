@@ -359,7 +359,7 @@ impl App {
     }
 }
 
-impl Component for App {
+impl View for App {
     fn body(self) -> impl View {
         // the picker: the first cell rounds its LEFT, the last its
         // RIGHT, and the one between them rounds nothing

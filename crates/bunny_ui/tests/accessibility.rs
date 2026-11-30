@@ -22,7 +22,7 @@ impl Form {
     }
 }
 
-impl Component for Form {
+impl View for Form {
     fn body(self) -> impl View {
         vstack!(
             text_field("Fallback description", self.value.binding())
@@ -283,7 +283,7 @@ struct ProtectedForm {
     show_sheet: State<bool>,
     count: State<u32>,
 }
-impl Component for ProtectedForm {
+impl View for ProtectedForm {
     fn body(self) -> impl View {
         vstack!(
             text("Decoration").accessibility_hidden(),
@@ -418,7 +418,7 @@ fn explicit_names_do_not_replace_values_or_duplicate_button_labels() {
         value: State<String>,
         title: State<String>,
     }
-    impl Component for Label {
+    impl View for Label {
         fn body(self) -> impl View {
             vstack!(
                 button(text(self.title), || {}).accessibility_label("Explicit name"),
@@ -454,7 +454,7 @@ fn explicit_names_do_not_replace_values_or_duplicate_button_labels() {
 fn scrolling_exposes_only_intersecting_controls_with_clipped_bounds() {
     #[derive(Clone, Copy)]
     struct Scrolling;
-    impl Component for Scrolling {
+    impl View for Scrolling {
         fn body(self) -> impl View {
             scroll(
                 vstack!(
@@ -562,7 +562,7 @@ fn set_text_replaces_the_whole_value_even_during_ime_composition() {
 fn the_window_viewport_excludes_controls_beyond_its_content_area() {
     #[derive(Clone, Copy)]
     struct Overflow;
-    impl Component for Overflow {
+    impl View for Overflow {
         fn body(self) -> impl View {
             vstack!(
                 text("Filler").frame(120.0, 200.0),
@@ -599,7 +599,7 @@ fn the_window_viewport_excludes_controls_beyond_its_content_area() {
 fn a_partly_visible_button_keeps_the_name_of_its_clipped_label() {
     #[derive(Clone, Copy)]
     struct TallButton;
-    impl Component for TallButton {
+    impl View for TallButton {
         fn body(self) -> impl View {
             button(text("Complete button name").frame_height(200.0), || {})
         }

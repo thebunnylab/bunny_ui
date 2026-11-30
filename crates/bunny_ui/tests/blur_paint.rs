@@ -5,7 +5,7 @@ use bunny_ui_core::layout::{Color, Size};
 use bunny_ui_core::prelude::*;
 use bunny_ui_core::raster::rasterize;
 
-fn scene(radius: f64) -> impl UnaryView {
+fn scene(radius: f64) -> impl View {
     rectangle()
         .frame(20.0, 20.0)
         .foreground_color(Color::rgb(255, 0, 0))
@@ -62,7 +62,7 @@ fn zero_negative_and_nonfinite_blurs_are_inert() {
     }
 }
 
-fn paint(view: &impl View) -> Vec<u8> {
+fn paint(view: &impl Views) -> Vec<u8> {
     let display = Runtime::new().display_frame(
         view,
         Size {
@@ -172,7 +172,7 @@ fn looping_custom_paint_inside_blur_requests_a_scene_frame() {
     let runtime = Runtime::new();
     #[derive(Clone, Copy)]
     struct Animated;
-    impl Component for Animated {
+    impl View for Animated {
         fn body(self) -> impl View {
             canvas(|ctx, painter| {
                 painter.fill(
@@ -306,7 +306,7 @@ fn a_blur_under_an_ancestor_clip_blurs_the_whole_picture_and_then_cuts() {
 fn native_hosts_keep_their_paint_order_and_geometry_inside_blur() {
     #[derive(Clone, Copy)]
     struct Hosted;
-    impl Component for Hosted {
+    impl View for Hosted {
         fn body(self) -> impl View {
             zstack!(
                 rectangle().foreground_color(Color::rgb(255, 0, 0)),

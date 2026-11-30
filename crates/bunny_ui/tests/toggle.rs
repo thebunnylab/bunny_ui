@@ -26,7 +26,7 @@ impl Settings {
     }
 }
 
-impl Component for Settings {
+impl View for Settings {
     fn body(self) -> impl View {
         toggle(text("Wi-Fi"), self.wifi.binding())
             .disabled(self.locked.get())

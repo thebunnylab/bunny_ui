@@ -3,7 +3,7 @@ use bunny_ui_core as bunny_ui;
 
 const PAGE: Size = Size { width: 400.0, height: 300.0 };
 
-fn frames_of(view: &impl View) -> Vec<(String, Rect)> {
+fn frames_of(view: &impl Views) -> Vec<(String, Rect)> {
     let runtime = Runtime::new();
     runtime.display_frame(view, PAGE);
     runtime.test_frames().into_iter().map(|(id, rect)| (id.to_string(), rect)).collect()

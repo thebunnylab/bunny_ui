@@ -39,7 +39,7 @@ impl Bar {
     }
 }
 
-impl Component for Bar {
+impl View for Bar {
     fn body(self) -> impl View {
         vstack!(
             text_field("Before", self.before.binding()).id("before"),

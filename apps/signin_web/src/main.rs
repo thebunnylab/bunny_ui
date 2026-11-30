@@ -82,7 +82,7 @@ mod page {
         }
     }
 
-    impl Component for SignIn {
+    impl View for SignIn {
         fn body(self) -> impl View {
             vstack!(
                 text("Sign in").font_size(22.0).bold(),

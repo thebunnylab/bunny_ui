@@ -16,7 +16,7 @@ type Observer = Box<dyn Fn(&str)>;
 
 /// Open an ordinary arena window and report actual layout at input boundaries.
 /// `content` supplies the fixture's stored item count and completion proof.
-pub fn run<V: View<Arity = Single>>(
+pub fn run<V: View>(
     title: &str,
     kind: &'static str,
     view: V,

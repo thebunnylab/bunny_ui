@@ -16,7 +16,7 @@ struct ExecutionCard {
     label: State<String>,
     subscription: Rc<ExecutionSubscription>,
 }
-impl Component for ExecutionCard {
+impl View for ExecutionCard {
     fn body(self) -> impl View {
         button(text(self.label.get()), move || {
             let _keep = &self.subscription;

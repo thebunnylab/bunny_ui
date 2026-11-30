@@ -19,7 +19,7 @@ const SIZE: Size = Size { width: 200.0, height: 80.0 };
 #[derive(Clone)]
 struct Page;
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         vstack!(text!("hello")).background_color(theme::canvas())
     }
@@ -50,7 +50,7 @@ fn inks(display: &DisplayList) -> Vec<Color> {
 }
 
 /// One frame, and the body passes it cost.
-fn frame(runtime: &Runtime, view: &impl View) -> (DisplayList, u32) {
+fn frame(runtime: &Runtime, view: &impl Views) -> (DisplayList, u32) {
     let _ = stats::take();
     let display = runtime.display_frame(view, SIZE);
     (display, stats::take().body_passes)

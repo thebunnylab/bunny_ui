@@ -17,7 +17,7 @@ struct Row {
     word: State<String>,
 }
 
-impl Component for Row {
+impl View for Row {
     fn body(self) -> impl View {
         // the word is handed to the text, never read here: a write moves
         // the text through its binding and runs no body
@@ -26,7 +26,7 @@ impl Component for Row {
     }
 }
 
-fn tail_x(runtime: &Runtime, view: &impl View) -> f64 {
+fn tail_x(runtime: &Runtime, view: &impl Views) -> f64 {
     let laid = runtime.settled_layout(view, Proposal::exact(SIZE));
     laid.hits
         .iter()

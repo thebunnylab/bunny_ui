@@ -1,7 +1,7 @@
 use crate::prelude::*;
 
 /// An empty box of a fixed size, for the paint around it alone.
-fn plate(width: f64, height: f64) -> impl View<Arity = Single> {
+fn plate(width: f64, height: f64) -> impl View {
     spacer().frame(width, height)
 }
 

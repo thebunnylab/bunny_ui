@@ -4,7 +4,7 @@ const TRACK: Color = GROUND;
 
 /// Two blocks, grouped, placed in a 300 × 36 track by the track's own
 /// alignment: `justify-content` is where the frame puts its child.
-fn pair(id: &str, alignment: Alignment) -> impl View<Arity = Single> + use<> {
+fn pair(id: &str, alignment: Alignment) -> impl View + use<> {
     hstack!(block(40.0, 20.0, BLUE, &format!("{id}-a")), block(60.0, 20.0, GREEN, &format!("{id}-b")))
         .spacing(8.0)
         .frame_aligned(300.0, 36.0, alignment)
@@ -13,7 +13,7 @@ fn pair(id: &str, alignment: Alignment) -> impl View<Arity = Single> + use<> {
 }
 
 /// Three blocks of three heights, aligned across the row.
-fn steps(id: &str, alignment: VerticalAlignment) -> impl View<Arity = Single> + use<> {
+fn steps(id: &str, alignment: VerticalAlignment) -> impl View + use<> {
     hstack!(
         block(20.0, 12.0, BLUE, &format!("{id}-a")),
         block(20.0, 24.0, GREEN, &format!("{id}-b")),
@@ -27,7 +27,7 @@ fn steps(id: &str, alignment: VerticalAlignment) -> impl View<Arity = Single> + 
 }
 
 /// Three bars of three widths, aligned across the column.
-fn bars(id: &str, prefix: &str, alignment: HorizontalAlignment) -> impl View<Arity = Single> + use<> {
+fn bars(id: &str, prefix: &str, alignment: HorizontalAlignment) -> impl View + use<> {
     vstack!(
         block(80.0, 10.0, BLUE, &format!("{prefix}-a")),
         block(40.0, 10.0, GREEN, &format!("{prefix}-b")),

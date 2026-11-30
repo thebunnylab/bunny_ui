@@ -5798,7 +5798,7 @@ mod tests {
         count: State<usize>,
     }
 
-    impl Component for MiniList {
+    impl View for MiniList {
         fn body(self) -> impl View {
             let count = self.count.get();
             let selected = self.selected;
@@ -5990,7 +5990,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Inner;
 
-        impl Component for Inner {
+        impl View for Inner {
             fn body(self) -> impl View {
                 text("steady").background_color(Color::hex(0x223344))
             }
@@ -6001,7 +6001,7 @@ mod tests {
             gap: State<f64>,
         }
 
-        impl Component for Outer {
+        impl View for Outer {
             fn body(self) -> impl View {
                 crate::vstack!(text("mover").padding_length(self.gap.get()), Inner)
             }
@@ -6069,7 +6069,7 @@ mod tests {
         struct Page {
             at: State<Point>,
         }
-        impl Component for Page {
+        impl View for Page {
             fn body(self) -> impl View {
                 scroll(crate::views::for_each(
                     (0..30).collect::<Vec<i32>>(),
@@ -6116,7 +6116,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Big;
 
-        impl Component for Big {
+        impl View for Big {
             fn body(self) -> impl View {
                 // the flow's one requirement: the app DECLARES the row
                 // extent (the browser owns layout; nothing measures)
@@ -6184,7 +6184,7 @@ mod tests {
             picked: State<bool>,
         }
 
-        impl Component for Controls {
+        impl View for Controls {
             fn body(self) -> impl View {
                 let picked = self.picked;
                 vstack!(
@@ -6237,7 +6237,7 @@ mod tests {
             signed_in: State<bool>,
         }
 
-        impl Component for Faces {
+        impl View for Faces {
             fn body(self) -> impl View {
                 if self.signed_in.get() {
                     erased(hstack!(vstack!(text("rail")).element("nav"), vstack!(text("page")).element("main")))
@@ -6479,7 +6479,7 @@ mod tests {
             email: State<String>,
         }
 
-        impl Component for Page {
+        impl View for Page {
             fn body(self) -> impl View {
                 let open = self.open;
                 vstack!(
@@ -6558,7 +6558,7 @@ mod tests {
             chosen: State<u8>,
         }
 
-        impl Component for Languages {
+        impl View for Languages {
             fn body(self) -> impl View {
                 let chosen = self.chosen;
                 vstack!(
@@ -6595,7 +6595,7 @@ mod tests {
             email: State<String>,
         }
 
-        impl Component for Door {
+        impl View for Door {
             fn body(self) -> impl View {
                 text_field("you@example.com", self.email.binding()).auto_focus()
             }
@@ -6634,7 +6634,7 @@ mod tests {
             sent: State<u32>,
         }
 
-        impl Component for Form {
+        impl View for Form {
             fn body(self) -> impl View {
                 let sent = self.sent;
                 vstack!(
@@ -6672,7 +6672,7 @@ mod tests {
             query: State<String>,
         }
 
-        impl Component for WithField {
+        impl View for WithField {
             fn body(self) -> impl View {
                 text_field("type here", self.query.binding()).auto_focus()
             }
@@ -6712,19 +6712,19 @@ mod tests {
             text: State<String>,
         }
 
-        impl Component for Note {
+        impl View for Note {
             fn body(self) -> impl View {
                 text_editor("note", self.text.binding())
             }
         }
-        impl Component for Name {
+        impl View for Name {
             fn body(self) -> impl View {
                 text_field("note", self.text.binding())
             }
         }
 
         let size = Size { width: 200.0, height: 80.0 };
-        fn kind_of(root: &impl View, size: Size) -> CreateKind {
+        fn kind_of(root: &impl Views, size: Size) -> CreateKind {
             let runtime = Runtime::new();
             runtime
                 .dom_frame(root, size)
@@ -6770,7 +6770,7 @@ mod tests {
             email: State<String>,
             password: State<String>,
         }
-        impl Component for SignIn {
+        impl View for SignIn {
             fn body(self) -> impl View {
                 vstack!(
                     text_field("", self.email.binding())
@@ -6905,7 +6905,7 @@ mod tests {
         struct Vault {
             text: State<String>,
         }
-        impl Component for Vault {
+        impl View for Vault {
             fn body(self) -> impl View {
                 text_editor("", self.text.binding()).secret(true)
             }
@@ -6927,7 +6927,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Panel;
 
-        impl Component for Panel {
+        impl View for Panel {
             fn body(self) -> impl View {
                 text("chrome")
                     .background_color(Color::hex(0xFFFFFF))
@@ -6956,7 +6956,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Hoverable;
 
-        impl Component for Hoverable {
+        impl View for Hoverable {
             fn body(self) -> impl View {
                 text("hi")
                     .background_color(Color::hex(0x111111))
@@ -6982,7 +6982,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct CloseGlyph;
 
-        impl Component for CloseGlyph {
+        impl View for CloseGlyph {
             fn body(self) -> impl View {
                 text("x")
                     .foreground_color(FAINT)
@@ -7034,7 +7034,7 @@ mod tests {
             level: State<f64>,
         }
 
-        impl Component for WithIsland {
+        impl View for WithIsland {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("above the island"),
@@ -7104,7 +7104,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Swatch(usize);
 
-        impl Component for Swatch {
+        impl View for Swatch {
             fn body(self) -> impl View {
                 spacer()
                     .frame(10.0 + self.0 as f64, 10.0)
@@ -7118,7 +7118,7 @@ mod tests {
             ids: State<Rc<Vec<usize>>>,
         }
 
-        impl Component for Swatches {
+        impl View for Swatches {
             fn body(self) -> impl View {
                 crate::views::for_each(self.ids, |id| id.to_string(), |id| Swatch(*id))
             }
@@ -7159,7 +7159,7 @@ mod tests {
             count: State<usize>,
         }
 
-        impl Component for Island {
+        impl View for Island {
             fn body(self) -> impl View {
                 let count = self.count;
                 crate::vstack!(
@@ -7214,7 +7214,7 @@ mod tests {
         #[derive(Clone)]
         struct WithFlexIsland;
 
-        impl Component for WithFlexIsland {
+        impl View for WithFlexIsland {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("above the island"),
@@ -7272,7 +7272,7 @@ mod tests {
             count: State<usize>,
         }
 
-        impl Component for FineIsland {
+        impl View for FineIsland {
             fn body(self) -> impl View {
                 // a label that gives way: flexible along its row, and
                 // natural against any offer
@@ -7336,7 +7336,7 @@ mod tests {
         #[derive(Clone)]
         struct WithHungryIsland;
 
-        impl Component for WithHungryIsland {
+        impl View for WithHungryIsland {
             fn body(self) -> impl View {
                 crate::vstack!(text("above"), crate::custom::custom(EatsWidth))
             }
@@ -7384,7 +7384,7 @@ mod tests {
         #[derive(Clone)]
         struct Chips;
 
-        impl Component for Chips {
+        impl View for Chips {
             fn body(self) -> impl View {
                 crate::hstack!(text("Objective D8"), text("Variables D2:D6"), text("Constraints 2"))
                     .spacing(6.0)
@@ -7416,7 +7416,7 @@ mod tests {
         #[derive(Clone)]
         struct Page;
 
-        impl Component for Page {
+        impl View for Page {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("plain"),
@@ -7480,7 +7480,7 @@ mod tests {
         #[derive(Clone)]
         struct Cell;
 
-        impl Component for Cell {
+        impl View for Cell {
             fn body(self) -> impl View {
                 text("x").element("a").css_class("lbl")
             }
@@ -7513,7 +7513,7 @@ mod tests {
         #[derive(Clone)]
         struct Link;
 
-        impl Component for Link {
+        impl View for Link {
             fn body(self) -> impl View {
                 crate::hstack!(
                     crate::hstack!(crate::hstack!(empty()).element("span").css_class("glyph"))
@@ -7564,7 +7564,7 @@ mod tests {
         #[derive(Clone)]
         struct Tables;
 
-        impl Component for Tables {
+        impl View for Tables {
             fn body(self) -> impl View {
                 let table = |class: &'static str| {
                     crate::hstack!(crate::hstack!(text("cell")).element("tbody"))
@@ -7624,7 +7624,7 @@ mod tests {
         #[derive(Clone)]
         struct Paned;
 
-        impl Component for Paned {
+        impl View for Paned {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("toolbar"),
@@ -7681,7 +7681,7 @@ mod tests {
         #[derive(Clone)]
         struct Pane;
 
-        impl Component for Pane {
+        impl View for Pane {
             fn body(self) -> impl View {
                 use motor::views::Edge;
                 crate::vstack!(crate::vstack!(
@@ -7785,7 +7785,7 @@ mod tests {
             note: State<std::sync::Arc<str>>,
         }
 
-        impl Component for WithPad {
+        impl View for WithPad {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("above"),
@@ -7881,7 +7881,7 @@ mod tests {
         source: State<ImageSource>,
     }
 
-    impl Component for Gallery {
+    impl View for Gallery {
         fn body(self) -> impl View {
             image(self.source.get()).resizable().frame(24.0, 24.0)
         }
@@ -7926,7 +7926,7 @@ mod tests {
         width: State<f64>,
     }
 
-    impl Component for Sized {
+    impl View for Sized {
         fn body(self) -> impl View {
             image(tiny_image(10)).resizable().frame(self.width.get(), 24.0)
         }
@@ -7960,7 +7960,7 @@ mod tests {
         image_on: State<bool>,
     }
 
-    impl Component for Swaps {
+    impl View for Swaps {
         fn body(self) -> impl View {
             if self.image_on.get() {
                 erased(image(tiny_image(10)).resizable().frame(24.0, 24.0))
@@ -8014,7 +8014,7 @@ mod tests {
     struct Isle;
 
     #[cfg(feature = "canvas")]
-    impl Component for Isle {
+    impl View for Isle {
         fn body(self) -> impl View {
             image(tiny_image(200))
                 .resizable()
@@ -8058,7 +8058,7 @@ mod tests {
         open: State<bool>,
     }
 
-    impl Component for Popped {
+    impl View for Popped {
         fn body(self) -> impl View {
             crate::vstack!(
                 text("base"),
@@ -8142,7 +8142,7 @@ mod tests {
     fn a_gradient_reaches_the_browser_as_a_style() {
         #[derive(Clone)]
         struct Glow;
-        impl Component for Glow {
+        impl View for Glow {
             fn body(self) -> impl View {
                 use crate::layout::{Gradient, UnitPoint};
                 let violet = Color::hex(0x8B5CF6);
@@ -8760,7 +8760,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct CloseButton;
 
-        impl Component for CloseButton {
+        impl View for CloseButton {
             fn body(self) -> impl View {
                 icon(MARK)
                     .foreground_color(FAINT)
@@ -8811,7 +8811,7 @@ mod tests {
             ink: State<Color>,
         }
 
-        impl Component for Tinted {
+        impl View for Tinted {
             fn body(self) -> impl View {
                 icon(MARK).foreground_color(self.ink.get())
             }
@@ -8846,7 +8846,7 @@ mod tests {
     fn a_pane_of_glass_becomes_a_native_backdrop_filter() {
         #[derive(Clone, Copy)]
         struct Panel;
-        impl Component for Panel {
+        impl View for Panel {
             fn body(self) -> impl View {
                 text("hello")
                     .padding_length(10.0)
@@ -8932,7 +8932,7 @@ mod tests {
             on: State<bool>,
         }
 
-        impl Component for Lamp {
+        impl View for Lamp {
             fn body(self) -> impl View {
                 let lit = self.on.get();
                 text("lamp")
@@ -9928,7 +9928,7 @@ mod tests {
             selected: State<usize>,
         }
 
-        impl Component for Follows {
+        impl View for Follows {
             fn body(self) -> impl View {
                 let selected = self.selected.get();
                 virtual_list(1_000, |row| format!("r{row}"), |row| {
@@ -9963,7 +9963,7 @@ mod tests {
             flip: State<bool>,
         }
 
-        impl Component for Wordy {
+        impl View for Wordy {
             fn body(self) -> impl View {
                 let on = self.flip.get();
                 crate::vstack!(
@@ -9999,7 +9999,7 @@ mod tests {
             on: State<bool>,
         }
 
-        impl Component for Cell {
+        impl View for Cell {
             fn body(self) -> impl View {
                 let on = self.on.get();
                 let toggle = self.on;
@@ -10018,7 +10018,7 @@ mod tests {
             cells: std::rc::Rc<Vec<State<bool>>>,
         }
 
-        impl Component for Grid {
+        impl View for Grid {
             fn body(self) -> impl View {
                 let cells = self.cells.clone();
                 crate::vstack!(list(
@@ -10069,7 +10069,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Mixed;
 
-        impl Component for Mixed {
+        impl View for Mixed {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("flow above"),
@@ -10145,7 +10145,7 @@ mod tests {
         value: State<usize>,
     }
 
-    impl Component for Stepper {
+    impl View for Stepper {
         fn body(self) -> impl View {
             let value = self.value;
             crate::hstack!(
@@ -10160,7 +10160,7 @@ mod tests {
         row: Counted,
     }
 
-    impl Component for CounterRow {
+    impl View for CounterRow {
         fn body(self) -> impl View {
             let value = self.row.value;
             crate::hstack!(
@@ -10175,7 +10175,7 @@ mod tests {
         rows: State<Rc<Vec<Counted>>>,
     }
 
-    impl Component for Counters {
+    impl View for Counters {
         fn body(self) -> impl View {
             crate::vstack!(crate::views::for_each(
                 self.rows,
@@ -10317,7 +10317,7 @@ mod tests {
         id: usize,
     }
 
-    impl Component for Badge {
+    impl View for Badge {
         fn body(self) -> impl View {
             text(format!("badge {}", self.id)).background_color(Color::hex(0x334455))
         }
@@ -10329,7 +10329,7 @@ mod tests {
         picked: State<usize>,
     }
 
-    impl Component for Badges {
+    impl View for Badges {
         fn body(self) -> impl View {
             let picked = self.picked;
             crate::vstack!(crate::views::for_each(
@@ -10388,7 +10388,7 @@ mod tests {
         hits: State<usize>,
     }
 
-    impl Component for Folding {
+    impl View for Folding {
         fn body(self) -> impl View {
             let open = self.open;
             let hits = self.hits;
@@ -10410,7 +10410,7 @@ mod tests {
         rows: State<Rc<Vec<Folding>>>,
     }
 
-    impl Component for Folds {
+    impl View for Folds {
         fn body(self) -> impl View {
             crate::vstack!(crate::views::for_each(self.rows, |row| row.id.to_string(), |row| *row))
         }

@@ -8,7 +8,7 @@ struct Row {
     label: State<String>,
     mounted: Rc<RefCell<Vec<String>>>,
 }
-impl Component for Row {
+impl View for Row {
     fn body(self) -> impl View {
         let mounted = self.mounted.clone();
         let name = self.name.clone();
@@ -21,7 +21,7 @@ struct Board {
     label: State<String>,
     mounted: Rc<RefCell<Vec<String>>>,
 }
-impl Component for Board {
+impl View for Board {
     fn body(self) -> impl View {
         vstack!(for_each(
             self.items.get(),
@@ -81,7 +81,7 @@ fn keyed_mount_helpers_keep_distinct_slots_and_can_write_state() {
     struct Pair {
         count: State<u32>,
     }
-    impl Component for Pair {
+    impl View for Pair {
         fn body(self) -> impl View {
             vstack!(
                 text(self.count.get().to_string()),
@@ -107,7 +107,7 @@ fn every_mount_effect_runs_in_one_pump_even_without_state_writes() {
     struct Many {
         mounted: Rc<RefCell<Vec<usize>>>,
     }
-    impl Component for Many {
+    impl View for Many {
         fn body(self) -> impl View {
             vstack!(for_each(
                 (0usize..20).collect::<Vec<_>>(),

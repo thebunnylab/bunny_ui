@@ -77,7 +77,7 @@ impl Workbench {
     }
 }
 
-impl Component for Workbench {
+impl View for Workbench {
     fn body(self) -> impl View {
         let page = match self.mode.get() {
             Mode::Board => erased(board(self.legend_rows, &self.flags, self.kept_pictures)),
@@ -97,7 +97,7 @@ impl Component for Workbench {
 
 // MARK: - Chrome
 
-fn tab_strip(mode: State<Mode>) -> impl View<Arity = Single> {
+fn tab_strip(mode: State<Mode>) -> impl View {
     let names = ["Code", "Board", "Table", "Infra", "Atrium", "X-Ray"];
     let tabs: Vec<_> = names
         .iter()
@@ -121,7 +121,7 @@ fn tab_strip(mode: State<Mode>) -> impl View<Arity = Single> {
     hstack!(tabs).spacing(2.0).frame_height(36.0)
 }
 
-fn sidebar() -> impl View<Arity = Single> {
+fn sidebar() -> impl View {
     let rows: Vec<_> = (0..SIDEBAR_ROWS)
         .map(|index| {
             erased(
@@ -154,7 +154,7 @@ struct StatusBar {
     pulse: State<usize>,
 }
 
-impl Component for StatusBar {
+impl View for StatusBar {
     fn body(self) -> impl View {
         let dot = SERIES[self.pulse.get() % SERIES.len()];
         hstack!(
@@ -180,7 +180,7 @@ fn board(
     legend_rows: usize,
     flags: &Rc<Vec<State<bool>>>,
     kept_pictures: bool,
-) -> impl View<Arity = Single> {
+) -> impl View {
     let panels: Vec<_> = (0..PANELS)
         .map(|index| {
             erased(
@@ -201,7 +201,7 @@ struct Panel {
     kept_pictures: bool,
 }
 
-impl Component for Panel {
+impl View for Panel {
     fn body(self) -> impl View {
         // the plot and its legend share the room the panel is given: the
         // size comes back through a probe, and the second pass places the
@@ -236,7 +236,7 @@ impl Component for Panel {
     }
 }
 
-fn header(index: usize) -> impl View<Arity = Single> {
+fn header(index: usize) -> impl View {
     let kinds = ["Grouped revenue", "Revenue trend", "Region share"];
     let tools: Vec<_> = (0..3)
         .map(|tool| {
@@ -262,7 +262,7 @@ fn header(index: usize) -> impl View<Arity = Single> {
     .alignment(VerticalAlignment::Center)
 }
 
-fn legend(panel: usize, rows: usize, flag: State<bool>) -> ScrollView<impl View> {
+fn legend(panel: usize, rows: usize, flag: State<bool>) -> ScrollView<impl Views> {
     let mut lines: Vec<Erased> = Vec::with_capacity(rows + 1);
     lines.push(erased(LegendFlag { flag }.id("flag")));
     for row in 0..rows {
@@ -279,7 +279,7 @@ struct LegendRow {
     row: usize,
 }
 
-impl Component for LegendRow {
+impl View for LegendRow {
     fn body(self) -> impl View {
         let (panel, row) = (self.panel, self.row);
         let label = format!("Region {panel} · Series {row:03} · a long label that does not fit");
@@ -311,7 +311,7 @@ struct LegendFlag {
     flag: State<bool>,
 }
 
-impl Component for LegendFlag {
+impl View for LegendFlag {
     fn body(self) -> impl View {
         let on = self.flag.get();
         text(if on { "Totals shown" } else { "Totals hidden" })
@@ -425,7 +425,7 @@ fn ring(index: usize, plot: Rect, painter: &mut Painter) {
 
 // MARK: - The table
 
-fn table() -> impl View<Arity = Single> {
+fn table() -> impl View {
     let rows: Vec<usize> = (0..TABLE_ROWS).collect();
     let body = list(
         rows,

@@ -38,7 +38,7 @@ struct Row {
     on: State<bool>,
 }
 
-impl Component for Row {
+impl View for Row {
     fn body(self) -> impl View {
         let on = self.on.get();
         let toggle = self.on;
@@ -75,7 +75,7 @@ pub struct Bench {
     toggles: Rc<Vec<State<bool>>>,
 }
 
-impl Component for Bench {
+impl View for Bench {
     fn body(self) -> impl View {
         let count = if self.filtered.get() { FILTERED } else { ROWS };
         let toggles = self.toggles.clone();
@@ -188,8 +188,11 @@ pub mod keyed {
         selected: State<Option<RowSeed>>,
     }
 
-    impl Component for KeyedRow {
-        fn body(self) -> impl View {
+    impl View for KeyedRow {
+        bunny_ui::__no_body!();
+
+        // a group: the children of the boundary itself
+        fn body_views(self) -> impl Views {
             let seed = self.seed;
             let id = seed.id;
             let rows = self.rows;
@@ -309,7 +312,7 @@ pub mod keyed {
     }
 
     #[cfg(feature = "gpu")]
-    impl Component for PixelRow {
+    impl View for PixelRow {
         fn body(self) -> impl View {
             let seed = self.seed;
             let id = seed.id;
@@ -355,7 +358,7 @@ pub mod keyed {
     impl App {
         /// The table as pixels: the keyed list of pixel rows, scrolling
         /// inside the pane.
-        fn pixel_table(self) -> impl View<Arity = bunny_ui::view::Single> {
+        fn pixel_table(self) -> impl View {
             let rows = self.rows;
             let selected = self.selected;
             scroll(
@@ -366,7 +369,7 @@ pub mod keyed {
     }
 
     #[cfg(feature = "gpu")]
-    impl Component for PixelApp {
+    impl View for PixelApp {
         fn body(self) -> impl View {
             vstack!(self.0.clone().controls(), self.0.pixel_table())
                 .alignment(HorizontalAlignment::Leading)
@@ -393,7 +396,7 @@ pub mod keyed {
     const PAGE_FACE: &str = "Helvetica Neue";
     const PAGE_SIZE: f64 = 14.0;
 
-    impl Component for App {
+    impl View for App {
         fn body(self) -> impl View {
             vstack!(self.clone().controls(), self.table())
                 .alignment(HorizontalAlignment::Leading)
@@ -406,7 +409,7 @@ pub mod keyed {
     }
 
     #[cfg(feature = "gpu")]
-    impl Component for HybridApp {
+    impl View for HybridApp {
         fn body(self) -> impl View {
             vstack!(
                 self.0.clone().controls(),
@@ -427,7 +430,7 @@ pub mod keyed {
 
     impl App {
         /// The six chips, as real buttons with the ids the harness clicks.
-        fn controls(self) -> impl View<Arity = bunny_ui::view::Single> {
+        fn controls(self) -> impl View {
             let rows = self.rows;
             let selected = self.selected;
             let next_id = self.next_id;
@@ -493,7 +496,7 @@ pub mod keyed {
         /// The table: the keyed list of rows. It takes the pane's
         /// width — a table left to its own width is measured whole
         /// once for the width and once more to lay out.
-        fn table(self) -> impl View<Arity = bunny_ui::view::Single> {
+        fn table(self) -> impl View {
             let rows = self.rows;
             let selected = self.selected;
             // the LIST reads the rows: a change to them runs the list's

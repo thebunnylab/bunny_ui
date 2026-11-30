@@ -31,7 +31,7 @@ impl Form {
     }
 }
 
-impl Component for Form {
+impl View for Form {
     fn body(self) -> impl View {
         vstack!(
             self.shown
@@ -96,7 +96,7 @@ struct Summons {
     beat: State<u64>,
 }
 
-impl Component for Summons {
+impl View for Summons {
     fn body(self) -> impl View {
         vstack!(
             text_field("First", self.first.binding()).auto_focus_beat(self.beat.get()),

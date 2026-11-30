@@ -111,7 +111,7 @@ mod probe {
         checked: State<bool>,
         disabled: State<bool>,
     }
-    impl Component for Form {
+    impl View for Form {
         fn body(self) -> impl View {
             vstack!(
                 text("Native protocol witness"),
@@ -177,7 +177,7 @@ mod probe {
         modal: State<Option<u32>>,
         edited: State<Option<u32>>,
     }
-    impl Component for RoutedModal {
+    impl View for RoutedModal {
         fn body(self) -> impl View {
             let shown = Binding::new(
                 move || self.modal.get().is_some(),

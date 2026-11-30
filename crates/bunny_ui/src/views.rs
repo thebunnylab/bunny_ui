@@ -53,7 +53,7 @@ use crate::layout::{
 use crate::reconciler::LastRun;
 use crate::state_ext::StateExt;
 use crate::erased::{Erased, erased};
-use crate::view::{Either, NodeList, Single, View};
+use crate::view::{Either, NodeList, View, Views};
 
 /// Several layout nodes becoming ONE (composite labels, sections, explicit
 /// tuples): one child passes straight through; several stack vertically.
@@ -88,9 +88,9 @@ pub struct Text {
 }
 
 impl View for Text {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Text, None);
@@ -308,12 +308,12 @@ pub struct Button<L, F> {
 
 impl<L, F> View for Button<L, F>
 where
-    L: View,
+    L: Views,
     F: Fn() + Clone + 'static,
 {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Button, None);
@@ -322,7 +322,7 @@ where
 
 impl<L, F> Button<L, F>
 where
-    L: View,
+    L: Views,
     F: Fn() + Clone + 'static,
 {
     /// The node itself, before its site is sealed over it.
@@ -466,7 +466,7 @@ where
 #[track_caller]
 pub fn button<L, F>(label: L, action: F) -> Button<L, F>
 where
-    L: View,
+    L: Views,
     F: Fn() + Clone + 'static,
 {
     Button {
@@ -501,7 +501,7 @@ pub(crate) struct ControlSpec {
 /// the semantics are the button's own, written once.
 pub(crate) fn control<L, F>(label: L, action: F, spec: ControlSpec) -> Button<L, F>
 where
-    L: View,
+    L: Views,
     F: Fn() + Clone + 'static,
 {
     let (value, expanded) = spec.shows.map_or((None, None), |(value, open)| (Some(value), Some(open)));
@@ -536,10 +536,10 @@ impl<L> Checkbox<L> {
     }
 }
 
-impl<L: View + Clone> View for Checkbox<L> {
-    type Arity = Single;
+impl<L: Views + Clone> View for Checkbox<L> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let checked = self.value.wrappedValue();
         let value = self.value.clone();
         let label = crate::hstack!(
@@ -563,7 +563,7 @@ impl<L: View + Clone> View for Checkbox<L> {
 
 /// A checkbox toggles with Space and publishes its checked state to native AT.
 #[track_caller]
-pub fn checkbox<L: View + Clone>(label: L, value: Binding<bool>) -> Checkbox<L> {
+pub fn checkbox<L: Views + Clone>(label: L, value: Binding<bool>) -> Checkbox<L> {
     Checkbox { label, value, disabled: false, site: crate::provenance::here() }
 }
 
@@ -825,9 +825,9 @@ impl TextField {
 }
 
 impl View for TextField {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Field, None);
@@ -1129,8 +1129,8 @@ pub struct Split<T: 'static, A, B> {
 pub fn hsplit<T, A, B>(at: Binding<T>, a: A, b: B) -> Split<T, A, B>
 where
     T: SeamValue,
-    A: View<Arity = Single>,
-    B: View<Arity = Single>,
+    A: View,
+    B: View,
 {
     Split { at, axis: Axis::Horizontal, min_a: T::FLOOR, min_b: T::FLOOR, trailing: false, hide_a: false, hide_b: false, a, b }
 }
@@ -1140,8 +1140,8 @@ where
 pub fn vsplit<T, A, B>(at: Binding<T>, a: A, b: B) -> Split<T, A, B>
 where
     T: SeamValue,
-    A: View<Arity = Single>,
-    B: View<Arity = Single>,
+    A: View,
+    B: View,
 {
     Split { at, axis: Axis::Vertical, min_a: T::FLOOR, min_b: T::FLOOR, trailing: false, hide_a: false, hide_b: false, a, b }
 }
@@ -1197,12 +1197,12 @@ impl<T, A, B> Split<T, A, B> {
 impl<T, A, B> View for Split<T, A, B>
 where
     T: SeamValue,
-    A: View<Arity = Single>,
-    B: View<Arity = Single>,
+    A: View,
+    B: View,
 {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         // the seam is read for the LAYOUT, not for this body: a drag
         // writes it on every pointer move, and a body that read it here
         // re-ran — with every body under it — before each frame
@@ -1375,9 +1375,9 @@ impl Default for Spacer {
 }
 
 impl View for Spacer {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Spacer, None);
@@ -1411,9 +1411,9 @@ impl Default for Rectangle {
 }
 
 impl View for Rectangle {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Rectangle, None);
@@ -1450,9 +1450,9 @@ impl Default for Ellipse {
 }
 
 impl View for Ellipse {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         out.push(RenderNode::leaf(crate::view::print_label("Ellipse")));
         out.push_layout(LayoutNode::Ellipse);
@@ -1480,9 +1480,9 @@ pub fn ellipse() -> Ellipse {
 pub struct EmptyView;
 
 impl View for EmptyView {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, _ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, _ctx: &Context, out: &mut NodeList) {
         out.push(RenderNode::leaf(""));
     }
 }
@@ -1498,9 +1498,9 @@ pub fn empty() -> EmptyView {
 pub struct ImageUiImage(pub String);
 
 impl View for ImageUiImage {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, _ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, _ctx: &Context, out: &mut NodeList) {
         out.push(RenderNode::leaf(crate::view::print_line(|| format!("Image ({})", self.0))));
         out.push_layout(LayoutNode::Image { source: None, resizable: false, fit: None });
     }
@@ -1531,9 +1531,9 @@ pub struct Image {
 }
 
 impl View for Image {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Image, None);
@@ -1614,9 +1614,9 @@ impl Icon {
 }
 
 impl View for Icon {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Icon, None);
@@ -1728,7 +1728,7 @@ pub fn table<I, F, R>(
 where
     I: Fn(usize) -> String + Clone + 'static,
     F: Fn(usize, usize) -> R + Clone + 'static,
-    R: View<Arity = Single>,
+    R: View,
 {
     Table {
         columns: Rc::new(columns),
@@ -1813,7 +1813,7 @@ impl<I, F> Table<I, F> {
     #[must_use]
     pub fn row<V>(mut self, wrap: impl Fn(usize, Erased) -> V + 'static) -> Self
     where
-        V: View<Arity = Single>,
+        V: View,
     {
         self.row = Some(Rc::new(move |index, band| erased(wrap(index, band))));
         self
@@ -1829,7 +1829,7 @@ impl<I, F> Table<I, F> {
     #[must_use]
     pub fn header<V>(mut self, wrap: impl Fn(Erased) -> V + 'static) -> Self
     where
-        V: View<Arity = Single>,
+        V: View,
     {
         self.header = Some(Rc::new(move |strip| erased(wrap(strip))));
         self
@@ -1840,17 +1840,17 @@ impl<I, F, R> Table<I, F>
 where
     I: Fn(usize) -> String + Clone + 'static,
     F: Fn(usize, usize) -> R + Clone + 'static,
-    R: View<Arity = Single>,
+    R: View,
 {
     /// A lane: the exact box of its column, the content on the edge the
     /// column reads from, clipped to what it was given. A value too wide
     /// for its lane ends where the lane does; it never pushes the next
     /// one along.
-    fn lane<C: View<Arity = Single>>(
+    fn lane<C: View>(
         column: &TableColumn,
         height: f64,
         content: C,
-    ) -> impl View<Arity = Single> + use<C, I, F, R> {
+    ) -> impl View + use<C, I, F, R> {
         let content = content
             .padding_edge(motor::views::Edge::Leading, TABLE_CELL_PAD)
             .padding_edge(motor::views::Edge::Trailing, TABLE_CELL_PAD);
@@ -1871,10 +1871,10 @@ where
 
     /// The lanes of one row, dressed as a band: full width, exact
     /// height, the rule inside it.
-    fn band<C: View<Arity = Single>>(
+    fn band<C: View>(
         &self,
         cells: C,
-    ) -> impl View<Arity = Single> + use<C, I, F, R> {
+    ) -> impl View + use<C, I, F, R> {
         let body_h = self.row_h - self.divider.map_or(0.0, |_| 1.0);
         let body = cells
             .padding_edge(motor::views::Edge::Leading, self.edge)
@@ -1891,7 +1891,7 @@ where
         crate::vstack!(body, divider).spacing(0.0).frame_height(self.row_h)
     }
 
-    fn compose(&self) -> impl View<Arity = Single> + use<I, F, R> {
+    fn compose(&self) -> impl View + use<I, F, R> {
         let theme = crate::theme::current();
         let columns = Rc::clone(&self.columns);
         let header_h = self.header_h;
@@ -1958,11 +1958,11 @@ impl<I, F, R> View for Table<I, F>
 where
     I: Fn(usize) -> String + Clone + 'static,
     F: Fn(usize, usize) -> R + Clone + 'static,
-    R: View<Arity = Single>,
+    R: View,
 {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         self.compose().render_into(ctx, out);
     }
 }
@@ -2090,17 +2090,17 @@ impl<C> ScrollView<C> {
     }
 }
 
-impl<C: View> View for ScrollView<C> {
-    type Arity = Single;
+impl<C: Views> View for ScrollView<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Scroll, None);
     }
 }
 
-impl<C: View> ScrollView<C> {
+impl<C: Views> ScrollView<C> {
     /// The node itself, before its site is sealed over it.
     fn render_unsited(&self, ctx: &Context, out: &mut NodeList) {
         let mut inner = NodeList::new();
@@ -2149,7 +2149,7 @@ impl<C: View> ScrollView<C> {
 
 
 #[track_caller]
-pub fn scroll<C: View>(content: C) -> ScrollView<C> {
+pub fn scroll<C: Views>(content: C) -> ScrollView<C> {
     ScrollView {
         content,
         axes: crate::layout::ScrollAxes::Vertical,
@@ -2314,7 +2314,7 @@ struct StackPresentation<'a> {
     vertical: CrossAlign,
 }
 
-fn render_stack<C: View>(
+fn render_stack<C: Views>(
     children: &C,
     ctx: &Context,
     out: &mut NodeList,
@@ -2363,17 +2363,17 @@ pub struct VStack<C> {
     site: crate::provenance::Site,
 }
 
-impl<C: View> View for VStack<C> {
-    type Arity = Single;
+impl<C: Views> View for VStack<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::VStack, None);
     }
 }
 
-impl<C: View> VStack<C> {
+impl<C: Views> VStack<C> {
     /// The node itself, before its site is sealed over it.
     fn render_unsited(&self, ctx: &Context, out: &mut NodeList) {
         render_stack(
@@ -2409,7 +2409,7 @@ impl<C> VStack<C> {
 
 /// `VStack { … }`
 #[track_caller]
-pub fn vstack<C: View>(children: C) -> VStack<C> {
+pub fn vstack<C: Views>(children: C) -> VStack<C> {
     VStack {
         alignment: HorizontalAlignment::Center,
         spacing: None,
@@ -2429,17 +2429,17 @@ pub struct HStack<C> {
     site: crate::provenance::Site,
 }
 
-impl<C: View> View for HStack<C> {
-    type Arity = Single;
+impl<C: Views> View for HStack<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::HStack, None);
     }
 }
 
-impl<C: View> HStack<C> {
+impl<C: Views> HStack<C> {
     /// The node itself, before its site is sealed over it.
     fn render_unsited(&self, ctx: &Context, out: &mut NodeList) {
         let Some(line_spacing) = self.wrap else {
@@ -2517,7 +2517,7 @@ impl<C> HStack<C> {
 
 /// `HStack { … }`
 #[track_caller]
-pub fn hstack<C: View>(children: C) -> HStack<C> {
+pub fn hstack<C: Views>(children: C) -> HStack<C> {
     HStack {
         alignment: VerticalAlignment::Center,
         spacing: None,
@@ -2536,17 +2536,17 @@ pub struct ZStack<C> {
     site: crate::provenance::Site,
 }
 
-impl<C: View> View for ZStack<C> {
-    type Arity = Single;
+impl<C: Views> View for ZStack<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::ZStack, None);
     }
 }
 
-impl<C: View> ZStack<C> {
+impl<C: Views> ZStack<C> {
     /// The node itself, before its site is sealed over it.
     fn render_unsited(&self, ctx: &Context, out: &mut NodeList) {
         let alignment = self.alignment.to_string();
@@ -2579,7 +2579,7 @@ impl<C> ZStack<C> {
 
 /// `ZStack { … }`
 #[track_caller]
-pub fn zstack<C: View>(children: C) -> ZStack<C> {
+pub fn zstack<C: Views>(children: C) -> ZStack<C> {
     ZStack {
         alignment: Alignment::Center,
         children,
@@ -2623,9 +2623,9 @@ impl<C> Grid<C> {
     }
 }
 
-impl<C: View> View for Grid<C> {
-    type Arity = Single;
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+impl<C: Views> View for Grid<C> {
+    crate::__no_body!();
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         let mut nodes = NodeList::new();
         self.children.render_into(ctx, &mut nodes);
@@ -2665,7 +2665,7 @@ impl<C: View> View for Grid<C> {
 
 /// An equal-column grid; `grid!` supplies the tuple of children.
 #[track_caller]
-pub fn grid<C: View>(children: C) -> Grid<C> {
+pub fn grid<C: Views>(children: C) -> Grid<C> {
     Grid {
         columns: 2,
         spacing: 0.0,
@@ -2686,19 +2686,19 @@ pub struct Stack;
 impl Stack {
     /// `vstack((…))` by another name.
     #[track_caller]
-    pub fn vertical<C: View>(children: C) -> VStack<C> {
+    pub fn vertical<C: Views>(children: C) -> VStack<C> {
         vstack(children)
     }
 
     /// `hstack((…))` by another name.
     #[track_caller]
-    pub fn horizontal<C: View>(children: C) -> HStack<C> {
+    pub fn horizontal<C: Views>(children: C) -> HStack<C> {
         hstack(children)
     }
 
     /// `zstack((…))` by another name.
     #[track_caller]
-    pub fn layered<C: View>(children: C) -> ZStack<C> {
+    pub fn layered<C: Views>(children: C) -> ZStack<C> {
         zstack(children)
     }
 }
@@ -2713,17 +2713,17 @@ pub struct TupleView<C> {
     site: crate::provenance::Site,
 }
 
-impl<C: View> View for TupleView<C> {
-    type Arity = Single;
+impl<C: Views> View for TupleView<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Tuple, None);
     }
 }
 
-impl<C: View> TupleView<C> {
+impl<C: Views> TupleView<C> {
     /// The node itself, before its site is sealed over it.
     fn render_unsited(&self, ctx: &Context, out: &mut NodeList) {
         let mut children = NodeList::new();
@@ -2736,7 +2736,7 @@ impl<C: View> TupleView<C> {
 
 
 #[track_caller]
-pub fn tuple<C: View>(children: C) -> TupleView<C> {
+pub fn tuple<C: Views>(children: C) -> TupleView<C> {
     TupleView { children, site: crate::provenance::here() }
 }
 
@@ -2754,11 +2754,11 @@ where
     T: Clone + 'static,
     I: Fn(&T) -> String + Clone + 'static,
     F: Fn(&T) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::List, None);
@@ -2770,7 +2770,7 @@ where
     T: Clone + 'static,
     I: Fn(&T) -> String + Clone + 'static,
     F: Fn(&T) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
     /// The node itself, before its site is sealed over it.
     fn render_unsited(&self, ctx: &Context, out: &mut NodeList) {
@@ -2862,7 +2862,7 @@ where
     T: Clone + 'static,
     I: Fn(&T) -> String + Clone + 'static,
     F: Fn(&T) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
     List { items, id, row, site: crate::provenance::here() }
 }
@@ -2999,11 +2999,11 @@ impl<I, F, R> View for VirtualList<I, F>
 where
     I: Fn(usize) -> String + Clone + 'static,
     F: Fn(usize) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::VirtualList, None);
@@ -3014,7 +3014,7 @@ impl<I, F, R> VirtualList<I, F>
 where
     I: Fn(usize) -> String + Clone + 'static,
     F: Fn(usize) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
     /// The node itself, before its site is sealed over it.
     fn render_unsited(&self, ctx: &Context, out: &mut NodeList) {
@@ -3265,7 +3265,7 @@ pub fn virtual_list<I, F, R>(count: usize, id: I, row: F) -> VirtualList<I, F>
 where
     I: Fn(usize) -> String + Clone + 'static,
     F: Fn(usize) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
     VirtualList {
         count,
@@ -3357,11 +3357,11 @@ where
     S: ItemSource,
     I: Fn(&S::Item) -> String + Clone + 'static,
     F: Fn(&S::Item) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         if S::BOUND {
             // the LIST reads its items: a boundary of its own, whose
             // rows render once per key
@@ -3377,7 +3377,7 @@ where
     S: ItemSource,
     I: Fn(&S::Item) -> String + Clone + 'static,
     F: Fn(&S::Item) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
     fn is_plain_column(&self) -> bool {
         self.axis == Axis::Vertical && self.spacing.is_none() && self.align.is_none()
@@ -3575,16 +3575,19 @@ impl<'a> KeptRows<'a> {
 #[derive(Clone)]
 struct Keyed<S, I, F>(ForEach<S, I, F>);
 
-impl<S, I, F, R> crate::view::Component for Keyed<S, I, F>
+impl<S, I, F, R> crate::view::View for Keyed<S, I, F>
 where
     S: ItemSource,
     I: Fn(&S::Item) -> String + Clone + 'static,
     F: Fn(&S::Item) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
     const KEYED_LIST: bool = true;
 
-    fn body(self) -> impl View {
+    crate::__no_body!();
+
+    // the rows are the boundary's own children: a group, not one view
+    fn body_views(self) -> impl Views {
         KeyedRows(self.0)
     }
 }
@@ -3597,15 +3600,13 @@ where
 #[derive(Clone)]
 struct KeyedRows<S, I, F>(ForEach<S, I, F>);
 
-impl<S, I, F, R> View for KeyedRows<S, I, F>
+impl<S, I, F, R> Views for KeyedRows<S, I, F>
 where
     S: ItemSource,
     I: Fn(&S::Item) -> String + Clone + 'static,
     F: Fn(&S::Item) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
-    type Arity = crate::view::Many;
-
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let list = &self.0;
         // the run before this one, while the list builds once per key:
@@ -3745,9 +3746,9 @@ pub struct BoundaryClass {
 }
 
 impl View for BoundaryClass {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, _ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, _ctx: &Context, out: &mut NodeList) {
         let class = self.class.place();
         out.push(match (&class, crate::view::print_enabled()) {
             (_, false) => RenderNode::leaf(String::new()),
@@ -3766,7 +3767,7 @@ where
     S: ItemSource,
     I: Fn(&S::Item) -> String + Clone + 'static,
     F: Fn(&S::Item) -> R + Clone + 'static,
-    R: View,
+    R: Views,
 {
     ForEach { items, id, row, axis: Axis::Vertical, spacing: None, align: None, once_per_key: false }
 }
@@ -3793,17 +3794,17 @@ pub struct Section<H, C> {
     site: crate::provenance::Site,
 }
 
-impl<H: View, C: View> View for Section<H, C> {
-    type Arity = Single;
+impl<H: Views, C: Views> View for Section<H, C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Section, None);
     }
 }
 
-impl<H: View, C: View> Section<H, C> {
+impl<H: Views, C: Views> Section<H, C> {
     /// The node itself, before its site is sealed over it.
     fn render_unsited(&self, ctx: &Context, out: &mut NodeList) {
         let mut children = NodeList::new();
@@ -3846,7 +3847,7 @@ impl<H: View, C: View> Section<H, C> {
 
 /// `Section(header: …) { … }`
 #[track_caller]
-pub fn section<H: View, C: View>(header: H, children: C) -> Section<H, C> {
+pub fn section<H: Views, C: Views>(header: H, children: C) -> Section<H, C> {
     Section {
         header: Some(header),
         children,
@@ -3857,7 +3858,7 @@ pub fn section<H: View, C: View>(header: H, children: C) -> Section<H, C> {
 
 /// `Section { … }` — no header.
 #[track_caller]
-pub fn section_plain<C: View>(children: C) -> Section<EmptyView, C> {
+pub fn section_plain<C: Views>(children: C) -> Section<EmptyView, C> {
     Section {
         header: None,
         children,
@@ -3868,7 +3869,7 @@ pub fn section_plain<C: View>(children: C) -> Section<EmptyView, C> {
 
 /// `List { Section { … } }` — the List built from sections, no collection.
 #[track_caller]
-pub fn list_content<C: View>(children: C) -> Section<EmptyView, C> {
+pub fn list_content<C: Views>(children: C) -> Section<EmptyView, C> {
     Section {
         header: None,
         children,
@@ -3885,10 +3886,10 @@ pub struct WindowGroup<C> {
     children: C,
 }
 
-impl<C: View> View for WindowGroup<C> {
-    type Arity = Single;
+impl<C: Views> View for WindowGroup<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mut children = NodeList::new();
         self.children.render_into(ctx, &mut children);
         let (prints, layouts) = children.into_parts();
@@ -3897,7 +3898,7 @@ impl<C: View> View for WindowGroup<C> {
     }
 }
 
-pub fn window_group<C: View>(children: C) -> WindowGroup<C> {
+pub fn window_group<C: Views>(children: C) -> WindowGroup<C> {
     WindowGroup { children }
 }
 
@@ -3941,7 +3942,7 @@ mod once_per_key_tests {
     #[derive(Clone, Copy)]
     struct Inner;
 
-    impl Component for Inner {
+    impl View for Inner {
         fn body(self) -> impl View {
             let taps = State::new(0usize);
             INNER.with(|inner| inner.borrow_mut().push(taps));
@@ -3956,8 +3957,11 @@ mod once_per_key_tests {
         mark: State<usize>,
     }
 
-    impl Component for Line {
-        fn body(self) -> impl View {
+    impl View for Line {
+        crate::__no_body!();
+
+        // a group: the children of the boundary itself
+        fn body_views(self) -> impl crate::view::Views {
             // state of the row's own, born in its body: it anchors at the
             // row's own scope
             let own = State::new(0usize);
@@ -3989,7 +3993,7 @@ mod once_per_key_tests {
         marks: Rc<RefCell<HashMap<usize, State<usize>>>>,
     }
 
-    impl Component for Page {
+    impl View for Page {
         fn body(self) -> impl View {
             let (built, marks) = (self.built.clone(), self.marks.clone());
             let line = move |item: &Item| {
@@ -4230,7 +4234,7 @@ mod once_per_key_tests {
         once: bool,
     }
 
-    impl Component for Reshaped {
+    impl View for Reshaped {
         fn body(self) -> impl View {
             let row = |item: &Item| vstack(Line { item: *item, mark: State::new(item.id * 10) });
             let stand = self.stand.get();

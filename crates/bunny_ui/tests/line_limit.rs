@@ -11,7 +11,7 @@ const fn column(lines: f64) -> Size {
     Size { width: 30.0, height: lines * LINE }
 }
 
-fn frames(view: &impl View) -> Vec<(String, Rect)> {
+fn frames(view: &impl Views) -> Vec<(String, Rect)> {
     let runtime = Runtime::new();
     runtime.display_frame(view, SIZE);
     runtime.test_frames().into_iter().map(|(id, rect)| (id.to_string(), rect)).collect()
@@ -23,7 +23,7 @@ fn frame(frames: &[(String, Rect)], name: &str) -> Rect {
 
 /// The words each painted line shows, top to bottom, without the space
 /// a wrap left at its end.
-fn lines(view: &impl View) -> Vec<String> {
+fn lines(view: &impl Views) -> Vec<String> {
     let display = Runtime::new().display_frame(view, SIZE);
     display
         .iter()
@@ -78,7 +78,7 @@ fn the_limit_is_inherited_and_zero_is_none() {
 fn a_limit_that_moves_cuts_the_card_again() {
     #[derive(Clone, Copy, PartialEq)]
     struct Card;
-    impl Component for Card {
+    impl View for Card {
         fn body(self) -> impl View {
             text("aaa bbb ccc").frame_width(30.0).test_id("card")
         }
@@ -87,7 +87,7 @@ fn a_limit_that_moves_cuts_the_card_again() {
     struct Board {
         limit: State<u8>,
     }
-    impl Component for Board {
+    impl View for Board {
         fn body(self) -> impl View {
             vstack!(Card).line_limit(self.limit.get())
         }

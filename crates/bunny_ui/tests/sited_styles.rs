@@ -13,17 +13,17 @@ use bunny_ui_core::prelude::*;
 
 const SIZE: Size = Size { width: 200.0, height: 100.0 };
 
-fn painted(view: &impl View, sites: bool) -> DisplayList {
+fn painted(view: &impl Views, sites: bool) -> DisplayList {
     let runtime = Runtime::scene("sited_styles");
     runtime.record_sites(sites);
     runtime.display_frame(view, SIZE)
 }
 
-fn rounded() -> impl UnaryView {
+fn rounded() -> impl View {
     text("A").frame(60.0, 60.0).background_color(Color::rgb(169, 121, 255)).corner_radius(12.0)
 }
 
-fn dashed() -> impl UnaryView {
+fn dashed() -> impl View {
     text("B")
         .frame(60.0, 60.0)
         .corner_radius(12.0)

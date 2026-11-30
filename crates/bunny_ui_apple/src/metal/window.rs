@@ -1248,7 +1248,7 @@ mod tests {
         struct Editor {
             text: State<String>,
         }
-        impl Component for Editor {
+        impl View for Editor {
             fn body(self) -> impl View {
                 text_editor("", self.text.binding())
                     .font_family("Menlo")
@@ -1822,7 +1822,7 @@ mod tests {
             count: State<usize>,
             ink: State<Color>,
         }
-        impl Component for List {
+        impl View for List {
             fn body(self) -> impl View {
                 virtual_list(
                     self.count.get(),

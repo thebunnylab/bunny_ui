@@ -5,7 +5,7 @@ use bunny_ui_core::layout::{DrawCommand, Size};
 use bunny_ui_core::prelude::*;
 use bunny_ui_core::provenance::NodeKind;
 
-fn pixels() -> impl UnaryView {
+fn pixels() -> impl View {
     image(ImageSource::rgba(
         20181019,
         (3, 1),
@@ -120,7 +120,7 @@ fn recording_preserves_pixel_rewrite_action_hint_and_overlay_boundaries() {
         width: 180.0,
         height: 120.0,
     };
-    fn assert_parity(view: &impl UnaryView) -> Vec<Size> {
+    fn assert_parity(view: &impl View) -> Vec<Size> {
         let size = Size {
             width: 180.0,
             height: 120.0,

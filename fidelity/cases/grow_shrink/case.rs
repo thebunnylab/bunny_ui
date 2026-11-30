@@ -1,7 +1,7 @@
 use crate::prelude::*;
 
 /// A block that takes what the row leaves: `flex: 1 1 0`.
-fn grower(color: Color, id: &str) -> impl View<Arity = Single> + use<> {
+fn grower(color: Color, id: &str) -> impl View + use<> {
     rectangle().foreground_color(color).frame_height(32.0).test_id(id)
 }
 

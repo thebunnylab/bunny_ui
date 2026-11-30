@@ -173,7 +173,7 @@ fn a_positioned_child_past_its_stack_is_cut_only_under_clipped() {
 
 #[derive(Clone)]
 struct Positioned;
-impl Component for Positioned {
+impl View for Positioned {
     fn body(self) -> impl View {
         vstack!(text!("a").position(10.0, 20.0), text!("b"))
     }
@@ -365,7 +365,7 @@ fn placed_rows_of_a_bound_list_sit_at_their_points_too() {
     struct Chart {
         marks: State<Vec<(&'static str, f64, f64)>>,
     }
-    impl Component for Chart {
+    impl View for Chart {
         fn body(self) -> impl View {
             zstack!(
                 spacer(),

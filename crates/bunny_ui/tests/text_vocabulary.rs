@@ -12,7 +12,7 @@ const RED: Color = Color { r: 255, g: 0, b: 0, a: 255 };
 const BLUE: Color = Color { r: 0, g: 0, b: 255, a: 255 };
 const SAGE: Color = Color { r: 120, g: 160, b: 120, a: 255 };
 
-fn frame(view: &impl View) -> DisplayList {
+fn frame(view: &impl Views) -> DisplayList {
     Runtime::new().display_frame(view, Size { width: 400.0, height: 300.0 })
 }
 

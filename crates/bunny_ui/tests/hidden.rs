@@ -9,7 +9,7 @@ use bunny_ui::prelude::*;
 
 const SIZE: Size = Size { width: 240.0, height: 120.0 };
 
-fn laid(view: &impl View) -> LayoutResult {
+fn laid(view: &impl Views) -> LayoutResult {
     Runtime::new().layout(view, Proposal::exact(SIZE))
 }
 

@@ -41,6 +41,33 @@ pub fn take_eager_text() -> Vec<EagerText> {
     }
 }
 
+pub use motor::identity::StateCountChange;
+
+/// Takes the pending hints about a view that made a different number of
+/// states than the last time it ran (at most 128); empty in release.
+///
+/// A state made outside a view's own body is found by its order. The
+/// usual cause of a change is a plain function that makes its own state
+/// and is called under a condition: the states after it change places.
+/// Write that function as a `#[component]`, and its state is its own.
+pub fn take_state_count_changes() -> Vec<StateCountChange> {
+    #[cfg(debug_assertions)]
+    {
+        debug::take_counts()
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        Vec::new()
+    }
+}
+
+/// A pass ended: what it found goes to the hints, once for each view
+/// and state type.
+pub(crate) fn pass_ended() {
+    #[cfg(debug_assertions)]
+    debug::pass_ended();
+}
+
 /// A field modifier that found no field under the view it was written on.
 #[derive(Clone, Debug)]
 pub struct UnreachedField {
@@ -124,6 +151,8 @@ mod debug {
         pending: Vec<EagerText>,
         fields_warned: HashSet<Site>,
         fields_pending: Vec<UnreachedField>,
+        counts_warned: HashSet<(String, &'static str)>,
+        counts_pending: Vec<super::StateCountChange>,
     }
     struct Body {
         component: &'static str,
@@ -232,5 +261,26 @@ mod debug {
     }
     pub(super) fn take_fields() -> Vec<UnreachedField> {
         STATE.with(|state| std::mem::take(&mut state.borrow_mut().fields_pending))
+    }
+    pub(super) fn pass_ended() {
+        for change in motor::identity::take_state_count_changes() {
+            let fresh = STATE.with(|state| {
+                let mut state = state.borrow_mut();
+                if state.counts_warned.len() >= LIMIT || !state.counts_warned.insert((change.scope.clone(), change.state)) {
+                    return false;
+                }
+                state.counts_pending.push(change.clone());
+                true
+            });
+            if fresh {
+                eprintln!(
+                    "bunny_ui: `{}` made {} `State<{}>` in this render and {} in the render before. A state made outside a view's own body is found by its order: the states after the one that came or went changed places. Write the function that makes it as a `#[component]`, or give the items of a list their keys with `for_each`.",
+                    change.scope, change.after, change.state, change.before
+                );
+            }
+        }
+    }
+    pub(super) fn take_counts() -> Vec<super::StateCountChange> {
+        STATE.with(|state| std::mem::take(&mut state.borrow_mut().counts_pending))
     }
 }

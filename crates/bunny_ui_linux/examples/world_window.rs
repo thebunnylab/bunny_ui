@@ -34,7 +34,7 @@ struct App {
     quality: State<Quality>,
 }
 
-impl Component for App {
+impl View for App {
     fn body(self) -> impl View {
         let quality = self.quality.get();
         let style = WorldStyle {

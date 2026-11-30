@@ -9,7 +9,7 @@
 //! `Rc<dyn Fn>` closures — they are the declared borders of dynamism: the
 //! effect queue and sheet content are heterogeneous by nature.
 //!
-//! `Modified<C>` demands `C: View<Arity = Single>`: decorating a raw tuple
+//! `Modified<C>` demands `C: View`: decorating a raw tuple
 //! (`(a, b).padding()`) would apply the modifier only to the last node — so
 //! it does not compile. To decorate a group, use [`tuple`], which has its own node.
 //!
@@ -24,7 +24,7 @@ use crate::erased::CustomModifier;
 use crate::layout::{Color, CrossAlign, Edges, LayoutNode, TextMarks, Truncation, VisualProps};
 use crate::text_engine::{FontDesign, FontPatch, FontSpec, Tracking, Weight};
 use crate::state_ext::BindingExt;
-use crate::view::{NodeList, Single, View, wrap_in_place};
+use crate::view::{NodeList, View, wrap_in_place, Views};
 use crate::views::{Alignment, wrap_layout};
 use motor::views::{ContentMode, Edge, Font, ListStyle, ProgressViewStyle, TextAlignment};
 
@@ -845,7 +845,7 @@ pub struct EditResponder<C> {
     pub(crate) content: Modified<C>,
 }
 
-impl<C: View<Arity = Single>> crate::view::Component for EditResponder<C> {
+impl<C: View> crate::view::View for EditResponder<C> {
     fn body(self) -> impl View {
         self.content
     }
@@ -891,10 +891,10 @@ impl<C> DropTargetView<C> {
     }
 }
 
-impl<C: View<Arity = Single>> View for DropTargetView<C> {
-    type Arity = Single;
+impl<C: View> View for DropTargetView<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         // the base renders in place — no identity frame of our own, so
         // the box keeps the geometry and the scope it would have had
         let mark = out.layout_mark();
@@ -939,12 +939,12 @@ impl<C, L> OverlayView<C, L> {
 
 impl<C, L> View for OverlayView<C, L>
 where
-    C: View<Arity = Single>,
-    L: View<Arity = Single>,
+    C: View,
+    L: View,
 {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         // the base renders in place, keeping the geometry and the scope
         // it would have had; the layer renders under an identity frame
         // of its OWN, so its state and its tasks have an address that
@@ -979,10 +979,10 @@ where
     }
 }
 
-impl<C: View<Arity = Single>> View for Modified<C> {
-    type Arity = Single;
+impl<C: View> View for Modified<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         // `.modifier(…)` re-renders through the custom modifier's own
         // body(content:), and marks the node — the recomputable blur path.
         if let Modifier::Custom(custom) = &self.modifier {

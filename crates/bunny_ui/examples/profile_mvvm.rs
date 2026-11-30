@@ -80,7 +80,7 @@ struct ProfileEditor {
     vm: ProfileModel,
 }
 
-impl Component for ProfileEditor {
+impl View for ProfileEditor {
     fn body(self) -> impl View {
         vstack!(
             text("Display name"),

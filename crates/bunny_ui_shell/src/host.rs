@@ -13,7 +13,7 @@ use bunny_ui_core::image_engine::{ImageSource, RawImages};
 use bunny_ui_core::layout::{DisplayList, Size};
 use bunny_ui_core::prelude::Runtime;
 use bunny_ui_core::text_engine::PixelFont;
-use bunny_ui_core::view::View;
+use bunny_ui_core::view::Views;
 use bunny_ui_preview::convert::{self, Missing};
 use bunny_ui_preview::wire::Frame;
 
@@ -155,7 +155,7 @@ impl TestHost {
 /// world. It replays pointer, wheel, resize and tick events, the way a
 /// shell hands them over; any other event panics, so a test cannot
 /// believe it replayed what it did not.
-pub fn native<V: View + 'static>(make: fn() -> V, viewport: Viewport, events: &[ToGuest]) -> [Vec<u8>; 2] {
+pub fn native<V: Views + 'static>(make: fn() -> V, viewport: Viewport, events: &[ToGuest]) -> [Vec<u8>; 2] {
     let events = events.to_vec();
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || {

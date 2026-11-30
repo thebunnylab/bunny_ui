@@ -10,7 +10,7 @@ struct Form {
     guarded: bool,
     multiline: bool,
 }
-impl Component for Form {
+impl View for Form {
     fn body(self) -> impl View {
         let strategy = self
             .guarded
