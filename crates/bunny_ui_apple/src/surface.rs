@@ -391,7 +391,7 @@ mod tests {
         }
     }
 
-    fn present(root: &impl View, size: (usize, usize)) -> Vec<u8> {
+    fn present(root: &impl Views, size: (usize, usize)) -> Vec<u8> {
         let display = Runtime::new().display_frame(
             root,
             Size { width: size.0 as f64, height: size.1 as f64 },

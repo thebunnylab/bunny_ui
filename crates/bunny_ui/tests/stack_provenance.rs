@@ -5,7 +5,7 @@ use bunny_ui::provenance::{NodeKind, Site};
 use bunny_ui::runtime::Runtime;
 use bunny_ui_core as bunny_ui;
 
-fn commands(runtime: &Runtime, view: &impl View) -> Vec<String> {
+fn commands(runtime: &Runtime, view: &impl Views) -> Vec<String> {
     runtime
         .layout(
             view,
@@ -21,7 +21,7 @@ fn commands(runtime: &Runtime, view: &impl View) -> Vec<String> {
         .collect()
 }
 
-fn assert_stack_caller(view: &impl View, direct: &impl View, kind: NodeKind, line: u32) {
+fn assert_stack_caller(view: &impl Views, direct: &impl Views, kind: NodeKind, line: u32) {
     let runtime = Runtime::new();
     runtime.record_sites(true);
     let actual = commands(&runtime, view);

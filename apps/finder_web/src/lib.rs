@@ -153,7 +153,7 @@ struct Finder {
     scratch: Scratch,
 }
 
-impl Component for Finder {
+impl View for Finder {
     fn body(self) -> impl View {
         let files = Rc::clone(&self.files);
         let visible = self.visible.get();

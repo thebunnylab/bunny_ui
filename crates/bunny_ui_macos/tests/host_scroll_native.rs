@@ -218,7 +218,7 @@ mod probe {
         done: State<bool>,
     }
 
-    impl Component for Fixture {
+    impl View for Fixture {
         fn body(self) -> impl View {
             let links = self.links;
             let page = webview_html(

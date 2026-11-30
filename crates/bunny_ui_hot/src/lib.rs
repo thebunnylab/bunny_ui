@@ -49,7 +49,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Instant;
 
-use bunny_ui::view::{Component, Many, NodeList, View};
+use bunny_ui::view::{NodeList, View, Views};
 use motor::state::Context;
 
 pub mod preview;
@@ -104,14 +104,12 @@ type Render = dyn Fn(&Context, &mut NodeList);
 pub struct Root(Rc<Render>);
 
 impl Root {
-    pub fn new<V: View>(view: V) -> Root {
+    pub fn new<V: Views>(view: V) -> Root {
         Root(Rc::new(move |context: &Context, out: &mut NodeList| view.render_into(context, out)))
     }
 }
 
-impl View for Root {
-    type Arity = Many;
-
+impl Views for Root {
     fn render_into(&self, context: &Context, out: &mut NodeList) {
         (self.0)(context, out)
     }
@@ -124,8 +122,11 @@ pub struct HotRoot {
     built_in: Rc<dyn Fn() -> Root>,
 }
 
-impl Component for HotRoot {
-    fn body(self) -> impl View {
+impl View for HotRoot {
+    bunny_ui::__no_body!();
+
+    // the app's root may be one view or a group: it renders as it is
+    fn body_views(self) -> impl Views {
         // the first view is built HERE, inside the pass: the `State`s it
         // makes anchor under this view, and the root of the next
         // generation finds them again by their place

@@ -80,7 +80,7 @@ struct Details {
     senders: Rc<RefCell<Vec<task::Sender<()>>>>,
 }
 
-impl Component for Details {
+impl View for Details {
     fn body(self) -> impl View {
         if self.visible.get() {
             let prefix = format!("file {}", self.key.get());

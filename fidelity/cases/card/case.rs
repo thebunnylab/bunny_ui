@@ -4,7 +4,7 @@ fn pattern() -> ImageSource {
     ImageSource::from_bytes(include_bytes!("../../assets/pattern.png").as_slice())
 }
 
-fn action(label: &str, filled: bool, id: &str) -> impl View<Arity = Single> + use<> {
+fn action(label: &str, filled: bool, id: &str) -> impl View + use<> {
     let (ink, ground) = if filled { (WHITE, BLUE) } else { (BLUE, WHITE) };
     text(label.to_owned())
         .font_size(15.0)

@@ -20,7 +20,7 @@ struct Sheet {
     picked: State<Option<usize>>,
 }
 
-impl Component for Sheet {
+impl View for Sheet {
     fn body(self) -> impl View {
         let picked = self.picked;
         vstack!(

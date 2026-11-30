@@ -303,7 +303,7 @@ struct PreviewHost {
     ident: Rc<str>,
 }
 
-impl Component for PreviewHost {
+impl View for PreviewHost {
     fn body(self) -> impl View {
         // the root may be several nodes; a stack of them is one, which is
         // what an `Either` arm must be

@@ -41,7 +41,7 @@ struct Pane {
     drive: Option<std::rc::Rc<dyn Fn()>>,
 }
 
-impl Component for Pane {
+impl View for Pane {
     fn body(self) -> impl View {
         let count = self.count;
         let another = std::rc::Rc::clone(&self.another);

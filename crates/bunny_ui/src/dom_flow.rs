@@ -3133,7 +3133,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Row(Item);
 
-        impl Component for Row {
+        impl View for Row {
             fn body(self) -> impl View {
                 text(format!("row {} seen {}", self.0.id, self.0.seen.get()))
             }
@@ -3144,7 +3144,7 @@ mod tests {
             rows: State<std::rc::Rc<Vec<Item>>>,
         }
 
-        impl Component for Table {
+        impl View for Table {
             fn body(self) -> impl View {
                 for_each(self.rows, |item| item.id.to_string(), |item| Row(*item))
             }
@@ -3197,7 +3197,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Tall;
 
-        impl Component for Tall {
+        impl View for Tall {
             fn body(self) -> impl View {
                 spacer()
             }
@@ -3207,7 +3207,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Short(usize);
 
-        impl Component for Short {
+        impl View for Short {
             fn body(self) -> impl View {
                 text(format!("row {}", self.0))
             }
@@ -3219,7 +3219,7 @@ mod tests {
             tall: bool,
         }
 
-        impl Component for Column {
+        impl View for Column {
             fn body(self) -> impl View {
                 let tall = self.tall;
                 for_each(self.ids, |id| id.to_string(), move |id| if tall { Either::First(Tall) } else { Either::Second(Short(*id)) })
@@ -3254,7 +3254,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Row(usize);
 
-        impl Component for Row {
+        impl View for Row {
             fn body(self) -> impl View {
                 text(format!("row {}", self.0))
             }
@@ -3265,7 +3265,7 @@ mod tests {
             rows: State<std::rc::Rc<Vec<usize>>>,
         }
 
-        impl Component for Table {
+        impl View for Table {
             fn body(self) -> impl View {
                 for_each(self.rows, |id| id.to_string(), |id| {
                     Row(*id).element("tr").css_class("row")
@@ -3320,7 +3320,7 @@ mod tests {
             count: State<usize>,
         }
 
-        impl Component for Page {
+        impl View for Page {
             fn body(self) -> impl View {
                 text(format!("count {}", self.count.get()))
             }
@@ -3362,7 +3362,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Card;
 
-        impl Component for Card {
+        impl View for Card {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("above the island"),

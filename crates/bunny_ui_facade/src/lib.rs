@@ -13,7 +13,7 @@
 //!     count: State<i32>,
 //! }
 //!
-//! impl Component for Counter {
+//! impl View for Counter {
 //!     fn body(self) -> impl View {
 //!         vstack!(
 //!             text!("Count: {}", self.count),
@@ -59,9 +59,20 @@ extern crate bunny_ui_dylib as _;
 
 pub use bunny_ui_core::*;
 pub use bunny_ui_preview_macros::preview;
+#[cfg(feature = "derive")]
+pub use bunny_ui_macros::{Component, component};
 pub use entry::{__private, AppConfig};
 #[cfg(feature = "shell")]
 pub use entry::{run, run_with_config};
+
+/// The names an application uses: the prelude of the core, and the
+/// macros `#[derive(Component)]` and `#[component]` when the `derive`
+/// feature is on.
+pub mod prelude {
+    pub use bunny_ui_core::prelude::*;
+    #[cfg(feature = "derive")]
+    pub use bunny_ui_macros::{Component, component};
+}
 
 /// The self-updater: the state a view reads, the click, the restart (see
 /// `docs/updater.md`). The `updater` feature, on the desktop.

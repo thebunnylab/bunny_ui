@@ -35,7 +35,7 @@ struct Store {
     told: State<String>,
 }
 
-impl Component for Store {
+impl View for Store {
     fn body(self) -> impl View {
         let clear = self.clone();
         let again = self.clone();

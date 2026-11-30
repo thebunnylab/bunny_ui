@@ -32,7 +32,7 @@ pub fn runtime() -> Rc<Runtime> {
 }
 
 /// Opens the arena's window at its logical size and runs the event loop.
-pub fn open(title: &str, runtime: Rc<Runtime>, root: impl View) {
+pub fn open(title: &str, runtime: Rc<Runtime>, root: impl Views) {
     let app = App::new();
     app.open(
         WindowSpec::titled(title).size(crate::WINDOW.0, crate::WINDOW.1),

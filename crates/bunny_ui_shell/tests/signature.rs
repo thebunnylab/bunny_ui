@@ -22,7 +22,7 @@ struct Review {
     asked: State<Option<u64>>,
 }
 
-impl Component for Review {
+impl View for Review {
     fn body(self) -> impl View {
         let page = self.page;
         let record = page.record().unwrap_or_else(|| "no record".to_string());

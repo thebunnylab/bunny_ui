@@ -9,7 +9,7 @@ struct Sheet {
     count: State<usize>,
 }
 
-impl Component for Sheet {
+impl View for Sheet {
     fn body(self) -> impl View {
         vstack!(
             text("Toolbar")
@@ -33,7 +33,7 @@ impl Component for Sheet {
     }
 }
 
-fn laid(runtime: &Runtime, sheet: &impl View, size: Size) -> LayoutResult {
+fn laid(runtime: &Runtime, sheet: &impl Views, size: Size) -> LayoutResult {
     runtime.layout(sheet, Proposal::exact(size))
 }
 

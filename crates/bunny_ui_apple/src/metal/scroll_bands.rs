@@ -2038,7 +2038,7 @@ mod tests {
         use bunny_ui::prelude::*;
         #[derive(Clone)]
         struct List;
-        impl Component for List {
+        impl View for List {
             fn body(self) -> impl View {
                 vstack!(
                     text!("Records").frame_height(40.0),

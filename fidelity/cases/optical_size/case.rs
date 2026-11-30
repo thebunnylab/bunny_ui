@@ -5,7 +5,7 @@ use crate::prelude::*;
 /// size, its 14 px is the display cut, 7% narrower than the page's.
 const INTER: &str = "Inter";
 
-fn line(size: f64, height: f64, words: &'static str, id: &str) -> impl View<Arity = Single> + use<> {
+fn line(size: f64, height: f64, words: &'static str, id: &str) -> impl View + use<> {
     text(words).font_size(size).line_height(height).test_id(id)
 }
 

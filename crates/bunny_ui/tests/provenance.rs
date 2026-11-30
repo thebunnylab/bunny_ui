@@ -8,13 +8,13 @@ use bunny_ui::provenance::{NodeKind, Site, SitePlacement};
 use bunny_ui::runtime::Runtime;
 use bunny_ui_core as bunny_ui;
 
-fn page() -> impl UnaryView {
+fn page() -> impl View {
     let line = line!();
     let _ = line;
     vstack!(text!("Hello").padding(), button(text("Go"), || {}).padding_length(4.0),).spacing(8.0)
 }
 
-fn commands(runtime: &Runtime, view: &impl View) -> Vec<String> {
+fn commands(runtime: &Runtime, view: &impl Views) -> Vec<String> {
     runtime
         .layout(view, Proposal::exact(Size { width: 320.0, height: 200.0 }))
         .display
@@ -119,7 +119,7 @@ fn a_folded_modifier_keeps_both_sites_and_the_geometry() {
 fn sites_under_a_component_carry_its_path() {
     #[derive(Clone)]
     struct Card;
-    impl Component for Card {
+    impl View for Card {
         fn body(self) -> impl View {
             text("card")
         }

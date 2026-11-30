@@ -18,7 +18,7 @@ struct Counter {
     count: State<i32>,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         vstack!(text!("count: {}", self.count), button(text("Add one"), move || self.count.add(1)))
             .alignment(HorizontalAlignment::Leading)

@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-fn chip(width: f64, height: f64, color: Color, id: &str) -> impl View<Arity = Single> + use<> {
+fn chip(width: f64, height: f64, color: Color, id: &str) -> impl View + use<> {
     spacer().frame(width, height).background_color(color).corner_radius(14.0).test_id(id)
 }
 

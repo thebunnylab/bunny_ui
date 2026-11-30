@@ -697,7 +697,7 @@ fn dispatch(event: Event) {
 
 /// Mounts the root on the page that started the app's Rust `main`.
 #[cfg(feature = "canvas")]
-pub fn mount(root: impl View + 'static) {
+pub fn mount(root: impl Views + 'static) {
     // The loader attaches its imports and measures the host before it
     // calls the binary's main. These imports take no pointers.
     let (width, height, scale) = unsafe {
@@ -709,7 +709,7 @@ pub fn mount(root: impl View + 'static) {
 /// Boots the shell with the app's root view. The demo crate calls this
 /// from its exported `start`; everything after travels through events.
 #[cfg(feature = "canvas")]
-pub fn start(width: f64, height: f64, scale: f64, root: impl View + 'static) {
+pub fn start(width: f64, height: f64, scale: f64, root: impl Views + 'static) {
     let runtime = Runtime::new()
         .text_engine(Rc::new(CanvasTextEngine::new()))
         .image_engine(Rc::new(CanvasImageEngine::new()));
@@ -730,7 +730,7 @@ pub fn start_with(
     height: f64,
     scale: f64,
     runtime: Rc<Runtime>,
-    root: impl View + 'static,
+    root: impl Views + 'static,
 ) {
     install_platform();
     // the pixel lowering presents the list and never reads it: what no pixel
@@ -1092,14 +1092,14 @@ pub fn start_with(
 /// `glue_dom.js` calls on a page it loads (`start_dom` unless the page
 /// names another), or the closure the page hands the module glue's
 /// `attachDom` where another loader made the instance.
-pub fn start_dom(width: f64, height: f64, scale: f64, root: impl View + 'static) {
+pub fn start_dom(width: f64, height: f64, scale: f64, root: impl Views + 'static) {
     start_dom_with(width, height, scale, false, root)
 }
 
 /// [`start_dom`] over a page the BUILD already painted: the runtime
 /// adopts the served elements as its retained truth, and the first
 /// frame says nothing — only the islands blit their first pixels.
-pub fn start_dom_hydrated(width: f64, height: f64, scale: f64, root: impl View + 'static) {
+pub fn start_dom_hydrated(width: f64, height: f64, scale: f64, root: impl Views + 'static) {
     start_dom_with(width, height, scale, true, root)
 }
 
@@ -1108,7 +1108,7 @@ fn start_dom_with(
     height: f64,
     scale: f64,
     hydrate: bool,
-    root: impl View + 'static,
+    root: impl Views + 'static,
 ) {
     install_platform();
     let runtime = Runtime::new()

@@ -17,7 +17,7 @@ pub struct Places {
     visits: State<i32>,
 }
 
-impl Component for Places {
+impl View for Places {
     fn body(self) -> impl View {
         // 0.5 read nav_link_value(value, label) and .refreshable(|| …);
         // the comment and the string below keep their words

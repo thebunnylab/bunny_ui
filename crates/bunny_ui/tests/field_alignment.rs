@@ -5,7 +5,7 @@ use bunny_ui::layout::{DrawCommand, LayoutResult, Point, Rect};
 use bunny_ui::prelude::*;
 use bunny_ui::text_input::EditCommand;
 
-fn frame(runtime: &Runtime, view: &impl View) -> LayoutResult {
+fn frame(runtime: &Runtime, view: &impl Views) -> LayoutResult {
     runtime.render_stable(view);
     runtime.layout(
         view,

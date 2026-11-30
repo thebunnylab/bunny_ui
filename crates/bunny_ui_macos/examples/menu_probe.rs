@@ -460,7 +460,7 @@ mod probe {
         note: State<String>,
     }
 
-    impl Component for Page {
+    impl View for Page {
         fn body(self) -> impl View {
             vstack!(
                 text("The menu bar's ruler").font(Font::Title),

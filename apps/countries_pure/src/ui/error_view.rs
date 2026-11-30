@@ -24,7 +24,7 @@ impl ErrorView {
     }
 }
 
-impl Component for ErrorView {
+impl View for ErrorView {
     fn body(self) -> impl View {
         let retry_action = self.retry_action.clone();
         vstack((

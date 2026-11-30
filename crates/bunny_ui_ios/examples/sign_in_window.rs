@@ -36,7 +36,7 @@ struct SignIn {
     answer: State<String>,
 }
 
-impl Component for SignIn {
+impl View for SignIn {
     fn body(self) -> impl View {
         let Self { email, password, code, answer } = self;
         vstack!(

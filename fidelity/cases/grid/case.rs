@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-fn cell(color: Color, id: &str) -> impl View<Arity = Single> + use<> {
+fn cell(color: Color, id: &str) -> impl View + use<> {
     rectangle().foreground_color(color).frame_height(40.0).test_id(id)
 }
 

@@ -64,7 +64,7 @@ impl FrameworkConfirmation {
     }
 
     /// Wraps a retained root without changing its shape between requests.
-    pub fn host(&self, root: impl View) -> impl View {
+    pub fn host(&self, root: impl Views) -> impl View {
         Host {
             presenter: self.clone(),
             root,
@@ -218,7 +218,7 @@ struct Host<V> {
     root: V,
 }
 
-impl<V: View> Component for Host<V> {
+impl<V: Views> View for Host<V> {
     fn body(self) -> impl View {
         let _ = self.presenter.0.changed.get();
         let question = self

@@ -67,7 +67,7 @@ use motor::views::ContentMode;
 
 use crate::action::Modifiers;
 use crate::layout::LayoutNode;
-use crate::view::{NodeList, Single, View};
+use crate::view::{NodeList, View};
 
 /// What a host's box holds — the value that rides in the node, the way
 /// a scroll region carries its offset. The shell reads it from the
@@ -1216,9 +1216,9 @@ impl WebviewView {
 }
 
 impl View for WebviewView {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, _ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, _ctx: &Context, out: &mut NodeList) {
         out.push(RenderNode::leaf(if crate::view::print_enabled() {
             format!("Webview({})", self.url)
         } else {
@@ -1368,9 +1368,9 @@ impl VideoView {
 }
 
 impl View for VideoView {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, _ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, _ctx: &Context, out: &mut NodeList) {
         out.push(RenderNode::leaf(if crate::view::print_enabled() {
             format!("Video({})", self.stream.0)
         } else {

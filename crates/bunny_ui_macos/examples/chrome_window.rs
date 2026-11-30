@@ -28,7 +28,7 @@ struct App {
     tab: State<usize>,
 }
 
-impl Component for App {
+impl View for App {
     fn body(self) -> impl View {
         let tab = self.tab;
         let active = tab.get();

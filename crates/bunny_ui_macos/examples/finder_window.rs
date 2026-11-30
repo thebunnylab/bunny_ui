@@ -108,7 +108,7 @@ struct Row {
     dir_ranges: Vec<(usize, usize)>,
 }
 
-fn divider() -> impl UnaryView {
+fn divider() -> impl View {
     spacer().frame(PANEL_W, 1.0).background_color(theme::divider())
 }
 
@@ -149,7 +149,7 @@ struct Finder {
     details: State<bool>,
 }
 
-impl Component for Finder {
+impl View for Finder {
     fn body(self) -> impl View {
         let query = self.query.get();
         let items: Vec<Row> = FILES

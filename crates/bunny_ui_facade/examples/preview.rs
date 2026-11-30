@@ -19,7 +19,7 @@ struct Card {
     count: State<i32>,
 }
 
-impl Component for Card {
+impl View for Card {
     fn body(self) -> impl View {
         vstack!(
             text(self.title).font(Font::Title),
@@ -44,13 +44,13 @@ fn card_light() -> impl View {
 
 /// The card under the dark theme.
 #[bunny_ui::preview(name = "Card", scope = "Cards", example = "Dark")]
-fn card_dark() -> Preview<impl View> {
+fn card_dark() -> Preview<impl Views> {
     Preview::new(card()).dark()
 }
 
 /// The card at the size it asks for.
 #[bunny_ui::preview(name = "Card", scope = "Cards", example = "Fits")]
-fn card_fits() -> Preview<impl View> {
+fn card_fits() -> Preview<impl Views> {
     Preview::new(card()).size_that_fits()
 }
 

@@ -16,7 +16,7 @@ use crate::dom::{CreateKind, DomPatch};
 use crate::layout::{Color, Size};
 use motor::state::Locale;
 use crate::runtime::Runtime;
-use crate::view::View;
+use crate::view::Views;
 
 /// One rendered page: the body markup and the pseudo-state rules.
 pub struct SsrPage {
@@ -35,7 +35,7 @@ pub struct SsrPage {
 /// mount — the same patches a browser would receive, applied to a toy
 /// tree here. [`render_in`] renders in a locale of the server's
 /// choosing.
-pub fn render(root: &impl View, size: Size) -> SsrPage {
+pub fn render(root: &impl Views, size: Size) -> SsrPage {
     render_in(root, size, &Locale::default())
 }
 
@@ -45,7 +45,7 @@ pub fn render(root: &impl View, size: Size) -> SsrPage {
 /// the mount wears its `lang` and `dir`. The glue sends the mount's own
 /// language before the start, so the adopt runs in the language the
 /// page was built in and only the reader's own report moves it.
-pub fn render_in(root: &impl View, size: Size, locale: &Locale) -> SsrPage {
+pub fn render_in(root: &impl Views, size: Size, locale: &Locale) -> SsrPage {
     let runtime = Runtime::new();
     runtime.set_locale(Some(locale.clone()));
     let patches = runtime.dom_frame(root, size);
@@ -76,14 +76,14 @@ pub fn render_in(root: &impl View, size: Size, locale: &Locale) -> SsrPage {
 /// A whole document: the page, its stylesheet, and the boot scripts.
 /// `wasm` names the binary the glue will fetch; the mount carries
 /// `data-hydrate` so the glue adopts instead of rebuilding.
-pub fn render_document(root: &impl View, size: Size, wasm: &str, glue: &str) -> String {
+pub fn render_document(root: &impl Views, size: Size, wasm: &str, glue: &str) -> String {
     render_document_in(root, size, wasm, glue, &Locale::default())
 }
 
 /// [`render_document`] in `locale`: the document's root says the
 /// language and the direction too.
 pub fn render_document_in(
-    root: &impl View,
+    root: &impl Views,
     size: Size,
     wasm: &str,
     glue: &str,
@@ -1735,7 +1735,7 @@ mod tests {
     fn a_served_box_draws_its_border_with_its_background() {
         #[derive(Clone)]
         struct Card;
-        impl Component for Card {
+        impl View for Card {
             fn body(self) -> impl View {
                 vstack!(text("card"))
                     .padding_length(8.0)
@@ -1791,7 +1791,7 @@ mod tests {
     fn a_served_border_is_drawn_inward_and_lays_nothing_out() {
         #[derive(Clone)]
         struct Bordered(State<String>);
-        impl Component for Bordered {
+        impl View for Bordered {
             fn body(self) -> impl View {
                 vstack!(
                     text("solid").border(Color::rgb(1, 2, 3), 2.0),
@@ -1828,7 +1828,7 @@ mod tests {
     fn a_served_field_never_wears_the_browsers_box() {
         #[derive(Clone)]
         struct Fields(State<String>);
-        impl Component for Fields {
+        impl View for Fields {
             fn body(self) -> impl View {
                 vstack!(text_field("bare", self.0.binding()).bare(), text_field("themed", self.0.binding()))
             }
@@ -1853,7 +1853,7 @@ mod tests {
     fn a_served_shadow_follows_the_house_halo() {
         #[derive(Clone, Copy)]
         struct Lifted;
-        impl Component for Lifted {
+        impl View for Lifted {
             fn body(self) -> impl View {
                 text("lifted").shadow_color(10.0, Color::rgba(0, 0, 0, 128))
             }
@@ -1874,7 +1874,7 @@ mod tests {
     fn a_box_around_an_exact_frame_hugs_the_frame() {
         #[derive(Clone, Copy)]
         struct Column;
-        impl Component for Column {
+        impl View for Column {
             fn body(self) -> impl View {
                 vstack!(text("wide").frame_max(f64::INFINITY, f64::MAX, Alignment::Leading))
                     .frame_width_aligned(300.0, Alignment::Leading)
@@ -1894,7 +1894,7 @@ mod tests {
     fn an_overlay_is_placed_by_its_point() {
         #[derive(Clone, Copy)]
         struct Badged;
-        impl Component for Badged {
+        impl View for Badged {
             fn body(self) -> impl View {
                 vstack!(
                     rectangle().frame(120.0, 60.0).overlay(UnitPoint::TOP_TRAILING, rectangle().frame(16.0, 16.0)),
@@ -1926,7 +1926,7 @@ mod tests {
             email: State<String>,
             password: State<String>,
         }
-        impl Component for SignIn {
+        impl View for SignIn {
             fn body(self) -> impl View {
                 vstack!(
                     text_field("you@example.com", self.email.binding()),
@@ -2070,7 +2070,7 @@ mod tests {
         on: State<bool>,
     }
 
-    impl Component for Page {
+    impl View for Page {
         fn body(self) -> impl View {
             let on = self.on.get();
             crate::vstack!(
@@ -2087,7 +2087,7 @@ mod tests {
     #[derive(Clone)]
     struct Unseen;
 
-    impl Component for Unseen {
+    impl View for Unseen {
         fn body(self) -> impl View {
             crate::vstack!(text("seen"), text("unseen").hidden(), text("after"))
         }
@@ -2210,7 +2210,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Placed;
 
-        impl Component for Placed {
+        impl View for Placed {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("flow above"),
@@ -2250,7 +2250,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Badge;
 
-        impl Component for Badge {
+        impl View for Badge {
             fn body(self) -> impl View {
                 crate::zstack!(rectangle().frame(80.0, 20.0), text("on top"))
             }
@@ -2271,7 +2271,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Card;
 
-        impl Component for Card {
+        impl View for Card {
             fn body(self) -> impl View {
                 crate::vstack!(
                     rectangle().frame(100.0, 40.0).overlay(UnitPoint::TOP_LEADING, rectangle().frame(140.0, 10.0)),
@@ -2309,7 +2309,7 @@ mod tests {
         #[derive(Clone)]
         struct Picture(crate::image_engine::ImageSource);
 
-        impl Component for Picture {
+        impl View for Picture {
             fn body(self) -> impl View {
                 image(self.0.clone()).resizable().frame(20.0, 20.0)
             }
@@ -2336,7 +2336,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Controls;
 
-        impl Component for Controls {
+        impl View for Controls {
             fn body(self) -> impl View {
                 crate::vstack!(
                     button(text("save"), || {}),
@@ -2365,7 +2365,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Page;
 
-        impl Component for Page {
+        impl View for Page {
             fn body(self) -> impl View {
                 crate::vstack!(
                     button(text("×"), || {}).plain().accessibility_label("Close"),
@@ -2404,7 +2404,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Links;
 
-        impl Component for Links {
+        impl View for Links {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("source").link("https://example.com/a?b=1&c=2"),
@@ -2442,7 +2442,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Eyebrow;
 
-        impl Component for Eyebrow {
+        impl View for Eyebrow {
             fn body(self) -> impl View {
                 text("QUICK LOOK").font_size(12.0).tracking(2.0)
             }
@@ -2460,7 +2460,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Link;
 
-        impl Component for Link {
+        impl View for Link {
             fn body(self) -> impl View {
                 text("docs")
                     .font_size(12.0)
@@ -2487,7 +2487,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Shaped;
 
-        impl Component for Shaped {
+        impl View for Shaped {
             fn body(self) -> impl View {
                 let wide = environment::<Viewport>().width >= 800.0;
                 if wide {

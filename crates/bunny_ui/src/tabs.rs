@@ -49,7 +49,7 @@ use motor::state::{Binding, Context};
 
 use crate::choice::{Bar, Choice, IntoChoices};
 use crate::provenance::{NodeKind, Site};
-use crate::view::{NodeList, Single, View, position_segment};
+use crate::view::{NodeList, View, position_segment, Views};
 use crate::views::vstack;
 
 /// A bar of tabs that chooses one value ([`tabs`]).
@@ -71,9 +71,9 @@ impl<T: 'static> Tabs<T> {
 }
 
 impl<T: Clone + PartialEq + 'static> View for Tabs<T> {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         crate::provenance::quiet(|| {
             Bar {
@@ -112,7 +112,7 @@ pub struct TabItem<T, C> {
 }
 
 /// One tab of a [`tab_view`]: `tab(Pane::General, "General", general())`.
-pub fn tab<T, C: View>(value: T, label: impl Into<Arc<str>>, content: C) -> TabItem<T, C> {
+pub fn tab<T, C: Views>(value: T, label: impl Into<Arc<str>>, content: C) -> TabItem<T, C> {
     TabItem { value, label: label.into(), content }
 }
 
@@ -126,7 +126,7 @@ pub trait TabPages<T>: Clone + 'static {
 
 macro_rules! tab_pages {
     ($($name:ident $index:tt),+) => {
-        impl<T: Clone + 'static, $($name: View + Clone + 'static),+> TabPages<T> for ($(TabItem<T, $name>,)+) {
+        impl<T: Clone + 'static, $($name: Views + Clone + 'static),+> TabPages<T> for ($(TabItem<T, $name>,)+) {
             fn choices(&self) -> Rc<[Choice<T>]> {
                 Rc::from([$(Choice::new(self.$index.value.clone(), Arc::clone(&self.$index.label))),+])
             }
@@ -178,9 +178,9 @@ struct BarOf<T: 'static> {
 }
 
 impl<T: Clone + PartialEq + 'static> View for BarOf<T> {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         Bar { selection: &self.selection, choices: &self.choices, disabled: self.disabled, tabs: true, site: self.site }
             .render(ctx, out);
     }
@@ -195,9 +195,7 @@ struct PageOf<T, P> {
     of: std::marker::PhantomData<T>,
 }
 
-impl<T: Clone + 'static, P: TabPages<T>> View for PageOf<T, P> {
-    type Arity = crate::view::Many;
-
+impl<T: Clone + 'static, P: TabPages<T>> Views for PageOf<T, P> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let Some(index) = self.selected else {
             return;
@@ -209,9 +207,9 @@ impl<T: Clone + 'static, P: TabPages<T>> View for PageOf<T, P> {
 }
 
 impl<T: Clone + PartialEq + 'static, P: TabPages<T>> View for TabView<T, P> {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         crate::provenance::quiet(|| {
             let choices = self.pages.choices();

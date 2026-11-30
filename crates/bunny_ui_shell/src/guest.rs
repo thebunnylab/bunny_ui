@@ -64,7 +64,7 @@ use bunny_ui_core::custom;
 use bunny_ui_core::layout::Size;
 use bunny_ui_core::prelude::{EditCommand, Runtime, State};
 use bunny_ui_core::theme::Theme;
-use bunny_ui_core::view::View;
+use bunny_ui_core::view::Views;
 use bunny_ui_preview::convert;
 use bunny_ui_preview::wire::{self, Frame};
 
@@ -379,7 +379,7 @@ struct Painted {
     commands: Vec<wire::Draw>,
 }
 
-impl<V: View> Guest<V> {
+impl<V: Views> Guest<V> {
     /// A guest over `root`, with a runtime of its own.
     pub fn new(root: V) -> Self {
         Guest::with_runtime(Runtime::new(), root)

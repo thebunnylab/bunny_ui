@@ -16,7 +16,7 @@ use std::{
 const BEFORE: &str = r#"use bunny_ui::prelude::*;
 #[derive(Clone, Copy)]
 struct Post { likes: State<i32> }
-impl Component for Post {
+impl View for Post {
     fn body(self) -> impl View {
         vstack!(text!("Likes: {}", self.likes), button(text("Like"), move || self.likes.add(1)))
     }

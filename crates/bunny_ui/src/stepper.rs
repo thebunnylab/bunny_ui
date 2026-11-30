@@ -46,7 +46,7 @@ use crate::custom::{CustomElement, ElementEvent, EventCtx, Metrics, PaintCtx, Pa
 use crate::icon::house as symbol;
 use crate::layout::{Axis, Point, Proposal, Rect, Size};
 use crate::slider::SliderRange;
-use crate::view::{Component, View};
+use crate::view::{View};
 
 /// The box, from edge to edge.
 const WIDTH: f64 = 72.0;
@@ -167,7 +167,7 @@ impl Stepper {
     }
 }
 
-impl Component for Stepper {
+impl View for Stepper {
     fn body(self) -> impl View {
         // the half the pointer holds down: `Some(true)` is the step up
         let pressed = crate::model::view_model(|| Rc::new(Cell::new(None::<bool>)));

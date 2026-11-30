@@ -44,7 +44,7 @@ struct Life {
     drive: bool,
 }
 
-impl Component for Life {
+impl View for Life {
     fn body(self) -> impl View {
         let (log, answer) = (self.log, self.answer);
         let chip = |label: &str| {

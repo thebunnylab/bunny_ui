@@ -13,14 +13,14 @@ use std::rc::Rc;
 
 use motor::state::Context;
 
-use crate::view::{NodeList, Single, View};
+use crate::view::{NodeList, View, Views};
 
 pub(crate) trait ErasedDyn {
     fn render_into_dyn(&self, ctx: &Context, out: &mut NodeList);
     fn as_any(&self) -> &dyn Any;
 }
 
-impl<V: View> ErasedDyn for V {
+impl<V: Views> ErasedDyn for V {
     fn render_into_dyn(&self, ctx: &Context, out: &mut NodeList) {
         self.render_into(ctx, out);
     }
@@ -31,35 +31,35 @@ impl<V: View> ErasedDyn for V {
 }
 
 /// Type erasure over the typed tree — one `Rc` per boundary, not per
-/// node. Only erases one-node views (`Arity = Single`): erasure cannot
-/// hide arity, or `.blur(…)` on an erased `content:` would go back to
+/// node. Only erases a `View` (one node), never a group: erasure cannot
+/// hide which of the two it holds, or `.blur(…)` on an erased `content:` would go back to
 /// decorating the wrong node.
 #[derive(Clone)]
 pub struct Erased(Rc<dyn ErasedDyn>);
 
 impl Erased {
-    pub fn new<V: View<Arity = Single>>(view: V) -> Self {
+    pub fn new<V: View>(view: V) -> Self {
         Erased(Rc::new(view))
     }
 
     /// The view behind the erasure, when it is a `V` — how a boundary
     /// that runs again reads the value its last run was built from.
-    pub(crate) fn downcast_ref<V: View>(&self) -> Option<&V> {
+    pub(crate) fn downcast_ref<V: Views>(&self) -> Option<&V> {
         self.0.as_any().downcast_ref()
     }
 }
 
 impl View for Erased {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         self.0.render_into_dyn(ctx, out);
     }
 }
 
 /// Erases a view to cross a dynamic boundary (the `AnyView::new` that
 /// looks like an ordinary constructor — how sheet closures end).
-pub fn erased<V: View<Arity = Single>>(view: V) -> Erased {
+pub fn erased<V: View>(view: V) -> Erased {
     Erased::new(view)
 }
 
@@ -71,7 +71,7 @@ pub fn erased<V: View<Arity = Single>>(view: V) -> Erased {
 /// render recursion: a debug build keeps every local's slot for the
 /// whole function, so that copy would be stack every descendant pays.
 #[inline(never)]
-pub fn erased_from<V: View<Arity = Single> + Clone>(view: &V) -> Erased {
+pub fn erased_from<V: View + Clone>(view: &V) -> Erased {
     Erased(Rc::new(view.clone()))
 }
 

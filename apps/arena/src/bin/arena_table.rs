@@ -12,7 +12,7 @@ struct Table {
     rows: std::rc::Rc<Vec<[String; 6]>>,
 }
 
-impl Component for Table {
+impl View for Table {
     fn body(self) -> impl View {
         let rows = self.rows.clone();
         let count = rows.len();

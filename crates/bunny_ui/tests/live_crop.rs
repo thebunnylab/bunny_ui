@@ -11,7 +11,7 @@ struct Mark {
     x: f64,
 }
 
-impl Component for Mark {
+impl View for Mark {
     fn body(self) -> impl View {
         canvas(move |_, p| {
             p.fill(
@@ -95,7 +95,7 @@ struct Shift {
     offset: State<f64>,
 }
 
-impl Component for Shift {
+impl View for Shift {
     fn body(self) -> impl View {
         Mark { x: 3.0 }
             .padding_edge(Edge::Leading, self.offset.get())

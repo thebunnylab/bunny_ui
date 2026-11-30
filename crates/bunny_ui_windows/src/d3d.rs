@@ -4115,7 +4115,7 @@ mod tests {
     /// Renders the same scene by both backends: the GPU offscreen target
     /// and the CPU raster oracle, byte-comparable RGBA out of each.
     fn scene_bytes(
-        root: &impl View,
+        root: &impl Views,
         logical: Size,
         scale: usize,
         canvas: Color,
@@ -4127,7 +4127,7 @@ mod tests {
     }
 
     fn scene_bytes_on(
-        root: &impl View,
+        root: &impl Views,
         logical: Size,
         scale: usize,
         canvas: Color,
@@ -4155,7 +4155,7 @@ mod tests {
     /// is the translucent raster, and both sides hold premultiplied
     /// bytes.
     fn translucent_scene_bytes(
-        root: &impl View,
+        root: &impl Views,
         logical: Size,
         scale: usize,
         canvas: Color,
@@ -4357,9 +4357,9 @@ mod tests {
     /// One veil around `inside`: rounded, with a halo, meeting what is
     /// under it by `blend`.
     fn veil_around(
-        inside: impl View<Arity = bunny_ui::view::Single>,
+        inside: impl View,
         blend: bunny_ui::layout::BackgroundBlend,
-    ) -> impl View<Arity = bunny_ui::view::Single> {
+    ) -> impl View {
         inside
             .padding_length(10.0)
             .background_color(Color::rgba(255, 255, 255, 110))
@@ -4370,7 +4370,7 @@ mod tests {
 
     /// Three veils, each inside the one before — the scene a background
     /// that replaces exists for.
-    fn veils(blend: bunny_ui::layout::BackgroundBlend) -> impl View<Arity = bunny_ui::view::Single> {
+    fn veils(blend: bunny_ui::layout::BackgroundBlend) -> impl View {
         let core = || empty().frame(60.0, 26.0);
         let inner = veil_around(core(), blend);
         let middle = veil_around(vstack((core(), inner)), blend);

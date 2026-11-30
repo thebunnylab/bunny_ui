@@ -55,7 +55,7 @@ use std::rc::Rc;
 use bunny_ui::action::{Key, KeyPattern, Stroke};
 use bunny_ui::layout::{Edges, Size};
 use bunny_ui::prelude::{EditCommand, Locale, Runtime, SizeClass};
-use bunny_ui::view::View;
+use bunny_ui::view::Views;
 
 pub use bunny_ui_apple::credentials;
 pub use bunny_ui_apple::webview;
@@ -119,7 +119,7 @@ fn sync_frame_driver(runtime: &Runtime) {
 /// never returns. `title` and `size` are the twins' vocabulary — a phone
 /// shows no bar and the screen is the window — kept so an example runs
 /// unchanged on every shell.
-pub fn run_window(title: &str, size: Size, root: impl View) -> ! {
+pub fn run_window(title: &str, size: Size, root: impl Views) -> ! {
     // real text and real images: the platform engines take the place
     // of the house defaults
     let images = Rc::new(CoreGraphicsImageEngine::new());
@@ -136,7 +136,7 @@ pub fn run_window(title: &str, size: Size, root: impl View) -> ! {
 /// Like [`run_window`], but with the `Runtime` assembled by the caller —
 /// the path for apps with their own environment (the text engine is
 /// still the assembler's responsibility).
-pub fn run_window_with(title: &str, size: Size, runtime: Runtime, root: impl View) -> ! {
+pub fn run_window_with(title: &str, size: Size, runtime: Runtime, root: impl Views) -> ! {
     let app = App::new();
     app.open(WindowSpec::titled(title).size(size.width, size.height), Rc::new(runtime), root);
     app.run()
@@ -313,7 +313,7 @@ impl App {
     ///
     /// A SECOND window: this shell holds one ([`MANY_WINDOWS`]), and a
     /// silent half-window would be worse than the refusal.
-    pub fn open(&self, spec: WindowSpec, runtime: Rc<Runtime>, root: impl View) -> WindowId {
+    pub fn open(&self, spec: WindowSpec, runtime: Rc<Runtime>, root: impl Views) -> WindowId {
         assert!(
             !self.inner.opened.replace(true),
             "this shell holds ONE window (bunny_ui_ios::MANY_WINDOWS is false) — \
@@ -405,7 +405,7 @@ impl AppInner {
 /// Wires everything that lives as long as the app does — the GPU road,
 /// the mirrors, the gates and the event handler — once UIKit has built
 /// the window.
-fn mount(runtime: Rc<Runtime>, root: impl View, memory: Option<Rc<dyn Fn()>>) {
+fn mount(runtime: Rc<Runtime>, root: impl Views, memory: Option<Rc<dyn Fn()>>) {
     // a shell presents the list and never reads it: what no pixel can show
     // is not drawn
     runtime.drop_unseen();

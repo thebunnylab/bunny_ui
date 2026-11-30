@@ -27,7 +27,7 @@ struct Viewer {
     twice: bool,
 }
 
-impl Component for Viewer {
+impl View for Viewer {
     fn body(self) -> impl View {
         BODIES.with(|bodies| bodies.set(bodies.get() + 1));
         canvas(move |ctx, painter| {

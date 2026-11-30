@@ -440,7 +440,7 @@ mod frame_tests {
         count: State<usize>,
     }
 
-    impl Component for Label {
+    impl View for Label {
         fn body(self) -> impl View {
             crate::text!("{} rows", self.count)
         }
@@ -458,8 +458,11 @@ mod frame_tests {
             id: usize,
         }
 
-        impl Component for Plain {
-            fn body(self) -> impl View {
+        impl View for Plain {
+            crate::__no_body!();
+
+            // a group: the children of the boundary itself
+            fn body_views(self) -> impl crate::view::Views {
                 let id = self.id;
                 (crate::views::boundary_class_with(move || format!("row-{id}")), crate::text!("row {}", id))
             }
@@ -490,7 +493,7 @@ mod frame_tests {
             count: State<usize>,
         }
 
-        impl Component for Pair {
+        impl View for Pair {
             fn body(self) -> impl View {
                 crate::vstack!(text("fixed"), crate::text!("{} rows", self.count)).font_family("Menlo")
             }
@@ -525,8 +528,11 @@ mod frame_tests {
             on: State<bool>,
         }
 
-        impl Component for Row {
-            fn body(self) -> impl View {
+        impl View for Row {
+            crate::__no_body!();
+
+            // a group: the children of the boundary itself
+            fn body_views(self) -> impl crate::view::Views {
                 let id = self.item.id;
                 (
                     boundary_class_when(self.on, "danger"),
@@ -548,7 +554,7 @@ mod frame_tests {
             rows: State<Rc<Vec<Item>>>,
         }
 
-        impl Component for Page {
+        impl View for Page {
             fn body(self) -> impl View {
                 crate::vstack!(for_each(self.rows, |item| item.id.to_string(), |item| {
                     Row { item: *item, on: State::new(false) }.element("tr")
@@ -620,7 +626,7 @@ mod frame_tests {
             item: Item,
         }
 
-        impl Component for Row {
+        impl View for Row {
             fn body(self) -> impl View {
                 let id = self.item.id;
                 // every third row carries a second cell
@@ -637,7 +643,7 @@ mod frame_tests {
             rows: State<Rc<Vec<Item>>>,
         }
 
-        impl Component for Page {
+        impl View for Page {
             fn body(self) -> impl View {
                 crate::vstack!(for_each(self.rows, |item| item.id.to_string(), |item| Row { item: *item }))
             }
@@ -706,8 +712,11 @@ mod frame_tests {
         on: State<bool>,
     }
 
-    impl Component for Flag {
-        fn body(self) -> impl View {
+    impl View for Flag {
+        crate::__no_body!();
+
+        // a group: the children of the boundary itself
+        fn body_views(self) -> impl crate::view::Views {
             (boundary_class_when(self.on, "danger"), text("flag"))
         }
     }
@@ -742,8 +751,11 @@ mod frame_tests {
             id: usize,
         }
 
-        impl Component for Tagged {
-            fn body(self) -> impl View {
+        impl View for Tagged {
+            crate::__no_body!();
+
+            // a group: the children of the boundary itself
+            fn body_views(self) -> impl crate::view::Views {
                 (boundary_class_when(self.on, format!("tag-{}", self.id)), text("tagged"))
             }
         }
@@ -769,7 +781,7 @@ mod frame_tests {
         id: usize,
     }
 
-    impl Component for Row {
+    impl View for Row {
         fn body(self) -> impl View {
             text(format!("row {}", self.id))
         }
@@ -780,7 +792,7 @@ mod frame_tests {
         rows: State<Rc<Vec<Item>>>,
     }
 
-    impl Component for Table {
+    impl View for Table {
         fn body(self) -> impl View {
             for_each(self.rows, |item| item.id.to_string(), |item| Row { id: item.id })
         }
@@ -983,7 +995,7 @@ mod frame_tests {
         big: State<bool>,
     }
 
-    impl Component for Shelf {
+    impl View for Shelf {
         fn body(self) -> impl View {
             // the head and the font are read by the body on purpose: a
             // change to either re-runs the shelf, and the list under it
@@ -1045,7 +1057,7 @@ mod tests {
     #[derive(Clone, Copy)]
     struct RowView(Row);
 
-    impl Component for RowView {
+    impl View for RowView {
         fn body(self) -> impl View {
             let row = self.0;
             crate::hstack!(text(row.id.to_string()), crate::text!(row.label))
@@ -1057,7 +1069,7 @@ mod tests {
         rows: State<Rc<Vec<Row>>>,
     }
 
-    impl Component for Page {
+    impl View for Page {
         fn body(self) -> impl View {
             crate::vstack!(
                 text("a page that never runs again"),
@@ -1155,7 +1167,7 @@ mod tests {
             all: Rc<Vec<Row>>,
         }
 
-        impl Component for Restoring {
+        impl View for Restoring {
             fn body(self) -> impl View {
                 let rows = self.rows;
                 let all = Rc::clone(&self.all);
@@ -1342,7 +1354,7 @@ mod tests {
         #[derive(Clone, Copy)]
         struct Badge;
 
-        impl Component for Badge {
+        impl View for Badge {
             fn body(self) -> impl View {
                 text("new")
             }
@@ -1354,7 +1366,7 @@ mod tests {
             label: State<Rc<str>>,
         }
 
-        impl Component for Flagged {
+        impl View for Flagged {
             fn body(self) -> impl View {
                 crate::vstack!(self.flag.get().then_some(Badge), crate::text!(self.label))
             }

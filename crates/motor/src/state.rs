@@ -885,11 +885,21 @@ impl<T> Clone for State<T> {
 
 impl<T> Copy for State<T> {}
 
+/// A state that starts at the default value of its type: the same as
+/// `State::new(T::default())`, with the same owner and the same life.
+/// It is what lets a struct of states derive `Default`.
+impl<T: Default + Clone + 'static> Default for State<T> {
+    #[track_caller]
+    fn default() -> Self {
+        State::new(T::default())
+    }
+}
+
 impl<T: Clone + 'static> State<T> {
     #[track_caller]
     pub fn new(value: T) -> Self {
         let constructor = std::panic::Location::caller();
-        match crate::identity::claim_anchor(TypeId::of::<T>()) {
+        match crate::identity::claim_anchor(TypeId::of::<T>(), std::any::type_name::<T>()) {
             crate::identity::Claim::Existing { index, generation, dep } => {
                 // identity already mounted: revive the slot, discard the initial
                 State { index, generation, dep, _marker: PhantomData }

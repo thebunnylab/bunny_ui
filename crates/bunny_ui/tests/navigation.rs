@@ -43,7 +43,7 @@ struct Home {
     note: State<String>,
 }
 
-impl Component for Home {
+impl View for Home {
     fn body(self) -> impl View {
         count(&HOME_RUNS);
         let taps = State::new(0u32);
@@ -66,7 +66,7 @@ struct Item {
     more: State<bool>,
 }
 
-impl Component for Item {
+impl View for Item {
     fn body(self) -> impl View {
         count(&ITEM_RUNS);
         let taps = State::new(0u32);
@@ -96,7 +96,7 @@ impl App {
     }
 }
 
-impl Component for App {
+impl View for App {
     fn body(self) -> impl View {
         count(&APP_RUNS);
         let more = self.more;
@@ -378,7 +378,7 @@ fn a_field_keeps_its_own_alt_left() {
         path: State<Vec<Route>>,
         note: State<String>,
     }
-    impl Component for Editor {
+    impl View for Editor {
         fn body(self) -> impl View {
             let note = self.note;
             navigation_stack(self.path, text("Root"))
@@ -472,7 +472,7 @@ struct Rows {
     titled: bool,
 }
 
-impl Component for Rows {
+impl View for Rows {
     fn body(self) -> impl View {
         count(&ROWS_RUNS);
         let rows = self.added.get();
@@ -503,7 +503,7 @@ impl Table {
     }
 }
 
-impl Component for Table {
+impl View for Table {
     fn body(self) -> impl View {
         let rows = self.rows;
         navigation_stack(self.path, rows).destination(move |_| rows)
@@ -511,12 +511,12 @@ impl Component for Table {
 }
 
 /// The elements of the frame, in the order assistive technology has them.
-fn elements(runtime: &Runtime, view: &impl View) -> Vec<(Role, String, Rect)> {
+fn elements(runtime: &Runtime, view: &impl Views) -> Vec<(Role, String, Rect)> {
     runtime.display_frame(view, SIZE);
     runtime.accessibility_tree().nodes().iter().map(|node| (node.role, node.label.to_string(), node.bounds)).collect()
 }
 
-fn element(runtime: &Runtime, view: &impl View, label: &str) -> Rect {
+fn element(runtime: &Runtime, view: &impl Views, label: &str) -> Rect {
     elements(runtime, view)
         .into_iter()
         .find(|(_, name, _)| name == label)
@@ -524,7 +524,7 @@ fn element(runtime: &Runtime, view: &impl View, label: &str) -> Rect {
         .2
 }
 
-fn press_on(runtime: &Runtime, view: &impl View, label: &str) {
+fn press_on(runtime: &Runtime, view: &impl Views, label: &str) {
     let rect = element(runtime, view, label);
     let (x, y) = (rect.origin.x + rect.size.width / 2.0, rect.origin.y + rect.size.height / 2.0);
     runtime.pointer_pressed(x, y);
@@ -596,7 +596,7 @@ fn a_root_with_items_and_no_title_has_a_bar() {
 #[derive(Clone, Copy)]
 struct Notes;
 
-impl Component for Notes {
+impl View for Notes {
     fn body(self) -> impl View {
         let taps = State::new(0u32);
         vstack!(
@@ -613,7 +613,7 @@ struct Shop {
     path: State<Vec<Route>>,
 }
 
-impl Component for Shop {
+impl View for Shop {
     fn body(self) -> impl View {
         let root = vstack!(nav_link("About the shop", || Notes), nav_link_value("Open item 1", Route::Item(1)))
             .navigation_title("Shop");
@@ -626,7 +626,7 @@ impl Component for Shop {
     }
 }
 
-fn titles(runtime: &Runtime, view: &impl View) -> Vec<String> {
+fn titles(runtime: &Runtime, view: &impl Views) -> Vec<String> {
     elements(runtime, view).into_iter().filter(|(role, _, _)| *role == Role::Text).map(|(_, label, _)| label).collect()
 }
 
@@ -706,7 +706,7 @@ struct Catalog {
     query: State<String>,
 }
 
-impl Component for Catalog {
+impl View for Catalog {
     fn body(self) -> impl View {
         let query = self.query.get().to_lowercase();
         let found: Vec<_> =
@@ -821,7 +821,7 @@ impl Feed {
     }
 }
 
-impl Component for Feed {
+impl View for Feed {
     fn body(self) -> impl View {
         let (doors, pages_loaded) = (self.doors.clone(), self.pages_loaded);
         let root = vstack!(text!("Loaded {}", self.loaded), nav_link_value("Open item 1", Route::Item(1)))
@@ -837,7 +837,7 @@ fn refresh_key() -> KeyPattern {
 }
 
 /// Whether the button that refreshes takes a press, as assistive technology has it.
-fn can_refresh(runtime: &Runtime, view: &impl View) -> bool {
+fn can_refresh(runtime: &Runtime, view: &impl Views) -> bool {
     runtime.display_frame(view, SIZE);
     let tree = runtime.accessibility_tree();
     tree.nodes().iter().find(|node| &*node.label == "Refresh").expect("the bar has the button").enabled
@@ -933,7 +933,7 @@ fn the_work_is_the_one_the_page_gave_last() {
         seen: State<u32>,
     }
 
-    impl Component for Stepped {
+    impl View for Stepped {
         fn body(self) -> impl View {
             // held by value: work from an earlier run of this body holds an old step
             let (step, seen) = (self.step.get(), self.seen);
@@ -948,7 +948,7 @@ fn the_work_is_the_one_the_page_gave_last() {
         page: Stepped,
     }
 
-    impl Component for Walk {
+    impl View for Walk {
         fn body(self) -> impl View {
             count(&APP_RUNS);
             navigation_stack_content(self.page)
@@ -980,7 +980,7 @@ fn a_root_with_no_title_has_no_bar() {
     struct Bare {
         path: State<Vec<Route>>,
     }
-    impl Component for Bare {
+    impl View for Bare {
         fn body(self) -> impl View {
             navigation_stack(self.path, text("Only this").frame_max(f64::INFINITY, f64::INFINITY, Alignment::TopLeading))
                 .destination(|_| text("A page"))

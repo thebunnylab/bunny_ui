@@ -39,7 +39,7 @@ struct App {
     pressed: State<usize>,
 }
 
-impl Component for App {
+impl View for App {
     fn body(self) -> impl View {
         vstack((self.sampler(), self.lens())).spacing(0.0)
     }
@@ -49,7 +49,7 @@ impl App {
     /// Three blurs of one material over saturated bands. The bands are
     /// wide on purpose: a blur of sigma 8 eats anything thinner than
     /// itself, and a pane over eaten content proves nothing.
-    fn sampler(self) -> impl UnaryView {
+    fn sampler(self) -> impl View {
         zstack!(
             bands(),
             hstack((
@@ -64,7 +64,7 @@ impl App {
     }
 
     /// The lens: a small blur and a violent bend, over a ruled field.
-    fn lens(self) -> impl UnaryView {
+    fn lens(self) -> impl View {
         zstack!(
             ruler(),
             self.pane(
@@ -85,7 +85,7 @@ impl App {
         detail: &'static str,
         glass: Glass,
         radius: f64,
-    ) -> impl UnaryView {
+    ) -> impl View {
         let pressed = self.pressed;
         // the touch lights: a flat wash plus a pool under the finger,
         // and both are ZERO until the press
@@ -107,7 +107,7 @@ impl App {
 }
 
 /// Saturated bands, wide enough to survive the material's own blur.
-fn bands() -> impl UnaryView {
+fn bands() -> impl View {
     let colors = [0xE84B4B, 0xE8A93C, 0x4BC17A, 0x3BA8D8, 0x8B5CF6, 0xE84B92];
     zstack!(
         spacer().background_color(Color::hex(0x14163A)),
@@ -123,7 +123,7 @@ fn bands() -> impl UnaryView {
 /// A dense ruler and a few rings — the field the lens has to bend. A
 /// straight line makes the bend legible; a curve makes it obvious where
 /// the fold turns.
-fn ruler() -> impl UnaryView {
+fn ruler() -> impl View {
     zstack!(
         spacer().background_gradient(
             Gradient::linear(Color::hex(0x2A1B5E), Color::hex(0xC2571F))
@@ -154,7 +154,7 @@ fn ruler() -> impl UnaryView {
 /// way is a filled disc with a soft edge. A box with a corner radius of
 /// half its side and a border of two is the circle, and only the
 /// circle.
-fn rings() -> impl UnaryView {
+fn rings() -> impl View {
     let ring = |side: f64| {
         spacer()
             .frame(side, side)

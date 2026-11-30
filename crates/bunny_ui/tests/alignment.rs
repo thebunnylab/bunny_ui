@@ -18,7 +18,7 @@ fn mark_at(display: &bunny_ui::layout::DisplayList) -> Point {
         .expect("the mark paints")
 }
 
-fn mark() -> impl View<Arity = Single> {
+fn mark() -> impl View {
     spacer().frame(10.0, 10.0).background_color(MARK)
 }
 

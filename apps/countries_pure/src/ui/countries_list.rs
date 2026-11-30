@@ -67,7 +67,7 @@ impl Default for CountriesList {
     }
 }
 
-impl Component for CountriesList {
+impl View for CountriesList {
     fn body(self) -> impl View {
         let injected = environment::<DIContainer>();
 
@@ -100,7 +100,7 @@ impl Component for CountriesList {
 
 impl CountriesList {
     /// `@ViewBuilder private var content`
-    fn content(self) -> impl UnaryView {
+    fn content(self) -> impl View {
         match self.countries_state.get() {
             Loadable::NotRequested => OneOf4::A(self.default_view()),
             Loadable::IsLoading(..) => OneOf4::B(Self::loading_view()),
@@ -110,7 +110,7 @@ impl CountriesList {
     }
 
     /// `defaultView()`
-    fn default_view(self) -> impl UnaryView {
+    fn default_view(self) -> impl View {
         let injected = environment::<DIContainer>();
         text("").on_appear(move || {
             if !self.countries.get().is_empty() {
@@ -121,12 +121,12 @@ impl CountriesList {
     }
 
     /// `loadingView()`
-    fn loading_view() -> impl UnaryView {
+    fn loading_view() -> impl View {
         progress_view().progress_style(ProgressViewStyle::Circular)
     }
 
     /// `failedView(_:)`
-    fn failed_view(self, error: LoadError) -> impl UnaryView {
+    fn failed_view(self, error: LoadError) -> impl View {
         let injected = environment::<DIContainer>();
         ErrorView::new(
             error,
@@ -141,7 +141,7 @@ impl CountriesList {
     /// `loadedView()` — the `@ViewBuilder` with `if` + `List` becomes a tuple
     /// with an `Option` (the codegen's `if let`) and the explicit `TupleView`
     /// that prints its own node.
-    fn loaded_view(self) -> impl UnaryView {
+    fn loaded_view(self) -> impl View {
         let injected = environment::<DIContainer>();
 
         let no_matches = (self.countries.get().is_empty() && !self.search_text.get().is_empty())
@@ -190,7 +190,7 @@ impl CountriesList {
     }
 
     /// `permissionsButton` — `@ViewBuilder if canRequestPushPermission { … }`
-    fn permissions_button(self) -> Option<impl UnaryView> {
+    fn permissions_button(self) -> Option<impl View> {
         let injected = environment::<DIContainer>();
         self.can_request_push_permission.get().then(|| {
             button(text("Allow Push"), move || {

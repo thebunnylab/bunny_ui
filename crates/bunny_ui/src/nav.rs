@@ -126,7 +126,7 @@ use crate::layout::{ControlKind, LayoutNode, Truncation};
 use crate::provenance::{NodeKind, Site};
 use crate::search_field::search_field;
 use crate::state_ext::StateExt;
-use crate::view::{Component, NodeList, Single, View, print_label};
+use crate::view::{NodeList, View, print_label, Views};
 use crate::views::{Alignment, ControlSpec, EmptyView, button, control, empty, hstack, icon, spacer, text, vstack, wrap_layout};
 use crate::words::{Word, Words};
 
@@ -222,7 +222,7 @@ impl<R: 'static, Root, V> NavigationStack<R, Root, V> {
     /// type with [`Either`](crate::view::Either), or `OneOf3` to `OneOf8`
     /// for more arms.
     #[must_use]
-    pub fn destination<W: View, F: Fn(R) -> W + 'static>(self, destination: F) -> NavigationStack<R, Root, W> {
+    pub fn destination<W: Views, F: Fn(R) -> W + 'static>(self, destination: F) -> NavigationStack<R, Root, W> {
         NavigationStack { path: self.path, root: self.root, destination: Rc::new(destination), site: self.site }
     }
 }
@@ -230,12 +230,12 @@ impl<R: 'static, Root, V> NavigationStack<R, Root, V> {
 impl<R, Root, V> View for NavigationStack<R, Root, V>
 where
     R: Clone + PartialEq + 'static,
-    Root: View + Clone + 'static,
-    V: View + 'static,
+    Root: Views + Clone + 'static,
+    V: Views + 'static,
 {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         Pages { path: self.path.clone(), root: self.root.clone(), destination: Rc::clone(&self.destination) }
             .render_into(ctx, out);
@@ -540,7 +540,7 @@ impl<C> ToolbarItem<C> {
 /// The view is any view. `None` is no item, so
 /// `toolbar_item(self.can_edit.then(|| edit_button()))` is an item that
 /// is there only while the page allows it.
-pub fn toolbar_item<C: View>(content: C) -> ToolbarItem<C> {
+pub fn toolbar_item<C: Views>(content: C) -> ToolbarItem<C> {
     ToolbarItem { content, leading: false }
 }
 
@@ -551,7 +551,7 @@ pub trait ToolbarItems {
     fn into_bar(self) -> BarItems;
 }
 
-impl<C: View> ToolbarItems for ToolbarItem<C> {
+impl<C: Views> ToolbarItems for ToolbarItem<C> {
     fn into_bar(self) -> BarItems {
         let content = self.content;
         let item: BarItem = Rc::new(move |ctx, out| content.render_into(ctx, out));
@@ -589,9 +589,7 @@ toolbar_items!(A, B, C, D, E, F, G, H);
 #[derive(Clone)]
 struct Items(Vec<BarItem>, &'static str);
 
-impl View for Items {
-    type Arity = crate::view::Many;
-
+impl Views for Items {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         for (place, item) in self.0.iter().enumerate() {
             let _frame = motor::identity::enter_key(&format!("{}{place}", self.1));
@@ -631,11 +629,11 @@ impl<R: Clone + 'static, Root: Clone, V> Clone for Pages<R, Root, V> {
     }
 }
 
-impl<R, Root, V> Component for Pages<R, Root, V>
+impl<R, Root, V> View for Pages<R, Root, V>
 where
     R: Clone + PartialEq + 'static,
-    Root: View + Clone + 'static,
-    V: View + 'static,
+    Root: Views + Clone + 'static,
+    V: Views + 'static,
 {
     const KEYED_LIST: bool = true;
 
@@ -684,12 +682,12 @@ impl<R: Clone + 'static, Root: Clone, V> Clone for Laid<R, Root, V> {
 impl<R, Root, V> View for Laid<R, Root, V>
 where
     R: Clone + PartialEq + 'static,
-    Root: View + Clone + 'static,
-    V: View + 'static,
+    Root: Views + Clone + 'static,
+    V: Views + 'static,
 {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let depth = self.pages.len();
         let stack = navigator(&self.doors);
         let _making = Making::start(&self.making);
@@ -804,8 +802,8 @@ const BAR_INSET: f64 = 8.0;
 impl<R, Root, V> Laid<R, Root, V>
 where
     R: Clone + PartialEq + 'static,
-    Root: View + Clone + 'static,
-    V: View + 'static,
+    Root: Views + Clone + 'static,
+    V: Views + 'static,
 {
     /// The page on top with the stack's bar over it: the button that goes
     /// back, where there is a page to leave, the page's leading items,
@@ -817,7 +815,7 @@ where
         said: Said,
         reload: Option<Reload>,
         page: LayoutNode,
-    ) -> impl View<Arity = Single> + use<R, Root, V> {
+    ) -> impl View + use<R, Root, V> {
         let theme = crate::theme::current();
         let words = Words::for_locale(&ctx.environment::<Locale>());
         let back = (!self.pages.is_empty()).then(|| {
@@ -882,9 +880,9 @@ where
 struct Made(Rc<RefCell<Option<LayoutNode>>>);
 
 impl View for Made {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, _ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, _ctx: &Context, out: &mut NodeList) {
         // its lines are printed with the stack's pages
         out.push(RenderNode::leaf(print_label("Page")));
         if let Some(node) = self.0.borrow_mut().take() {
@@ -926,7 +924,7 @@ fn navigator<R: Clone + PartialEq + 'static>(doors: &Doors<R>) -> Navigator {
 pub fn navigation_stack<R, Root>(path: impl IntoRoutes<R>, root: Root) -> NavigationStack<R, Root, EmptyView>
 where
     R: Clone + PartialEq + 'static,
-    Root: View + Clone + 'static,
+    Root: Views + Clone + 'static,
 {
     NavigationStack {
         path: path.into_routes(),
@@ -949,7 +947,7 @@ pub struct NavigationStackContent<Root> {
     site: Site,
 }
 
-impl<Root: View> Component for NavigationStackContent<Root> {
+impl<Root: Views> View for NavigationStackContent<Root> {
     fn body(self) -> impl View {
         // the stack keeps the path the app did not give it
         let path = State::new(Vec::<NoRoute>::new());
@@ -969,7 +967,7 @@ impl<Root: View> Component for NavigationStackContent<Root> {
 /// the content of a sheet. A place whose pages the app opens by a route
 /// takes [`navigation_stack`].
 #[track_caller]
-pub fn navigation_stack_content<Root: View>(root: Root) -> NavigationStackContent<Root> {
+pub fn navigation_stack_content<Root: Views>(root: Root) -> NavigationStackContent<Root> {
     NavigationStackContent { root, site: crate::provenance::here() }
 }
 
@@ -979,7 +977,7 @@ pub fn navigation_stack_content<Root: View>(root: Root) -> NavigationStackConten
 /// are both a label.
 pub trait IntoLabel {
     /// The view the link shows.
-    type Label: View;
+    type Label: Views;
     /// The label as a view.
     fn into_label(self) -> Self::Label;
 }
@@ -1000,7 +998,7 @@ impl IntoLabel for String {
     }
 }
 
-impl<V: View> IntoLabel for V {
+impl<V: Views> IntoLabel for V {
     type Label = V;
 
     fn into_label(self) -> V {
@@ -1019,10 +1017,10 @@ pub struct NavLink<L> {
     site: Site,
 }
 
-impl<L: View> View for NavLink<L> {
-    type Arity = Single;
+impl<L: Views> View for NavLink<L> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         let stack = ctx.environment::<Option<Navigator>>();
         let outside = stack.is_none();
@@ -1084,7 +1082,7 @@ pub fn nav_link_value<L: IntoLabel, R: Clone + 'static>(label: L, route: R) -> N
 pub fn nav_link<L, V, F>(label: L, destination: F) -> NavLink<L::Label>
 where
     L: IntoLabel,
-    V: View<Arity = Single>,
+    V: View,
     F: Fn() -> V + 'static,
 {
     let make: Rc<dyn Fn() -> Erased> = Rc::new(move || Erased::new(destination()));

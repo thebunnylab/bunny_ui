@@ -51,7 +51,7 @@ impl TextEngine for Oracle {
 fn runtime() -> Runtime {
     Runtime::new().text_engine(Rc::new(Oracle::default()))
 }
-fn frame(runtime: &Runtime, view: &impl View) -> LayoutResult {
+fn frame(runtime: &Runtime, view: &impl Views) -> LayoutResult {
     runtime.render_stable(view);
     runtime.layout(
         view,

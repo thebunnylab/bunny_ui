@@ -26,7 +26,7 @@ replacement semantics. `Read` and `Copy` should remain observational.
 ## Independent native scenes
 
 Each named `Runtime::scene` retains the root controls published by its last
-render, including fields rendered directly without a `Component` wrapper.
+render, including fields rendered directly without a wrapper view of its own.
 Another scene may render or receive input without removing those controls.
 Handlers and key contexts rebuild from the selected scene's retained entries
 and root registrations; input-only activation never queues render effects.

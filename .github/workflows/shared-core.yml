@@ -13,6 +13,8 @@ on:
       # the preview crates: the facade-entry step tests them
       - 'crates/bunny_ui_preview/**'
       - 'crates/bunny_ui_preview_macros/**'
+      # the derive: the facade exports it
+      - 'crates/bunny_ui_macros/**'
       - 'crates/bunny_ui_hot/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -131,6 +133,10 @@ jobs:
             grep -F 'is a preview of this app' missing-preview-check.log
           )
           cargo test -p bunny-ui-preview-macros --locked --all-targets
+          # the derive: what it writes, and what it refuses
+          cargo test -p bunny-ui-macros --locked --all-targets
+          cargo test -p bunny-ui-macros --locked --doc
+          cargo clippy -p bunny-ui-macros --locked --all-targets --no-deps -- -D warnings
           # the preview wire, the reference scan and the conversions to the core's types
           cargo test -p bunny-ui-preview --locked --all-targets
           cargo test -p bunny-ui-preview --locked --all-targets --all-features

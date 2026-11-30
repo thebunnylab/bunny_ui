@@ -14,14 +14,14 @@
 //! }
 //! ```
 //!
-//! As with [`Either`], all arms demand the same arity — the resulting
-//! type stays monomorphic, only the discriminant decides at runtime.
+//! As with [`Either`], each arm is one view — the resulting type stays
+//! monomorphic, only the discriminant decides at runtime.
 //!
 //! [`Either`]: crate::view::Either
 
 use motor::state::Context;
 
-use crate::view::{NodeList, View};
+use crate::view::{NodeList, View, Views};
 
 macro_rules! one_of {
     ($(#[$doc:meta])* $name:ident { $($variant:ident),+ }) => {
@@ -31,10 +31,10 @@ macro_rules! one_of {
             $($variant($variant),)+
         }
 
-        impl<Ar, $($variant: View<Arity = Ar>),+> View for $name<$($variant),+> {
-            type Arity = Ar;
+        impl<$($variant: View),+> View for $name<$($variant),+> {
+            $crate::__no_body!();
 
-            fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+            fn render_node(&self, ctx: &Context, out: &mut NodeList) {
                 // As in `Either`: the arm is identity — switching arms
                 // unmounts what the previous one mounted.
                 match self {

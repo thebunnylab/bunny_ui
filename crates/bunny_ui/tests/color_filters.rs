@@ -7,12 +7,12 @@ const RUST: Color = Color::rgb(200, 100, 50);
 const SIZE: Size = Size { width: 40.0, height: 40.0 };
 
 /// A 20-point square of `color` in the middle of a 40-point scene.
-fn square(color: Color) -> impl View<Arity = Single> {
+fn square(color: Color) -> impl View {
     rectangle().foreground_color(color).frame(20.0, 20.0)
 }
 
 /// The scene's commands and the color at its centre.
-fn painted(view: impl View<Arity = Single>) -> (Vec<DrawCommand>, [u8; 3]) {
+fn painted(view: impl View) -> (Vec<DrawCommand>, [u8; 3]) {
     let runtime = Runtime::new();
     let display = runtime.display_frame(&view.padding_length(10.0), SIZE);
     let bitmap = bunny_ui::raster::rasterize(&display, 40, 40, Color::rgb(255, 255, 255));
@@ -84,7 +84,7 @@ fn a_filtered_view_is_one_picture_and_keeps_its_place() {
 /// gray with the rest.
 #[test]
 fn a_ground_set_outside_the_filter_keeps_its_color() {
-    fn ground(view: &impl View) -> [u8; 3] {
+    fn ground(view: &impl Views) -> [u8; 3] {
         let runtime = Runtime::new();
         let display = runtime.display_frame(view, SIZE);
         let bitmap = bunny_ui::raster::rasterize(&display, 40, 40, Color::rgb(255, 255, 255));

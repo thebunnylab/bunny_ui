@@ -32,7 +32,7 @@
 use crate::layout::{Edges, Proposal, Px, Size};
 use crate::runtime::Runtime;
 use crate::theme::Theme;
-use crate::view::View;
+use crate::view::Views;
 use motor::state::{LayoutDirection, Locale, SizeClass};
 
 mod execution;
@@ -40,14 +40,14 @@ pub use execution::{ExecutionContext, ExecutionMode, ExecutionScope, ExecutionSu
 
 /// A view and the traits it is shown under.
 #[derive(Clone, Debug)]
-pub struct Preview<V: View> {
+pub struct Preview<V: Views> {
     /// The view.
     pub view: V,
     /// The traits.
     pub traits: Traits,
 }
 
-impl<V: View> Preview<V> {
+impl<V: Views> Preview<V> {
     /// `view` under the default traits: light, sized to fit, the
     /// runtime's locale.
     pub fn new(view: V) -> Self {
@@ -142,13 +142,13 @@ impl<V: View> Preview<V> {
 /// has a trait to set.
 pub trait IntoPreview {
     /// The view the preview shows.
-    type View: View;
+    type View: Views;
 
     /// The view with its traits.
     fn into_preview(self) -> Preview<Self::View>;
 }
 
-impl<V: View> IntoPreview for V {
+impl<V: Views> IntoPreview for V {
     type View = V;
 
     fn into_preview(self) -> Preview<V> {
@@ -156,7 +156,7 @@ impl<V: View> IntoPreview for V {
     }
 }
 
-impl<V: View> IntoPreview for Preview<V> {
+impl<V: Views> IntoPreview for Preview<V> {
     type View = V;
 
     fn into_preview(self) -> Preview<V> {

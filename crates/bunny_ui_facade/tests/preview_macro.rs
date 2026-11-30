@@ -18,7 +18,7 @@ fn home() -> impl View {
 
 /// Named, scoped and labelled, with traits of its own — and `pub`.
 #[bunny_ui::preview(name = "Home", scope = "Screens", example = "Dark phone")]
-pub fn home_dark() -> Preview<impl View> {
+pub fn home_dark() -> Preview<impl Views> {
     Preview::new(text("Hi")).dark().device(Device::IPhone16)
 }
 

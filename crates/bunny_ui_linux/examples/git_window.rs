@@ -42,7 +42,7 @@ struct App {
     reading: State<bool>,
 }
 
-impl Component for App {
+impl View for App {
     fn body(self) -> impl View {
         let commits = self.commits;
         let reloads = self.reloads;

@@ -14,7 +14,7 @@ pub struct DetailRow<L, R> {
     right_label: R,
 }
 
-impl<L: View<Arity = Single>, R: View<Arity = Single>> DetailRow<L, R> {
+impl<L: View, R: View> DetailRow<L, R> {
     pub fn new(left_label: L, right_label: R) -> Self {
         Self {
             left_label,
@@ -23,7 +23,7 @@ impl<L: View<Arity = Single>, R: View<Arity = Single>> DetailRow<L, R> {
     }
 }
 
-impl<L: View<Arity = Single>, R: View<Arity = Single>> Component for DetailRow<L, R> {
+impl<L: View, R: View> View for DetailRow<L, R> {
     fn body(self) -> impl View {
         hstack((
             self.left_label.clone().font(Font::Headline),

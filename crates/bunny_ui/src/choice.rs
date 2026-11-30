@@ -46,7 +46,7 @@ use crate::layout::{
     Address, ControlKind, ElementHints, GroupSpec, LayoutNode, UnitPoint, VisualProps,
 };
 use crate::provenance::{NodeKind, Site};
-use crate::view::{NodeList, Single, View};
+use crate::view::{NodeList, View, Views};
 use crate::views::{Alignment, ControlSpec, control, empty, grid, text};
 
 /// One of the values a control chooses between, and the words that show it.
@@ -126,10 +126,10 @@ pub(crate) struct Grouped<C> {
     pub spec: GroupSpec,
 }
 
-impl<C: View<Arity = Single>> View for Grouped<C> {
-    type Arity = Single;
+impl<C: View> View for Grouped<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.content.render_into(ctx, out);
         let group = Some(self.spec);
@@ -177,9 +177,9 @@ impl<T: 'static> Segmented<T> {
 }
 
 impl<T: Clone + PartialEq + 'static> View for Segmented<T> {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         crate::provenance::quiet(|| {
             Bar {

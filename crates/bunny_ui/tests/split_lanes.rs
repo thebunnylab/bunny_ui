@@ -10,11 +10,11 @@ use bunny_ui::runtime::Runtime;
 
 const SIZE: Size = Size { width: 600.0, height: 300.0 };
 
-fn lane_a() -> impl View<Arity = bunny_ui::view::Single> {
+fn lane_a() -> impl View {
     text!("the surface").on_click(|| {}).id("surface")
 }
 
-fn lane_b() -> impl View<Arity = bunny_ui::view::Single> {
+fn lane_b() -> impl View {
     text!("the dock").on_click(|| {}).id("dock")
 }
 
@@ -25,14 +25,14 @@ struct Room {
     dock_open: State<bool>,
 }
 
-impl Component for Room {
+impl View for Room {
     fn body(self) -> impl View {
         let open = self.dock_open.get();
         hsplit(self.seam.binding(), lane_a(), lane_b()).min_sizes(100.0, 100.0).hide_trailing(!open)
     }
 }
 
-fn hit_path(runtime: &Runtime, view: &impl View, name: &str) -> Option<String> {
+fn hit_path(runtime: &Runtime, view: &impl Views, name: &str) -> Option<String> {
     runtime
         .settled_layout(view, Proposal::exact(SIZE))
         .hits

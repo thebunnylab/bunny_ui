@@ -5,7 +5,7 @@ use bunny_ui_core::provenance::{MountedId, NodeKind};
 use bunny_ui_core::runtime::Runtime;
 use std::collections::{BTreeMap, HashSet};
 
-fn layout(runtime: &Runtime, view: &impl View, width: f64) {
+fn layout(runtime: &Runtime, view: &impl Views, width: f64) {
     runtime.layout(
         view,
         Proposal::exact(Size {
@@ -37,7 +37,7 @@ fn text_ids(runtime: &Runtime) -> BTreeMap<String, MountedId> {
 struct Row {
     count: State<i32>,
 }
-impl Component for Row {
+impl View for Row {
     fn body(self) -> impl View {
         text!("Likes: {}", self.count)
             .padding_length(3.0)
@@ -49,7 +49,7 @@ struct Rows {
     keys: State<Vec<i32>>,
     count: State<i32>,
 }
-impl Component for Rows {
+impl View for Rows {
     fn body(self) -> impl View {
         vstack(for_each(self.keys, i32::to_string, move |_| Row {
             count: self.count,
@@ -135,7 +135,7 @@ fn twenty_scenes_ten_thousand_nodes_cost() {
     struct Board {
         rows: State<Vec<u32>>,
     }
-    impl Component for Board {
+    impl View for Board {
         fn body(self) -> impl View {
             vstack(for_each(self.rows, u32::to_string, |row| {
                 text(row.to_string())

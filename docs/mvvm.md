@@ -35,7 +35,7 @@ struct Counter {
     vm: CounterModel,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         vstack!(
             text(self.vm.caption()),
@@ -62,7 +62,7 @@ its lifetime. It can still pass the result into a child view's `vm` field:
 #[derive(Clone, Copy)]
 struct CounterScreen;
 
-impl Component for CounterScreen {
+impl View for CounterScreen {
     fn body(self) -> impl View {
         let vm = view_model(CounterModel::new);
         Counter { vm }

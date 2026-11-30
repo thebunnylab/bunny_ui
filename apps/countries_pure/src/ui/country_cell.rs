@@ -22,7 +22,7 @@ impl CountryCell {
     }
 }
 
-impl Component for CountryCell {
+impl View for CountryCell {
     fn body(self) -> impl View {
         let locale = environment::<Locale>();
         vstack((

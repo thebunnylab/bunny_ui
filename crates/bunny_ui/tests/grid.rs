@@ -195,7 +195,7 @@ fn served_grid_has_tracks_gaps_and_clamped_spans() {
 fn a_retained_grid_keeps_the_same_cell_geometry() {
     #[derive(Clone)]
     struct Page;
-    impl Component for Page {
+    impl View for Page {
         fn body(self) -> impl View {
             grid!(text!("a").span(2, 1), text!("b"))
                 .columns(2)

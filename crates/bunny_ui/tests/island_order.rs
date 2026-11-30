@@ -37,7 +37,7 @@ fn reds_then_sheet(display: &bunny_ui::layout::DisplayList) -> (Option<usize>, O
 fn a_looping_box_under_a_later_sibling_stays_in_the_scene() {
     #[derive(Clone, Copy)]
     struct SignIn;
-    impl Component for SignIn {
+    impl View for SignIn {
         fn body(self) -> impl View {
             zstack!(
                 sky(WINDOW.width, WINDOW.height),
@@ -79,7 +79,7 @@ fn a_looping_box_under_a_later_sibling_stays_in_the_scene() {
 fn a_looping_box_with_nothing_above_it_keeps_its_own_surface() {
     #[derive(Clone, Copy)]
     struct Mark;
-    impl Component for Mark {
+    impl View for Mark {
         fn body(self) -> impl View {
             // the sheet is laid FIRST, the sky over it, and a footer below
             // the sky that never reaches it
@@ -106,7 +106,7 @@ fn a_looping_box_with_nothing_above_it_keeps_its_own_surface() {
 fn a_label_beside_a_spinner_does_not_cover_it() {
     #[derive(Clone, Copy)]
     struct Saving;
-    impl Component for Saving {
+    impl View for Saving {
         fn body(self) -> impl View {
             // no spacing: the label's line starts exactly where the
             // spinner ends, and a line's ink never reaches back past its
@@ -124,7 +124,7 @@ fn a_label_beside_a_spinner_does_not_cover_it() {
 fn a_label_laid_over_a_looping_box_covers_it() {
     #[derive(Clone, Copy)]
     struct Banner;
-    impl Component for Banner {
+    impl View for Banner {
         fn body(self) -> impl View {
             zstack!(sky(160.0, 40.0), text("Welcome"))
         }
@@ -139,7 +139,7 @@ fn a_label_laid_over_a_looping_box_covers_it() {
 fn paint_clipped_away_from_the_box_does_not_cover_it() {
     #[derive(Clone, Copy)]
     struct Spill;
-    impl Component for Spill {
+    impl View for Spill {
         fn body(self) -> impl View {
             // the second box paints a fill far wider than itself, back over
             // the sky — and its own clip cuts all of that away

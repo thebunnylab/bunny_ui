@@ -57,7 +57,7 @@ impl CountryDetails {
     }
 }
 
-impl Component for CountryDetails {
+impl View for CountryDetails {
     fn body(self) -> impl View {
         let injected = environment::<DIContainer>();
         let locale = environment::<Locale>();
@@ -78,7 +78,7 @@ impl Component for CountryDetails {
 // MARK: - Content
 
 impl CountryDetails {
-    fn content(self) -> impl UnaryView {
+    fn content(self) -> impl View {
         match self.details.get() {
             Loadable::NotRequested => OneOf4::A(self.default_view()),
             Loadable::IsLoading(..) => OneOf4::B(self.loading_view()),
@@ -87,12 +87,12 @@ impl CountryDetails {
         }
     }
 
-    fn default_view(self) -> impl UnaryView {
+    fn default_view(self) -> impl View {
         let injected = environment::<DIContainer>();
         text("").on_appear(move || self.load_country_details(&injected, false))
     }
 
-    fn loading_view(self) -> impl UnaryView {
+    fn loading_view(self) -> impl View {
         vstack((
             progress_view().progress_style(ProgressViewStyle::Circular),
             button(text("Cancel loading"), move || {
@@ -101,7 +101,7 @@ impl CountryDetails {
         ))
     }
 
-    fn failed_view(self, error: LoadError) -> impl UnaryView {
+    fn failed_view(self, error: LoadError) -> impl View {
         let injected = environment::<DIContainer>();
         ErrorView::new(
             error,
@@ -109,7 +109,7 @@ impl CountryDetails {
         )
     }
 
-    fn loaded_view(self, country_details: DBModel::CountryDetails) -> impl UnaryView {
+    fn loaded_view(self, country_details: DBModel::CountryDetails) -> impl View {
         let injected = environment::<DIContainer>();
 
         let currencies = (!country_details.currencies.is_empty())
@@ -146,7 +146,7 @@ impl CountryDetails {
 impl CountryDetails {
     /// `flagView(url:)` — the headless runtime's `onTapGesture` fires at
     /// render (there is no finger), so the sheet opens just like the demo.
-    fn flag_view(self, url: URL) -> impl UnaryView {
+    fn flag_view(self, url: URL) -> impl View {
         let injected = environment::<DIContainer>();
         hstack((
             spacer(),
@@ -158,9 +158,9 @@ impl CountryDetails {
     }
 
     /// `basicInfoSectionView(countryDetails:)` — takes the data owned: in
-    /// edition 2021 a returned `impl View` would capture the lifetime of the
+    /// edition 2021 a returned `impl Views` would capture the lifetime of the
     /// `&CountryDetails` and would not prove `'static`.
-    fn basic_info_section_view(self, country_details: DBModel::CountryDetails) -> impl UnaryView {
+    fn basic_info_section_view(self, country_details: DBModel::CountryDetails) -> impl View {
         section(
             text("Basic Info"),
             (
@@ -175,7 +175,7 @@ impl CountryDetails {
     }
 
     /// `currenciesSectionView(currencies:)`
-    fn currencies_section_view(currencies: Vec<DBModel::Currency>) -> impl UnaryView {
+    fn currencies_section_view(currencies: Vec<DBModel::Currency>) -> impl View {
         section(
             text("Currencies"),
             (for_each(
@@ -187,7 +187,7 @@ impl CountryDetails {
     }
 
     /// `neighborsSectionView(neighbors:)`
-    fn neighbors_section_view(self, neighbors: Vec<DBModel::Country>) -> impl UnaryView {
+    fn neighbors_section_view(self, neighbors: Vec<DBModel::Country>) -> impl View {
         let locale = environment::<Locale>();
         section(
             text("Neighboring countries"),
@@ -208,7 +208,7 @@ impl CountryDetails {
     }
 
     /// `modalDetailsView()` — the sheet's content (an erased boundary).
-    fn modal_details_view(self, ctx: &Context) -> impl UnaryView {
+    fn modal_details_view(self, ctx: &Context) -> impl View {
         let injected = ctx.environment::<DIContainer>();
         let details_sheet = self
             .routing_binding(&injected)

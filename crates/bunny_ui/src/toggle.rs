@@ -35,7 +35,7 @@ use crate::anim::Spring;
 use crate::ext::ViewExt;
 use crate::layout::{Color, ControlKind};
 use crate::provenance::{NodeKind, Site, Written};
-use crate::view::{NodeList, Single, View};
+use crate::view::{NodeList, View, Views};
 use crate::views::{ControlSpec, control, empty, hstack, spacer};
 
 /// The track, from edge to edge.
@@ -68,10 +68,10 @@ impl<L> Toggle<L> {
     }
 }
 
-impl<L: View + Clone> View for Toggle<L> {
-    type Arity = Single;
+impl<L: Views + Clone> View for Toggle<L> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let on = self.value.wrappedValue();
         let value = self.value.clone();
         let theme = crate::theme::current();
@@ -121,6 +121,6 @@ impl<L: View + Clone> View for Toggle<L> {
 /// A press on the row or a Space with the row focused flips the value.
 /// [The module](self) has the keys, the role and how it is made.
 #[track_caller]
-pub fn toggle<L: View + Clone>(label: L, value: Binding<bool>) -> Toggle<L> {
+pub fn toggle<L: Views + Clone>(label: L, value: Binding<bool>) -> Toggle<L> {
     Toggle { label, value, disabled: false, site: crate::provenance::here() }
 }

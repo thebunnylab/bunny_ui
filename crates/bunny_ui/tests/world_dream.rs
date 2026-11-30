@@ -35,7 +35,7 @@ fn viewer() -> Viewer {
     }
 }
 
-impl Component for Viewer {
+impl View for Viewer {
     fn body(self) -> impl View {
         scene_view(self.world, self.camera)
             .orbit()
@@ -118,7 +118,7 @@ struct Page {
     editor: Editor,
 }
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         custom(self.editor)
     }

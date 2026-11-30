@@ -5,7 +5,7 @@ use bunny_ui_core as bunny_ui;
 const RED: Color = Color::rgb(255, 0, 0);
 const BLUE: Color = Color::rgb(0, 0, 255);
 
-fn ink(view: &impl View, size: Size) -> (Vec<DrawCommand>, bunny_ui::raster::Bitmap) {
+fn ink(view: &impl Views, size: Size) -> (Vec<DrawCommand>, bunny_ui::raster::Bitmap) {
     let runtime = Runtime::new();
     let display = runtime.display_frame(view, size);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

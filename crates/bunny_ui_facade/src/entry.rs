@@ -477,11 +477,11 @@ macro_rules! __bunny_entry {
 pub mod __private {
     use super::AppConfig;
     use bunny_ui_core::app::{Identity, set_identity};
-    use bunny_ui_core::view::View;
+    use bunny_ui_core::view::Views;
 
     /// Builds the app as a preview without opening its platform window.
     #[cfg(all(feature = "preview", not(target_arch = "wasm32")))]
-    pub fn app_output(root: impl View, config: AppConfig) -> hot::preview::Output {
+    pub fn app_output(root: impl Views, config: AppConfig) -> hot::preview::Output {
         hot::preview::Output::of(bunny_ui_core::preview::Preview::new(root).size(config.size.width, config.size.height))
     }
 
@@ -641,7 +641,9 @@ pub mod __private {
     mod capture {
         use std::cell::RefCell;
 
-        use super::{AppConfig, View, hot::Root};
+        use bunny_ui_core::view::Views;
+
+        use super::{AppConfig, hot::Root};
 
         enum Capture {
             Inactive,
@@ -676,7 +678,7 @@ pub mod __private {
         }
 
         /// Captures a configured view instead of opening a window during development.
-        pub fn try_capture_mount<V: View>(root: &impl Fn() -> V, config: &AppConfig) -> bool {
+        pub fn try_capture_mount<V: Views>(root: &impl Fn() -> V, config: &AppConfig) -> bool {
             CAPTURE.with_borrow_mut(|capture| match capture {
                 Capture::Inactive => false,
                 Capture::AwaitingRoot => {
@@ -700,7 +702,7 @@ pub mod __private {
         ),
         not(feature = "hot"),
     ))]
-    pub fn run<V: View>(
+    pub fn run<V: Views>(
         identity: Identity,
         config: AppConfig,
         root: impl FnOnce() -> V,
@@ -721,7 +723,7 @@ pub mod __private {
     /// view is built again with each generation's code, inside the pass,
     /// so the state it makes is found again — `root` runs more than once.
     #[cfg(all(feature = "shell", all(feature = "hot", any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android"))))]
-    pub fn run<V: View>(
+    pub fn run<V: Views>(
         identity: Identity,
         config: AppConfig,
         root: impl Fn() -> V + 'static,
@@ -756,7 +758,7 @@ pub mod __private {
             target_os = "android",
         )
     )))]
-    pub fn run<V: View>(
+    pub fn run<V: Views>(
         identity: Identity,
         _config: AppConfig,
         _root: impl FnOnce() -> V,
@@ -769,7 +771,7 @@ pub mod __private {
     /// The page's entry: who the app is, then the shell on the element
     /// the script measured.
     #[cfg(all(feature = "shell", target_arch = "wasm32"))]
-    pub fn start<V: View>(
+    pub fn start<V: Views>(
         identity: Identity,
         _config: AppConfig,
         root: impl FnOnce() -> V,

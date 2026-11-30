@@ -41,7 +41,7 @@ use motor::view::RenderNode;
 use crate::layout::{Axis, Corners, CrossAlign, Edges, LayoutNode, Size, VisualProps};
 use crate::provenance::{NodeKind, Site, Written};
 use crate::text_value::IntoText;
-use crate::view::{NodeList, Single, View};
+use crate::view::{NodeList, View, Views};
 use crate::views::{Text, hstack, spacer};
 
 const CARD_RADIUS: f64 = 10.0;
@@ -57,10 +57,10 @@ pub struct Form<C> {
     site: Site,
 }
 
-impl<C: View> View for Form<C> {
-    type Arity = Single;
+impl<C: Views> View for Form<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         let mut rows = NodeList::new();
         self.rows.render_into(ctx, &mut rows);
@@ -129,7 +129,7 @@ fn hairline(color: crate::layout::Color) -> LayoutNode {
 ///
 /// [The module](self) has what a row is, the keys and the roles.
 #[track_caller]
-pub fn form<C: View>(rows: C) -> Form<C> {
+pub fn form<C: Views>(rows: C) -> Form<C> {
     Form { rows, site: crate::provenance::here() }
 }
 
@@ -142,10 +142,10 @@ pub struct Labeled<C> {
     site: Site,
 }
 
-impl<C: View<Arity = Single> + Clone> View for Labeled<C> {
-    type Arity = Single;
+impl<C: View + Clone> View for Labeled<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         crate::provenance::quiet(|| {
             hstack((self.label.clone(), spacer(), Written(self.control.clone())))
@@ -169,6 +169,6 @@ impl<C: View<Arity = Single> + Clone> View for Labeled<C> {
 /// side, with the room between them. The words are also the control's
 /// name for assistive technology.
 #[track_caller]
-pub fn labeled<C: View<Arity = Single> + Clone>(label: impl IntoText, control: C) -> Labeled<C> {
+pub fn labeled<C: View + Clone>(label: impl IntoText, control: C) -> Labeled<C> {
     Labeled { label: label.into_text(), control, site: crate::provenance::here() }
 }

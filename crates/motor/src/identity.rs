@@ -103,6 +103,16 @@ struct Registry {
     seqs: HashMap<(String, TypeId), u32>,
     /// Per-pass counters by name ([`ordinal`]).
     ordinals: HashMap<(String, String), u32>,
+    /// How many `State::new` of each type each scope did the last time
+    /// it ran — what [`end_pass`] compares the new count with.
+    #[cfg(debug_assertions)]
+    last_counts: HashMap<(String, TypeId), u32>,
+    /// The name of each state type a pass declared, for the report.
+    #[cfg(debug_assertions)]
+    type_names: HashMap<TypeId, &'static str>,
+    /// The scopes whose count changed, until someone takes them.
+    #[cfg(debug_assertions)]
+    count_changes: Vec<StateCountChange>,
     /// view → dependencies read in its LAST body (persists across passes).
     reads_by_view: HashMap<String, HashSet<DepKey>>,
     /// inverted index: dependency → reader views.
@@ -411,6 +421,8 @@ pub fn end_pass() -> Vec<String> {
     REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
         registry.pass_active = false;
+        #[cfg(debug_assertions)]
+        note_count_changes(&mut registry);
         // the pass is over: a write from here on is nobody's own
         registry.serving = false;
         registry.served.clear();
@@ -458,6 +470,61 @@ pub fn end_pass() -> Vec<String> {
         }
         dead
     })
+}
+
+/// A scope that made a different number of states of one type than the
+/// last time it ran. A state is found by its order inside its scope, so
+/// when one appears or goes away the states after it change places: the
+/// usual cause is a plain function that makes its own state, called
+/// under a condition.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StateCountChange {
+    /// The identity the states belong to.
+    pub scope: String,
+    /// The type inside the `State`.
+    pub state: &'static str,
+    /// How many the scope made the last time it ran.
+    pub before: u32,
+    /// How many it made in this pass.
+    pub after: u32,
+}
+
+/// Takes the count changes the passes on this thread found (at most
+/// 128); always empty in release.
+pub fn take_state_count_changes() -> Vec<StateCountChange> {
+    #[cfg(debug_assertions)]
+    {
+        REGISTRY.with(|registry| std::mem::take(&mut registry.borrow_mut().count_changes))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        Vec::new()
+    }
+}
+
+/// Compares what each scope declared in this pass with what it declared
+/// the last time it ran. A scope that did not run in this pass has no
+/// count here, and is not compared.
+#[cfg(debug_assertions)]
+fn note_count_changes(registry: &mut Registry) {
+    const LIMIT: usize = 128;
+    let Registry { seqs, last_counts, type_names, count_changes, owners, .. } = registry;
+    for (key, &last_index) in seqs.iter() {
+        let after = last_index + 1;
+        if let Some(before) = last_counts.insert(key.clone(), after)
+            && before != after
+            && count_changes.len() < LIMIT
+        {
+            count_changes.push(StateCountChange {
+                scope: key.0.clone(),
+                state: type_names.get(&key.1).copied().unwrap_or("?"),
+                before,
+                after,
+            });
+        }
+    }
+    // a scope that died takes its counts with it
+    last_counts.retain(|key, _| owners.contains_key(&key.0));
 }
 
 /// The nearest skipped or re-run boundary at or above the owner
@@ -1109,12 +1176,16 @@ pub(crate) struct AnchorToken {
     key: Option<AnchorKey>,
 }
 
-pub(crate) fn claim_anchor(type_id: TypeId) -> Claim {
+pub(crate) fn claim_anchor(type_id: TypeId, type_name: &'static str) -> Claim {
     REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
         if !registry.pass_active {
             return Claim::Fresh(AnchorToken { key: None });
         }
+        #[cfg(debug_assertions)]
+        registry.type_names.entry(type_id).or_insert(type_name);
+        #[cfg(not(debug_assertions))]
+        let _ = type_name;
         let scope = current_scope(&registry);
         let seq_key = (scope.clone(), type_id);
         let seq = *registry

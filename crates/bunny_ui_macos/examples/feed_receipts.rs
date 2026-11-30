@@ -14,7 +14,7 @@ fn main() {
         feed: ImageFeed,
         repaint: State<u64>,
     }
-    impl Component for Pane {
+    impl View for Pane {
         fn body(self) -> impl View {
             let _ = self.repaint.get();
             image(&self.feed).resizable().frame(320.0, 160.0)

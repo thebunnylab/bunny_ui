@@ -4,8 +4,8 @@
 //! allocates nothing and erases no type — the whole chain becomes a
 //! monomorphic value known at compile time.
 //!
-//! The trait only exists for `Arity = Single` (one node): a modifier on
-//! a raw tuple does not compile — see [`Modified`].
+//! The trait only exists for a `View` (one node), not for a group of
+//! views: a modifier on a raw tuple does not compile — see [`Modified`].
 //!
 //! The `site`s of `on_change`/`on_receive` — the identity the
 //! change-detection slot needs across renders — come from
@@ -28,11 +28,11 @@ use crate::erased::Erased;
 use crate::layout::Color;
 use crate::modifier::{DropTargetView, Modified, Modifier};
 use crate::text_engine::Tracking;
-use crate::view::{Single, View, short_type_name};
+use crate::view::{View, short_type_name};
 use crate::views::Alignment;
 use motor::views::{ContentMode, Edge, Font, ListStyle, ProgressViewStyle, TextAlignment};
 
-pub trait ViewExt: View<Arity = Single> + Sized {
+pub trait ViewExt: View + Sized {
     // MARK: - Formatting
 
     /// `.font(.title)`
@@ -442,7 +442,7 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// `.background_gradient(…)` — those are properties of the box and
     /// cost no node at all. This one is for a VIEW.
     #[track_caller]
-    fn background<C: View<Arity = Single>>(
+    fn background<C: View>(
         self,
         at: crate::layout::UnitPoint,
         content: C,
@@ -480,7 +480,7 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     ///
     /// [`UnitPoint`]: crate::layout::UnitPoint
     #[track_caller]
-    fn overlay<C: View<Arity = Single>>(
+    fn overlay<C: View>(
         self,
         at: crate::layout::UnitPoint,
         content: C,
@@ -2100,7 +2100,7 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     }
 }
 
-impl<V: View<Arity = Single>> ViewExt for V {}
+impl<V: View> ViewExt for V {}
 
 /// An angle's degrees without the noise of the trip through radians:
 /// `Angle::degrees(-3.0)` reads back as -3, not -3.0000000000000004.

@@ -10,7 +10,7 @@ use bunny_ui::prelude::*;
 
 const WINDOW: Size = Size { width: 300.0, height: 200.0 };
 
-fn laid(runtime: &Runtime, view: &impl View) -> LayoutResult {
+fn laid(runtime: &Runtime, view: &impl Views) -> LayoutResult {
     runtime.layout(view, Proposal::exact(WINDOW))
 }
 
@@ -95,7 +95,7 @@ struct IconButton {
     takes_pointer: bool,
 }
 
-impl Component for IconButton {
+impl View for IconButton {
     fn body(self) -> impl View {
         let presses = self.presses;
         let glyph = custom(Glyph { takes_pointer: self.takes_pointer, accepts_keys: false });
@@ -132,7 +132,7 @@ struct CanvasButton {
     presses: State<u32>,
 }
 
-impl Component for CanvasButton {
+impl View for CanvasButton {
     fn body(self) -> impl View {
         let presses = self.presses;
         let glyph = canvas(|ctx, p| p.fill(ctx.bounds(), Color::rgba(20, 20, 20, 255)))
@@ -164,7 +164,7 @@ struct Marked {
     takes_pointer: bool,
 }
 
-impl Component for Marked {
+impl View for Marked {
     fn body(self) -> impl View {
         let inside = self.inside;
         zstack!(
@@ -205,7 +205,7 @@ struct Over {
     takes_pointer: bool,
 }
 
-impl Component for Over {
+impl View for Over {
     fn body(self) -> impl View {
         zstack!(
             scroll(vstack!(for_each(
@@ -244,7 +244,7 @@ fn the_wheel_reaches_the_region_under_a_pass_through_box() {
 #[derive(Clone, Copy)]
 struct Typist;
 
-impl Component for Typist {
+impl View for Typist {
     fn body(self) -> impl View {
         custom(Glyph { takes_pointer: false, accepts_keys: true }).id("typist")
     }
@@ -297,7 +297,7 @@ struct IslandBar {
     presses: State<u32>,
 }
 
-impl Component for IslandBar {
+impl View for IslandBar {
     fn body(self) -> impl View {
         let presses = self.presses;
         let glyph = custom(Glyph { takes_pointer: false, accepts_keys: false });

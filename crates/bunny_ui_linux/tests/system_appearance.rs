@@ -69,7 +69,7 @@ mod native {
     }
     #[derive(Clone)]
     struct Reader(Rc<Cell<Option<Seen>>>);
-    impl Component for Reader {
+    impl View for Reader {
         fn body(self) -> impl View {
             self.0.set(Some(Seen {
                 appearance: theme::system_appearance(),

@@ -30,7 +30,7 @@ impl Finder {
     }
 }
 
-impl Component for Finder {
+impl View for Finder {
     fn body(self) -> impl View {
         let field = search_field(self.query.binding()).on_submit(move || self.submitted.add(1));
         let field = if self.named.get() { field.prompt("Find a country") } else { field };

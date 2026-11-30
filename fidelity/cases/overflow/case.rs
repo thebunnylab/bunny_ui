@@ -2,7 +2,7 @@ use crate::prelude::*;
 
 /// Three fixed blocks, wider together than their 240 px track, placed
 /// by the track's alignment: a fixed frame never gives up its width.
-fn track(id: &str, alignment: Alignment) -> impl View<Arity = Single> + use<> {
+fn track(id: &str, alignment: Alignment) -> impl View + use<> {
     hstack!(
         block(100.0, 24.0, BLUE, &format!("{id}-a")),
         block(100.0, 24.0, GREEN, &format!("{id}-b")),

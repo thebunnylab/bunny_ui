@@ -14,7 +14,7 @@ struct Counter {
     count: State<i32>,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         vstack!(
             text!("Count: {}", self.count).font(Font::Title),

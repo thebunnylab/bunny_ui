@@ -41,7 +41,7 @@ use bunny_ui::prelude::*;
 
 /// One panel of a stack: a veil, and whatever stands in it. `blend` says
 /// whether the veil lies over what is under it or takes its place.
-fn panel(label: &'static str, veil: Color, blend: BackgroundBlend, inside: impl View) -> impl View {
+fn panel(label: &'static str, veil: Color, blend: BackgroundBlend, inside: impl Views) -> impl View {
     vstack!(text(label).font(Font::Caption), inside)
         .spacing(8.0)
         .alignment(HorizontalAlignment::Leading)
@@ -74,7 +74,7 @@ struct Scene {
     count: State<u32>,
 }
 
-impl Component for Scene {
+impl View for Scene {
     fn body(self) -> impl View {
         // three shades at ONE alpha: what differs from one to the next is
         // the colour, never how much of the blur it lets through

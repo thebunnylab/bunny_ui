@@ -27,7 +27,7 @@ impl ModalFlagView {
     }
 }
 
-impl Component for ModalFlagView {
+impl View for ModalFlagView {
     /// The modifiers live inside the `map`: applying them on an `Option`
     /// (zero-or-one arity) would decorate the nothing when `None` — the
     /// arity in the type forbids that, so the title and the toolbar follow
@@ -49,13 +49,13 @@ impl Component for ModalFlagView {
 
 impl ModalFlagView {
     /// `country.flag.map { url in HStack { … } }`
-    fn flag_view(self, url: URL) -> impl UnaryView {
+    fn flag_view(self, url: URL) -> impl View {
         hstack((spacer(), ImageView::new(url).frame(300.0, 200.0), spacer()))
     }
 
     /// `closeButton` — `Button("Close") { isDisplayed = false }` (the fake
     /// runtime's `.toolbar` is inert and never mounts it, as in the engine).
-    fn close_button(self) -> impl UnaryView {
+    fn close_button(self) -> impl View {
         button(text("Close"), move || self.is_displayed.set(false))
     }
 }

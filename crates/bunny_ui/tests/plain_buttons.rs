@@ -41,7 +41,7 @@ struct CustomToggle {
     on: State<bool>,
     disabled: State<bool>,
 }
-impl Component for CustomToggle {
+impl View for CustomToggle {
     fn body(self) -> impl View {
         button(spacer().frame(44.0, 44.0), move || {
             self.on.set(!self.on.get())

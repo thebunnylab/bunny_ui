@@ -8,7 +8,7 @@ use std::rc::Rc;
 use bunny_ui::action::Stroke;
 use bunny_ui::layout::{Edges, Size};
 use bunny_ui::prelude::{EditCommand, Locale, Runtime, SizeClass};
-use bunny_ui::view::View;
+use bunny_ui::view::Views;
 
 use crate::ffi::{self, AppEvent};
 use crate::keys::{self, key_pattern};
@@ -51,7 +51,7 @@ fn sync_frame_driver(runtime: &Runtime) {
 /// example runs unchanged on every shell.
 ///
 /// [`activity!`]: crate::activity
-pub fn run_window(title: &str, size: Size, root: impl View) {
+pub fn run_window(title: &str, size: Size, root: impl Views) {
     // real text and real images: the platform engines take the place
     // of the house defaults
     let images = Rc::new(crate::image::AndroidImageEngine::new());
@@ -68,7 +68,7 @@ pub fn run_window(title: &str, size: Size, root: impl View) {
 /// Like [`run_window`], but with the `Runtime` assembled by the caller —
 /// the path for apps with their own environment (the text engine is
 /// still the assembler's responsibility).
-pub fn run_window_with(title: &str, size: Size, runtime: Runtime, root: impl View) {
+pub fn run_window_with(title: &str, size: Size, runtime: Runtime, root: impl Views) {
     let app = App::new();
     app.open(WindowSpec::titled(title).size(size.width, size.height), Rc::new(runtime), root);
     app.run();
@@ -257,7 +257,7 @@ impl App {
     ///
     /// A SECOND window: this shell holds one ([`MANY_WINDOWS`]), and a
     /// silent half-window would be worse than the refusal.
-    pub fn open(&self, spec: WindowSpec, runtime: Rc<Runtime>, root: impl View) -> WindowId {
+    pub fn open(&self, spec: WindowSpec, runtime: Rc<Runtime>, root: impl Views) -> WindowId {
         assert!(
             !self.inner.opened.replace(true),
             "this shell holds ONE window (bunny_ui_android::MANY_WINDOWS is false) — \
@@ -328,7 +328,7 @@ impl AppInner {
 /// Wires everything that lives as long as the app does — the road to
 /// the window, the mirrors, the gates and the event handler — once the
 /// system has handed the activity its first window.
-fn mount(runtime: Rc<Runtime>, root: impl View, app: Rc<AppInner>) {
+fn mount(runtime: Rc<Runtime>, root: impl Views, app: Rc<AppInner>) {
     // a shell presents the list and never reads it: what no pixel can show
     // is not drawn
     runtime.drop_unseen();

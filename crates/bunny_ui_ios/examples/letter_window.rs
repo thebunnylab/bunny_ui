@@ -109,7 +109,7 @@ struct Reader {
     handle: WebviewHandle,
 }
 
-impl Component for Reader {
+impl View for Reader {
     fn body(self) -> impl View {
         let (policy, fetched, linked, commits) = (self.policy, self.fetched, self.linked, self.commits);
         let (port, hits, handle) = (self.port, self.hits, self.handle);

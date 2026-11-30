@@ -39,7 +39,7 @@ impl TextEngine for NarrowOne {
     }
 }
 
-fn frames(runtime: &Runtime, view: &impl View) -> Vec<(String, Rect)> {
+fn frames(runtime: &Runtime, view: &impl Views) -> Vec<(String, Rect)> {
     runtime.display_frame(view, SIZE);
     runtime.test_frames().into_iter().map(|(id, rect)| (id.to_string(), rect)).collect()
 }

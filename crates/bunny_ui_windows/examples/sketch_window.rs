@@ -256,7 +256,7 @@ struct App {
     sketch: Sketch,
 }
 
-impl Component for App {
+impl View for App {
     fn body(self) -> impl View {
         let bar = hstack!(
             spacer().frame(LIGHTS_W, 1.0),

@@ -17,7 +17,7 @@ pub struct Hello {
     compact: State<bool>,
 }
 
-impl Component for Hello {
+impl View for Hello {
     fn body(self) -> impl View {
         vstack!(
             text("Hello from a raw block").font(Font::Headline),
