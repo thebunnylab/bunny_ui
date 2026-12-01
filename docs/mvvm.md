@@ -117,6 +117,7 @@ name `CounterModelData`, and the methods that you wrote stay on it.
 | each field `count` | a field `count` that is a handle to that field |
 | a method with `&mut self` | the same method. It changes the model and tells the readers. |
 | a method with `&self` | the same method. Its caller becomes a reader. |
+| a method with `self` | the method as you wrote it. Its `self` is the handle. |
 | a function that returns `Self` | the same function. It returns the handle. |
 | `#[derive(Default)]` on the struct | `CounterModel::default()` |
 
@@ -156,6 +157,57 @@ readers run than necessary, but none is missed. This occurs when a method:
 A method call on a field in a `&mut self` method, such as
 `self.items.len()`, counts as a write to that field.
 
+### Work that ends later
+
+A method with `&mut self` has the data only while it runs. Work that ends
+later needs the handle: a closure that a button keeps, or a request that
+waits for an answer. A method that takes `self` by value has it. In that
+method, `self` is the handle, and it reads and writes the model as a view
+does:
+
+```rust
+#[observable]
+impl Shelf {
+    fn load(&mut self, items: Vec<String>) {
+        self.items = items;
+        self.loading = false;
+    }
+
+    async fn refresh(self) {
+        self.loading.set(true);
+        let items = fetch_items().await;
+        self.load(items);
+    }
+}
+
+row.task(async move || vm.refresh().await)
+```
+
+An `async` method always takes `self` by value: it cannot hold the data
+while it waits.
+
+### A generic model
+
+The struct and the `impl` can have generic parameters. The data struct has
+the same parameters:
+
+```rust
+#[observable]
+struct Shelf<S: Source> {
+    source: S,
+    items: Vec<String>,
+}
+
+#[observable]
+impl<S: Source> Shelf<S> {
+    fn load(&mut self) {
+        self.items = self.source.fetch();
+    }
+}
+```
+
+The framework keeps the data, so each parameter must be `Clone + 'static`.
+
 ### Test the model with no framework
 
 The data struct is an ordinary struct. A test can make it and call its methods
@@ -170,9 +222,11 @@ assert_eq!(model.caption(), "n: 2");
 ### Limits
 
 - The data struct is `Clone`, so each field's type is `Clone`.
-- The struct has named fields, 63 at most, and no generic parameters.
-- A method is not `async` and not generic. It takes `&self` or `&mut self`.
-- A method cannot return a reference to a field. Return a copy.
+- The struct has named fields.
+- A method with `&self` or `&mut self` cannot return a reference to a field.
+  Return a copy.
+- A method with `&self` or `&mut self` cannot call a method that takes
+  `self` by value. The method with the handle is the one that calls.
 - `#[observable]` comes with the `derive` feature of `bunny-ui`.
 
 ### Which one to use

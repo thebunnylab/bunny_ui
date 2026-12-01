@@ -53,8 +53,13 @@ pub enum DepKey {
     Store(u64),
     /// One field of the value a `State` holds: the state's identity and
     /// the field's place. A model reads and writes its fields by these.
-    Field(u64, u8),
+    /// The place [`EVERY_FIELD`] is not a field: a reader of a field reads
+    /// it too, and a write that can reach every field writes it alone.
+    Field(u64, u16),
 }
+
+/// The place that stands for every field of a value in [`DepKey::Field`].
+pub const EVERY_FIELD: u16 = u16::MAX;
 
 #[derive(Default)]
 struct Registry {

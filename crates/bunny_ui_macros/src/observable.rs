@@ -36,30 +36,37 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
     let syn::Fields::Named(fields) = &item.fields else {
         return Err(Error::new(item.span(), "#[observable] needs a struct with named fields"));
     };
-    if !item.generics.params.is_empty() {
-        return Err(Error::new(item.generics.span(), "#[observable] does not take a generic struct"));
-    }
-    if fields.named.len() > 63 {
-        return Err(Error::new(fields.span(), "#[observable] takes a struct of 63 fields or fewer"));
+    if fields.named.len() >= usize::from(u16::MAX) {
+        return Err(Error::new(
+            fields.span(),
+            "#[observable] takes a struct of fewer than 65535 fields",
+        ));
     }
     let model = &item.ident;
     let data = data_name(model);
     let visibility = &item.vis;
     let attributes = &item.attrs;
+    let generics = &item.generics;
+    let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
+    let kept = kept_clause(generics, &quote!(#data #type_generics));
     let derives = derived(item);
     let clone = (!derives.contains("Clone")).then(|| quote!(#[derive(Clone)]));
     let default = derives.contains("Default").then(|| {
+        let mut clause = kept.clone();
+        clause
+            .predicates
+            .push(syn::parse_quote!(#data #type_generics: ::core::default::Default));
         quote! {
-            impl ::core::default::Default for #model {
+            impl #impl_generics ::core::default::Default for #model #type_generics #clause {
                 #[track_caller]
                 fn default() -> Self {
-                    Self::__keep(<#data as ::core::default::Default>::default())
+                    Self::__keep(<#data #type_generics as ::core::default::Default>::default())
                 }
             }
         }
     });
-    let count = fields.named.len() as u8;
     let mut places = Tokens::new();
+    let mut reaches = Tokens::new();
     let mut handles = Tokens::new();
     let mut made = Tokens::new();
     for (place, field) in fields.named.iter().enumerate() {
@@ -68,50 +75,65 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
         let field_visibility = &field.vis;
         let docs = field.attrs.iter().filter(|attribute| attribute.path().is_ident("doc"));
         let constant = place_name(name);
-        let place = place as u8;
+        let place = place as u16;
         places.extend(quote! {
             #[doc(hidden)]
-            pub const #constant: u8 = #place;
+            pub const #constant: u16 = #place;
+        });
+        reaches.extend(quote_spanned! { field.span() =>
+            impl #impl_generics ::bunny_ui::model::Place<#place> for #data #type_generics #where_clause {
+                type Value = #ty;
+
+                fn place(&self) -> &#ty {
+                    &self.#name
+                }
+
+                fn place_mut(&mut self) -> &mut #ty {
+                    &mut self.#name
+                }
+            }
         });
         handles.extend(quote_spanned! { field.span() =>
             #(#docs)*
-            #field_visibility #name: ::bunny_ui::model::Field<#data, #ty>,
+            #field_visibility #name: ::bunny_ui::model::Field<#data #type_generics, #ty, #place>,
         });
         made.extend(quote_spanned! { field.span() =>
-            #name: model.field(#place, #count, |data| &data.#name, |data| &mut data.#name),
+            #name: model.field(),
         });
     }
     Ok(quote! {
         #clone
         #(#attributes)*
-        #visibility struct #data #fields
+        #visibility struct #data #generics #where_clause #fields
 
         #[allow(non_upper_case_globals)]
-        impl #data {
+        impl #impl_generics #data #type_generics #where_clause {
             #places
-            #[doc(hidden)]
-            pub const __FIELDS: u8 = #count;
         }
 
-        #visibility struct #model {
+        #reaches
+
+        // A handle of a field that no view reads is not a defect.
+        #[allow(dead_code)]
+        #visibility struct #model #generics #where_clause {
             #handles
             #[doc(hidden)]
-            __model: ::bunny_ui::model::Observable<#data>,
+            __model: ::bunny_ui::model::Observable<#data #type_generics>,
         }
 
-        impl ::core::clone::Clone for #model {
+        impl #impl_generics ::core::clone::Clone for #model #type_generics #where_clause {
             fn clone(&self) -> Self {
                 *self
             }
         }
 
-        impl ::core::marker::Copy for #model {}
+        impl #impl_generics ::core::marker::Copy for #model #type_generics #where_clause {}
 
         #[allow(dead_code)]
-        impl #model {
+        impl #impl_generics #model #type_generics #kept {
             #[doc(hidden)]
             #[track_caller]
-            pub fn __keep(data: #data) -> Self {
+            pub fn __keep(data: #data #type_generics) -> Self {
                 let model = ::bunny_ui::model::Observable::new(data);
                 Self {
                     #made
@@ -120,13 +142,29 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
             }
 
             #[doc(hidden)]
-            pub fn __model(self) -> ::bunny_ui::model::Observable<#data> {
+            pub fn __model(self) -> ::bunny_ui::model::Observable<#data #type_generics> {
                 self.__model
             }
         }
 
         #default
     })
+}
+
+/// The `where` clause of the handle's own `impl`: the clause of the model,
+/// and the data kept by the framework.
+fn kept_clause(generics: &syn::Generics, data: &Tokens) -> syn::WhereClause {
+    let mut clause = generics
+        .where_clause
+        .clone()
+        .unwrap_or_else(|| syn::WhereClause {
+            where_token: Default::default(),
+            predicates: Punctuated::new(),
+        });
+    clause
+        .predicates
+        .push(syn::parse_quote!(#data: ::core::clone::Clone + 'static));
+    clause
 }
 
 /// The names in the `derive` attributes of the struct.
@@ -150,53 +188,90 @@ pub(crate) fn expand_impl(item: &ItemImpl) -> Result<Tokens, Error> {
     if let Some((_, path, _)) = &item.trait_ {
         return Err(Error::new(path.span(), "#[observable] goes on the model's own `impl`, not on a trait's"));
     }
-    if !item.generics.params.is_empty() {
-        return Err(Error::new(item.generics.span(), "#[observable] does not take a generic `impl`"));
-    }
+    let needs_name = || {
+        Error::new(
+            item.self_ty.span(),
+            "#[observable] needs `impl` of a model by its name",
+        )
+    };
     let Type::Path(target) = &*item.self_ty else {
-        return Err(Error::new(item.self_ty.span(), "#[observable] needs `impl` of a model by its name"));
+        return Err(needs_name());
     };
-    let Some(model) = target.path.get_ident() else {
-        return Err(Error::new(target.span(), "#[observable] needs `impl` of a model by its name"));
-    };
-    let data = data_name(model);
+    if target.qself.is_some() {
+        return Err(needs_name());
+    }
+    // The data struct has the generics of the model: `Portal<T>` keeps a
+    // `PortalData<T>`.
+    let mut data = target.clone();
+    let last = data.path.segments.last_mut().ok_or_else(needs_name)?;
+    last.ident = data_name(&last.ident);
+    let data = quote!(#data);
+    let model = &item.self_ty;
     let attributes = &item.attrs;
-    let items = &item.items;
-    let mut forwards = Tokens::new();
-    for inner in items {
-        if let ImplItem::Fn(method) = inner {
-            forwards.extend(forward(method, &data)?);
+    let (impl_generics, _, where_clause) = item.generics.split_for_impl();
+    let kept = kept_clause(&item.generics, &data);
+    let mut inside = Tokens::new();
+    let mut outside = Tokens::new();
+    for inner in &item.items {
+        match inner {
+            ImplItem::Fn(method) if has_the_handle(method)? => outside.extend(quote!(#method)),
+            ImplItem::Fn(method) => {
+                inside.extend(quote!(#method));
+                outside.extend(forward(method, &data)?);
+            }
+            other => inside.extend(quote!(#other)),
         }
     }
     Ok(quote! {
         #(#attributes)*
-        impl #data {
-            #(#items)*
+        impl #impl_generics #data #where_clause {
+            #inside
         }
 
         #[allow(dead_code)]
-        impl #model {
-            #forwards
+        impl #impl_generics #model #kept {
+            #outside
         }
     })
 }
 
+/// Is `self` in this method the handle of the model, not its data? A
+/// method that takes `self` by value has the handle: it can move it into a
+/// closure or keep it across an `await`, and it reads and writes the model
+/// as a view does. An `async` method cannot borrow the data, so it must be
+/// one of these.
+fn has_the_handle(method: &ImplItemFn) -> Result<bool, Error> {
+    let by_value = match method.sig.inputs.first() {
+        Some(FnArg::Receiver(receiver)) => Some(receiver.reference.is_none()),
+        _ => None,
+    };
+    if method.sig.asyncness.is_some() {
+        return match by_value {
+            Some(false) => Err(Error::new(
+                method.sig.span(),
+                "an `async` method of a #[observable] takes `self`: it has the handle of the model, and it reads and writes the fields as a view does",
+            )),
+            _ => Ok(true),
+        };
+    }
+    Ok(by_value == Some(true))
+}
+
 /// The method on the handle that calls one method of the data struct.
-fn forward(method: &ImplItemFn, data: &Ident) -> Result<Tokens, Error> {
+fn forward(method: &ImplItemFn, data: &Tokens) -> Result<Tokens, Error> {
     let signature = &method.sig;
-    if signature.asyncness.is_some() {
-        return Err(Error::new(signature.span(), "a method of a #[observable] cannot be `async`"));
-    }
-    if !signature.generics.params.is_empty() {
-        return Err(Error::new(signature.generics.span(), "a method of a #[observable] cannot be generic"));
-    }
     let name = &signature.ident;
     let visibility = &method.vis;
     let output = &signature.output;
-    let docs = method.attrs.iter().filter(|attribute| attribute.path().is_ident("doc"));
+    let (generics, _, where_clause) = signature.generics.split_for_impl();
+    let docs = method
+        .attrs
+        .iter()
+        .filter(|attribute| attribute.path().is_ident("doc"));
     let mut parameters = Vec::new();
     let mut arguments = Vec::new();
     let mut receiver = None;
+    let mut opaque = false;
     for input in &signature.inputs {
         match input {
             FnArg::Receiver(own) => receiver = Some(own),
@@ -206,11 +281,26 @@ fn forward(method: &ImplItemFn, data: &Ident) -> Result<Tokens, Error> {
                 };
                 let argument = &pattern.ident;
                 let ty = &typed.ty;
+                opaque |= names(quote!(#ty), "impl");
                 parameters.push(quote!(#argument: #ty));
                 arguments.push(quote!(#argument));
             }
         }
     }
+    // The types of a generic method go to the call by name. A method with
+    // an `impl Trait` parameter cannot take them that way; the arguments
+    // say them.
+    let chosen: Vec<_> = signature
+        .generics
+        .params
+        .iter()
+        .filter_map(|parameter| match parameter {
+            syn::GenericParam::Type(parameter) => Some(&parameter.ident),
+            syn::GenericParam::Const(parameter) => Some(&parameter.ident),
+            syn::GenericParam::Lifetime(_) => None,
+        })
+        .collect();
+    let chosen = (!opaque && !chosen.is_empty()).then(|| quote!(::<#(#chosen),*>));
     let Some(receiver) = receiver else {
         // A function with no `self`: one that returns `Self` makes a model.
         let makes = matches!(output, ReturnType::Type(_, ty) if is_self(ty));
@@ -218,42 +308,35 @@ fn forward(method: &ImplItemFn, data: &Ident) -> Result<Tokens, Error> {
             quote! {
                 #(#docs)*
                 #[track_caller]
-                #visibility fn #name(#(#parameters),*) -> Self {
-                    Self::__keep(#data::#name(#(#arguments),*))
+                #visibility fn #name #generics (#(#parameters),*) -> Self #where_clause {
+                    Self::__keep(<#data>::#name #chosen (#(#arguments),*))
                 }
             }
         } else {
             quote! {
                 #(#docs)*
-                #visibility fn #name(#(#parameters),*) #output {
-                    #data::#name(#(#arguments),*)
+                #visibility fn #name #generics (#(#parameters),*) #output #where_clause {
+                    <#data>::#name #chosen (#(#arguments),*)
                 }
             }
         });
     };
-    if receiver.reference.is_none() {
-        return Err(Error::new(
-            receiver.span(),
-            "a method of a #[observable] takes `&self` to read or `&mut self` to change",
-        ));
-    }
     let mut uses = Uses::default();
     uses.visit_block(&method.block);
-    Ok(if receiver.mutability.is_some() {
-        let fields = uses.mask(data, true);
-        quote! {
-            #(#docs)*
-            #visibility fn #name(self, #(#parameters),*) #output {
-                self.__model().write(#fields, #data::__FIELDS, |model| model.#name(#(#arguments),*))
-            }
-        }
-    } else {
-        let fields = uses.mask(data, false);
-        quote! {
-            #(#docs)*
-            #visibility fn #name(self, #(#parameters),*) #output {
-                self.__model().read(#fields, |model| model.#name(#(#arguments),*))
-            }
+    let call = quote!(|model| model.#name #chosen (#(#arguments),*));
+    let body = match (
+        receiver.mutability.is_some(),
+        uses.places(data, receiver.mutability.is_some()),
+    ) {
+        (true, Some(fields)) => quote!(self.__model().write(#fields, #call)),
+        (true, None) => quote!(self.__model().write_all(#call)),
+        (false, Some(fields)) => quote!(self.__model().read(#fields, #call)),
+        (false, None) => quote!(self.__model().read_all(#call)),
+    };
+    Ok(quote! {
+        #(#docs)*
+        #visibility fn #name #generics (self, #(#parameters),*) #output #where_clause {
+            #body
         }
     })
 }
@@ -324,16 +407,22 @@ impl Uses {
         self.every_write = true;
     }
 
-    fn mask(&self, data: &Ident, writes: bool) -> Tokens {
-        let (every, names) = if writes { (self.every_write, &self.writes) } else { (self.every_read, &self.reads) };
+    /// The places of the fields that the body writes, or reads. `None`
+    /// when it can reach every field.
+    fn places(&self, data: &Tokens, writes: bool) -> Option<Tokens> {
+        let (every, names) = if writes {
+            (self.every_write, &self.writes)
+        } else {
+            (self.every_read, &self.reads)
+        };
         if every {
-            return quote!(u64::MAX);
+            return None;
         }
         let places = names.iter().map(|name| {
             let constant = Ident::new(&place_name(name).to_string(), name.span());
-            quote_spanned!(name.span() => (1u64 << #data::#constant))
+            quote_spanned!(name.span() => <#data>::#constant)
         });
-        quote!(0u64 #(| #places)*)
+        Some(quote!(&[#(#places),*]))
     }
 }
 
@@ -408,9 +497,14 @@ impl Uses {
 }
 
 fn names_self(tokens: Tokens) -> bool {
+    names(tokens, "self")
+}
+
+/// Is the word `word` in these tokens, at any depth?
+fn names(tokens: Tokens, word: &str) -> bool {
     tokens.into_iter().any(|token| match token {
-        TokenTree::Ident(name) => name == "self",
-        TokenTree::Group(group) => names_self(group.stream()),
+        TokenTree::Ident(name) => name == word,
+        TokenTree::Group(group) => names(group.stream(), word),
         _ => false,
     })
 }
@@ -446,36 +540,51 @@ pub(crate) fn expand(item: Tokens) -> Result<Tokens, Error> {
 mod tests {
     use super::*;
 
-    /// The write mask and the read mask of a method body, as text.
+    /// The fields a method body writes and the fields it reads, as text.
     fn masks(body: &str) -> (String, String) {
         let block: syn::Block = syn::parse_str(body).expect("a block");
         let mut uses = Uses::default();
         uses.visit_block(&block);
-        let data = format_ident!("D");
-        let text = |tokens: Tokens| tokens.to_string().replace(' ', "");
-        (text(uses.mask(&data, true)), text(uses.mask(&data, false)))
+        let data = quote!(D);
+        let text = |tokens: Option<Tokens>| {
+            tokens.map_or_else(
+                || EVERY.to_owned(),
+                |tokens| {
+                    tokens
+                        .to_string()
+                        .replace([' ', '<', '>'], "")
+                        .replace("D::__FIELD_", "")
+                },
+            )
+        };
+        (
+            text(uses.places(&data, true)),
+            text(uses.places(&data, false)),
+        )
     }
 
-    const EVERY: &str = "u64::MAX";
+    const EVERY: &str = "every";
 
     #[test]
     fn an_assignment_writes_the_field_it_starts_at() {
-        let (writes, reads) = masks("{ self.count = n; self.items[0].name = x; self.total += self.count; }");
-        assert_eq!(writes, "0u64|(1u64<<D::__FIELD_count)|(1u64<<D::__FIELD_items)|(1u64<<D::__FIELD_total)");
-        assert_eq!(reads, "0u64|(1u64<<D::__FIELD_count)|(1u64<<D::__FIELD_items)|(1u64<<D::__FIELD_total)");
+        let (writes, reads) =
+            masks("{ self.count = n; self.items[0].name = x; self.total += self.count; }");
+        assert_eq!(writes, "&[count,items,total]");
+        assert_eq!(reads, "&[count,items,total]");
     }
 
     #[test]
     fn a_read_writes_nothing() {
-        let (writes, reads) = masks("{ let big = self.count > 3; format!(\"{}: {}\", self.label, big) }");
-        assert_eq!(writes, "0u64");
-        assert_eq!(reads, "0u64|(1u64<<D::__FIELD_count)|(1u64<<D::__FIELD_label)");
+        let (writes, reads) =
+            masks("{ let big = self.count > 3; format!(\"{}: {}\", self.label, big) }");
+        assert_eq!(writes, "&[]");
+        assert_eq!(reads, "&[count,label]");
     }
 
     #[test]
     fn a_method_of_a_field_and_a_mutable_borrow_count_as_writes() {
         let (writes, _) = masks("{ self.items.push(1); fill(&mut self.label); }");
-        assert_eq!(writes, "0u64|(1u64<<D::__FIELD_items)|(1u64<<D::__FIELD_label)");
+        assert_eq!(writes, "&[items,label]");
     }
 
     #[test]
@@ -488,7 +597,18 @@ mod tests {
 
     #[test]
     fn a_closure_and_a_branch_are_read_through() {
-        let (writes, _) = masks("{ if on { self.a = 1 } else { items.iter().for_each(|i| self.b += i) } }");
-        assert_eq!(writes, "0u64|(1u64<<D::__FIELD_a)|(1u64<<D::__FIELD_b)");
+        let (writes, _) =
+            masks("{ if on { self.a = 1 } else { items.iter().for_each(|i| self.b += i) } }");
+        assert_eq!(writes, "&[a,b]");
+    }
+
+    #[test]
+    fn a_method_that_takes_self_by_value_has_the_handle() {
+        let has = |text: &str| has_the_handle(&syn::parse_str(text).expect("a method"));
+        assert!(has("fn load(self) {}").expect("fine"));
+        assert!(has("async fn load(self) {}").expect("fine"));
+        assert!(!has("fn load(&mut self) {}").expect("fine"));
+        assert!(!has("fn new() -> Self { todo!() }").expect("fine"));
+        assert!(has("async fn load(&self) {}").is_err());
     }
 }
