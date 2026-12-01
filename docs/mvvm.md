@@ -274,6 +274,8 @@ assert_eq!(model.caption(), "n: 2");
 - While a method with `&mut self` runs, the fields that it names have no
   value in their states. Code that the method calls must not read them
   through the handle.
+- An `impl` of the model in a different module imports the data struct with
+  the model: `use super::{CounterModel, CounterModelData};`.
 - `#[observable]` comes with the `derive` feature of `bunny-ui`.
 
 ### Which one to use
