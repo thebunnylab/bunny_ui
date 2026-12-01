@@ -2,17 +2,21 @@
 //! methods.
 //!
 //! On the struct, the macro keeps the fields in a data struct and writes a
-//! `Copy` handle with the name of the model, with one field handle for
-//! each field. On the `impl`, it keeps the
-//! methods on the data struct and writes one method on the handle for
-//! each. The method on the handle says which fields the method reads or
-//! writes, so a reader of one field does not run when a different field
-//! changes.
+//! `Copy` handle with the name of the model. Each field of the handle is a
+//! `State` of the field's type, so a view reads and writes it as it does
+//! any state, and gives it to a function that takes a `State`.
+//!
+//! On the `impl`, the macro keeps the methods on the data struct and
+//! writes one method on the handle for each. The method on the handle
+//! lends the fields that the body names to that body, and tells the
+//! readers of the fields that the body can write. A reader of one field
+//! does not run when a different field changes.
 
 use std::collections::BTreeSet;
 
-use proc_macro2::{Span, TokenStream as Tokens, TokenTree};
+use proc_macro2::{Delimiter, Group, Span, TokenStream as Tokens, TokenTree};
 use quote::{format_ident, quote, quote_spanned};
+use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -26,9 +30,27 @@ fn data_name(model: &Ident) -> Ident {
     format_ident!("{}Data", model)
 }
 
-/// The constant that holds the place of a field.
-fn place_name(field: &Ident) -> Ident {
-    format_ident!("__FIELD_{}", field)
+/// The number that stands for the name of a field in `Named`. The struct
+/// and the `impl` are two calls of the macro: each makes the number from
+/// the name, so the `impl` can say the type of a field that it only knows
+/// by name.
+fn name_number(field: &Ident) -> u64 {
+    let mut number: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in field.unraw().to_string().bytes() {
+        number ^= u64::from(byte);
+        number = number.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    number
+}
+
+/// The hidden method of the handle that lends one field to read it.
+fn with_name(field: &Ident) -> Ident {
+    format_ident!("__with_{}", field.unraw())
+}
+
+/// The hidden method of the handle that lends one field to change it.
+fn update_name(field: &Ident) -> Ident {
+    format_ident!("__update_{}", field.unraw())
 }
 
 /// `#[observable]` on a struct.
@@ -36,12 +58,6 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
     let syn::Fields::Named(fields) = &item.fields else {
         return Err(Error::new(item.span(), "#[observable] needs a struct with named fields"));
     };
-    if fields.named.len() >= usize::from(u16::MAX) {
-        return Err(Error::new(
-            fields.span(),
-            "#[observable] takes a struct of fewer than 65535 fields",
-        ));
-    }
     let model = &item.ident;
     let data = data_name(model);
     let visibility = &item.vis;
@@ -49,12 +65,9 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
     let generics = &item.generics;
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     let kept = kept_clause(generics, &quote!(#data #type_generics));
-    let derives = derived(item);
-    let default = derives.contains("Default").then(|| {
+    let default = derived(item).contains("Default").then(|| {
         let mut clause = kept.clone();
-        clause
-            .predicates
-            .push(syn::parse_quote!(#data #type_generics: ::core::default::Default));
+        clause.predicates.push(syn::parse_quote!(#data #type_generics: ::core::default::Default));
         quote! {
             impl #impl_generics ::core::default::Default for #model #type_generics #clause {
                 #[track_caller]
@@ -64,27 +77,31 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
             }
         }
     });
-    let mut places = Tokens::new();
-    let mut reaches = Tokens::new();
-    let mut handles = Tokens::new();
-    let mut made = Tokens::new();
-    let mut copied = Tokens::new();
     // The data struct has the fields as they are written, without the
     // attribute that only this macro reads.
     let mut kept_fields = fields.clone();
     for field in &mut kept_fields.named {
         field.attrs.retain(|attribute| !attribute.path().is_ident("nested"));
     }
-    for (place, field) in fields.named.iter().enumerate() {
+    let mut types = Tokens::new();
+    let mut handles = Tokens::new();
+    let mut made = Tokens::new();
+    let mut lent = Tokens::new();
+    let mut settled = Tokens::new();
+    let mut read = Tokens::new();
+    let mut lenders = Tokens::new();
+    for field in &fields.named {
         let name = field.ident.as_ref().expect("a named field");
         let ty = &field.ty;
         let field_visibility = &field.vis;
         let docs = field.attrs.iter().filter(|attribute| attribute.path().is_ident("doc"));
-        let constant = place_name(name);
-        let place = place as u16;
-        places.extend(quote! {
-            #[doc(hidden)]
-            pub const #constant: u16 = #place;
+        let number = name_number(name);
+        let with = with_name(name);
+        let update = update_name(name);
+        types.extend(quote_spanned! { field.span() =>
+            impl #impl_generics ::bunny_ui::model::Named<#number> for #data #type_generics #where_clause {
+                type Value = #ty;
+            }
         });
         if field.attrs.iter().any(|attribute| attribute.path().is_ident("nested")) {
             // A model in a model: the field is a handle already. The
@@ -94,50 +111,57 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
                 #(#docs)*
                 #field_visibility #name: #ty,
             });
-            copied.extend(quote_spanned! { field.span() =>
-                let #name: #ty = data.#name;
+            made.extend(quote!(#name: data.#name,));
+            lent.extend(quote!(#name: self.#name,));
+            lenders.extend(quote_spanned! { field.span() =>
+                #[doc(hidden)]
+                pub fn #with<__R>(self, f: impl ::core::ops::FnOnce(&#ty) -> __R) -> __R {
+                    f(&self.#name)
+                }
+
+                #[doc(hidden)]
+                pub fn #update<__R>(self, _wrote: bool, f: impl ::core::ops::FnOnce(&mut #ty) -> __R) -> __R {
+                    let mut copy = self.#name;
+                    f(&mut copy)
+                }
             });
-            made.extend(quote!(#name,));
             continue;
         }
-        reaches.extend(quote_spanned! { field.span() =>
-            impl #impl_generics ::bunny_ui::model::Place<#place> for #data #type_generics #where_clause {
-                type Value = #ty;
-
-                fn place(&self) -> &#ty {
-                    &self.#name
-                }
-
-                fn place_mut(&mut self) -> &mut #ty {
-                    &mut self.#name
-                }
-            }
-        });
         handles.extend(quote_spanned! { field.span() =>
             #(#docs)*
-            #field_visibility #name: ::bunny_ui::model::Field<#data #type_generics, #ty, #place>,
+            #field_visibility #name: ::bunny_ui::model::State<#ty>,
         });
         made.extend(quote_spanned! { field.span() =>
-            #name: model.field(),
+            #name: ::bunny_ui::model::State::new(data.#name),
+        });
+        lent.extend(quote!(#name: self.#name.lend(),));
+        settled.extend(quote!(self.#name.settle(data.#name, wrote);));
+        read.extend(quote!(self.#name.with(|_| ());));
+        lenders.extend(quote_spanned! { field.span() =>
+            #[doc(hidden)]
+            pub fn #with<__R>(self, f: impl ::core::ops::FnOnce(&#ty) -> __R) -> __R {
+                self.#name.with(f)
+            }
+
+            #[doc(hidden)]
+            pub fn #update<__R>(self, wrote: bool, f: impl ::core::ops::FnOnce(&mut #ty) -> __R) -> __R {
+                self.#name.update_if(|value| (wrote, f(value)))
+            }
         });
     }
     Ok(quote! {
+        // The handle lends the fields to the methods, so in an application
+        // nothing reads the data struct itself. A test does.
+        #[allow(dead_code)]
         #(#attributes)*
         #visibility struct #data #generics #where_clause #kept_fields
 
-        #[allow(non_upper_case_globals)]
-        impl #impl_generics #data #type_generics #where_clause {
-            #places
-        }
-
-        #reaches
+        #types
 
         // A handle of a field that no view reads is not a defect.
         #[allow(dead_code)]
         #visibility struct #model #generics #where_clause {
             #handles
-            #[doc(hidden)]
-            __model: ::bunny_ui::model::Observable<#data #type_generics>,
         }
 
         impl #impl_generics ::core::clone::Clone for #model #type_generics #where_clause {
@@ -148,23 +172,35 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
 
         impl #impl_generics ::core::marker::Copy for #model #type_generics #where_clause {}
 
-        #[allow(dead_code)]
+        #[allow(dead_code, clippy::used_underscore_items)]
         impl #impl_generics #model #type_generics #kept {
+            /// Keeps `data` as a model: each field becomes a state.
             #[doc(hidden)]
             #[track_caller]
             pub fn __keep(data: #data #type_generics) -> Self {
-                #copied
-                let model = ::bunny_ui::model::Observable::new(data);
-                Self {
-                    #made
-                    __model: model,
-                }
+                Self { #made }
             }
 
+            /// Takes each field out of its state, as the data struct.
             #[doc(hidden)]
-            pub fn __model(self) -> ::bunny_ui::model::Observable<#data #type_generics> {
-                self.__model
+            pub fn __lend(self) -> #data #type_generics {
+                #data { #lent }
             }
+
+            /// Gives back the fields that `__lend` took.
+            #[doc(hidden)]
+            pub fn __settle(self, data: #data #type_generics, wrote: bool) {
+                let _ = (&data, wrote);
+                #settled
+            }
+
+            /// Makes the caller a reader of each field.
+            #[doc(hidden)]
+            pub fn __read(self) {
+                #read
+            }
+
+            #lenders
         }
 
         #default
@@ -177,13 +213,8 @@ fn kept_clause(generics: &syn::Generics, data: &Tokens) -> syn::WhereClause {
     let mut clause = generics
         .where_clause
         .clone()
-        .unwrap_or_else(|| syn::WhereClause {
-            where_token: Default::default(),
-            predicates: Punctuated::new(),
-        });
-    clause
-        .predicates
-        .push(syn::parse_quote!(#data: 'static));
+        .unwrap_or_else(|| syn::WhereClause { where_token: Default::default(), predicates: Punctuated::new() });
+    clause.predicates.push(syn::parse_quote!(#data: 'static));
     clause
 }
 
@@ -208,12 +239,7 @@ pub(crate) fn expand_impl(item: &ItemImpl) -> Result<Tokens, Error> {
     if let Some((_, path, _)) = &item.trait_ {
         return Err(Error::new(path.span(), "#[observable] goes on the model's own `impl`, not on a trait's"));
     }
-    let needs_name = || {
-        Error::new(
-            item.self_ty.span(),
-            "#[observable] needs `impl` of a model by its name",
-        )
-    };
+    let needs_name = || Error::new(item.self_ty.span(), "#[observable] needs `impl` of a model by its name");
     let Type::Path(target) = &*item.self_ty else {
         return Err(needs_name());
     };
@@ -237,18 +263,21 @@ pub(crate) fn expand_impl(item: &ItemImpl) -> Result<Tokens, Error> {
             ImplItem::Fn(method) if has_the_handle(method)? => outside.extend(quote!(#method)),
             ImplItem::Fn(method) => {
                 inside.extend(quote!(#method));
-                outside.extend(forward(method, &data)?);
+                outside.extend(forward(method, &data, &item.generics)?);
             }
             other => inside.extend(quote!(#other)),
         }
     }
     Ok(quote! {
+        // The handle runs the body of a method on the fields that it
+        // lends, so in an application nothing calls these. A test does.
+        #[allow(dead_code)]
         #(#attributes)*
         impl #impl_generics #data #where_clause {
             #inside
         }
 
-        #[allow(dead_code)]
+        #[allow(dead_code, clippy::used_underscore_items)]
         impl #impl_generics #model #kept {
             #outside
         }
@@ -277,17 +306,14 @@ fn has_the_handle(method: &ImplItemFn) -> Result<bool, Error> {
     Ok(by_value == Some(true))
 }
 
-/// The method on the handle that calls one method of the data struct.
-fn forward(method: &ImplItemFn, data: &Tokens) -> Result<Tokens, Error> {
+/// The method on the handle that runs one method of the model.
+fn forward(method: &ImplItemFn, data: &Tokens, model_generics: &syn::Generics) -> Result<Tokens, Error> {
     let signature = &method.sig;
     let name = &signature.ident;
     let visibility = &method.vis;
     let output = &signature.output;
     let (generics, _, where_clause) = signature.generics.split_for_impl();
-    let docs = method
-        .attrs
-        .iter()
-        .filter(|attribute| attribute.path().is_ident("doc"));
+    let docs = method.attrs.iter().filter(|attribute| attribute.path().is_ident("doc"));
     let mut parameters = Vec::new();
     let mut arguments = Vec::new();
     let mut receiver = None;
@@ -341,17 +367,32 @@ fn forward(method: &ImplItemFn, data: &Tokens) -> Result<Tokens, Error> {
             }
         });
     };
+    let changes = receiver.mutability.is_some();
     let mut uses = Uses::default();
     uses.visit_block(&method.block);
-    let call = quote!(|model| model.#name #chosen (#(#arguments),*));
-    let body = match (
-        receiver.mutability.is_some(),
-        uses.places(data, receiver.mutability.is_some()),
-    ) {
-        (true, Some(fields)) => quote!(self.__model().write(#fields, #call)),
-        (true, None) => quote!(self.__model().write_all(#call)),
-        (false, Some(fields)) => quote!(self.__model().read(#fields, #call)),
-        (false, None) => quote!(self.__model().read_all(#call)),
+    let block = &method.block;
+    // The body runs on the fields it names when the macro can follow it
+    // and it does not name the type of the model. In any other case the
+    // handle lends each field, and the method of the data struct runs.
+    let followed =
+        !uses.every_read && !uses.every_write && !names(quote!(#signature #block), "Self") && !defines(quote!(#block));
+    let body = if followed {
+        borrow(method, data, model_generics, &uses, changes, chosen.as_ref(), &arguments)
+    } else if changes {
+        quote! {
+            let mut data = self.__lend();
+            let result = data.#name #chosen (#(#arguments),*);
+            self.__settle(data, true);
+            result
+        }
+    } else {
+        quote! {
+            self.__read();
+            let data = self.__lend();
+            let result = data.#name #chosen (#(#arguments),*);
+            self.__settle(data, false);
+            result
+        }
     };
     Ok(quote! {
         #(#docs)*
@@ -359,6 +400,121 @@ fn forward(method: &ImplItemFn, data: &Tokens) -> Result<Tokens, Error> {
             #body
         }
     })
+}
+
+/// The body of a handle's method that lends only the fields that the
+/// method names. The fields go to a small struct of references, and the
+/// method runs on that struct with `self.count` read as the field behind
+/// the reference.
+fn borrow(
+    method: &ImplItemFn,
+    data: &Tokens,
+    model_generics: &syn::Generics,
+    uses: &Uses,
+    changes: bool,
+    chosen: Option<&Tokens>,
+    arguments: &[Tokens],
+) -> Tokens {
+    let name = &method.sig.ident;
+    let signature = &method.sig;
+    let kept_attributes = method.attrs.iter().filter(|attribute| !attribute.path().is_ident("doc"));
+    let fields: Vec<&Ident> = uses.reads.iter().chain(uses.writes.difference(&uses.reads)).collect();
+    let mut lent_generics = model_generics.clone();
+    lent_generics.params.insert(0, syn::parse_quote!('__lent));
+    let (lent_impl, lent_type, lent_where) = lent_generics.split_for_impl();
+    let reference = if changes { quote!(&'__lent mut) } else { quote!(&'__lent) };
+    let declared = fields.iter().map(|field| {
+        let number = name_number(field);
+        quote_spanned!(field.span() => #field: #reference <#data as ::bunny_ui::model::Named<#number>>::Value)
+    });
+    let locals: Vec<Ident> = fields.iter().map(|field| format_ident!("__lent_{}", field.unraw())).collect();
+    let given = fields.iter().zip(&locals).map(|(field, local)| quote!(#field: #local));
+    let wanted: BTreeSet<String> = fields.iter().map(|field| field.to_string()).collect();
+    let original = &method.block;
+    let block = through_references(quote!(#original), &wanted);
+    // The type of a lent field does not say the parameters of the model,
+    // so the struct takes them by name.
+    let named: Vec<_> = model_generics
+        .params
+        .iter()
+        .filter_map(|parameter| match parameter {
+            syn::GenericParam::Type(parameter) => Some(&parameter.ident),
+            syn::GenericParam::Const(parameter) => Some(&parameter.ident),
+            syn::GenericParam::Lifetime(_) => None,
+        })
+        .collect();
+    let named = (!named.is_empty()).then(|| quote!(::<#(#named),*>));
+    let mut call = quote! {
+        __Lent #named { #(#given,)* __model: ::core::marker::PhantomData }.#name #chosen (#(#arguments),*)
+    };
+    for (field, local) in fields.iter().zip(&locals).rev() {
+        call = if changes {
+            let update = Ident::new(&update_name(field).to_string(), field.span());
+            let wrote = uses.writes.contains(*field);
+            quote!(self.#update(#wrote, |#local| #call))
+        } else {
+            let with = Ident::new(&with_name(field).to_string(), field.span());
+            quote!(self.#with(|#local| #call))
+        };
+    }
+    quote! {
+        struct __Lent #lent_generics #lent_where {
+            #(#declared,)*
+            __model: ::core::marker::PhantomData<(&'__lent (), fn() -> #data)>,
+        }
+
+        // `(*self.count)` has parentheses that a call's argument does not
+        // need.
+        #[allow(unused_parens)]
+        impl #lent_impl __Lent #lent_type #lent_where {
+            #(#kept_attributes)*
+            #signature #block
+        }
+
+        #call
+    }
+}
+
+/// The tokens with each `self.field` of a lent field read through its
+/// reference: `(*self.field)`.
+fn through_references(tokens: Tokens, fields: &BTreeSet<String>) -> Tokens {
+    let trees: Vec<TokenTree> = tokens.into_iter().collect();
+    let mut out = Vec::with_capacity(trees.len());
+    let mut at = 0;
+    while at < trees.len() {
+        if let (Some(TokenTree::Ident(own)), Some(TokenTree::Punct(dot)), Some(TokenTree::Ident(field))) =
+            (trees.get(at), trees.get(at + 1), trees.get(at + 2))
+            && own == "self"
+            && dot.as_char() == '.'
+            && fields.contains(&field.to_string())
+        {
+            let star = proc_macro2::Punct::new('*', proc_macro2::Spacing::Alone);
+            let inner: Tokens =
+                [TokenTree::Punct(star), trees[at].clone(), trees[at + 1].clone(), trees[at + 2].clone()]
+                    .into_iter()
+                    .collect();
+            let mut group = Group::new(Delimiter::Parenthesis, inner);
+            group.set_span(field.span());
+            out.push(TokenTree::Group(group));
+            at += 3;
+            continue;
+        }
+        match &trees[at] {
+            TokenTree::Group(group) => {
+                let mut inner = Group::new(group.delimiter(), through_references(group.stream(), fields));
+                inner.set_span(group.span());
+                out.push(TokenTree::Group(inner));
+            }
+            other => out.push(other.clone()),
+        }
+        at += 1;
+    }
+    out.into_iter().collect()
+}
+
+/// Does the body declare an item with a `self` of its own?
+fn defines(tokens: Tokens) -> bool {
+    names(tokens.clone(), "fn") || names(tokens, "impl")
 }
 
 fn is_self(ty: &Type) -> bool {
@@ -425,24 +581,6 @@ impl Uses {
     fn every(&mut self) {
         self.every_read = true;
         self.every_write = true;
-    }
-
-    /// The places of the fields that the body writes, or reads. `None`
-    /// when it can reach every field.
-    fn places(&self, data: &Tokens, writes: bool) -> Option<Tokens> {
-        let (every, names) = if writes {
-            (self.every_write, &self.writes)
-        } else {
-            (self.every_read, &self.reads)
-        };
-        if every {
-            return None;
-        }
-        let places = names.iter().map(|name| {
-            let constant = Ident::new(&place_name(name).to_string(), name.span());
-            quote_spanned!(name.span() => <#data>::#constant)
-        });
-        Some(quote!(&[#(#places),*]))
     }
 }
 
@@ -565,22 +703,13 @@ mod tests {
         let block: syn::Block = syn::parse_str(body).expect("a block");
         let mut uses = Uses::default();
         uses.visit_block(&block);
-        let data = quote!(D);
-        let text = |tokens: Option<Tokens>| {
-            tokens.map_or_else(
-                || EVERY.to_owned(),
-                |tokens| {
-                    tokens
-                        .to_string()
-                        .replace([' ', '<', '>'], "")
-                        .replace("D::__FIELD_", "")
-                },
-            )
+        let text = |every: bool, names: &BTreeSet<Ident>| {
+            if every {
+                return EVERY.to_owned();
+            }
+            format!("&[{}]", names.iter().map(ToString::to_string).collect::<Vec<_>>().join(","))
         };
-        (
-            text(uses.places(&data, true)),
-            text(uses.places(&data, false)),
-        )
+        (text(uses.every_write, &uses.writes), text(uses.every_read, &uses.reads))
     }
 
     const EVERY: &str = "every";
@@ -630,5 +759,17 @@ mod tests {
         assert!(!has("fn load(&mut self) {}").expect("fine"));
         assert!(!has("fn new() -> Self { todo!() }").expect("fine"));
         assert!(has("async fn load(&self) {}").is_err());
+    }
+
+    #[test]
+    fn a_lent_field_is_read_through_its_reference() {
+        let fields: BTreeSet<String> = ["count".to_owned(), "items".to_owned()].into();
+        let text = |body: &str| {
+            through_references(body.parse().expect("tokens"), &fields).to_string().replace(' ', "")
+        };
+        assert_eq!(text("{ self.count += 1; }"), "{(*self.count)+=1;}");
+        assert_eq!(text("{ self.items.push(self.count) }"), "{(*self.items).push((*self.count))}");
+        assert_eq!(text("{ format!(\"{}\", self.count) }"), "{format!(\"{}\",(*self.count))}");
+        assert_eq!(text("{ other.count; self.label }"), "{other.count;self.label}");
     }
 }
