@@ -115,12 +115,12 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
             lent.extend(quote!(#name: self.#name,));
             lenders.extend(quote_spanned! { field.span() =>
                 #[doc(hidden)]
-                pub fn #with<__R>(self, f: impl ::core::ops::FnOnce(&#ty) -> __R) -> __R {
+                #visibility fn #with<__R>(self, f: impl ::core::ops::FnOnce(&#ty) -> __R) -> __R {
                     f(&self.#name)
                 }
 
                 #[doc(hidden)]
-                pub fn #update<__R>(self, _wrote: bool, f: impl ::core::ops::FnOnce(&mut #ty) -> __R) -> __R {
+                #visibility fn #update<__R>(self, _wrote: bool, f: impl ::core::ops::FnOnce(&mut #ty) -> __R) -> __R {
                     let mut copy = self.#name;
                     f(&mut copy)
                 }
@@ -139,12 +139,12 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
         read.extend(quote!(self.#name.with(|_| ());));
         lenders.extend(quote_spanned! { field.span() =>
             #[doc(hidden)]
-            pub fn #with<__R>(self, f: impl ::core::ops::FnOnce(&#ty) -> __R) -> __R {
+            #visibility fn #with<__R>(self, f: impl ::core::ops::FnOnce(&#ty) -> __R) -> __R {
                 self.#name.with(f)
             }
 
             #[doc(hidden)]
-            pub fn #update<__R>(self, wrote: bool, f: impl ::core::ops::FnOnce(&mut #ty) -> __R) -> __R {
+            #visibility fn #update<__R>(self, wrote: bool, f: impl ::core::ops::FnOnce(&mut #ty) -> __R) -> __R {
                 self.#name.update_if(|value| (wrote, f(value)))
             }
         });
@@ -172,31 +172,33 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
 
         impl #impl_generics ::core::marker::Copy for #model #type_generics #where_clause {}
 
+        // The hidden functions are as visible as the model is: the `impl`
+        // of the model, in any module that names it, calls them.
         #[allow(dead_code, clippy::used_underscore_items)]
         impl #impl_generics #model #type_generics #kept {
             /// Keeps `data` as a model: each field becomes a state.
             #[doc(hidden)]
             #[track_caller]
-            pub fn __keep(data: #data #type_generics) -> Self {
+            #visibility fn __keep(data: #data #type_generics) -> Self {
                 Self { #made }
             }
 
             /// Takes each field out of its state, as the data struct.
             #[doc(hidden)]
-            pub fn __lend(self) -> #data #type_generics {
+            #visibility fn __lend(self) -> #data #type_generics {
                 #data { #lent }
             }
 
             /// Gives back the fields that `__lend` took.
             #[doc(hidden)]
-            pub fn __settle(self, data: #data #type_generics, wrote: bool) {
+            #visibility fn __settle(self, data: #data #type_generics, wrote: bool) {
                 let _ = (&data, wrote);
                 #settled
             }
 
             /// Makes the caller a reader of each field.
             #[doc(hidden)]
-            pub fn __read(self) {
+            #visibility fn __read(self) {
                 #read
             }
 

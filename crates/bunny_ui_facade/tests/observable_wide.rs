@@ -591,3 +591,51 @@ fn a_method_that_reads_runs_while_a_state_of_the_same_type_is_read() {
     let count = other.with(|outside| outside.len() + shelf.count());
     assert_eq!(count, 2);
 }
+
+/// A model that only its crate sees. What the macro writes for it is no
+/// more visible than the model is.
+mod within {
+    #![deny(unreachable_pub)]
+
+    use bunny_ui::prelude::*;
+
+    #[observable]
+    pub(crate) struct Tag {
+        pub(crate) name: String,
+        uses: u32,
+    }
+
+    #[observable]
+    impl Tag {
+        pub(crate) fn new(name: &str) -> Self {
+            Self { name: name.to_owned(), uses: 0 }
+        }
+
+        pub(crate) fn uses(&self) -> u32 {
+            self.uses
+        }
+    }
+
+    /// The `impl` of a model can be in a different module from the struct.
+    /// It names the data struct too.
+    pub(crate) mod more {
+        use bunny_ui::prelude::*;
+
+        use super::{Tag, TagData};
+
+        #[observable]
+        impl Tag {
+            pub(crate) fn rename(&mut self, name: &str) {
+                self.name = name.to_owned();
+                self.uses += 1;
+            }
+        }
+    }
+}
+
+#[test]
+fn a_model_of_the_crate_keeps_what_the_macro_writes_in_the_crate() {
+    let tag = within::Tag::new("draft");
+    tag.rename("final");
+    assert_eq!((tag.name.get().as_str(), tag.uses()), ("final", 1));
+}
