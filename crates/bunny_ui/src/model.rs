@@ -16,6 +16,7 @@
 //! Call this once at each declaration site; repeated rows need keyed identity.
 //! Retained `State` handles become invalid when the owning view is unmounted.
 
+use std::marker::PhantomData;
 use std::panic::Location;
 use std::rc::Rc;
 
@@ -117,52 +118,76 @@ impl<T: Clone + 'static> Observable<T> {
         Self(motor::state::State::new(value))
     }
 
-    /// Reads the fields that `fields` names. The reader depends on those
-    /// fields only.
-    pub fn read<R>(self, fields: u64, f: impl FnOnce(&T) -> R) -> R {
+    /// Reads the fields whose places `fields` has. The reader depends on
+    /// those fields only.
+    pub fn read<R>(self, fields: &[u16], f: impl FnOnce(&T) -> R) -> R {
         self.0.read_fields(fields, f)
     }
 
-    /// Changes the fields that `fields` names, of the `count` the model has.
-    pub fn write<R>(self, fields: u64, count: u8, f: impl FnOnce(&mut T) -> R) -> R {
-        self.0.write_fields(fields, count, f)
+    /// Reads the model when the reader can read any field of it. The
+    /// reader depends on the whole model.
+    pub fn read_all<R>(self, f: impl FnOnce(&T) -> R) -> R {
+        self.0.with(f)
+    }
+
+    /// Changes the fields whose places `fields` has.
+    pub fn write<R>(self, fields: &[u16], f: impl FnOnce(&mut T) -> R) -> R {
+        self.0.write_fields(fields, f)
+    }
+
+    /// Changes the model when the change can write any field of it.
+    pub fn write_all<R>(self, f: impl FnOnce(&mut T) -> R) -> R {
+        self.0.write_every_field(f)
+    }
+
+    /// The handle of the field at place `P`.
+    pub fn field<V, const P: u16>(self) -> Field<T, V, P>
+    where
+        T: Place<P, Value = V>,
+    {
+        Field {
+            model: self,
+            value: PhantomData,
+        }
     }
 }
 
-impl<D: Clone + 'static> Observable<D> {
-    /// The handle of one field: its place among the `count` fields of the
-    /// model, and how to reach it in the data.
-    pub fn field<T>(self, place: u8, count: u8, get: fn(&D) -> &T, get_mut: fn(&mut D) -> &mut T) -> Field<D, T> {
-        Field { model: self, place, count, get, get_mut }
-    }
+/// How a model reaches the field at place `P`. `#[observable]` writes one
+/// of these for each field; application code does not.
+pub trait Place<const P: u16> {
+    /// The type of the field.
+    type Value;
+
+    /// The field.
+    fn place(&self) -> &Self::Value;
+
+    /// The field, to change it.
+    fn place_mut(&mut self) -> &mut Self::Value;
 }
 
 /// One field of a model that `#[observable]` wrote, as a view sees it.
 ///
 /// It reads and writes as a `State` does: `get`, `set`, `update`, `add`
 /// and `binding`, and `text(field)` shows it. A reader depends on this
-/// field only.
-pub struct Field<D, T> {
+/// field only. The handle is as small as a `State`: the place of the field
+/// is in its type.
+pub struct Field<D, T, const P: u16> {
     model: Observable<D>,
-    place: u8,
-    count: u8,
-    get: fn(&D) -> &T,
-    get_mut: fn(&mut D) -> &mut T,
+    value: PhantomData<fn() -> T>,
 }
 
-impl<D, T> Clone for Field<D, T> {
+impl<D, T, const P: u16> Clone for Field<D, T, P> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<D, T> Copy for Field<D, T> {}
+impl<D, T, const P: u16> Copy for Field<D, T, P> {}
 
-impl<D: Clone + 'static, T: 'static> Field<D, T> {
+impl<D: Place<P, Value = T> + Clone + 'static, T: 'static, const P: u16> Field<D, T, P> {
     /// Reads the value in place, with no copy.
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
-        let get = self.get;
-        self.model.read(1u64 << self.place, |model| f(get(model)))
+        self.model.read(&[P], |model| f(model.place()))
     }
 
     /// Reads the value.
@@ -182,8 +207,7 @@ impl<D: Clone + 'static, T: 'static> Field<D, T> {
 
     /// Changes the value in place.
     pub fn update<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        let get_mut = self.get_mut;
-        self.model.write(1u64 << self.place, self.count, |model| f(get_mut(model)))
+        self.model.write(&[P], |model| f(model.place_mut()))
     }
 
     /// `field.add(1)`: the `+=` that works in a closure.
@@ -206,13 +230,17 @@ impl<D: Clone + 'static, T: 'static> Field<D, T> {
 
 /// Showing a field reads it: the dependency records itself, as a
 /// `State`'s does.
-impl<D: Clone + 'static, T: std::fmt::Display + 'static> std::fmt::Display for Field<D, T> {
+impl<D: Place<P, Value = T> + Clone + 'static, T: std::fmt::Display + 'static, const P: u16>
+    std::fmt::Display for Field<D, T, P>
+{
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.with(|value| value.fmt(f))
     }
 }
 
-impl<D: Clone + 'static, T: std::fmt::Display + 'static> crate::text_value::IntoText for Field<D, T> {
+impl<D: Place<P, Value = T> + Clone + 'static, T: std::fmt::Display + 'static, const P: u16>
+    crate::text_value::IntoText for Field<D, T, P>
+{
     fn into_text(self) -> crate::views::Text {
         crate::views::text_with(move || crate::bind::shared_text(format_args!("{self}")))
     }

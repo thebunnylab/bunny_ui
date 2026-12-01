@@ -1031,19 +1031,18 @@ impl<T: Clone + 'static> State<T> {
         result
     }
 
-    /// Reads some fields of the value in place. `fields` has one bit for
+    /// Reads some fields of the value in place. `fields` has the place of
     /// each field that `f` reads; the read records itself for those fields
-    /// only, so a write to a different field wakes nobody here. A mask of
-    /// all ones reads the whole value, as [`State::with`] does.
-    pub fn read_fields<R>(&self, fields: u64, f: impl FnOnce(&T) -> R) -> R {
-        if fields == u64::MAX {
-            return self.with(f);
-        }
-        let mut rest = fields;
-        while rest != 0 {
-            let field = rest.trailing_zeros();
-            crate::identity::record_read(crate::identity::DepKey::Field(self.dep, field as u8));
-            rest &= rest - 1;
+    /// only, so a write to a different field wakes nobody here.
+    pub fn read_fields<R>(&self, fields: &[u16], f: impl FnOnce(&T) -> R) -> R {
+        if !fields.is_empty() {
+            for field in fields {
+                crate::identity::record_read(crate::identity::DepKey::Field(self.dep, *field));
+            }
+            crate::identity::record_read(crate::identity::DepKey::Field(
+                self.dep,
+                crate::identity::EVERY_FIELD,
+            ));
         }
         with_arena_ref::<T, _>(|arena| {
             let slot = arena
@@ -1055,11 +1054,34 @@ impl<T: Clone + 'static> State<T> {
         })
     }
 
-    /// Changes some fields of the value in place. `fields` has one bit for
-    /// each field that `f` can write, and `count` is the number of fields
-    /// the value has. The write wakes the readers of those fields and the
-    /// readers of the whole value. A mask of all ones writes every field.
-    pub fn write_fields<R>(&self, fields: u64, count: u8, f: impl FnOnce(&mut T) -> R) -> R {
+    /// Changes some fields of the value in place. `fields` has the place
+    /// of each field that `f` can write. The write wakes the readers of
+    /// those fields and the readers of the whole value.
+    pub fn write_fields<R>(&self, fields: &[u16], f: impl FnOnce(&mut T) -> R) -> R {
+        let result = self.change_in_place(f);
+        for field in fields {
+            crate::identity::record_write(crate::identity::DepKey::Field(self.dep, *field));
+        }
+        crate::identity::record_write(crate::identity::DepKey::State(self.dep));
+        result
+    }
+
+    /// Changes the value in place, when `f` can write any field of it.
+    /// The write wakes the readers of each field and the readers of the
+    /// whole value.
+    pub fn write_every_field<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let result = self.change_in_place(f);
+        crate::identity::record_write(crate::identity::DepKey::Field(
+            self.dep,
+            crate::identity::EVERY_FIELD,
+        ));
+        crate::identity::record_write(crate::identity::DepKey::State(self.dep));
+        result
+    }
+
+    /// Takes the value out of its slot, changes it and puts it back. The
+    /// caller records the write.
+    fn change_in_place<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         let mut value = with_arena::<T, _>(|arena| {
             arena
                 .slots
@@ -1078,14 +1100,6 @@ impl<T: Clone + 'static> State<T> {
             slot.value = Some(value);
             slot.writes += 1;
         });
-        let every = if count >= 64 { u64::MAX } else { (1u64 << count) - 1 };
-        let mut rest = fields & every;
-        while rest != 0 {
-            let field = rest.trailing_zeros();
-            crate::identity::record_write(crate::identity::DepKey::Field(self.dep, field as u8));
-            rest &= rest - 1;
-        }
-        crate::identity::record_write(crate::identity::DepKey::State(self.dep));
         result
     }
 
