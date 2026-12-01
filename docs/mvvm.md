@@ -114,7 +114,7 @@ name `CounterModelData`, and the methods that you wrote stay on it.
 
 | For | The handle gets |
 |---|---|
-| each field `count` | a field `count` that is a handle to that field |
+| each field `count: i32` | a field `count` that is a `State<i32>` |
 | a method with `&mut self` | the same method. It changes the model and tells the readers. |
 | a method with `&self` | the same method. Its caller becomes a reader. |
 | a method with `self` | the method as you wrote it. Its `self` is the handle. |
@@ -127,7 +127,8 @@ handle with `move`.
 ### A field from outside the model
 
 In a method of the model, `self.count` is the value. In a view, `vm.count` is
-a handle to the field. It reads and writes as a `State` does:
+a `State` of that value. It reads and writes as each state does, and a
+function that takes a `State<i32>` takes it:
 
 ```rust
 text(vm.count)                 // shows the field, and follows it
@@ -136,6 +137,7 @@ vm.count.set(5)                // writes the value
 vm.count.add(1)
 vm.count.update(|count| *count *= 2)
 text_field("Label", vm.label.binding())
+count_badge(vm.count)          // your own `fn count_badge(count: State<i32>)`
 ```
 
 A write from outside tells the same readers as a write in a method: the
@@ -147,12 +149,20 @@ The macro reads the body of each method and finds the fields of `self` that
 it reads and writes. `increment` writes `count`, so only the readers of
 `count` run. A view that shows `label` stays as it is.
 
-When the macro cannot follow what a method does, it counts every field. More
+The handle lends to the body only the fields that it names. The other
+fields stay where they are, and a view can read them while the method runs.
+
+When the macro cannot follow what a method does, the handle lends each
+field of the model, and it counts each field as read or written. More
 readers run than necessary, but none is missed. This occurs when a method:
 
 - calls a different method of the model: `self.reset()`;
 - gives `self` to a function: `helper(self)`;
+- names `Self`;
 - names `self` in a macro that is not a list of expressions.
+
+For a model with many fields, keep such a method out of the code that runs
+for each frame: it moves each field out of its state and back.
 
 A method call on a field in a `&mut self` method, such as
 `self.items.len()`, counts as a write to that field.
@@ -261,6 +271,9 @@ assert_eq!(model.caption(), "n: 2");
   Return a copy.
 - A method with `&self` or `&mut self` cannot call a method that takes
   `self` by value. The method with the handle is the one that calls.
+- While a method with `&mut self` runs, the fields that it names have no
+  value in their states. Code that the method calls must not read them
+  through the handle.
 - `#[observable]` comes with the `derive` feature of `bunny-ui`.
 
 ### Which one to use

@@ -437,7 +437,7 @@ fn a_model_with_many_fields_tells_each_field_apart() {
 }
 
 #[test]
-fn the_handle_of_a_field_is_as_small_as_a_state() {
+fn the_handle_of_a_model_is_a_state_for_each_field() {
     let wide = Wide::default();
     assert_eq!(
         std::mem::size_of_val(&wide.f00),
@@ -445,7 +445,8 @@ fn the_handle_of_a_field_is_as_small_as_a_state() {
     );
     assert_eq!(
         std::mem::size_of::<Wide>(),
-        71 * std::mem::size_of::<State<i32>>()
+        // the handle of the model is its fields, and no more
+        70 * std::mem::size_of::<State<i32>>()
     );
 }
 
@@ -562,4 +563,31 @@ fn a_model_in_a_model_is_reached_with_no_step_between() {
     let tree = runtime.render_stable(&root);
     assert!(tree.contains("badge=13"), "{tree}");
     assert_eq!(seen(&runs).0, second.0, "the title's reader did not run");
+}
+
+/// A function of an application that takes a state, as many do.
+fn doubled(count: State<u32>) -> u32 {
+    count.get() * 2
+}
+
+#[test]
+fn a_field_is_a_state_that_a_function_takes() {
+    let badge = Badge::new();
+    badge.bump();
+    let count: State<u32> = badge.count;
+    assert_eq!(doubled(badge.count), 2);
+    count.set(5);
+    assert_eq!(badge.count.get(), 5, "the state and the field are one value");
+    badge.bump();
+    assert_eq!(count.get(), 6);
+}
+
+#[test]
+fn a_method_that_reads_runs_while_a_state_of_the_same_type_is_read() {
+    let shelf = Shelf::new(Fixed(&["a"]));
+    shelf.load();
+    let other = State::new(vec!["outside".to_owned()]);
+    // `items` is a `Vec<String>` too: `count` reads it while `other` is read
+    let count = other.with(|outside| outside.len() + shelf.count());
+    assert_eq!(count, 2);
 }

@@ -51,15 +51,7 @@ pub use mounted::MountedId;
 pub enum DepKey {
     State(u64),
     Store(u64),
-    /// One field of the value a `State` holds: the state's identity and
-    /// the field's place. A model reads and writes its fields by these.
-    /// The place [`EVERY_FIELD`] is not a field: a reader of a field reads
-    /// it too, and a write that can reach every field writes it alone.
-    Field(u64, u16),
 }
-
-/// The place that stands for every field of a value in [`DepKey::Field`].
-pub const EVERY_FIELD: u16 = u16::MAX;
 
 #[derive(Default)]
 struct Registry {
@@ -1665,7 +1657,6 @@ pub fn binding_dependencies(key: &Rc<str>) -> Option<Vec<DepKey>> {
         dependencies.sort_by_key(|dependency| match dependency {
             DepKey::State(id) => (0, *id),
             DepKey::Store(id) => (1, *id),
-            DepKey::Field(id, _) => (2, *id),
         });
         Some(dependencies)
     })
