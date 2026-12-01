@@ -111,7 +111,7 @@ impl<T> Clone for Observable<T> {
 
 impl<T> Copy for Observable<T> {}
 
-impl<T: Clone + 'static> Observable<T> {
+impl<T: 'static> Observable<T> {
     /// Keeps `value` as a model.
     #[track_caller]
     pub fn new(value: T) -> Self {
@@ -184,7 +184,7 @@ impl<D, T, const P: u16> Clone for Field<D, T, P> {
 
 impl<D, T, const P: u16> Copy for Field<D, T, P> {}
 
-impl<D: Place<P, Value = T> + Clone + 'static, T: 'static, const P: u16> Field<D, T, P> {
+impl<D: Place<P, Value = T> + 'static, T: 'static, const P: u16> Field<D, T, P> {
     /// Reads the value in place, with no copy.
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         self.model.read(&[P], |model| f(model.place()))
@@ -230,7 +230,7 @@ impl<D: Place<P, Value = T> + Clone + 'static, T: 'static, const P: u16> Field<D
 
 /// Showing a field reads it: the dependency records itself, as a
 /// `State`'s does.
-impl<D: Place<P, Value = T> + Clone + 'static, T: std::fmt::Display + 'static, const P: u16>
+impl<D: Place<P, Value = T> + 'static, T: std::fmt::Display + 'static, const P: u16>
     std::fmt::Display for Field<D, T, P>
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -238,7 +238,7 @@ impl<D: Place<P, Value = T> + Clone + 'static, T: std::fmt::Display + 'static, c
     }
 }
 
-impl<D: Place<P, Value = T> + Clone + 'static, T: std::fmt::Display + 'static, const P: u16>
+impl<D: Place<P, Value = T> + 'static, T: std::fmt::Display + 'static, const P: u16>
     crate::text_value::IntoText for Field<D, T, P>
 {
     fn into_text(self) -> crate::views::Text {

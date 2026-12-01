@@ -448,3 +448,118 @@ fn the_handle_of_a_field_is_as_small_as_a_state() {
         71 * std::mem::size_of::<State<i32>>()
     );
 }
+
+/// A value that is not `Clone`.
+struct Token(u32);
+
+#[observable]
+struct Badge {
+    count: u32,
+}
+
+#[observable]
+impl Badge {
+    fn new() -> Self {
+        Self { count: 0 }
+    }
+
+    fn bump(&mut self) {
+        self.count += 1;
+    }
+}
+
+/// A model with a model in it, and with a field that is not `Clone`.
+#[observable]
+struct Desk {
+    #[nested]
+    badge: Badge,
+    title: String,
+    token: Token,
+}
+
+#[observable]
+impl Desk {
+    fn new() -> Self {
+        Self { badge: Badge::new(), title: "Desk".to_owned(), token: Token(7) }
+    }
+
+    /// A method of the outer model calls a method of the inner one.
+    fn bump_twice(&self) {
+        self.badge.bump();
+        self.badge.bump();
+    }
+
+    fn spend(&mut self) -> u32 {
+        self.token.0 -= 1;
+        self.token.0
+    }
+}
+
+#[test]
+fn a_model_keeps_a_value_that_is_not_clone() {
+    let desk = Desk::new();
+    assert_eq!(desk.spend(), 6);
+    assert_eq!(desk.token.with(|token| token.0), 6);
+}
+
+#[derive(Clone)]
+struct DeskLine {
+    desk: Desk,
+    runs: Rc<Cell<u32>>,
+    title: bool,
+}
+
+impl View for DeskLine {
+    fn body(self) -> impl View {
+        self.runs.set(self.runs.get() + 1);
+        if self.title {
+            text(format!("title={}", self.desk.title.get()))
+        } else {
+            // the field of the inner model, with no step between
+            text(format!("badge={}", self.desk.badge.count.get()))
+        }
+    }
+}
+
+#[derive(Clone)]
+struct DeskBoard {
+    desk: Desk,
+    runs: [Rc<Cell<u32>>; 2],
+}
+
+impl View for DeskBoard {
+    fn body(self) -> impl View {
+        let [title, badge] = self.runs;
+        vstack((
+            DeskLine { desk: self.desk, runs: title, title: true },
+            DeskLine { desk: self.desk, runs: badge, title: false },
+        ))
+    }
+}
+
+#[test]
+fn a_model_in_a_model_is_reached_with_no_step_between() {
+    let desk = Desk::new();
+    let runs: [Rc<Cell<u32>>; 2] = Default::default();
+    let seen = |runs: &[Rc<Cell<u32>>; 2]| (runs[0].get(), runs[1].get());
+    let root = DeskBoard { desk, runs: runs.clone() };
+    let runtime = Runtime::scene("observable-nested");
+    let tree = runtime.render_stable(&root);
+    assert!(tree.contains("badge=0") && tree.contains("title=Desk"), "{tree}");
+    let first = seen(&runs);
+
+    // a write from the outer model's method
+    desk.bump_twice();
+    let tree = runtime.render_stable(&root);
+    assert!(tree.contains("badge=2"), "{tree}");
+    let second = seen(&runs);
+    assert_eq!(second.0, first.0, "the title's reader did not run");
+    assert!(second.1 > first.1, "the badge's reader ran");
+
+    // a write through the handle of the inner model
+    desk.badge.bump();
+    desk.badge.count.add(10);
+    let tree = runtime.render_stable(&root);
+    assert!(tree.contains("badge=13"), "{tree}");
+    assert_eq!(seen(&runs).0, second.0, "the title's reader did not run");
+}

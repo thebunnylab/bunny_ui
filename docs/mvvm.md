@@ -206,7 +206,41 @@ impl<S: Source> Shelf<S> {
 }
 ```
 
-The framework keeps the data, so each parameter must be `Clone + 'static`.
+The framework keeps the data, so each parameter must be `'static`.
+
+### A model in a model
+
+A large model has smaller models in it. Mark such a field `#[nested]`. Its
+type is a model, which is a handle already, so the handle of the outer
+model has a copy of it. A view reaches the fields of the inner model with
+no step between:
+
+```rust
+#[observable]
+struct Desk {
+    #[nested]
+    badge: Badge,
+    title: String,
+}
+
+#[observable]
+impl Desk {
+    fn new() -> Self {
+        Self { badge: Badge::new(), title: "Desk".to_owned() }
+    }
+
+    fn clear(&self) {
+        self.badge.reset();
+    }
+}
+
+text(desk.badge.count)         // a field of the inner model
+desk.badge.bump()              // a method of the inner model
+```
+
+A reader of `desk.badge.count` follows that field of the inner model only.
+A `#[nested]` field is set when the model is made. Do not assign a
+different model to it later: the handle keeps the first one.
 
 ### Test the model with no framework
 
@@ -221,7 +255,7 @@ assert_eq!(model.caption(), "n: 2");
 
 ### Limits
 
-- The data struct is `Clone`, so each field's type is `Clone`.
+- The type of a `#[nested]` field is `Copy`, as each model is.
 - The struct has named fields.
 - A method with `&self` or `&mut self` cannot return a reference to a field.
   Return a copy.

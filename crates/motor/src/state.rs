@@ -895,7 +895,9 @@ impl<T: Default + Clone + 'static> Default for State<T> {
     }
 }
 
-impl<T: Clone + 'static> State<T> {
+/// What a state does with a value of any type: a model that the framework
+/// keeps need not be `Clone`.
+impl<T: 'static> State<T> {
     #[track_caller]
     pub fn new(value: T) -> Self {
         let constructor = std::panic::Location::caller();
@@ -917,18 +919,6 @@ impl<T: Clone + 'static> State<T> {
         }
     }
 
-    pub fn wrappedValue(&self) -> T {
-        crate::identity::record_read(crate::identity::DepKey::State(self.dep));
-        with_arena::<T, _>(|arena| {
-            arena
-                .slots
-                .get(self.index)
-                .filter(|slot| slot.generation == self.generation)
-                .and_then(|slot| slot.value.clone())
-                .expect(DEAD_STATE)
-        })
-    }
-
     /// Reads the value in place: `f` sees it borrowed, and no clone is
     /// made — what a `text!` that only prints it needs. The read records
     /// itself as `get()`'s does. Reads of other `State`s may nest inside
@@ -943,6 +933,92 @@ impl<T: Clone + 'static> State<T> {
                 .filter(|slot| slot.generation == self.generation)
                 .expect(DEAD_STATE);
             f(slot.value.as_ref().expect(DEAD_STATE))
+        })
+    }
+
+    /// Reads some fields of the value in place. `fields` has the place of
+    /// each field that `f` reads; the read records itself for those fields
+    /// only, so a write to a different field wakes nobody here.
+    pub fn read_fields<R>(&self, fields: &[u16], f: impl FnOnce(&T) -> R) -> R {
+        if !fields.is_empty() {
+            for field in fields {
+                crate::identity::record_read(crate::identity::DepKey::Field(self.dep, *field));
+            }
+            crate::identity::record_read(crate::identity::DepKey::Field(
+                self.dep,
+                crate::identity::EVERY_FIELD,
+            ));
+        }
+        with_arena_ref::<T, _>(|arena| {
+            let slot = arena
+                .slots
+                .get(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .expect(DEAD_STATE);
+            f(slot.value.as_ref().expect(DEAD_STATE))
+        })
+    }
+
+    /// Changes some fields of the value in place. `fields` has the place
+    /// of each field that `f` can write. The write wakes the readers of
+    /// those fields and the readers of the whole value.
+    pub fn write_fields<R>(&self, fields: &[u16], f: impl FnOnce(&mut T) -> R) -> R {
+        let result = self.change_in_place(f);
+        for field in fields {
+            crate::identity::record_write(crate::identity::DepKey::Field(self.dep, *field));
+        }
+        crate::identity::record_write(crate::identity::DepKey::State(self.dep));
+        result
+    }
+
+    /// Changes the value in place, when `f` can write any field of it.
+    /// The write wakes the readers of each field and the readers of the
+    /// whole value.
+    pub fn write_every_field<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let result = self.change_in_place(f);
+        crate::identity::record_write(crate::identity::DepKey::Field(
+            self.dep,
+            crate::identity::EVERY_FIELD,
+        ));
+        crate::identity::record_write(crate::identity::DepKey::State(self.dep));
+        result
+    }
+
+    /// Takes the value out of its slot, changes it and puts it back. The
+    /// caller records the write.
+    fn change_in_place<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut value = with_arena::<T, _>(|arena| {
+            arena
+                .slots
+                .get_mut(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .and_then(|slot| slot.value.take())
+                .expect(DEAD_STATE)
+        });
+        let result = f(&mut value);
+        with_arena::<T, _>(|arena| {
+            let slot = arena
+                .slots
+                .get_mut(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .expect(DEAD_STATE);
+            slot.value = Some(value);
+            slot.writes += 1;
+        });
+        result
+    }
+}
+
+impl<T: Clone + 'static> State<T> {
+    pub fn wrappedValue(&self) -> T {
+        crate::identity::record_read(crate::identity::DepKey::State(self.dep));
+        with_arena::<T, _>(|arena| {
+            arena
+                .slots
+                .get(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .and_then(|slot| slot.value.clone())
+                .expect(DEAD_STATE)
         })
     }
 
@@ -1028,78 +1104,6 @@ impl<T: Clone + 'static> State<T> {
             slot.writes += 1;
         });
         crate::identity::record_write(crate::identity::DepKey::State(self.dep));
-        result
-    }
-
-    /// Reads some fields of the value in place. `fields` has the place of
-    /// each field that `f` reads; the read records itself for those fields
-    /// only, so a write to a different field wakes nobody here.
-    pub fn read_fields<R>(&self, fields: &[u16], f: impl FnOnce(&T) -> R) -> R {
-        if !fields.is_empty() {
-            for field in fields {
-                crate::identity::record_read(crate::identity::DepKey::Field(self.dep, *field));
-            }
-            crate::identity::record_read(crate::identity::DepKey::Field(
-                self.dep,
-                crate::identity::EVERY_FIELD,
-            ));
-        }
-        with_arena_ref::<T, _>(|arena| {
-            let slot = arena
-                .slots
-                .get(self.index)
-                .filter(|slot| slot.generation == self.generation)
-                .expect(DEAD_STATE);
-            f(slot.value.as_ref().expect(DEAD_STATE))
-        })
-    }
-
-    /// Changes some fields of the value in place. `fields` has the place
-    /// of each field that `f` can write. The write wakes the readers of
-    /// those fields and the readers of the whole value.
-    pub fn write_fields<R>(&self, fields: &[u16], f: impl FnOnce(&mut T) -> R) -> R {
-        let result = self.change_in_place(f);
-        for field in fields {
-            crate::identity::record_write(crate::identity::DepKey::Field(self.dep, *field));
-        }
-        crate::identity::record_write(crate::identity::DepKey::State(self.dep));
-        result
-    }
-
-    /// Changes the value in place, when `f` can write any field of it.
-    /// The write wakes the readers of each field and the readers of the
-    /// whole value.
-    pub fn write_every_field<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        let result = self.change_in_place(f);
-        crate::identity::record_write(crate::identity::DepKey::Field(
-            self.dep,
-            crate::identity::EVERY_FIELD,
-        ));
-        crate::identity::record_write(crate::identity::DepKey::State(self.dep));
-        result
-    }
-
-    /// Takes the value out of its slot, changes it and puts it back. The
-    /// caller records the write.
-    fn change_in_place<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        let mut value = with_arena::<T, _>(|arena| {
-            arena
-                .slots
-                .get_mut(self.index)
-                .filter(|slot| slot.generation == self.generation)
-                .and_then(|slot| slot.value.take())
-                .expect(DEAD_STATE)
-        });
-        let result = f(&mut value);
-        with_arena::<T, _>(|arena| {
-            let slot = arena
-                .slots
-                .get_mut(self.index)
-                .filter(|slot| slot.generation == self.generation)
-                .expect(DEAD_STATE);
-            slot.value = Some(value);
-            slot.writes += 1;
-        });
         result
     }
 
