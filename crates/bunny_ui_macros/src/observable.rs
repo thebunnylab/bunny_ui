@@ -50,7 +50,6 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     let kept = kept_clause(generics, &quote!(#data #type_generics));
     let derives = derived(item);
-    let clone = (!derives.contains("Clone")).then(|| quote!(#[derive(Clone)]));
     let default = derives.contains("Default").then(|| {
         let mut clause = kept.clone();
         clause
@@ -69,6 +68,13 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
     let mut reaches = Tokens::new();
     let mut handles = Tokens::new();
     let mut made = Tokens::new();
+    let mut copied = Tokens::new();
+    // The data struct has the fields as they are written, without the
+    // attribute that only this macro reads.
+    let mut kept_fields = fields.clone();
+    for field in &mut kept_fields.named {
+        field.attrs.retain(|attribute| !attribute.path().is_ident("nested"));
+    }
     for (place, field) in fields.named.iter().enumerate() {
         let name = field.ident.as_ref().expect("a named field");
         let ty = &field.ty;
@@ -80,6 +86,20 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
             #[doc(hidden)]
             pub const #constant: u16 = #place;
         });
+        if field.attrs.iter().any(|attribute| attribute.path().is_ident("nested")) {
+            // A model in a model: the field is a handle already. The
+            // handle of this model has a copy of it, so a view reaches
+            // the fields of the inner model with no step between.
+            handles.extend(quote_spanned! { field.span() =>
+                #(#docs)*
+                #field_visibility #name: #ty,
+            });
+            copied.extend(quote_spanned! { field.span() =>
+                let #name: #ty = data.#name;
+            });
+            made.extend(quote!(#name,));
+            continue;
+        }
         reaches.extend(quote_spanned! { field.span() =>
             impl #impl_generics ::bunny_ui::model::Place<#place> for #data #type_generics #where_clause {
                 type Value = #ty;
@@ -102,9 +122,8 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
         });
     }
     Ok(quote! {
-        #clone
         #(#attributes)*
-        #visibility struct #data #generics #where_clause #fields
+        #visibility struct #data #generics #where_clause #kept_fields
 
         #[allow(non_upper_case_globals)]
         impl #impl_generics #data #type_generics #where_clause {
@@ -134,6 +153,7 @@ pub(crate) fn expand_struct(item: &ItemStruct) -> Result<Tokens, Error> {
             #[doc(hidden)]
             #[track_caller]
             pub fn __keep(data: #data #type_generics) -> Self {
+                #copied
                 let model = ::bunny_ui::model::Observable::new(data);
                 Self {
                     #made
@@ -163,7 +183,7 @@ fn kept_clause(generics: &syn::Generics, data: &Tokens) -> syn::WhereClause {
         });
     clause
         .predicates
-        .push(syn::parse_quote!(#data: ::core::clone::Clone + 'static));
+        .push(syn::parse_quote!(#data: 'static));
     clause
 }
 
