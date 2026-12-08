@@ -2939,6 +2939,13 @@ impl<I, F> VirtualList<I, F> {
     /// frame it grew, without being asked. A row ABOVE the glass that
     /// comes out different from what it was counted at moves the scroll
     /// by the difference, so what the reader is looking at stays put.
+    ///
+    /// The row the TOP of the glass cuts is neither: the reader is inside
+    /// it. It moves the scroll by what moved the box they are looking at
+    /// — nothing while a reply streams on under them, and what folded
+    /// when a group above them folds. A single box taller than the glass
+    /// is taken to change at its end; a box that scrolls its own content
+    /// stands as one box.
     pub fn measured_rows(mut self, estimate: f64) -> Self {
         self.measured = Some(estimate);
         self
