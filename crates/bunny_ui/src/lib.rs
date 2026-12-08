@@ -1542,6 +1542,184 @@ mod tests {
         assert_eq!(on_glass(&result), 0.0, "and row 10 stayed where the reader was looking");
     }
 
+    /// A row whose top is above the glass and whose rest is on it — a
+    /// reply streaming in that the reader scrolled back into — grows at its
+    /// bottom: nothing above the reader moved, so the offset stays, and
+    /// the reader keeps reading where they were. Counted as growth above
+    /// the glass, every delta carried the text away under the reader.
+    #[test]
+    fn a_row_that_grows_under_the_top_of_the_glass_leaves_the_offset() {
+        #[derive(Clone, Copy)]
+        struct Transcript {
+            grown: State<bool>,
+        }
+        impl View for Transcript {
+            fn body(self) -> impl View {
+                let grown = self.grown.get();
+                virtual_list(100, |row| format!("entry{row}"), move |row| {
+                    let height = match row {
+                        9 if grown => 400.0,
+                        9 => 300.0,
+                        _ => 30.0,
+                    };
+                    spacer().frame_height(height)
+                })
+                .measured_rows(30.0)
+            }
+        }
+        let size = crate::layout::Size { width: 200.0, height: 150.0 };
+        let transcript = Transcript { grown: State::new(false) };
+        let runtime = Runtime::new();
+        let _ = runtime.display_frame(&transcript, size);
+        let result = runtime.layout(&transcript, crate::layout::Proposal::exact(size));
+        let path = result.scrolls.first().expect("the region exists").path.clone();
+        // row 9 starts at 270 and runs to 570: the glass opens inside it
+        runtime.set_scroll_offset(&path, crate::layout::Point { x: 0.0, y: 400.0 });
+        let _ = runtime.display_frame(&transcript, size);
+        let _ = runtime.layout(&transcript, crate::layout::Proposal::exact(size));
+        assert_eq!(runtime.scroll_offset(&path).y, 400.0);
+
+        // row 9 grows by a hundred points at its bottom
+        transcript.grown.set(true);
+        let _ = runtime.display_frame(&transcript, size);
+        let result = runtime.layout(&transcript, crate::layout::Proposal::exact(size));
+        assert_eq!(runtime.scroll_offset(&path).y, 400.0, "the offset stayed");
+        let row = result.frames.find("[entry9]").expect("row 9 is on the glass");
+        assert_eq!(row.origin.y, -130.0, "and its top stayed where it was");
+    }
+
+    /// The row the top of the glass cuts, built the way a reply is: a
+    /// backdrop behind a column of a group and the text under it. Row 9
+    /// starts at 270; the group is its first 200 points, and the reader is
+    /// 130 points into the text.
+    #[derive(Clone, Copy)]
+    struct CutReply {
+        group: State<f64>,
+        text: State<f64>,
+    }
+    impl View for CutReply {
+        fn body(self) -> impl View {
+            let (group, text) = (self.group.get(), self.text.get());
+            virtual_list(100, |row| format!("entry{row}"), move |row| {
+                let (group, text) = if row == 9 { (group, text) } else { (10.0, 20.0) };
+                zstack((
+                    rectangle(),
+                    vstack((spacer().frame_height(group), spacer().frame_height(text))).spacing(0.0),
+                ))
+                .frame_height(group + text)
+            })
+            .measured_rows(30.0)
+        }
+    }
+
+    /// Lays the reply out with the reader inside its text; answers the
+    /// region's path.
+    fn reader_inside(reply: &CutReply, runtime: &Runtime, size: crate::layout::Size) -> String {
+        let _ = runtime.display_frame(reply, size);
+        let result = runtime.layout(reply, crate::layout::Proposal::exact(size));
+        let path = result.scrolls.first().expect("the region exists").path.clone();
+        runtime.set_scroll_offset(&path, crate::layout::Point { x: 0.0, y: 600.0 });
+        let _ = runtime.display_frame(reply, size);
+        let result = runtime.layout(reply, crate::layout::Proposal::exact(size));
+        assert_eq!(runtime.scroll_offset(&path).y, 600.0);
+        let row = result.frames.find("[entry9]").expect("row 9 is on the glass");
+        assert_eq!((row.origin.y, row.size.height), (-330.0, 600.0), "the glass cuts row 9");
+        path
+    }
+
+    /// The text streams on under the reader, behind a backdrop that grows
+    /// with it: the text's own top did not move, so neither does the glass.
+    #[test]
+    fn a_reply_streaming_under_the_reader_leaves_the_offset() {
+        let size = crate::layout::Size { width: 200.0, height: 150.0 };
+        let reply = CutReply { group: State::new(200.0), text: State::new(400.0) };
+        let runtime = Runtime::new();
+        let path = reader_inside(&reply, &runtime, size);
+
+        for text in [460.0, 520.0, 580.0] {
+            reply.text.set(text);
+            let _ = runtime.display_frame(&reply, size);
+            let _ = runtime.layout(&reply, crate::layout::Proposal::exact(size));
+            assert_eq!(runtime.scroll_offset(&path).y, 600.0, "the offset stayed at {text}");
+        }
+    }
+
+    /// The group at the head of the reply folds, above the glass and
+    /// inside the row the glass cuts: the text the reader is in moved up
+    /// by what folded, and the offset goes with it. Unfolded again, it
+    /// comes back.
+    #[test]
+    fn a_group_that_folds_above_the_reader_takes_the_offset_with_it() {
+        let size = crate::layout::Size { width: 200.0, height: 150.0 };
+        let reply = CutReply { group: State::new(200.0), text: State::new(400.0) };
+        let runtime = Runtime::new();
+        let path = reader_inside(&reply, &runtime, size);
+        let text_on_glass = |result: &crate::layout::LayoutResult, group: f64| {
+            result.frames.find("[entry9]").expect("row 9 is on the glass").origin.y + group
+        };
+
+        reply.group.set(40.0);
+        let _ = runtime.display_frame(&reply, size);
+        let result = runtime.layout(&reply, crate::layout::Proposal::exact(size));
+        assert_eq!(runtime.scroll_offset(&path).y, 440.0, "the offset took what folded");
+        assert_eq!(text_on_glass(&result, 40.0), -130.0, "and the text stayed under the reader");
+
+        reply.group.set(260.0);
+        let _ = runtime.display_frame(&reply, size);
+        let result = runtime.layout(&reply, crate::layout::Proposal::exact(size));
+        assert_eq!(runtime.scroll_offset(&path).y, 660.0, "and what unfolded");
+        assert_eq!(text_on_glass(&result, 260.0), -130.0);
+    }
+
+    /// The reader turns the wheel in the frame a delta arrives: the glass
+    /// is where the wheel put it, and the delta under it moved nothing.
+    #[test]
+    fn a_wheel_in_the_frame_the_reply_grows_is_the_readers() {
+        let size = crate::layout::Size { width: 200.0, height: 150.0 };
+        let reply = CutReply { group: State::new(200.0), text: State::new(400.0) };
+        let runtime = Runtime::new();
+        let path = reader_inside(&reply, &runtime, size);
+
+        runtime.set_scroll_offset(&path, crate::layout::Point { x: 0.0, y: 560.0 });
+        reply.text.set(480.0);
+        let _ = runtime.display_frame(&reply, size);
+        let _ = runtime.layout(&reply, crate::layout::Proposal::exact(size));
+        assert_eq!(runtime.scroll_offset(&path).y, 560.0, "the wheel's forty points up, and no more");
+    }
+
+    /// A jump lands the glass inside a row nobody ever saw, counted at the
+    /// estimate: it comes out ten times as tall, and the rows under it —
+    /// what the reader sees most of — stay where they were.
+    #[test]
+    fn a_row_never_seen_that_the_glass_lands_in_keeps_the_rows_under_it() {
+        #[derive(Clone, Copy)]
+        struct Transcript;
+        impl View for Transcript {
+            fn body(self) -> impl View {
+                virtual_list(2000, |row| format!("entry{row}"), |row| {
+                    spacer().frame_height(if row == 1000 { 300.0 } else { 30.0 })
+                })
+                .measured_rows(30.0)
+            }
+        }
+        let size = crate::layout::Size { width: 200.0, height: 150.0 };
+        let runtime = Runtime::new();
+        let _ = runtime.display_frame(&Transcript, size);
+        let result = runtime.layout(&Transcript, crate::layout::Proposal::exact(size));
+        let path = result.scrolls.first().expect("the region exists").path.clone();
+        // row 1000 is counted from 30000 to 30030: the glass opens inside
+        // it, twenty points above row 1001
+        runtime.set_scroll_offset(&path, crate::layout::Point { x: 0.0, y: 30010.0 });
+        let mut result = runtime.layout(&Transcript, crate::layout::Proposal::exact(size));
+        for _ in 0..3 {
+            let _ = runtime.display_frame(&Transcript, size);
+            result = runtime.layout(&Transcript, crate::layout::Proposal::exact(size));
+        }
+        assert_eq!(runtime.scroll_offset(&path).y, 30280.0, "the offset took the difference");
+        let under = result.frames.find("[entry1001]").expect("row 1001 is on the glass");
+        assert_eq!(under.origin.y, 20.0, "and row 1001 stayed twenty points down");
+    }
+
     /// The tail follow: the transcript keeps to its end as it grows, lets
     /// go when the reader scrolls up, and takes the tail back when the
     /// reader returns to it.
