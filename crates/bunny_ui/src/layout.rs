@@ -274,6 +274,9 @@ pub struct RowCache {
     pub(crate) follow: std::cell::RefCell<Option<motor::state::Binding<bool>>>,
     /// Where the list last put itself to follow the tail: a region found
     /// anywhere else was moved by the reader.
+    /// A real width has measured the list: from then on a measure with
+    /// no width is a probe, and reads the heights without moving them.
+    sized: std::cell::Cell<bool>,
     pub(crate) followed_to: std::cell::Cell<Option<Px>>,
     /// Where the reader was last seen away from the tail: the follow
     /// resumes when they move from there toward the end, never because
@@ -422,6 +425,7 @@ impl RowCache {
             first: std::cell::Cell::new(None),
             shift: std::cell::Cell::new(0.0),
             follow: std::cell::RefCell::new(None),
+            sized: std::cell::Cell::new(false),
             followed_to: std::cell::Cell::new(None),
             parked_at: std::cell::Cell::new(None),
             cut: std::cell::RefCell::new(None),
@@ -8105,7 +8109,24 @@ impl LayoutNode {
                 // re-measured its whole dock chain on every caret frame
                 // because every measure here poisoned, 2026-10-03.)
                 let mut cache_moved = false;
-                if let Some(cache) = cache {
+                // a measure with no width is a PROBE: a row asking each
+                // child what it would be before it shares the width out.
+                // Prose has nothing to wrap in there, so every row answers
+                // another height than the one it has on the glass — and a
+                // cache that learned it moved every height twice a layout,
+                // there and back, owing the scroll whatever the two
+                // geometries disagreed about. Once a real width has
+                // measured the list, a probe reads the cache and teaches
+                // it nothing; a list that only ever stands in free width
+                // is measured by it, as before
+                let teaches = cache.as_ref().is_some_and(|cache| match proposal.width {
+                    Some(_) => {
+                        cache.sized.set(true);
+                        true
+                    }
+                    None => !cache.sized.get(),
+                });
+                if let Some(cache) = cache.as_ref().filter(|_| teaches) {
                     let offset = env.scroll_offsets.get(&cache.path).map_or(0.0, |at| at.y);
                     // where each row started BEFORE this measure: a row
                     // is above the glass by the geometry the reader saw —
