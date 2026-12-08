@@ -275,6 +275,136 @@ pub struct RowCache {
     /// Where the list last put itself to follow the tail: a region found
     /// anywhere else was moved by the reader.
     pub(crate) followed_to: std::cell::Cell<Option<Px>>,
+    /// The boxes of the row the top of the glass cut at the last placement.
+    cut: std::cell::RefCell<Option<RowLandmarks>>,
+}
+
+/// One box placed inside a row, as the list remembers it: who it is among
+/// the row's boxes, and where it stood from the row's own top.
+#[derive(Clone, Copy, Debug)]
+struct Landmark {
+    /// The box's place in the row's tree — the ordinal of each box on the
+    /// way down to it, folded. A box keeps it while the boxes before it
+    /// change inside, which is what a reply does as it streams and a
+    /// group does as it folds.
+    key: u64,
+    depth: u32,
+    top: Px,
+    height: Px,
+}
+
+/// The row the top of the glass cuts, as it was last placed: its height
+/// and its boxes. A row above the glass that changes owes the scroll its
+/// whole difference, and a row on the glass owes nothing; the row between
+/// the two owes what moved the box the reader is looking at, and only
+/// its boxes can say how much that is.
+struct RowLandmarks {
+    row: usize,
+    height: Px,
+    marks: Vec<Landmark>,
+}
+
+impl RowLandmarks {
+    /// How far the box the reader was looking at moved inside the row:
+    /// `now` is the row as it is placed now, `at` the top of the glass
+    /// from the row's top as the reader saw it.
+    ///
+    /// The box is a LEAF still reaching the glass — a text, a fill, an
+    /// image — and never a backdrop: a leaf that spans another one (the
+    /// bubble behind the paragraphs, the rail beside a group) starts
+    /// where the row starts and would answer "nothing moved" for all of
+    /// them. Of those, the one the top of the glass cuts; between two
+    /// boxes, the next one down. A box that left the row hands the
+    /// question to the next nearest, and a row with none of its boxes
+    /// left answers zero: its top is where it was.
+    ///
+    /// A leaf taller than the glass that changes is taken to change at
+    /// its END — a paragraph streaming in — because its top is all the
+    /// list knows of it.
+    fn moved(&self, now: &[Landmark], at: Px) -> Px {
+        let leaves: Vec<&Landmark> = self
+            .marks
+            .iter()
+            .enumerate()
+            .filter(|(index, mark)| self.marks.get(index + 1).is_none_or(|next| next.depth <= mark.depth))
+            .map(|(_, mark)| mark)
+            .filter(|mark| mark.top + mark.height > at + SETTLED)
+            .collect();
+        let backdrop = |mark: &Landmark| {
+            leaves.iter().any(|other| {
+                other.height < mark.height - SETTLED
+                    && other.top >= mark.top - SETTLED
+                    && other.top + other.height <= mark.top + mark.height + SETTLED
+            })
+        };
+        let mut nearest: Vec<&Landmark> = leaves.iter().copied().filter(|mark| !backdrop(mark)).collect();
+        // the one the glass cuts first (the lowest top of them), then
+        // the ones below it, top to bottom
+        nearest.sort_by(|a, b| {
+            let rank = |mark: &Landmark| if mark.top <= at { (0, at - mark.top) } else { (1, mark.top - at) };
+            let (a, b) = (rank(a), rank(b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        });
+        nearest
+            .iter()
+            .find_map(|mark| now.iter().find(|placed| placed.key == mark.key).map(|placed| placed.top - mark.top))
+            .unwrap_or(0.0)
+    }
+}
+
+/// The boxes of ONE row, gathered while it is placed ([`Landmark`]).
+#[derive(Debug)]
+struct LandmarkTrail {
+    /// The row's top: a landmark stands from it.
+    origin: Px,
+    /// The boxes entered so far under each open box, and the keys of the
+    /// open boxes — the walk's own stack.
+    ordinals: Vec<u32>,
+    keys: Vec<u64>,
+    /// How deep the walk is under a box that scrolls its own content: what
+    /// is in there moves with ITS offset, and says nothing of the row.
+    closed: u32,
+    marks: Vec<Landmark>,
+}
+
+impl LandmarkTrail {
+    fn new(origin: Px) -> LandmarkTrail {
+        LandmarkTrail { origin, ordinals: vec![0], keys: vec![0xcbf2_9ce4_8422_2325], closed: 0, marks: Vec::new() }
+    }
+
+    fn enter(&mut self, top: Px, height: Px, closes: bool) {
+        if self.closed > 0 {
+            self.closed += 1;
+            return;
+        }
+        let ordinal = self.ordinals.last_mut().expect("the row is open");
+        let key = (self.keys.last().expect("the row is open") ^ u64::from(*ordinal).wrapping_add(1))
+            .wrapping_mul(0x0000_0100_0000_01b3)
+            .rotate_left(17);
+        *ordinal += 1;
+        self.marks.push(Landmark { key, depth: self.keys.len() as u32, top: top - self.origin, height });
+        self.keys.push(key);
+        self.ordinals.push(0);
+        self.closed = u32::from(closes);
+    }
+
+    fn leave(&mut self) {
+        if self.closed > 1 {
+            self.closed -= 1;
+            return;
+        }
+        self.closed = 0;
+        self.keys.pop();
+        self.ordinals.pop();
+    }
+
+    /// A box left unplaced is still a box: the ones after it keep their
+    /// ordinals whether it is far off the glass or not.
+    fn skip(&mut self) {
+        if self.closed == 0 {
+            *self.ordinals.last_mut().expect("the row is open") += 1;
+        }
+    }
 }
 
 impl RowCache {
@@ -289,6 +419,7 @@ impl RowCache {
             shift: std::cell::Cell::new(0.0),
             follow: std::cell::RefCell::new(None),
             followed_to: std::cell::Cell::new(None),
+            cut: std::cell::RefCell::new(None),
         }
     }
 
@@ -321,11 +452,19 @@ impl RowCache {
         if first < before {
             self.heights.borrow_mut().clear();
             self.summed.set(0);
+            self.cut.borrow_mut().take();
             return;
         }
         let dropped = first - before;
         if dropped == 0 {
             return;
+        }
+        {
+            // the row the glass cut moved up with the others, or left
+            let mut cut = self.cut.borrow_mut();
+            *cut = cut.take().and_then(|kept| {
+                kept.row.checked_sub(dropped).map(|row| RowLandmarks { row, ..kept })
+            });
         }
         let estimate = self.estimate.get();
         let gone: Px = {
@@ -360,6 +499,11 @@ impl RowCache {
     /// A row's height: the last it measured, or the estimate.
     pub(crate) fn height(&self, index: usize) -> Px {
         row_height(&self.heights.borrow(), index, self.estimate.get())
+    }
+
+    /// Was the row ever measured? One that was not stands at the estimate.
+    fn seen(&self, index: usize) -> bool {
+        self.heights.borrow().get(index).is_some_and(|height| !height.is_nan())
     }
 
     /// Keeps what a row measured; answers the height it was counted at
@@ -5414,6 +5558,9 @@ pub struct Placement {
     /// thumb it drew stands, and [`lift_thumbs`] decides after the walk.
     thumb_layers: bool,
     thumb_marks: Vec<usize>,
+    /// The boxes of the row being placed, while a list that measures its
+    /// rows wants them ([`RowLandmarks`]). `None` costs a branch a box.
+    landmarks: Option<LandmarkTrail>,
 }
 
 impl Placement {
@@ -7958,9 +8105,19 @@ impl LayoutNode {
                     let starts = cache.offsets(*count);
                     let mut owed = 0.0;
                     for (index, size, _) in &measured {
+                        let seen = cache.seen(*index);
                         let Some(before) = cache.record(*index, size.height) else { continue };
                         cache_moved = true;
-                        if starts.get(*index).is_some_and(|start| *start < offset - SETTLED) {
+                        // a row WHOLLY above the glass owes its whole
+                        // difference. One the top of the glass cuts owes
+                        // what moved the box the reader is looking at,
+                        // and the placement answers that from the row's
+                        // boxes — unless nobody ever saw the row: the
+                        // reader landed in an estimate, and it is the
+                        // rows under it that stay
+                        let above = starts.get(*index + 1).is_some_and(|end| *end <= offset + SETTLED);
+                        let landed = !seen && starts.get(*index).is_some_and(|start| *start < offset - SETTLED);
+                        if above || landed {
                             owed += size.height - before;
                         }
                     }
@@ -8356,6 +8513,12 @@ impl LayoutNode {
     }
 
     pub(crate) fn place(&self, frame: Rect, fit: &Fit, env: &LayoutEnv<'_>, out: &mut Placement) {
+        // a landmark stands where the layout put the box: before a stick
+        // carries it, and less the flight it may be in
+        if let Some(trail) = out.landmarks.as_mut() {
+            let flight = env.anim.map_or(0.0, |scope| scope.shift.1);
+            trail.enter(frame.origin.y - flight, frame.size.height, matches!(self, LayoutNode::Scroll { .. }));
+        }
         // a sticky box moves before anything reads its frame, so its focus
         // stop, its own target, its ring and its accessible frame move
         // with its paint. The engine sticks only what it paints itself:
@@ -8434,6 +8597,9 @@ impl LayoutNode {
         }
         if stuck {
             out.anchors.pop();
+        }
+        if let Some(trail) = out.landmarks.as_mut() {
+            trail.leave();
         }
     }
 
@@ -10628,7 +10794,7 @@ impl LayoutNode {
             }
 
             (
-                LayoutNode::VirtualStack { count, children, .. },
+                LayoutNode::VirtualStack { count, children, measured: cache, .. },
                 Fit::Virtual { row_extent, children: fits, offsets },
             ) => {
                 let start_of = |index: usize| -> Px {
@@ -10637,6 +10803,20 @@ impl LayoutNode {
                         None => index as Px * row_extent,
                     }
                 };
+                // rows that measure themselves: where the top of the
+                // glass is in THESE starts — the offset, and what the
+                // rows above it already owe — and the row the list kept
+                // the boxes of. A row is cut by the glass when it starts
+                // above it and ends under it
+                let glass = cache.as_ref().map(|cache| {
+                    env.scroll_offsets.get(&cache.path).map_or(0.0, |at| at.y) + cache.shift.get()
+                });
+                let kept_row = cache.as_ref().and_then(|cache| cache.cut.borrow().as_ref().map(|kept| kept.row));
+                let cut_at = |glass: Px, index: usize, height: Px| {
+                    let start = start_of(index);
+                    start < glass - SETTLED && start + height > glass + SETTLED
+                };
+                let mut trails: Vec<RowLandmarks> = Vec::new();
                 let mut materialized: Vec<usize> = Vec::with_capacity(fits.len());
                 for ((index, child), (fit_index, size, fit)) in children.iter().zip(fits) {
                     debug_assert_eq!(*index, *fit_index, "window and fit walk in step");
@@ -10647,7 +10827,39 @@ impl LayoutNode {
                         x: leading_x(frame, 0.0, size.width, env.rtl()),
                         y: frame.origin.y + start_of(*index),
                     };
-                    child.place(Rect { origin, size: *size }, fit, env, out);
+                    // the boxes of two rows at most are gathered: the one
+                    // the list kept, to see what moved in it, and the one
+                    // the glass cuts now, to keep in its turn
+                    let watched = glass.is_some_and(|glass| {
+                        kept_row == Some(*index) || cut_at(glass, *index, size.height)
+                    });
+                    if watched {
+                        // a list inside a row of another has its own
+                        let outer = out.landmarks.replace(LandmarkTrail::new(origin.y));
+                        child.place(Rect { origin, size: *size }, fit, env, out);
+                        if let Some(trail) = std::mem::replace(&mut out.landmarks, outer) {
+                            trails.push(RowLandmarks { row: *index, height: size.height, marks: trail.marks });
+                        }
+                    } else {
+                        child.place(Rect { origin, size: *size }, fit, env, out);
+                    }
+                }
+                if let (Some(cache), Some(glass)) = (cache, glass) {
+                    let mut kept = cache.cut.borrow_mut();
+                    // the row the glass cut came out at another height:
+                    // the measure left it alone, and its boxes say how
+                    // far the one the reader was looking at moved
+                    let owed = kept
+                        .as_ref()
+                        .zip(trails.iter().find(|now| Some(now.row) == kept_row))
+                        .filter(|(before, now)| (now.height - before.height).abs() > SETTLED)
+                        .filter(|(before, _)| cut_at(glass, before.row, before.height))
+                        .map_or(0.0, |(before, now)| before.moved(&now.marks, glass - start_of(before.row)));
+                    if owed.abs() > SETTLED {
+                        cache.shift.set(cache.shift.get() + owed);
+                    }
+                    let glass = if owed.abs() > SETTLED { glass + owed } else { glass };
+                    *kept = trails.into_iter().find(|now| cut_at(glass, now.row, now.height));
                 }
                 // the window miss, both directions: a VISIBLE row that
                 // does not exist (the wheel outran the buffer), or a
@@ -11387,6 +11599,9 @@ fn place_flow(
             let child = &children[index];
             if out.leaves_unplaced(at) && child.quiet_now() {
                 child.record_unplaced(at, env, out);
+                if let Some(trail) = out.landmarks.as_mut() {
+                    trail.skip();
+                }
                 crate::stats::note_unplaced();
             } else {
                 child.place(at, fit, env, out);
@@ -11859,6 +12074,9 @@ fn place_stack(
         let at = Rect { origin, size: *size };
         if out.leaves_unplaced(at) && child.quiet_now() {
             child.record_unplaced(at, env, out);
+            if let Some(trail) = out.landmarks.as_mut() {
+                trail.skip();
+            }
             crate::stats::note_unplaced();
         } else {
             child.place(at, fit, env, out);
