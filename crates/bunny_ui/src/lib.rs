@@ -1773,6 +1773,82 @@ mod tests {
         assert!(transcript.following.get(), "at the end, following");
     }
 
+    /// A trackpad opens a scroll in steps of a pixel or two, a frame
+    /// between each. The reader leaves the tail by them as by one long
+    /// turn of a wheel: a band around the end that counted as "at the
+    /// end" took every step back and held the reader on the tail. Parked
+    /// inside that band they stay parked, and the follow resumes when
+    /// they scroll back down into it.
+    #[test]
+    fn a_slow_scroll_leaves_the_tail_and_a_slow_one_back_takes_it_again() {
+        #[derive(Clone, Copy)]
+        struct Transcript {
+            entries: State<usize>,
+            following: State<bool>,
+        }
+        impl View for Transcript {
+            fn body(self) -> impl View {
+                virtual_list(self.entries.get(), |row| format!("entry{row}"), |_| {
+                    spacer().frame_height(40.0)
+                })
+                .measured_rows(40.0)
+                .follow_tail(self.following.binding())
+            }
+        }
+        let size = crate::layout::Size { width: 200.0, height: 200.0 };
+        let transcript = Transcript { entries: State::new(20), following: State::new(true) };
+        let runtime = Runtime::new();
+        let frame = |runtime: &Runtime| {
+            let _ = runtime.display_frame(&transcript, size);
+            runtime.layout(&transcript, crate::layout::Proposal::exact(size))
+        };
+        let result = frame(&runtime);
+        let path = result.scrolls.first().expect("the region exists").path.clone();
+        let _ = frame(&runtime);
+        let end = 20.0 * 40.0 - 200.0;
+        assert_eq!(runtime.scroll_offset(&path).y, end, "at the end");
+
+        // one pixel up, and the tail is the reader's to leave
+        runtime.wheel(100.0, 100.0, 0.0, 1.0);
+        let _ = frame(&runtime);
+        assert_eq!(runtime.scroll_offset(&path).y, end - 1.0, "the step was kept");
+        assert!(!transcript.following.get(), "the reader left the tail");
+
+        // stopped a pixel from the end, they stay there
+        let _ = frame(&runtime);
+        let _ = frame(&runtime);
+        assert_eq!(runtime.scroll_offset(&path).y, end - 1.0, "parked beside the end");
+        assert!(!transcript.following.get(), "and the follow stays paused");
+
+        // nine more steps up, each one kept
+        for step in 2..=10 {
+            runtime.wheel(100.0, 100.0, 0.0, 1.0);
+            let _ = frame(&runtime);
+            assert_eq!(runtime.scroll_offset(&path).y, end - f64::from(step), "step {step}");
+        }
+        assert!(!transcript.following.get());
+
+        // new entries land below a reader who is ten points up
+        transcript.entries.set(21);
+        let _ = frame(&runtime);
+        let _ = frame(&runtime);
+        assert_eq!(runtime.scroll_offset(&path).y, end - 10.0, "not pulled down");
+
+        // back down by the same small steps: within a line of the end the
+        // follow resumes, and the list is at its end
+        let end = 21.0 * 40.0 - 200.0;
+        for _ in 0..60 {
+            if transcript.following.get() {
+                break;
+            }
+            runtime.wheel(100.0, 100.0, 0.0, -1.0);
+            let _ = frame(&runtime);
+        }
+        assert!(transcript.following.get(), "the reader came back to the tail");
+        let _ = frame(&runtime);
+        assert_eq!(runtime.scroll_offset(&path).y, end, "and the list is at its end");
+    }
+
     /// A long transcript opened on a following list: the glass is headed
     /// for the end, so the first frame builds the tail — never the head's
     /// window, which would be built, measured and thrown away in the same

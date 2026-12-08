@@ -275,6 +275,10 @@ pub struct RowCache {
     /// Where the list last put itself to follow the tail: a region found
     /// anywhere else was moved by the reader.
     pub(crate) followed_to: std::cell::Cell<Option<Px>>,
+    /// Where the reader was last seen away from the tail: the follow
+    /// resumes when they move from there toward the end, never because
+    /// they stopped near it.
+    pub(crate) parked_at: std::cell::Cell<Option<Px>>,
     /// The boxes of the row the top of the glass cut at the last placement.
     cut: std::cell::RefCell<Option<RowLandmarks>>,
 }
@@ -419,6 +423,7 @@ impl RowCache {
             shift: std::cell::Cell::new(0.0),
             follow: std::cell::RefCell::new(None),
             followed_to: std::cell::Cell::new(None),
+            parked_at: std::cell::Cell::new(None),
             cut: std::cell::RefCell::new(None),
         }
     }
@@ -493,6 +498,9 @@ impl RowCache {
         self.shift.set(self.shift.get() - gone);
         if let Some(left) = self.followed_to.get() {
             self.followed_to.set(Some((left - gone).max(0.0)));
+        }
+        if let Some(parked) = self.parked_at.get() {
+            self.parked_at.set(Some((parked - gone).max(0.0)));
         }
     }
 

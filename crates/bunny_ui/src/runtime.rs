@@ -7972,9 +7972,18 @@ impl Runtime {
 
     /// The lists that follow their tail: kept at the END while following,
     /// and told where the reader is. A region found where the list left
-    /// it (or at the end) follows on to the new end as the content grows;
-    /// one the reader scrolled away ends the follow, and its binding hears
+    /// it (or below it) follows on to the new end as the content grows;
+    /// one the reader moved UP ends the follow, and its binding hears
     /// false; one the reader brought back to the end resumes it.
+    ///
+    /// The reader leaves by ANY move up, however small. A trackpad opens
+    /// a gesture in steps of a pixel or two with a frame between them: a
+    /// band around the end that still counted as "at the end" took every
+    /// one of those steps back, and the reader could not leave the tail
+    /// at all. The band exists only for the way BACK — a hand that
+    /// scrolls to the bottom lands within a line of it — and it resumes
+    /// the follow only for a reader who moved toward the end into it,
+    /// never for one who stopped inside it on the way out.
     fn apply_tail_follow(&self, result: &crate::layout::LayoutResult) -> bool {
         /// Within this of the end is at the end: a reader who scrolled
         /// back to the bottom by hand lands within a line of it.
@@ -7986,24 +7995,33 @@ impl Runtime {
             let Some(following) = cache.follow.borrow().clone() else { continue };
             let end = (region.content.height.round() - region.frame.size.height.round()).max(0.0);
             let at = self.scroll_offset(&region.path);
-            let at_end = at.y >= end - AT_END;
+            let short_of_end = at.y < end - 0.5;
             if following.wrappedValue() {
-                let left_there = cache.followed_to.get().is_none_or(|left| (left - at.y).abs() < 0.5);
-                if left_there || at_end {
+                // up from where the list left it, and short of the end:
+                // nothing but the reader moves a region that way
+                let reader_left = short_of_end && cache.followed_to.get().is_some_and(|left| at.y < left - 0.5);
+                if reader_left {
+                    cache.followed_to.set(None);
+                    cache.parked_at.set(Some(at.y));
+                    following.set(false);
+                } else {
                     if (at.y - end).abs() >= 0.5 {
                         self.set_scroll_offset(&region.path, Point { x: at.x, y: end });
                         moved = true;
                     }
                     cache.followed_to.set(Some(end));
-                } else {
-                    // the reader moved it: the tail is theirs to leave
-                    cache.followed_to.set(None);
-                    following.set(false);
+                    cache.parked_at.set(None);
                 }
-            } else if at_end {
-                // back at the end by hand: the follow resumes
-                cache.followed_to.set(Some(at.y));
-                following.set(true);
+            } else {
+                let toward_end = cache.parked_at.get().is_none_or(|parked| at.y > parked + 0.5);
+                if !short_of_end || (toward_end && at.y >= end - AT_END) {
+                    // back at the end by hand: the follow resumes
+                    cache.followed_to.set(Some(at.y));
+                    cache.parked_at.set(None);
+                    following.set(true);
+                } else {
+                    cache.parked_at.set(Some(at.y));
+                }
             }
         }
         moved
