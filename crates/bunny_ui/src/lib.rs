@@ -1849,6 +1849,80 @@ mod tests {
         assert_eq!(runtime.scroll_offset(&path).y, end, "and the list is at its end");
     }
 
+    /// A list whose rows measure themselves, standing in a row beside
+    /// something else: the row asks each child what it would be with no
+    /// width before it shares the width out, and prose answers that
+    /// question with another height than the one it has on the glass.
+    /// That probe taught the list's cache: every layout moved each row's
+    /// height to the probe's and back, and a row whose place above the
+    /// glass differed between the two geometries owed the scroll a
+    /// difference that was never there. A wheel turned up was handed
+    /// back, layout after layout — the reader went nowhere.
+    #[test]
+    fn a_probe_with_no_width_teaches_a_measured_list_nothing() {
+        // prose: one line with no width to wrap in, five lines in a column
+        struct Prose;
+        impl CustomElement for Prose {
+            fn paint(&self, _ctx: &PaintCtx, _painter: &mut Painter) {}
+            fn measure(&self, proposal: Proposal, _metrics: &Metrics) -> Size {
+                match proposal.width {
+                    Some(width) => Size { width, height: 100.0 },
+                    None => Size { width: 900.0, height: 20.0 },
+                }
+            }
+            fn stable_measure(&self) -> bool {
+                true
+            }
+        }
+        #[derive(Clone, Copy)]
+        struct Transcript;
+        impl View for Transcript {
+            fn body(self) -> impl View {
+                // a pane beside a gutter: the row asks the pane what it
+                // would be with no width, then gives it what is left
+                hstack![
+                    vstack![
+                        rectangle().frame_height(1.0),
+                        virtual_list(60, |row| format!("entry{row}"), |_| custom(Prose)).measured_rows(60.0),
+                    ]
+                    .spacing(0.0),
+                    spacer().frame_width(20.0),
+                ]
+                .spacing(0.0)
+            }
+        }
+        let size = crate::layout::Size { width: 300.0, height: 200.0 };
+        let runtime = Runtime::new();
+        let frame = |runtime: &Runtime| {
+            let _ = runtime.display_frame(&Transcript, size);
+            runtime.layout(&Transcript, crate::layout::Proposal::exact(size))
+        };
+        let result = frame(&runtime);
+        let path = result.scrolls.first().expect("the region exists").path.clone();
+        // the reader has been through the whole list: every row is known
+        // at the hundred points it has on the glass
+        for stop in 0..=40 {
+            runtime.set_scroll_offset(&path, crate::layout::Point { x: 0.0, y: f64::from(stop) * 150.0 });
+            let _ = frame(&runtime);
+            let _ = frame(&runtime);
+        }
+        runtime.set_scroll_offset(&path, crate::layout::Point { x: 0.0, y: 3000.0 });
+        let result = frame(&runtime);
+        let region = result.scrolls.first().expect("the region exists");
+        assert_eq!(region.content.height, 6000.0, "sixty rows of a hundred points");
+        // idle frames move nothing: the probe runs in each of them
+        for _ in 0..4 {
+            let _ = frame(&runtime);
+            assert_eq!(runtime.scroll_offset(&path).y, 3000.0, "a settled list stays where it is");
+        }
+        // and every step of the wheel is kept, whole
+        for step in 1..=60 {
+            runtime.wheel(100.0, 100.0, 0.0, 7.0);
+            let _ = frame(&runtime);
+            assert_eq!(runtime.scroll_offset(&path).y, 3000.0 - 7.0 * f64::from(step), "step {step}");
+        }
+    }
+
     /// A long transcript opened on a following list: the glass is headed
     /// for the end, so the first frame builds the tail — never the head's
     /// window, which would be built, measured and thrown away in the same
