@@ -64,6 +64,30 @@ struct FileOpenDialogVtbl {
 }
 
 /// `IShellItemArray` — slots verified against shobjidl_core.h.
+/// `IFileSaveDialog`: `IFileDialog` (slots 3..=26, the same as the open
+/// dialog's) and its own five, of which none is sent.
+#[repr(C)]
+struct FileSaveDialog {
+    vtbl: *const FileSaveDialogVtbl,
+}
+
+#[repr(C)]
+struct FileSaveDialogVtbl {
+    unknown: UnknownVtbl, // 0..=2
+    show: unsafe extern "system" fn(*mut FileSaveDialog, Hwnd) -> Hresult,
+    _pad_4_8: [usize; 5],
+    set_options: unsafe extern "system" fn(*mut FileSaveDialog, u32) -> Hresult,
+    get_options: unsafe extern "system" fn(*mut FileSaveDialog, *mut u32) -> Hresult,
+    _pad_11_14: [usize; 4],
+    set_file_name: unsafe extern "system" fn(*mut FileSaveDialog, *const u16) -> Hresult,
+    _pad_16: [usize; 1],
+    set_title: unsafe extern "system" fn(*mut FileSaveDialog, *const u16) -> Hresult,
+    _pad_18_19: [usize; 2],
+    get_result:
+        unsafe extern "system" fn(*mut FileSaveDialog, *mut *mut ShellItem) -> Hresult,
+    _pad_21_31: [usize; 11],
+}
+
 #[repr(C)]
 struct ShellItemArray {
     vtbl: *const ShellItemArrayVtbl,
@@ -117,6 +141,23 @@ const IID_FILE_OPEN_DIALOG: Guid = Guid {
 };
 
 /// `FOS_PICKFOLDERS` — the panel chooses a container, not a file.
+const CLSID_FILE_SAVE_DIALOG: Guid = Guid {
+    d1: 0xC0B4_E2F3,
+    d2: 0xBA21,
+    d3: 0x4773,
+    d4: [0x8D, 0xBA, 0x33, 0x5E, 0xC9, 0x46, 0xEB, 0x8B],
+};
+
+const IID_FILE_SAVE_DIALOG: Guid = Guid {
+    d1: 0x84BC_CD23,
+    d2: 0x5FDE,
+    d3: 0x4CDB,
+    d4: [0xAE, 0xA4, 0xAF, 0x64, 0xB8, 0x3D, 0x78, 0xAB],
+};
+
+/// Asks before replacing a file that is there.
+const FOS_OVERWRITE_PROMPT: u32 = 0x0000_0002;
+
 const FOS_PICK_FOLDERS: u32 = 0x0000_0020;
 /// `FOS_FORCEFILESYSTEM` — only what has a real path comes back, so
 /// the answer is always a `PathBuf` and never a virtual place.
@@ -158,6 +199,57 @@ pub fn open_file(prompt: &str) -> Option<PathBuf> {
 /// order is the panel's.
 pub fn open_files(prompt: &str) -> Vec<PathBuf> {
     run(prompt, false, true)
+}
+
+/// The platform's save dialog: the reader names the file and picks where
+/// it goes, starting from `suggested`. `None` = cancelled. The dialog
+/// asks before replacing a file that is there.
+pub fn save_file(prompt: &str, suggested: &str) -> Option<PathBuf> {
+    com_init();
+    let mut raw: *mut c_void = std::ptr::null_mut();
+    let created = unsafe {
+        CoCreateInstance(
+            &CLSID_FILE_SAVE_DIALOG,
+            std::ptr::null_mut(),
+            CLSCTX_INPROC_SERVER,
+            &IID_FILE_SAVE_DIALOG,
+            &mut raw,
+        )
+    };
+    if !com_ok(created) {
+        return None;
+    }
+    let dialog = Com::from_raw(raw as *mut FileSaveDialog)?;
+    let dialog = dialog.as_ptr();
+    unsafe {
+        let vtbl = (*dialog).vtbl;
+        let mut options = 0u32;
+        if !com_ok(((*vtbl).get_options)(dialog, &mut options)) {
+            return None;
+        }
+        options |= FOS_FORCE_FILE_SYSTEM | FOS_NO_CHANGE_DIR | FOS_PATH_MUST_EXIST;
+        options |= FOS_OVERWRITE_PROMPT;
+        if !com_ok(((*vtbl).set_options)(dialog, options)) {
+            return None;
+        }
+        if !suggested.is_empty() {
+            let name = wide(suggested);
+            ((*vtbl).set_file_name)(dialog, name.as_ptr());
+        }
+        if !prompt.is_empty() {
+            let title = wide(prompt);
+            ((*vtbl).set_title)(dialog, title.as_ptr());
+        }
+        if !com_ok(((*vtbl).show)(dialog, main_window())) {
+            return None;
+        }
+        let mut item: *mut ShellItem = std::ptr::null_mut();
+        if !com_ok(((*vtbl).get_result)(dialog, &mut item)) {
+            return None;
+        }
+        let item = Com::from_raw(item)?;
+        path_of(item.as_ptr())
+    }
 }
 
 fn run(prompt: &str, directories: bool, many: bool) -> Vec<PathBuf> {
@@ -277,6 +369,7 @@ mod tests {
         let slot = std::mem::size_of::<usize>();
         // IUnknown 3 + IModalWindow 1 + IFileDialog 23 + IFileOpenDialog 2
         assert_eq!(std::mem::size_of::<FileOpenDialogVtbl>(), 29 * slot);
+        assert_eq!(std::mem::size_of::<FileSaveDialogVtbl>(), 32 * slot);
         // IUnknown 3 + BindToHandler, GetParent, GetDisplayName,
         // GetAttributes, Compare
         assert_eq!(std::mem::size_of::<ShellItemVtbl>(), 8 * slot);

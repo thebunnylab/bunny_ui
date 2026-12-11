@@ -5307,6 +5307,9 @@ pub struct CustomPlacement {
     /// Such a box records no hit, and the pointer's roads pass it by even
     /// when it shares its path with the control around it.
     pub pointer: bool,
+    /// The rect the popover holding the box hangs from, when it sits in
+    /// one ([`crate::custom::PaintCtx::anchor`]).
+    pub anchor: Option<Rect>,
 }
 
 impl CustomPlacement {
@@ -5422,6 +5425,9 @@ pub struct Placement {
     pub(crate) focus_scope: Option<Rc<str>>,
     accessibility_viewport: Option<Rect>,
     accessibility_surface: Option<Rc<str>>,
+    /// The anchor of the popover being placed, told to the custom boxes
+    /// inside it.
+    popover_anchor: Option<Rect>,
     pub(crate) accessibility: Vec<crate::accessibility::Placed>,
     pub frames: Frames,
     /// Every view a `.test_id(…)` names, with its frame, in placement
@@ -7037,17 +7043,10 @@ pub const MENU_PATH: &str = "bunny.menu";
 /// The drag label's overlay path — the chip that follows the cursor.
 pub const DRAG_LABEL_PATH: &str = "bunny.drag";
 
-/// The menu's shared geometry — the builder below and the runtime's
-/// row mapping must walk the SAME numbers, so they live in one place.
-pub(crate) const MENU_ROW_H: Px = 24.0;
-pub(crate) const MENU_DIVIDER_H: Px = 9.0;
-pub(crate) const MENU_PAD_V: Px = 5.0;
-pub(crate) const MENU_PAD_H: Px = 10.0;
-pub(crate) const MENU_MIN_W: Px = 160.0;
-
 /// The row index under a point inside an open menu's frame — `None`
 /// on padding, a divider, or outside. The runtime maps a press or a
-/// move through this; the panel painted THESE rows, so the two agree.
+/// move through this; the panel painted THESE rows, so the two agree:
+/// both walk the thread's [`crate::theme::menu_look`].
 pub(crate) fn menu_row_at(
     frame: Rect,
     entries: &[Option<Arc<str>>],
@@ -7057,9 +7056,14 @@ pub(crate) fn menu_row_at(
     if !frame.contains(x, y) {
         return None;
     }
-    let mut top = frame.origin.y + MENU_PAD_V;
+    let look = crate::theme::menu_look();
+    let mut top = frame.origin.y + look.padding;
     for (index, entry) in entries.iter().enumerate() {
-        let height = if entry.is_some() { MENU_ROW_H } else { MENU_DIVIDER_H };
+        let height = if entry.is_some() {
+            look.row_height
+        } else {
+            look.divider_height
+        };
         if y >= top && y < top + height {
             return entry.as_ref().map(|_| index);
         }
@@ -7068,34 +7072,41 @@ pub(crate) fn menu_row_at(
     None
 }
 
-/// The menu panel: a themed card of rows. The hovered row is the
-/// STAMP's (the runtime tracks it, so the pixel modes highlight), and
-/// each row also declares its CSS hover — the element mode gets the
-/// same highlight with zero patches, its own way.
+/// The menu panel: a themed card of rows, shaped the platform's way
+/// ([`crate::theme::MenuLook`]). The hovered row is the STAMP's (the
+/// runtime tracks it, so the pixel modes highlight), and each row also
+/// declares its CSS hover — the element mode gets the same highlight
+/// with zero patches, its own way.
 fn menu_node(open: &MenuOpen, env: &LayoutEnv<'_>) -> LayoutNode {
     let theme = crate::theme::current();
+    let look = crate::theme::menu_look();
+    let (lit, lit_ink) = if look.accent_highlight {
+        (theme.accent, Some(Color::WHITE))
+    } else {
+        (theme.row_hover, None)
+    };
     let mut rows: Vec<LayoutNode> = Vec::with_capacity(open.entries.len());
     for (index, entry) in open.entries.iter().enumerate() {
         match entry {
             Some(label) => {
                 let hovered = open.hovered == Some(index);
-                rows.push(LayoutNode::Styled {
+                let row = LayoutNode::Styled {
                     props: VisualProps {
-                        background: hovered.then_some(theme.accent),
-                        background_hovered: Some(theme.accent),
+                        background: hovered.then_some(lit),
+                        background_hovered: Some(lit),
                         foreground: if hovered {
-                            Some(Color::WHITE)
+                            lit_ink.or(Some(theme.fg))
                         } else {
                             Some(theme.fg)
                         },
-                        foreground_hovered: Some(Color::WHITE),
-                        corner_radius: Some(Corners::all(4.0)),
+                        foreground_hovered: lit_ink,
+                        corner_radius: Some(Corners::all(look.highlight_radius)),
                         ..VisualProps::default()
                     }
                     .shared(),
                     child: Box::new(LayoutNode::Frame {
                         width: None,
-                        height: Some(MENU_ROW_H),
+                        height: Some(look.row_height),
                         align: CrossAlign::Center,
                         vertical: CrossAlign::Center,
                         child: Box::new(LayoutNode::Stack {
@@ -7107,8 +7118,8 @@ fn menu_node(open: &MenuOpen, env: &LayoutEnv<'_>) -> LayoutNode {
                                     edges: Edges {
                                         top: 0.0,
                                         bottom: 0.0,
-                                        leading: MENU_PAD_H,
-                                        trailing: MENU_PAD_H,
+                                        leading: look.text_inset,
+                                        trailing: look.text_inset,
                                     },
                                     child: Box::new(LayoutNode::Text {
                                         content: label.clone().into(),
@@ -7126,29 +7137,42 @@ fn menu_node(open: &MenuOpen, env: &LayoutEnv<'_>) -> LayoutNode {
                     }),
                     hints: ElementHints::default(),
                     action: None,
+                };
+                rows.push(LayoutNode::Padding {
+                    edges: Edges {
+                        top: 0.0,
+                        bottom: 0.0,
+                        leading: look.inset,
+                        trailing: look.inset,
+                    },
+                    child: Box::new(row),
                 });
             }
             None => {
-                // the quiet line between groups: a hairline, inset
+                // the quiet line between groups: a hairline, inset to the words
+                let side = look.inset + look.text_inset;
+                let rule = (look.divider_height - 1.0) / 2.0;
                 rows.push(LayoutNode::Frame {
                     width: None,
-                    height: Some(MENU_DIVIDER_H),
+                    height: Some(look.divider_height),
                     align: CrossAlign::Center,
                     vertical: CrossAlign::Center,
                     child: Box::new(LayoutNode::Padding {
                         edges: Edges {
-                            top: 4.0,
-                            bottom: 4.0,
-                            leading: MENU_PAD_H,
-                            trailing: MENU_PAD_H,
+                            top: rule,
+                            bottom: rule,
+                            leading: side,
+                            trailing: side,
                         },
+                        // a Rectangle in the border's ink: Fill would paint
+                        // the opaque house gray over it
                         child: Box::new(LayoutNode::Styled {
                             props: VisualProps {
-                                background: Some(theme.border),
+                                foreground: Some(theme.border),
                                 ..VisualProps::default()
                             }
                             .shared(),
-                            child: Box::new(LayoutNode::Fill),
+                            child: Box::new(LayoutNode::Rectangle),
                             hints: ElementHints::default(),
                             action: None,
                         }),
@@ -7158,21 +7182,59 @@ fn menu_node(open: &MenuOpen, env: &LayoutEnv<'_>) -> LayoutNode {
         }
     }
     let _ = env;
+    let glass = look.material.map(|material| {
+        let canvas = theme.canvas;
+        let luma =
+            299 * u32::from(canvas.r) + 587 * u32::from(canvas.g) + 114 * u32::from(canvas.b);
+        let dark = luma < 128_000;
+        let veil = if dark {
+            material.veil.1
+        } else {
+            material.veil.0
+        };
+        let glass = Glass::regular()
+            .blur(material.blur)
+            .tint(theme.panel.with_alpha(veil))
+            .saturation(material.saturation);
+        if material.lens {
+            glass
+        } else {
+            glass
+                .refraction(0.0, 0.0)
+                .highlight(Color::WHITE.with_alpha(0), 0.0, 0.0)
+        }
+    });
     LayoutNode::Styled {
         props: VisualProps {
-            background: Some(theme.panel),
+            background: if glass.is_some() {
+                None
+            } else {
+                Some(theme.panel)
+            },
+            glass,
             border: Some((theme.border, 1.0)),
-            corner_radius: Some(Corners::all(7.0)),
-            shadow: Some((18.0, Color { r: 0, g: 0, b: 0, a: 80 })),
+            corner_radius: Some(Corners::all(look.radius)),
+            shadow: Some((
+                look.shadow,
+                Color {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    a: 80,
+                },
+            )),
             clip: true,
-            font: FontPatch { size: Some(13.0), ..FontPatch::default() },
+            font: FontPatch {
+                size: Some(13.0),
+                ..FontPatch::default()
+            },
             ..VisualProps::default()
         }
         .shared(),
         child: Box::new(LayoutNode::Padding {
             edges: Edges {
-                top: MENU_PAD_V,
-                bottom: MENU_PAD_V,
+                top: look.padding,
+                bottom: look.padding,
                 leading: 0.0,
                 trailing: 0.0,
             },
@@ -7372,7 +7434,10 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
         out.focus_scope = Some(Rc::from(queued.path.as_str()));
         let accessibility_surface = out.accessibility_surface.replace(Rc::from(queued.path.as_str()));
         let accessibility_viewport = out.accessibility_viewport.replace(frame);
+        let popover_anchor =
+            std::mem::replace(&mut out.popover_anchor, queued.side.map(|_| queued.anchor));
         queued.node.place(frame, &fit, env, out);
+        out.popover_anchor = popover_anchor;
         out.accessibility_viewport = accessibility_viewport;
         out.accessibility_surface = accessibility_surface;
         // a popover that placed no control is a picture beside the
@@ -7406,7 +7471,7 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
             env,
         );
         let size = Size {
-            width: natural.width.max(MENU_MIN_W).min(container.size.width),
+            width: natural.width.max(crate::theme::menu_look().min_width).min(container.size.width),
             height: natural.height.min(container.size.height),
         };
         let (_, fit) = node.measure(
@@ -9364,6 +9429,7 @@ impl LayoutNode {
                             slice: (0, 0),
                             direction: env.direction,
                             pointer,
+                            anchor: out.popover_anchor,
                         });
                         Some(out.customs.len() - 1)
                     } else { None }
@@ -9412,6 +9478,7 @@ impl LayoutNode {
                     touch: env.touch,
                     overlay_layered: layered,
                     direction: env.direction,
+                    anchor: out.popover_anchor,
                 };
                 let ink = out.foreground.last().copied().unwrap_or(Color::BLACK);
                 // a box that asked to keep its picture is painted once for
@@ -9464,6 +9531,13 @@ impl LayoutNode {
                                 touch: env.touch,
                                 overlay_layered: layered,
                                 direction: env.direction,
+                                anchor: out.popover_anchor.map(|anchor| Rect {
+                                    origin: Point {
+                                        x: anchor.origin.x - frame.origin.x,
+                                        y: anchor.origin.y - frame.origin.y,
+                                    },
+                                    size: anchor.size,
+                                }),
                             };
                             let mut recorded = DisplayList::default();
                             let mut painter = crate::custom::Painter::new(
@@ -9592,6 +9666,7 @@ impl LayoutNode {
                             slice: (overlay_from, overlay_end),
                             direction: env.direction,
                             pointer,
+                            anchor: out.popover_anchor,
                         });
                     }
                 }

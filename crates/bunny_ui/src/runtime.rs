@@ -440,6 +440,8 @@ pub struct Runtime {
     key_resolver: RefCell<Option<Rc<dyn crate::action::KeyResolver>>>,
     /// How this platform types ([`Runtime::set_key_platform`]).
     key_platform: Cell<crate::action::KeyPlatform>,
+    /// A key of the board is being offered ([`Runtime::offer_board_key`]).
+    board_key: Cell<bool>,
     /// A modifier pressed with nothing else held, while nothing has come
     /// between: let go, it is a stroke of its own.
     modifier_tap: Cell<Option<crate::action::Key>>,
@@ -1571,6 +1573,15 @@ impl Runtime {
         true
     }
 
+    /// Opens `items` at `at`, a point of the scene, outside any event: the
+    /// door for a menu whose items are known only later — a page in another
+    /// thread that first asks its own script whether to show one. The same
+    /// menu a box opens from inside an event, with the same manners.
+    pub fn open_menu_at(&self, at: Point, items: Vec<crate::views::MenuItem>) {
+        self.open_menu(at, items.into(), self.layout_direction());
+        self.request_frame();
+    }
+
     /// Opens `items` AT a point of the scene — the one road, whether the
     /// right press found a `.context_menu(…)` region or the app's own
     /// box asked from inside an event ([`crate::custom::EventCtx::open_menu`]).
@@ -1989,6 +2000,7 @@ impl Runtime {
             pending: RefCell::new(Vec::new()),
             key_resolver: RefCell::new(None),
             key_platform: Cell::new(crate::action::KeyPlatform::default()),
+            board_key: Cell::new(false),
             modifier_tap: Cell::new(None),
             chord_sink: RefCell::new(None),
             chord_announced: Cell::new(false),
@@ -2690,6 +2702,7 @@ impl Runtime {
             touch: self.touch_modality.get(),
             held_ms: self.press_held_ms(),
             direction: placement.direction,
+            board: self.board_key.get(),
         };
         let answer = placement.element.element().event(&event, &ctx);
         if let Some((at, items)) = asked.into_inner() {
@@ -2739,6 +2752,21 @@ impl Runtime {
             self.deliver(&placement, crate::custom::ElementEvent::Focused(true));
             self.dirty_island_of(&placement.path);
         }
+    }
+
+    /// A key of the board went down or came up: the app's box that holds
+    /// the keyboard hears it, and nobody else — the keymap reads strokes,
+    /// and a field reads text. Whether the box answered it handled.
+    pub fn physical_key(&self, key: crate::custom::PhysicalKey) -> bool {
+        self.enter_scene();
+        let Some(placement) = self.focused_custom() else {
+            return false;
+        };
+        let response = self.deliver(&placement, crate::custom::ElementEvent::Physical(key));
+        if response.handled {
+            self.dirty_island_of(&placement.path);
+        }
+        response.handled
     }
 
     /// One keystroke offered to whoever holds the keyboard BEFORE the
@@ -4139,6 +4167,18 @@ impl Runtime {
         let stroke = stroke.into();
         let typing = self.key_platform.get().types(&stroke.pattern);
         self.gate(Held { stroke, typing, fallback: Fallback::Replay }, Door::Platform)
+    }
+
+    /// [`Runtime::offer_key`] for a key of the board the shell reports
+    /// on its own right after: the box that hears the stroke reads
+    /// [`EventCtx::board`](crate::custom::EventCtx::board), and knows its
+    /// [`ElementEvent::Physical`](crate::custom::ElementEvent::Physical)
+    /// follows — a stroke a menu or a replay makes has none.
+    pub fn offer_board_key(&self, stroke: impl Into<Stroke>) -> bool {
+        let was = self.board_key.replace(true);
+        let taken = self.offer_key(stroke);
+        self.board_key.set(was);
+        taken
     }
 
     fn gate(&self, held: Held, door: Door) -> bool {
@@ -7303,6 +7343,7 @@ impl Runtime {
                     touch: self.touch_modality.get(),
                     overlay_layered: true,
                     direction: placement.direction,
+                    anchor: owner.anchor,
                 };
                 let origin = crate::layout::Point {
                     x: owner.frame.origin.x - placement.frame.origin.x,
@@ -7333,6 +7374,7 @@ impl Runtime {
                     touch: self.touch_modality.get(),
                     overlay_layered: false,
                     direction: placement.direction,
+                    anchor: placement.anchor,
                 };
                 let origin = crate::layout::Point {
                     x: -placement.visible.origin.x,
@@ -9496,3 +9538,7 @@ mod metrics_tests;
 #[cfg(test)]
 #[path = "key_resolution_tests.rs"]
 mod key_resolution_tests;
+
+#[cfg(test)]
+#[path = "runtime_menu_tests.rs"]
+mod menu_tests;
