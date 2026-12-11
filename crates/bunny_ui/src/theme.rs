@@ -124,6 +124,129 @@ impl ProgressBar {
     pub const CLASSIC: ProgressBar = ProgressBar { height: 4.0, radius: 2.0 };
 }
 
+/// How a context menu is shaped: the platform's own drawing of one. Not a
+/// color — the colors stay the theme's — but the panel's corners, the
+/// rows' height, how far the highlight sits in from the panel's sides and
+/// whether the panel is a material over what it covers.
+///
+/// A platform adapter reports its own at startup
+/// ([`observe_menu_look`]); an app may pick another with
+/// [`set_menu_look`]. Headless scenes keep [`MenuLook::CLASSIC`].
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct MenuLook {
+    /// The panel's corner radius.
+    pub radius: Px,
+    /// A row's height.
+    pub row_height: Px,
+    /// The room a divider takes, its hairline in the middle.
+    pub divider_height: Px,
+    /// The room above the first row and below the last.
+    pub padding: Px,
+    /// How far the highlight sits in from the panel's sides.
+    pub inset: Px,
+    /// How far the words sit in from the highlight's sides.
+    pub text_inset: Px,
+    /// The highlight's corner radius.
+    pub highlight_radius: Px,
+    /// The least width of the panel.
+    pub min_width: Px,
+    /// The panel's halo.
+    pub shadow: Px,
+    /// The highlight is the accent with white words (macOS), or the
+    /// theme's quiet row hover under the same words.
+    pub accent_highlight: bool,
+    /// The panel's material over what it covers, veiled in the theme's
+    /// panel color at `veil` opacity; `None` paints the panel solid.
+    pub material: Option<MenuMaterial>,
+}
+
+/// The material a menu panel is made of.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct MenuMaterial {
+    /// The blur over what the panel covers.
+    pub blur: Px,
+    /// How much it lifts the colors it blurs.
+    pub saturation: f64,
+    /// How much of the panel color veils it, in the light appearance and
+    /// in the dark one.
+    pub veil: (u8, u8),
+    /// The liquid glass's lens and rim at the edges, or a flat pane.
+    pub lens: bool,
+}
+
+impl MenuLook {
+    /// The framework's own menu: a small solid card of flush rows.
+    pub const CLASSIC: MenuLook = MenuLook {
+        radius: 7.0,
+        row_height: 24.0,
+        divider_height: 9.0,
+        padding: 5.0,
+        inset: 0.0,
+        text_inset: 10.0,
+        highlight_radius: 4.0,
+        min_width: 160.0,
+        shadow: 18.0,
+        accent_highlight: true,
+        material: None,
+    };
+
+    /// macOS: liquid glass, round corners, the accent pill inset.
+    pub const MACOS: MenuLook = MenuLook {
+        radius: 12.0,
+        row_height: 24.0,
+        divider_height: 11.0,
+        padding: 5.0,
+        inset: 5.0,
+        text_inset: 9.0,
+        highlight_radius: 7.0,
+        min_width: 180.0,
+        shadow: 22.0,
+        accent_highlight: true,
+        material: Some(MenuMaterial {
+            blur: 30.0,
+            saturation: 1.9,
+            veil: (0xB8, 0xD0),
+            lens: true,
+        }),
+    };
+
+    /// Windows 11: an acrylic pane, taller rows, a quiet highlight.
+    pub const WINDOWS: MenuLook = MenuLook {
+        radius: 8.0,
+        row_height: 30.0,
+        divider_height: 9.0,
+        padding: 4.0,
+        inset: 4.0,
+        text_inset: 12.0,
+        highlight_radius: 4.0,
+        min_width: 200.0,
+        shadow: 24.0,
+        accent_highlight: false,
+        material: Some(MenuMaterial {
+            blur: 30.0,
+            saturation: 1.25,
+            veil: (0xD8, 0xE0),
+            lens: false,
+        }),
+    };
+
+    /// Linux (GNOME's popover menus): a solid card, roomy rows, a quiet
+    /// highlight.
+    pub const LINUX: MenuLook = MenuLook {
+        radius: 12.0,
+        row_height: 30.0,
+        divider_height: 13.0,
+        padding: 6.0,
+        inset: 6.0,
+        text_inset: 12.0,
+        highlight_radius: 6.0,
+        min_width: 180.0,
+        shadow: 18.0,
+        accent_highlight: false,
+        material: None,
+    };
+}
+
 impl Default for Theme {
     /// The light theme, spelled once — installing a palette should not
     /// mean writing all twenty-one tokens to reach the shipped ones.
@@ -202,6 +325,37 @@ thread_local! {
     static VERSION: Cell<u64> = const { Cell::new(0) };
     static APPEARANCE: Cell<Option<Appearance>> = const { Cell::new(None) };
     static SOURCE: Cell<Source> = const { Cell::new(Source::System) };
+    static MENU_LOOK: Cell<MenuLook> = const { Cell::new(MenuLook::CLASSIC) };
+    /// Whether the app picked the menu look, which the platform's then
+    /// leaves alone.
+    static MENU_CHOSEN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// How this thread's context menus are shaped.
+pub fn menu_look() -> MenuLook {
+    MENU_LOOK.with(Cell::get)
+}
+
+/// Picks how context menus are shaped, over what the platform reported.
+/// The version bumps so every runtime draws its open menu again.
+pub fn set_menu_look(look: MenuLook) {
+    MENU_CHOSEN.with(|chosen| chosen.set(true));
+    replace_menu_look(look);
+}
+
+fn replace_menu_look(look: MenuLook) {
+    if MENU_LOOK.with(|current| current.replace(look)) != look {
+        VERSION.with(|version| version.set(version.get() + 1));
+    }
+}
+
+/// Supplies the platform's own menu shape from a platform adapter on the
+/// UI thread, at startup.
+#[doc(hidden)]
+pub fn observe_menu_look(look: MenuLook) {
+    if !MENU_CHOSEN.with(Cell::get) {
+        replace_menu_look(look);
+    }
 }
 
 /// The native application's preferred color scheme.

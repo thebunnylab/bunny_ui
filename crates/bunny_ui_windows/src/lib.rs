@@ -794,6 +794,7 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
     bunny_ui::theme::observe_system_appearance(
         ffi::os_uses_light_theme().map(|light| bunny_ui::theme::Appearance::from_dark(!light)),
     );
+    bunny_ui::theme::observe_menu_look(bunny_ui::theme::MenuLook::WINDOWS);
     runtime.set_reduce_motion(!ffi::animations_enabled());
     // the system's display languages reach the scene before its first
     // frame; a locale the app pinned (`App::set_locale`) stands over them

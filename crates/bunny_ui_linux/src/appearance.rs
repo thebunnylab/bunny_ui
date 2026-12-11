@@ -186,6 +186,7 @@ pub fn install() {
         monitor.as_ref().ok().and_then(|monitor| monitor.appearance)
     });
     theme::observe_system_appearance(appearance);
+    theme::observe_menu_look(theme::MenuLook::LINUX);
 }
 /// Adds current libdbus watches to the existing display poll.
 pub fn prepare(fds: &mut Vec<PollFd>) {
