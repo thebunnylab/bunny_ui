@@ -76,6 +76,45 @@ pub fn open_files(prompt: &str) -> Vec<PathBuf> {
     run(prompt, false, true)
 }
 
+/// The platform's save panel: the reader names the file and picks where
+/// it goes, starting from `suggested`. `None` = cancelled. The panel asks
+/// before replacing a file that is there, so the path it answers is the
+/// reader's to write.
+pub fn save_file(prompt: &str, suggested: &str) -> Option<PathBuf> {
+    let pool = unsafe { objc_autoreleasePoolPush() };
+    let picked = unsafe { run_save_panel(prompt, suggested) };
+    unsafe { objc_autoreleasePoolPop(pool) };
+    picked
+}
+
+unsafe fn run_save_panel(prompt: &str, suggested: &str) -> Option<PathBuf> {
+    unsafe {
+        let panel = msg_id(class("NSSavePanel"), sel("savePanel"));
+        if panel.is_null() {
+            return None;
+        }
+        msg_void_bool(panel, sel("setCanCreateDirectories:"), ObjcBool::YES);
+        if let Some(name) = ns_string(suggested) {
+            msg_void_id(panel, sel("setNameFieldStringValue:"), name);
+        }
+        if let Some(message) = ns_string(prompt) {
+            msg_void_id(panel, sel("setMessage:"), message);
+        }
+        if msg_i64(panel, sel("runModal")) != MODAL_OK {
+            return None;
+        }
+        path_of(msg_id(panel, sel("URL")))
+    }
+}
+
+/// An `NSString` of `text`; `None` for an empty one or one with a NUL.
+unsafe fn ns_string(text: &str) -> Option<Id> {
+    let text = CString::new(text).ok().filter(|text| !text.as_bytes().is_empty())?;
+    let string =
+        unsafe { msg_id_cstr(class("NSString"), sel("stringWithUTF8String:"), text.as_ptr()) };
+    (!string.is_null()).then_some(string)
+}
+
 fn run(prompt: &str, directories: bool, many: bool) -> Vec<PathBuf> {
     // the panel makes a great many temporaries, and this call may be
     // the only thing on the stack: its own pool, drained on the way out
@@ -178,6 +217,19 @@ mod tests {
                     msg_bool_sel(panel, sel("instancesRespondToSelector:"), sel(name)),
                     ObjcBool::YES,
                     "a panel answers `{name}`",
+                );
+            }
+            let save = class("NSSavePanel");
+            assert_eq!(
+                msg_bool_sel(save, sel("respondsToSelector:"), sel("savePanel")),
+                ObjcBool::YES,
+                "the save panel class makes one",
+            );
+            for name in ["setNameFieldStringValue:", "setMessage:", "setCanCreateDirectories:", "runModal", "URL"] {
+                assert_eq!(
+                    msg_bool_sel(save, sel("instancesRespondToSelector:"), sel(name)),
+                    ObjcBool::YES,
+                    "a save panel answers `{name}`",
                 );
             }
             let url = class("NSURL");
