@@ -67,3 +67,49 @@ fn open_menu_at_closes_on_a_press_outside_without_firing() {
     assert!(rows(&runtime.display_frame(&Blank, size)).is_empty());
     assert!(picked.borrow().is_empty());
 }
+
+#[test]
+fn every_platform_look_picks_the_row_it_paints_and_draws_its_divider_faint() {
+    for look in [
+        crate::theme::MenuLook::CLASSIC,
+        crate::theme::MenuLook::MACOS,
+        crate::theme::MenuLook::WINDOWS,
+        crate::theme::MenuLook::LINUX,
+    ] {
+        crate::theme::set_menu_look(look);
+        let picked = Rc::new(RefCell::new(Vec::new()));
+        let runtime = Runtime::new();
+        let size = Size {
+            width: 400.0,
+            height: 300.0,
+        };
+        let (first, second) = (Rc::clone(&picked), Rc::clone(&picked));
+        runtime.open_menu_at(
+            Point { x: 40.0, y: 30.0 },
+            vec![
+                crate::views::menu_item("Open", move || first.borrow_mut().push("open")),
+                crate::views::menu_divider(),
+                crate::views::menu_item("Copy", move || second.borrow_mut().push("copy")),
+            ],
+        );
+        let display = runtime.display_frame(&Blank, size);
+        let house = crate::layout::Color::FILL;
+        assert!(
+            !display.iter().any(|command| matches!(
+                command,
+                DrawCommand::FillRect { color, .. } if *color == house
+            )),
+            "the divider is the border's ink, not the opaque house gray: {look:?}"
+        );
+        let open = rows(&display);
+        let copy = open
+            .iter()
+            .find(|(label, _)| label == "Copy")
+            .expect("the rows paint")
+            .1;
+        runtime.pointer_clicked(copy.x + 4.0, copy.y, 1, false);
+        runtime.pointer_released(copy.x + 4.0, copy.y);
+        assert_eq!(*picked.borrow(), ["copy"], "{look:?}");
+    }
+    crate::theme::set_menu_look(crate::theme::MenuLook::CLASSIC);
+}

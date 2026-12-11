@@ -1167,6 +1167,7 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
         )
     });
     bunny_ui::theme::observe_system_appearance(ffi::os_appearance());
+    bunny_ui::theme::observe_menu_look(bunny_ui::theme::MenuLook::MACOS);
     let accessibility = Rc::new(ffi::Accessibility::new(window));
     // a task that lands on a worker thread asks the main run loop for
     // one more turn; the frame it takes drains the queue on its way
