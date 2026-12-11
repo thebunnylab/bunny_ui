@@ -56,7 +56,7 @@ struct App {
     wrote: State<usize>,
 }
 
-impl Component for App {
+impl View for App {
     fn body(self) -> impl View {
         let commits = self.commits;
         let reloads = self.reloads;

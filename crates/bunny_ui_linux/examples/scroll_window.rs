@@ -76,7 +76,7 @@ struct Driven {
     script: Script,
 }
 
-impl Component for Driven {
+impl View for Driven {
     fn body(self) -> impl View {
         let script = self.script;
         let mode = self.scene.mode;

@@ -1,11 +1,4 @@
-//! One app, every platform: the entry each target expects, from one
-//! line at the root of the app's library.
-//!
-//! The desktop and iOS start from a `main` that opens the window; an
-//! Android activity starts from a symbol the system looks up in the
-//! app's shared object; a page starts from an export its script calls.
-//! [`app!`](crate::app!) writes all three, and the target keeps the one
-//! it runs:
+//! Start the app from an ordinary `main` on every platform.
 //!
 //! ```no_run
 //! use bunny_ui::prelude::*;
@@ -14,16 +7,10 @@
 //!     text("Hello")
 //! }
 //!
-//! bunny_ui::app!(home, bunny_ui::AppConfig::new().size(420.0, 640.0));
-//!
 //! fn main() {
-//!     run()
+//!     bunny_ui::run(home);
 //! }
 //! ```
-//!
-//! In a project the macro sits in `src/lib.rs` and `src/main.rs` is the
-//! one line `fn main() { my_app::run() }`: the desktop and iOS build the
-//! binary, Android and the web build the library.
 
 use bunny_ui_core::layout::Size;
 
@@ -72,6 +59,84 @@ impl Default for AppConfig {
     }
 }
 
+/// Starts the app with the default configuration and the given root view factory.
+///
+/// Call this from `main`. The platform may build the view after startup or
+/// build it again during development. Use `bunny run` or `bunny build` to
+/// supply the platform entry on Android and the browser loader on the web.
+/// Preview and hot reload can run `main` again to get the root view, so
+/// keep one-time initialization separate from the app entry.
+#[cfg(feature = "shell")]
+pub fn run<V: bunny_ui_core::view::View>(root: impl Fn() -> V + 'static) {
+    run_with_config(root, AppConfig::new());
+}
+
+/// Starts the app with the given root view factory and configuration.
+#[cfg(feature = "shell")]
+pub fn run_with_config<V: bunny_ui_core::view::View>(
+    root: impl Fn() -> V + 'static,
+    config: AppConfig,
+) {
+    #[cfg(all(not(target_arch = "wasm32"), any(feature = "hot", feature = "preview")))]
+    if __private::try_capture_mount(&root, &config) {
+        return;
+    }
+
+    let identity = mount_identity();
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = config;
+        bunny_ui_core::app::set_identity(identity);
+        crate::platform::mount(root());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    __private::run(
+        identity,
+        config,
+        root,
+        __private::PreviewConfig {
+            package: option_env!("BUNNY_APP_PACKAGE").unwrap_or(identity.name),
+            manifest_dir: option_env!("BUNNY_APP_MANIFEST_DIR").unwrap_or("."),
+        },
+        __private::UpdaterSettings {
+            product: option_env!("BUNNY_UPDATER_PRODUCT"),
+            feed: option_env!("BUNNY_UPDATER_FEED"),
+            server: option_env!("BUNNY_UPDATER_SERVER"),
+            pubkeys: option_env!("BUNNY_UPDATER_PUBKEYS"),
+            channel: option_env!("BUNNY_CHANNEL"),
+            version: identity.version,
+        },
+    );
+}
+
+#[cfg(feature = "shell")]
+fn mount_identity() -> bunny_ui_core::app::Identity {
+    use bunny_ui_core::app::{Identity, identity};
+
+    identity().unwrap_or_else(|| Identity {
+        name: option_env!("BUNNY_APP_NAME").unwrap_or_else(default_app_name),
+        id: option_env!("BUNNY_APP_ID"),
+        version: option_env!("BUNNY_APP_VERSION").unwrap_or(""),
+    })
+}
+
+#[cfg(all(feature = "shell", not(target_arch = "wasm32")))]
+fn default_app_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+    NAME.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|path| path.file_stem().map(|name| name.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| String::from("Bunny UI"))
+    })
+}
+
+#[cfg(all(feature = "shell", target_arch = "wasm32"))]
+fn default_app_name() -> &'static str {
+    "Bunny UI"
+}
+
 /// Starts the app on every platform from one root: `$root` is the
 /// function (or closure) that builds the first view, `$config` an
 /// [`AppConfig`] — the house one when left out.
@@ -85,6 +150,7 @@ impl Default for AppConfig {
 /// (`[package.metadata.bunny]`); a plain `cargo build` names the app
 /// after its package.
 #[macro_export]
+#[deprecated(note = "call bunny_ui::run(home) or bunny_ui::run_with_config(home, config) from main()")]
 macro_rules! app {
     ($root:expr $(,)?) => {
         $crate::app!($root, $crate::AppConfig::new());
@@ -211,18 +277,33 @@ macro_rules! __bunny_entry {
     };
 }
 
-/// A hot build (`bunny run`): each build of the app's library exports the
-/// entry of a generation — what the running app loads after a save. A
-/// function in the Rust ABI: only an app built by the same compiler
-/// loads it.
-#[cfg(all(feature = "hot", any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android")))]
+/// The entries appended to a `main` by the CLI for hot reload and preview.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __bunny_mount_exports {
+    ($main:path) => {
+        $crate::__bunny_hot_factory!($crate::__private::capture_mount($main).0);
+        $crate::__bunny_app_preview_entry!(@mount $main);
+    };
+}
+
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __bunny_hot_entry {
     ($root:expr) => {
+        $crate::__bunny_hot_factory!($crate::__private::hot::Root::new(($root)()));
+    };
+}
+
+/// A hot build exports the view factory of this generation.
+#[cfg(all(feature = "hot", any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android")))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __bunny_hot_factory {
+    ($make:expr) => {
         const _: () = {
             fn root() -> $crate::__private::hot::Root {
-                $crate::__private::hot::Root::new(($root)())
+                $make
             }
             static ENTRY: $crate::__private::hot::Entry = $crate::__private::hot::Entry::new(root);
             #[unsafe(no_mangle)]
@@ -237,8 +318,8 @@ macro_rules! __bunny_hot_entry {
 #[cfg(not(all(feature = "hot", any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android"))))]
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __bunny_hot_entry {
-    ($root:expr) => {};
+macro_rules! __bunny_hot_factory {
+    ($make:expr) => {};
 }
 
 /// The real app root, with its configured window size, exported beside the
@@ -249,30 +330,41 @@ macro_rules! __bunny_hot_entry {
 macro_rules! __bunny_app_preview_entry {
     ($root:expr, $config:expr) => {
         {
-            fn make() -> $crate::__private::hot::preview::Output {
-                $crate::__private::app_output(($root)(), $config)
-            }
-            static ENTRY: $crate::__private::hot::preview::PreviewEntry =
-                $crate::__private::hot::preview::PreviewEntry::new(
-                    $crate::__private::hot::preview::Meta {
-                        ident: $crate::__private::hot::preview::APP_IDENT,
-                        name: "App",
-                        scope: "App",
-                        example: ::core::env!("CARGO_PKG_NAME"),
-                        module: ::core::module_path!(),
-                        file: ::core::file!(),
-                        line: ::core::line!(),
-                    },
-                    make,
-                );
-            #[allow(non_snake_case, reason = "the reserved symbol is the preview ABI")]
-            #[unsafe(no_mangle)]
-            pub fn bunny_preview__app() -> &'static $crate::__private::hot::preview::PreviewEntry {
-                &ENTRY
-            }
+            $crate::__bunny_app_preview_entry!(@define $crate::__private::app_output(($root)(), $config));
             // Keep this symbol when the app is an rlib and main calls only run().
             // An unreferenced export in another codegen unit can be dead-stripped.
             let _ = ::core::hint::black_box(bunny_preview__app as fn() -> &'static $crate::__private::hot::preview::PreviewEntry);
+        }
+    };
+    (@mount $main:path) => {
+        const _: () = {
+            $crate::__bunny_app_preview_entry!(@define {
+                let (root, config) = $crate::__private::capture_mount($main);
+                $crate::__private::app_output(root, config)
+            });
+        };
+    };
+    (@define $make:expr) => {
+        fn make() -> $crate::__private::hot::preview::Output {
+            $make
+        }
+        static ENTRY: $crate::__private::hot::preview::PreviewEntry =
+            $crate::__private::hot::preview::PreviewEntry::new(
+                $crate::__private::hot::preview::Meta {
+                    ident: $crate::__private::hot::preview::APP_IDENT,
+                    name: "App",
+                    scope: "App",
+                    example: ::core::env!("CARGO_PKG_NAME"),
+                    module: ::core::module_path!(),
+                    file: ::core::file!(),
+                    line: ::core::line!(),
+                },
+                make,
+            );
+        #[allow(non_snake_case, reason = "the reserved symbol is the preview ABI")]
+        #[unsafe(no_mangle)]
+        pub fn bunny_preview__app() -> &'static $crate::__private::hot::preview::PreviewEntry {
+            &ENTRY
         }
     };
 }
@@ -282,7 +374,7 @@ macro_rules! __bunny_app_preview_entry {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __bunny_app_preview_entry {
-    ($root:expr, $config:expr) => {};
+    ($($input:tt)*) => {};
 }
 
 /// A preview build (`bunny preview`, Studio): what `#[preview]` writes
@@ -385,11 +477,11 @@ macro_rules! __bunny_entry {
 pub mod __private {
     use super::AppConfig;
     use bunny_ui_core::app::{Identity, set_identity};
-    use bunny_ui_core::view::View;
+    use bunny_ui_core::view::Views;
 
     /// Builds the app as a preview without opening its platform window.
     #[cfg(all(feature = "preview", not(target_arch = "wasm32")))]
-    pub fn app_output(root: impl View, config: AppConfig) -> hot::preview::Output {
+    pub fn app_output(root: impl Views, config: AppConfig) -> hot::preview::Output {
         hot::preview::Output::of(bunny_ui_core::preview::Preview::new(root).size(config.size.width, config.size.height))
     }
 
@@ -539,11 +631,64 @@ pub mod __private {
 
     /// The part of hot reload inside the app — and the preview entries a
     /// `preview` build exports.
-    #[cfg(any(
-        all(feature = "hot", any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android")),
-        all(feature = "preview", not(target_arch = "wasm32")),
-    ))]
+    #[cfg(all(not(target_arch = "wasm32"), any(feature = "hot", feature = "preview")))]
     pub use bunny_ui_hot as hot;
+
+    #[cfg(all(feature = "shell", not(target_arch = "wasm32"), any(feature = "hot", feature = "preview")))]
+    pub use capture::{capture_mount, try_capture_mount};
+
+    #[cfg(all(feature = "shell", not(target_arch = "wasm32"), any(feature = "hot", feature = "preview")))]
+    mod capture {
+        use std::cell::RefCell;
+
+        use bunny_ui_core::view::Views;
+
+        use super::{AppConfig, hot::Root};
+
+        enum Capture {
+            Inactive,
+            AwaitingRoot,
+            Mounted(Root, AppConfig),
+        }
+
+        thread_local! {
+            static CAPTURE: RefCell<Capture> = const { RefCell::new(Capture::Inactive) };
+        }
+
+        struct Reset;
+
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                CAPTURE.set(Capture::Inactive);
+            }
+        }
+
+        /// Runs the app entry to collect what its call to `run` would show.
+        pub fn capture_mount(main: fn()) -> (Root, AppConfig) {
+            CAPTURE.with_borrow_mut(|capture| {
+                assert!(matches!(capture, Capture::Inactive), "cannot collect the app root recursively");
+                *capture = Capture::AwaitingRoot;
+            });
+            let _reset = Reset;
+            main();
+            let Capture::Mounted(root, config) = CAPTURE.replace(Capture::Inactive) else {
+                panic!("main() must call bunny_ui::run or bunny_ui::run_with_config to provide the app root");
+            };
+            (root, config)
+        }
+
+        /// Captures a configured view instead of opening a window during development.
+        pub fn try_capture_mount<V: Views>(root: &impl Fn() -> V, config: &AppConfig) -> bool {
+            CAPTURE.with_borrow_mut(|capture| match capture {
+                Capture::Inactive => false,
+                Capture::AwaitingRoot => {
+                    *capture = Capture::Mounted(Root::new(root()), config.clone());
+                    true
+                }
+                Capture::Mounted(_, _) => panic!("main() can only mount one app root"),
+            })
+        }
+    }
 
     /// Says who the app is, then opens its window with the first view.
     #[cfg(all(
@@ -557,7 +702,7 @@ pub mod __private {
         ),
         not(feature = "hot"),
     ))]
-    pub fn run<V: View>(
+    pub fn run<V: Views>(
         identity: Identity,
         config: AppConfig,
         root: impl FnOnce() -> V,
@@ -578,7 +723,7 @@ pub mod __private {
     /// view is built again with each generation's code, inside the pass,
     /// so the state it makes is found again — `root` runs more than once.
     #[cfg(all(feature = "shell", all(feature = "hot", any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android"))))]
-    pub fn run<V: View>(
+    pub fn run<V: Views>(
         identity: Identity,
         config: AppConfig,
         root: impl Fn() -> V + 'static,
@@ -613,7 +758,7 @@ pub mod __private {
             target_os = "android",
         )
     )))]
-    pub fn run<V: View>(
+    pub fn run<V: Views>(
         identity: Identity,
         _config: AppConfig,
         _root: impl FnOnce() -> V,
@@ -626,7 +771,7 @@ pub mod __private {
     /// The page's entry: who the app is, then the shell on the element
     /// the script measured.
     #[cfg(all(feature = "shell", target_arch = "wasm32"))]
-    pub fn start<V: View>(
+    pub fn start<V: Views>(
         identity: Identity,
         _config: AppConfig,
         root: impl FnOnce() -> V,

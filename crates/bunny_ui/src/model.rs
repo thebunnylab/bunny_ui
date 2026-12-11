@@ -93,3 +93,15 @@ impl<T: std::fmt::Display + 'static> crate::text_value::IntoText for Derived<T> 
         crate::views::text_with(move || crate::bind::shared_text(format_args!("{}", self.get())))
     }
 }
+
+/// The type of the field of a model that has a name. `#[observable]` writes
+/// one of these for each field, with a number made from the name, so the
+/// method of a model can say the type of a field that it borrows.
+/// Application code does not use it.
+pub trait Named<const NAME: u64> {
+    /// The type of the field.
+    type Value;
+}
+
+#[doc(hidden)]
+pub use motor::state::State;

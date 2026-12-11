@@ -24,7 +24,7 @@ fn main() {
         disabled: State<bool>,
         close: Rc<dyn Fn()>,
     }
-    impl Component for Form {
+    impl View for Form {
         fn body(self) -> impl View {
             vstack!(
                 text("Native protocol witness"),

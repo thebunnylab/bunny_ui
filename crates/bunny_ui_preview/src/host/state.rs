@@ -192,6 +192,7 @@ fn convert_dependency(dep: observation::Observation) -> Result<wire::StateDepend
     let key = match dep.dependency {
         observation::DepKey::State(id) => wire::DependencyKey::State(id),
         observation::DepKey::Store(id) => wire::DependencyKey::Store(id),
+        // a field of a model: the wire names the state that holds it
     };
     let evidence = match dep.evidence {
         observation::Evidence::State(state) => {

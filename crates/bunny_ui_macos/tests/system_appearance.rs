@@ -16,7 +16,7 @@ mod native {
 
     #[derive(Clone)]
     struct Reader(Rc<Cell<Option<Appearance>>>);
-    impl Component for Reader {
+    impl View for Reader {
         fn body(self) -> impl View {
             let appearance = theme::system_appearance();
             eprintln!("Scene appearance: {appearance:?}");

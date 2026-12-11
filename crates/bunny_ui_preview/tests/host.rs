@@ -20,7 +20,7 @@ use bunny_ui_preview::wire::{self, Selection, ToHost, ToIde, Traits};
 #[derive(Clone)]
 struct Card;
 
-impl Component for Card {
+impl View for Card {
     fn body(self) -> impl View {
         vstack!(text!("card").foreground_color(theme::fg())).padding_length(8.0).background_color(theme::canvas())
     }
@@ -29,7 +29,7 @@ impl Component for Card {
 #[derive(Clone)]
 struct Boom;
 
-impl Component for Boom {
+impl View for Boom {
     fn body(self) -> impl View {
         if true {
             panic!("the preview that cannot be built");
@@ -70,7 +70,7 @@ impl CustomElement for Pinch {
     }
 }
 
-impl Component for Zoomer {
+impl View for Zoomer {
     fn body(self) -> impl View {
         vstack!(text!("zoom {:.1}", self.scale), custom(Pinch { scale: self.scale }).frame(100.0, 100.0).id("pinch"))
     }
@@ -82,7 +82,7 @@ struct Tapper {
     taps: State<i32>,
 }
 
-impl Component for Tapper {
+impl View for Tapper {
     fn body(self) -> impl View {
         vstack!(text!("taps {}", self.taps), button(text("tap"), move || self.taps.add(1)))
     }
@@ -92,7 +92,7 @@ impl Component for Tapper {
 #[derive(Clone)]
 struct Page;
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         vstack!(text("docs"), webview("https://docs.example.test").frame(160.0, 90.0))
     }
@@ -164,7 +164,7 @@ pub fn bunny_preview__boom() -> &'static PreviewEntry {
 
 #[derive(Clone)]
 struct PlacedCard;
-impl Component for PlacedCard {
+impl View for PlacedCard {
     fn body(self) -> impl View {
         vstack!(
             rectangle().frame(200.0, 100.0),
@@ -175,7 +175,7 @@ impl Component for PlacedCard {
 
 #[derive(Clone)]
 struct GridCard;
-impl Component for GridCard {
+impl View for GridCard {
     fn body(self) -> impl View {
         grid!(text!("a").span(1, 1), text!("b"), text!("c"), text!("d"))
             .columns(2)
@@ -223,7 +223,7 @@ const DOT_LINE: Symbol = Symbol::new(
 
 #[derive(Clone)]
 struct Glyphs;
-impl Component for Glyphs {
+impl View for Glyphs {
     fn body(self) -> impl View {
         icon(DOT_LINE)
     }
@@ -258,7 +258,7 @@ impl CustomElement for FeedBox {
 
 #[derive(Clone)]
 struct Camera;
-impl Component for Camera {
+impl View for Camera {
     fn body(self) -> impl View {
         custom(FeedBox).frame(40.0, 30.0)
     }

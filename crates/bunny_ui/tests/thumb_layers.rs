@@ -23,7 +23,7 @@ struct Chat {
     lines: State<usize>,
 }
 
-impl Component for Chat {
+impl View for Chat {
     fn body(self) -> impl View {
         let lines: Vec<usize> = (0..self.lines.get()).collect();
         scroll(for_each(lines, |line| line.to_string(), |line| {
@@ -107,7 +107,7 @@ fn a_thumb_under_later_paint_stays_in_the_scene() {
         lines: State<usize>,
     }
 
-    impl Component for Veiled {
+    impl View for Veiled {
         fn body(self) -> impl View {
             zstack!(
                 Chat { lines: self.lines },
@@ -133,7 +133,7 @@ fn a_thumb_in_a_rounded_corner_stays_in_the_scene() {
         radius: f64,
     }
 
-    impl Component for Card {
+    impl View for Card {
         fn body(self) -> impl View {
             Chat { lines: self.lines }.corner_radius(self.radius).clipped()
         }
@@ -160,7 +160,7 @@ fn a_popover_keeps_its_thumb_and_its_slice() {
         open: State<bool>,
     }
 
-    impl Component for Anchored {
+    impl View for Anchored {
         fn body(self) -> impl View {
             scroll(text("page").frame(400.0, 4000.0)).id("page").popover(
                 self.open.binding(),
@@ -204,7 +204,7 @@ fn a_live_box_after_a_lifted_thumb_keeps_its_slice() {
         lines: State<usize>,
     }
 
-    impl Component for Beside {
+    impl View for Beside {
         fn body(self) -> impl View {
             hstack!(Chat { lines: self.lines }.frame(200.0, 200.0), custom(Swatch).frame(100.0, 200.0).id("swatch"))
         }
@@ -234,7 +234,7 @@ fn a_thumb_on_one_fill_takes_its_colour_and_on_many_stays() {
         striped: bool,
     }
 
-    impl Component for Rows {
+    impl View for Rows {
         fn body(self) -> impl View {
             let lines: Vec<usize> = (0..self.lines.get()).collect();
             let striped = self.striped;
@@ -272,7 +272,7 @@ fn a_line_that_runs_under_the_thumb_keeps_it_in_the_scene() {
         width: usize,
     }
 
-    impl Component for Long {
+    impl View for Long {
         fn body(self) -> impl View {
             let lines: Vec<usize> = (0..self.lines.get()).collect();
             let word = "w".repeat(self.width);

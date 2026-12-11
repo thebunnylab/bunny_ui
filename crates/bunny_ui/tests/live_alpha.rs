@@ -34,7 +34,7 @@ fn puff() -> ImageSource {
 #[derive(Clone, Copy)]
 struct Dawn;
 
-impl Component for Dawn {
+impl View for Dawn {
     fn body(self) -> impl View {
         zstack!(
             // a navy sky, then the puff drifting over it on a loop

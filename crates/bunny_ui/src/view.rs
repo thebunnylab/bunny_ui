@@ -14,59 +14,154 @@
 //! [`Erased`]: crate::erased::Erased
 
 use motor::state::Context;
+#[doc(hidden)]
+pub use motor::state::Context as RenderContext;
 use motor::view::RenderNode;
 
-/// How many nodes a view appends — part of the type, so the compiler blocks
-/// what makes no sense. Modifying `(a, b).padding()` would decorate only `b`;
-/// with `Arity` it does not even compile: [`ViewExt`] demands `Arity = Single`.
-/// (To truly group, [`tuple`] prints its own node — and then accepts a
-/// modifier.)
+/// Zero, one or many views: what a container takes as its children. Every
+/// [`View`] is a group of one; a tuple and a `Vec` of views are groups,
+/// and so is the output of `for_each`.
 ///
-/// [`ViewExt`]: crate::ext::ViewExt
+/// A group has no node of its own, so it takes no modifier:
+/// `(a, b).padding()` does not compile. Put the group in a stack, or in
+/// [`tuple`], and the modifier goes on that.
+///
+/// Do not implement `Views` by hand: the render contract is internal and
+/// changes together with the engine.
+///
 /// [`tuple`]: crate::views::tuple
-pub struct Single;
-
-/// The other side of [`Single`]: zero-or-several nodes (tuples, `Option`).
-pub struct Many;
-
-/// SwiftUI's `View`: a renderable blueprint. Built-ins implement
-/// `render_into` directly; user views get it for free from
-/// [`Component::body`].
-///
-/// Do not implement `View` by hand: the render contract is internal and will
-/// change together with the engine. Your own views implement [`Component`].
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is not a View",
-    label = "a view is expected here",
-    note = "implement `Component` (the `fn body`) for your own views — never `View` directly",
+    message = "`{Self}` is not a view, nor a group of views",
+    label = "a view or a group of views is expected here",
     note = "put many children in one tuple: `vstack((a, b, c))` — a tuple holds up to 12; nest tuples for more"
 )]
-pub trait View: Clone + 'static {
-    /// [`Single`] when the view appends exactly one node; [`Many`] when it
-    /// can append zero or several. Modifiers only exist for `Single`.
-    type Arity;
-
-    /// Appends this view's nodes to `out` (a tuple appends several,
+pub trait Views: Clone + 'static {
+    /// Appends this group's nodes to `out` (a tuple appends several,
     /// `EmptyView` and `None` append nothing that prints).
     #[doc(hidden)]
     fn render_into(&self, ctx: &Context, out: &mut NodeList);
 }
 
-/// Shorthand for "view of exactly one node" in helper signatures:
-/// `-> impl UnaryView`. A `-> impl View` would hide the arity (opaque types
-/// only reveal what the signature promises) and the callsite could neither
-/// apply a modifier nor enter a `OneOf` arm.
+/// SwiftUI's `View`: exactly one view. Your own views implement it with
+/// `body`; the built-in views are views too.
+///
+/// ```ignore
+/// #[derive(Clone, Copy)]
+/// struct Counter {
+///     count: State<i32>,
+/// }
+///
+/// impl View for Counter {
+///     fn body(self) -> impl View {
+///         button(text!("Count: {}", self.count), move || self.count.add(1))
+///     }
+/// }
+/// ```
+///
+/// (`var body: some View` → `fn body(self) -> impl View` —
+/// return-position `impl Trait` in trait, stable since Rust 1.75. The
+/// concrete type of the whole tree is known at compile time.)
+///
+/// The body takes `self` BY VALUE on purpose: closures capture the
+/// fields they use (Rust 2021 disjoint capture) — `move ||
+/// self.count.add(1)` just works, without the `let this = *self` the
+/// `&self` form demanded. Views are cheap values (`State` is Copy); the
+/// runtime clones before calling.
+///
+/// A body returns ONE view. To return several, put them in a stack. A
+/// view takes modifiers; a group ([`Views`]) does not.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` can render many nodes — exactly one is required here",
-    note = "to decorate a group, wrap it with `tuple(…)` — the wrapper has its own node"
+    message = "`{Self}` is not one view",
+    label = "exactly one view is expected here",
+    note = "a tuple or a `Vec` is a group of views: put it in a stack — `vstack((a, b))`",
+    note = "your own type becomes a view with `impl View for …` and its `fn body`"
 )]
-pub trait UnaryView: View<Arity = Single> {}
+pub trait View: Clone + 'static {
+    fn body(self) -> impl View;
 
-impl<V: View<Arity = Single>> UnaryView for V {}
+    /// The framework's own keyed list stands behind a boundary whose
+    /// rows are kept by key when it re-runs. Only that list says so.
+    #[doc(hidden)]
+    const KEYED_LIST: bool = false;
+
+    /// What the boundary of this view renders: its body. The framework's
+    /// keyed list answers a group here, for its rows are the boundary's
+    /// own children.
+    #[doc(hidden)]
+    fn body_views(self) -> impl Views {
+        self.body()
+    }
+
+    /// Appends this view's one node to `out`. A view with a `body` gets
+    /// its boundary here; a built-in view writes its own node.
+    #[doc(hidden)]
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
+        render_component(self, ctx, out)
+    }
+}
+
+/// Every view is a group of one.
+impl<V: View> Views for V {
+    #[inline]
+    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+        self.render_node(ctx, out)
+    }
+}
+
+/// The body of a built-in view: it has none, and nothing calls it.
+#[doc(hidden)]
+#[derive(Clone)]
+pub enum Never {}
+
+impl View for Never {
+    fn body(self) -> impl View {
+        self
+    }
+
+    fn render_node(&self, _ctx: &Context, _out: &mut NodeList) {
+        match *self {}
+    }
+}
+
+/// What a built-in view answers for its body.
+#[doc(hidden)]
+pub fn never() -> Never {
+    unreachable!("a built-in view renders its own node: its body is never called")
+}
+
+/// Writes the body of a built-in view inside its `impl View`.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __no_body {
+    () => {
+        fn body(self) -> impl $crate::view::View {
+            $crate::view::never()
+        }
+    };
+}
+
+/// Writes the `impl View` of a draft that `#[derive(Component)]` made: the
+/// draft renders as the view it is a draft of, with no node and no scope
+/// of its own.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __draft_view {
+    ($view:ty, $draft:ident => $made:expr) => {
+        const KEYED_LIST: bool = <$view as $crate::view::View>::KEYED_LIST;
+
+        fn body(self) -> impl $crate::view::View {
+            $crate::view::never()
+        }
+
+        fn render_node(&self, ctx: &$crate::view::RenderContext, out: &mut $crate::view::NodeList) {
+            let $draft = self;
+            $crate::view::View::render_node(&$made, ctx, out)
+        }
+    };
+}
 
 /// The render output — opaque outside the crate (mutators are `pub(crate)`):
-/// implementing `View` from outside even compiles, but produces no node at
-/// all — the polite way of saying "implement `Component`".
+/// a view written outside gives its `body`, never its own nodes.
 ///
 /// Carries the TWO outputs of the single body-eval per pass: the printed
 /// tree (`RenderNode`) and the layout tree ([`LayoutNode`]) — evaluating the
@@ -186,7 +281,7 @@ impl NodeList {
         }
     }
 
-    /// Wraps the last layout node (the one from the Single view that just
+    /// Wraps the last layout node (the one from the one view that just
     /// rendered) — the path of the layout modifiers (`.padding()`, frames).
     /// How many layout nodes are in hand — the MARK a modifier takes
     /// before its base renders, so it can tell what the base added
@@ -197,7 +292,7 @@ impl NodeList {
 
     /// Wraps what the base contributed since `mark`.
     ///
-    /// The base is a Single view, so it left one node — or NONE at all
+    /// The base is one view, so it left one node — or NONE at all
     /// (`empty()` has no geometry). The old reading was "wrap the last
     /// node", which in a stack reached PAST the base and stole the
     /// previous sibling's box. Now: nothing added means the modifier
@@ -292,26 +387,6 @@ impl NodeList {
     }
 }
 
-/// The conformance every `struct X: View` writes by hand.
-///
-/// (`var body: some View` → `fn body(self) -> impl View` —
-/// return-position `impl Trait` in trait, stable since Rust 1.75. The
-/// concrete type of the whole tree is known at compile time.)
-///
-/// The body takes `self` BY VALUE on purpose: closures capture the
-/// fields they use (Rust 2021 disjoint capture) — `move ||
-/// self.count.add(1)` just works, without the `let this = *self` the
-/// `&self` form demanded. Views are cheap values (`State` is Copy); the
-/// runtime clones before calling.
-pub trait Component: Clone + 'static {
-    fn body(self) -> impl View;
-
-    /// The framework's own keyed list stands behind a boundary whose
-    /// rows are kept by key when it re-runs. Only that list says so.
-    #[doc(hidden)]
-    const KEYED_LIST: bool = false;
-}
-
 // MARK: - Rendering a component without stacking its payload
 //
 // A body takes `self` BY VALUE, so the payload is copied once per
@@ -335,9 +410,9 @@ pub trait Component: Clone + 'static {
 /// renders. Written at the call site instead, the same copy would
 /// reserve its slot in the caller's frame for the whole subtree.
 #[inline(never)]
-fn run_body<T: Component>(view: &T, ctx: &Context) -> impl View {
+fn run_body<T: View>(view: &T, ctx: &Context) -> impl Views {
     motor::state::with_environment(ctx, || {
-        crate::diagnostics::body(std::any::type_name::<T>(), || view.clone().body())
+        crate::diagnostics::body(std::any::type_name::<T>(), || view.clone().body_views())
     })
 }
 
@@ -349,7 +424,7 @@ fn run_body<T: Component>(view: &T, ctx: &Context) -> impl View {
 /// during it — including the second copy of the payload, the one the
 /// retention keeps so a skipped view can answer from cache.
 #[inline(never)]
-fn retain_entry<T: Component>(
+fn retain_entry<T: View>(
     view: &T,
     ctx: &Context,
     path: &std::rc::Rc<str>,
@@ -384,7 +459,7 @@ fn retain_entry<T: Component>(
 /// room for the locals of every BRANCH, taken or not, so this one was
 /// costing the retained path too — on every level.
 #[inline(never)]
-fn close_loose<T: Component>(body: NodeList, out: &mut NodeList) {
+fn close_loose<T: View>(body: NodeList, out: &mut NodeList) {
     let (print_children, layout_children) = body.into_parts();
     out.push(RenderNode::branch(print_label(short_type_name::<T>()), print_children));
     out.push_layout(crate::layout::LayoutNode::Boundary {
@@ -394,68 +469,65 @@ fn close_loose<T: Component>(body: NodeList, out: &mut NodeList) {
     });
 }
 
-impl<T: Component> View for T {
-    type Arity = Single;
+/// The boundary of a view with a body: its identity, the decision to run
+/// the body or answer from the retention, and the entry it files.
+fn render_component<T: View>(this: &T, ctx: &Context, out: &mut NodeList) {
+    // The frame covers the body construction AND the descent: every
+    // `State::new` fired by the children's constructors anchors to this identity.
+    let _frame = motor::identity::enter_view(short_type_name::<T>());
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
-        // The frame covers the body construction AND the descent: every
-        // `State::new` fired by the children's constructors anchors to this identity.
-        let _frame = motor::identity::enter_view(short_type_name::<T>());
-
-        // The decision is made on the cursor's own path, borrowed: a
-        // boundary the page retains hands back the one copy of its path
-        // it already holds, and a boundary that is skipped costs no copy
-        // at all — a thousand kept rows are a thousand lookups, not a
-        // thousand strings.
-        enum Road {
-            Loose,
-            Skip(std::rc::Rc<str>, std::rc::Rc<crate::reconciler::Slot>),
-            /// The body runs: the path, and whether the retention held
-            /// the boundary — a fresh mount has no last entry to replace.
-            Run(std::rc::Rc<str>, bool),
-        }
-        let road = motor::identity::with_current_view_path(|path| match path {
-            None => Road::Loose,
-            Some(path) => match crate::reconciler::decide_at(path) {
-                (crate::reconciler::Decision::Skip, Some((key, slot))) => Road::Skip(key, slot),
-                (_, Some((key, _))) => Road::Run(key, true),
-                (_, None) => Road::Run(std::rc::Rc::from(path), false),
-            },
-        });
-        let (path, retained) = match road {
-            // No active pass (render outside the Runtime): direct path, no
-            // retention — the pre-reconciler behavior.
-            Road::Loose => {
-                let mut body = NodeList::new();
-                run_body(self, ctx).render_into(ctx, &mut body);
-                close_loose::<T>(body, out);
-                return;
-            }
-            // A clean, retained boundary, outside any re-running body: the
-            // body does NOT run — a reference goes out and the cache answers for it.
-            Road::Skip(path, slot) => {
-                motor::identity::mark_skipped(&path);
-                out.push_view_ref(&path, Some(slot));
-                return;
-            }
-            Road::Run(path, retained) => (path, retained),
-        };
-
-        // The body will run: this view's old reads drop (the new set is
-        // whatever this body registers) and the effects it pushes
-        // belong to the new entry.
-        motor::identity::mark_reran(&path);
-        motor::identity::begin_view_reads(&path);
-        crate::reconciler::begin_entry(&path, T::KEYED_LIST);
-        let mut body = NodeList::new();
-        run_body(self, ctx).render_into(ctx, &mut body);
-        retain_entry(self, ctx, &path, retained, body, out);
+    // The decision is made on the cursor's own path, borrowed: a
+    // boundary the page retains hands back the one copy of its path
+    // it already holds, and a boundary that is skipped costs no copy
+    // at all — a thousand kept rows are a thousand lookups, not a
+    // thousand strings.
+    enum Road {
+        Loose,
+        Skip(std::rc::Rc<str>, std::rc::Rc<crate::reconciler::Slot>),
+        /// The body runs: the path, and whether the retention held
+        /// the boundary — a fresh mount has no last entry to replace.
+        Run(std::rc::Rc<str>, bool),
     }
+    let road = motor::identity::with_current_view_path(|path| match path {
+        None => Road::Loose,
+        Some(path) => match crate::reconciler::decide_at(path) {
+            (crate::reconciler::Decision::Skip, Some((key, slot))) => Road::Skip(key, slot),
+            (_, Some((key, _))) => Road::Run(key, true),
+            (_, None) => Road::Run(std::rc::Rc::from(path), false),
+        },
+    });
+    let (path, retained) = match road {
+        // No active pass (render outside the Runtime): direct path, no
+        // retention — the pre-reconciler behavior.
+        Road::Loose => {
+            let mut body = NodeList::new();
+            run_body(this, ctx).render_into(ctx, &mut body);
+            close_loose::<T>(body, out);
+            return;
+        }
+        // A clean, retained boundary, outside any re-running body: the
+        // body does NOT run — a reference goes out and the cache answers for it.
+        Road::Skip(path, slot) => {
+            motor::identity::mark_skipped(&path);
+            out.push_view_ref(&path, Some(slot));
+            return;
+        }
+        Road::Run(path, retained) => (path, retained),
+    };
+
+    // The body will run: this view's old reads drop (the new set is
+    // whatever this body registers) and the effects it pushes
+    // belong to the new entry.
+    motor::identity::mark_reran(&path);
+    motor::identity::begin_view_reads(&path);
+    crate::reconciler::begin_entry(&path, T::KEYED_LIST);
+    let mut body = NodeList::new();
+    run_body(this, ctx).render_into(ctx, &mut body);
+    retain_entry(this, ctx, &path, retained, body, out);
 }
 
 /// SwiftUI's `_ConditionalContent` — the `if/else` of a `@ViewBuilder`.
-/// Both branches need the same arity (otherwise `.padding()` on the `Either`
-/// would mean different things per branch). For `match` with more arms,
+/// Each branch is one view, so the `Either` is one view and takes a modifier. For `match` with more arms,
 /// use [`OneOf3`]…[`OneOf8`].
 ///
 /// [`OneOf3`]: crate::one_of::OneOf3
@@ -466,10 +538,10 @@ pub enum Either<A, B> {
     Second(B),
 }
 
-impl<A: View, B: View<Arity = A::Arity>> View for Either<A, B> {
-    type Arity = A::Arity;
+impl<A: View, B: View> View for Either<A, B> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         // The arm joins the identity: switching branches unmounts what the
         // other branch mounted (state of views under the arm dies with it).
         match self {
@@ -489,12 +561,22 @@ impl<A: View, B: View<Arity = A::Arity>> View for Either<A, B> {
 /// content when the optional has a value, nothing when it doesn't — zero
 /// nodes, so the previous sibling's `└─` connector does not shift (the
 /// engine's conditional `Vec` left no placeholder either).
-impl<C: View> View for Option<C> {
-    type Arity = Many;
+///
+/// An optional view is ONE view, the way SwiftUI's `Optional` is: a body
+/// may answer `self.title.map(text)`, and the view it is shows the title
+/// or nothing. A modifier on it does what it does on [`empty`]: with
+/// nothing inside, it wraps a box of nothing.
+///
+/// The view inside is one view, not a group: write
+/// `flag.then(|| vstack((a, b)))`, not `flag.then(|| (a, b))`.
+///
+/// [`empty`]: crate::views::empty
+impl<V: View> View for Option<V> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         if let Some(view) = self {
-            view.render_into(ctx, out);
+            view.render_node(ctx, out);
         }
     }
 }
@@ -514,9 +596,7 @@ impl<C: View> View for Option<C> {
 /// their own (rows of a table, a list that reorders), use
 /// [`crate::views::for_each`] and its `id` closure: that is what keeps a
 /// row's state, its animation and its caret with the row.
-impl<C: View> View for Vec<C> {
-    type Arity = Many;
-
+impl<C: Views> Views for Vec<C> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         out.expect_layout(self.len());
         for (position, view) in self.iter().enumerate() {
@@ -528,9 +608,7 @@ impl<C: View> View for Vec<C> {
 
 /// The zero-child tuple is a fragment, just like every non-empty tuple.
 /// Blank stack macros retain their container without inventing a child node.
-impl View for () {
-    type Arity = Many;
-
+impl Views for () {
     fn render_into(&self, _ctx: &Context, _out: &mut NodeList) {}
 }
 
@@ -559,9 +637,7 @@ impl<A: TupleChildren, B: TupleChildren> TupleChildren for JoinedChildren<A, B> 
     }
 }
 
-impl<A: TupleChildren, B: TupleChildren> View for JoinedChildren<A, B> {
-    type Arity = Many;
-
+impl<A: TupleChildren, B: TupleChildren> Views for JoinedChildren<A, B> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         self.render_children(ctx, out, &mut 0);
     }
@@ -572,7 +648,7 @@ impl<A: TupleChildren, B: TupleChildren> View for JoinedChildren<A, B> {
 macro_rules! tuple_view {
     ($($name:ident),+) => {
         #[allow(non_snake_case)]
-        impl<$($name: View),+> TupleChildren for ($($name,)+) {
+        impl<$($name: Views),+> TupleChildren for ($($name,)+) {
             fn render_children(&self, ctx: &Context, out: &mut NodeList, position: &mut usize) {
                 let ($(ref $name,)+) = *self;
                 // The index belongs to the flat child list, even across macro
@@ -589,9 +665,7 @@ macro_rules! tuple_view {
             }
         }
 
-        impl<$($name: View),+> View for ($($name,)+) {
-            type Arity = Many;
-
+        impl<$($name: Views),+> Views for ($($name,)+) {
             fn render_into(&self, ctx: &Context, out: &mut NodeList) {
                 self.render_children(ctx, out, &mut 0);
             }
@@ -694,7 +768,7 @@ mod tests {
         left: usize,
     }
 
-    impl<const N: usize> Component for Level<N> {
+    impl<const N: usize> View for Level<N> {
         fn body(self) -> impl View {
             mark();
             let deeper =

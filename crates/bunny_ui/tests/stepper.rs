@@ -27,7 +27,7 @@ impl Party {
     }
 }
 
-impl Component for Party {
+impl View for Party {
     fn body(self) -> impl View {
         stepper(self.guests.binding(), 1..=8)
             .disabled(self.locked.get())
@@ -79,7 +79,7 @@ struct Roomy {
     guests: State<u32>,
 }
 
-impl Component for Roomy {
+impl View for Roomy {
     fn body(self) -> impl View {
         vstack!(
             hstack!(text("Guests"), stepper(self.guests.binding(), 1..=8).id("in-a-row")),
@@ -207,7 +207,7 @@ struct Zoom {
     scale: State<f64>,
 }
 
-impl Component for Zoom {
+impl View for Zoom {
     fn body(self) -> impl View {
         stepper(self.scale.binding(), 0.5..=2.0).step(0.25).id("zoom")
     }
@@ -235,7 +235,7 @@ fn every_number_type_goes_through_the_same_door() {
             value: State<T>,
             bounds: std::ops::RangeInclusive<T>,
         }
-        impl<T: bunny_ui::views::StepValue + Clone> Component for One<T> {
+        impl<T: bunny_ui::views::StepValue + Clone> View for One<T> {
             fn body(self) -> impl View {
                 stepper(self.value.binding(), self.bounds).id("one")
             }

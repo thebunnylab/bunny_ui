@@ -31,7 +31,7 @@ struct App {
 /// interactive targets, and the platform (not the click) activates
 /// the button through the non-client road.
 fn caption_button(
-    glyph: impl UnaryView + 'static,
+    glyph: impl View + 'static,
     control: WindowControl,
     wash: Color,
 ) -> impl View {
@@ -44,7 +44,7 @@ fn caption_button(
 }
 
 /// The maximize glyph: the platform's thin square, drawn by the house.
-fn maximize_glyph() -> impl UnaryView {
+fn maximize_glyph() -> impl View {
     canvas(|ctx, painter| {
         let bounds = ctx.bounds();
         painter.stroke(bounds, theme::fg_secondary(), 1.0, 1.0);
@@ -52,7 +52,7 @@ fn maximize_glyph() -> impl UnaryView {
     .frame(9.0, 9.0)
 }
 
-impl Component for App {
+impl View for App {
     fn body(self) -> impl View {
         let tab = self.tab;
         let active = tab.get();

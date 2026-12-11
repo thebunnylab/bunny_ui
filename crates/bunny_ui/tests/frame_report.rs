@@ -25,7 +25,7 @@ struct Toolbar {
     sizes: State<u32>,
 }
 
-impl Component for Toolbar {
+impl View for Toolbar {
     fn body(self) -> impl View {
         let (field, frames, sizes) = (self.field, self.frames, self.sizes);
         vstack!(
@@ -93,7 +93,7 @@ struct Rows {
     row: State<Rect>,
 }
 
-impl Component for Rows {
+impl View for Rows {
     fn body(self) -> impl View {
         let row = self.row;
         vstack!(
@@ -147,7 +147,7 @@ struct Dropdown {
     field: State<Rect>,
 }
 
-impl Component for Dropdown {
+impl View for Dropdown {
     fn body(self) -> impl View {
         let field = self.field;
         let at = self.field.get();
@@ -196,7 +196,7 @@ fn a_frame_probe_and_a_size_probe_on_one_view_both_hear() {
         frame: State<Rect>,
         size: State<Size>,
     }
-    impl Component for Both {
+    impl View for Both {
         fn body(self) -> impl View {
             let (frame, size) = (self.frame, self.size);
             vstack!(

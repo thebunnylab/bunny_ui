@@ -9,6 +9,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use bunny_cli::platform::android;
+use bunny_cli::project::Project;
+
 const TARGETS: &[&str] = &[
     "wasm32-unknown-unknown",
     "aarch64-linux-android",
@@ -30,12 +33,9 @@ fn installed(target: &str) -> bool {
 /// Runs cargo in the project; fails on an error or on a warning in the
 /// app's own files (the framework's are its own business).
 fn cargo(app: &Path, args: &[&str]) {
-    // what follows `--` is the compiler's
-    let split = args.iter().position(|arg| *arg == "--").unwrap_or(args.len());
     let out = Command::new("cargo")
-        .args(&args[..split])
+        .args(args)
         .arg("--message-format=short")
-        .args(&args[split..])
         .current_dir(app)
         .env("CARGO_TARGET_DIR", repo().join("target/bunny-e2e"))
         .env("BUNNY_APP_NAME", "Ada \"Bunny\" App")
@@ -48,7 +48,6 @@ fn cargo(app: &Path, args: &[&str]) {
         stderr.lines().filter(|line| line.starts_with("src/") && line.contains("warning")).collect();
     assert!(ours.is_empty(), "cargo {args:?} warned in the app:\n{}", ours.join("\n"));
 }
-
 #[test]
 #[ignore = "builds the framework for every installed target; run with --ignored"]
 fn a_new_project_builds_everywhere() {
@@ -71,49 +70,32 @@ fn a_new_project_builds_everywhere() {
         cargo(&app, &["check", "--all-targets", "--target", target]);
     }
 
+    if installed("aarch64-linux-android")
+        && let Ok(toolchain) = android::Toolchain::find()
+    {
+        let project = Project::discover(&app, None).unwrap();
+        let built = android::build_library(
+            &project, &toolchain, "aarch64-linux-android", false, vec![], android::page_args(),
+        ).unwrap();
+        android::check_entry(&toolchain, &built.artifact).unwrap();
+    }
+
     if installed("wasm32-unknown-unknown") {
-        cargo(&app, &["rustc", "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown"]);
-        let wasm = repo().join("target/bunny-e2e/wasm32-unknown-unknown/debug/e2e_app.wasm");
-        let exports = wasm_exports(&fs::read(&wasm).unwrap());
-        for name in ["start", "bunny_abi_version", "memory"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_bunny"))
+            .args(["build", "web", "--debug"])
+            .current_dir(&app)
+            .env("CARGO_TARGET_DIR", repo().join("target/bunny-e2e"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let site = app.join("build/web");
+        let page = fs::read_to_string(site.join("index.html")).unwrap();
+        assert!(page.contains("window.BUNNY_RUST_MAIN = true"), "{page}");
+        let wasm = page.split("window.BUNNY_WASM = \"").nth(1).and_then(|rest| rest.split('"').next()).unwrap();
+        let exports = bunny_cli::wasm::exports(&fs::read(site.join(wasm)).unwrap()).unwrap();
+        for name in ["main", "bunny_abi_version", "memory"] {
             assert!(exports.iter().any(|export| export == name), "{name} missing from {exports:?}");
         }
     }
     let _ = fs::remove_dir_all(&here);
-}
-
-/// The names in a wasm module's export section.
-fn wasm_exports(bytes: &[u8]) -> Vec<String> {
-    fn leb(bytes: &[u8], at: &mut usize) -> usize {
-        let (mut value, mut shift) = (0usize, 0);
-        loop {
-            let byte = bytes[*at];
-            *at += 1;
-            value |= usize::from(byte & 0x7f) << shift;
-            shift += 7;
-            if byte < 0x80 {
-                return value;
-            }
-        }
-    }
-    let mut at = 8;
-    while at < bytes.len() {
-        let id = bytes[at];
-        at += 1;
-        let size = leb(bytes, &mut at);
-        let end = at + size;
-        if id == 7 {
-            let count = leb(bytes, &mut at);
-            let mut names = Vec::new();
-            for _ in 0..count {
-                let length = leb(bytes, &mut at);
-                names.push(String::from_utf8_lossy(&bytes[at..at + length]).into_owned());
-                at += length + 1;
-                leb(bytes, &mut at);
-            }
-            return names;
-        }
-        at = end;
-    }
-    Vec::new()
 }

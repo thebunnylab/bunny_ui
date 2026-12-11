@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 use bunny_ui::action::{Key, KeyPattern, Stroke};
 use bunny_ui::layout::{Axis, Size};
 use bunny_ui::prelude::{EditCommand, Locale, Runtime};
-use bunny_ui::view::View;
+use bunny_ui::view::Views;
 
 use ffi::AppEvent;
 pub use bunny_ui_apple::{CoreGraphicsImageEngine, CoreTextEngine};
@@ -302,7 +302,7 @@ fn function_key_number(character: char) -> Option<u8> {
 
 /// Opens the window and enters the live cycle. Returns when the app quits
 /// (closing the window quits).
-pub fn run_window(title: &str, size: Size, root: impl View) {
+pub fn run_window(title: &str, size: Size, root: impl Views) {
     // real text and real images: the platform engines take the place
     // of the house defaults
     let runtime = Runtime::new()
@@ -681,7 +681,7 @@ impl App {
     }
 
     /// Raises a window on `runtime`, showing `root`.
-    pub fn open(&self, spec: WindowSpec, runtime: Rc<Runtime>, root: impl View) -> WindowId {
+    pub fn open(&self, spec: WindowSpec, runtime: Rc<Runtime>, root: impl Views) -> WindowId {
         let slot = mount(&spec, runtime, root);
         self.inner.relationships.register(slot.lifecycle.id());
         ffi::register_geometry(slot.window, Rc::clone(slot.lifecycle.geometry_events()));
@@ -1072,7 +1072,7 @@ impl AppInner {
 /// Like [`run_window`], but with the `Runtime` assembled by the caller —
 /// the path for apps with their own environment (the text engine is still
 /// the assembler's responsibility).
-pub fn run_window_with(title: &str, size: Size, runtime: Runtime, root: impl View) {
+pub fn run_window_with(title: &str, size: Size, runtime: Runtime, root: impl Views) {
     run_window_chrome(title, size, Chrome::Native, runtime, root)
 }
 
@@ -1085,7 +1085,7 @@ pub fn run_window_chrome(
     size: Size,
     chrome: Chrome,
     runtime: Runtime,
-    root: impl View,
+    root: impl Views,
 ) {
     let app = App::new();
     app.open(WindowSpec::titled(title).size(size.width, size.height).chrome(chrome), Rc::new(runtime), root);
@@ -1136,7 +1136,7 @@ fn is_dark(canvas: bunny_ui::layout::Color) -> bool {
     luma < 128 * 1000
 }
 
-fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
+fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl Views) -> Rc<Slot> {
     runtime.set_dialog_geometry_dispatch(ffi::queue_dialog_geometry);
     let lifecycle = Rc::new(Lifecycle::default());
     let confirmation = bunny_ui::window::ConfirmationSlot::new(

@@ -100,7 +100,7 @@ struct Finder {
     selected: State<usize>,
 }
 
-impl Component for Finder {
+impl View for Finder {
     fn body(self) -> impl View {
         let query = self.query.get();
         let items: Vec<(usize, String, String)> = FILES

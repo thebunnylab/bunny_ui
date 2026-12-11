@@ -55,7 +55,7 @@ use crate::icon::house as symbol;
 use crate::layout::{Axis, ControlKind, GroupSpec, LayoutNode, Side};
 use crate::provenance::{NodeKind, Quiet, Site};
 use crate::state_ext::StateExt;
-use crate::view::{Component, NodeList, Single, View};
+use crate::view::{NodeList, View, Views};
 use crate::views::{Alignment, ControlSpec, control, hstack, icon, text, vstack};
 
 /// A row of the list, from edge to edge.
@@ -87,9 +87,9 @@ impl<T: 'static> Picker<T> {
 }
 
 impl<T: Clone + PartialEq + 'static> View for Picker<T> {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         Open {
             selection: self.selection.clone(),
@@ -112,7 +112,7 @@ struct Open<T: 'static> {
     site: Site,
 }
 
-impl<T: Clone + PartialEq + 'static> Component for Open<T> {
+impl<T: Clone + PartialEq + 'static> View for Open<T> {
     fn body(self) -> impl View {
         let open = State::new(false);
         let current = self.selection.wrappedValue();
@@ -194,10 +194,10 @@ impl<T: Clone + PartialEq + 'static> Component for Open<T> {
 #[derive(Clone)]
 struct AsWideAsItsRows<C>(C);
 
-impl<C: View<Arity = Single>> View for AsWideAsItsRows<C> {
-    type Arity = Single;
+impl<C: View> View for AsWideAsItsRows<C> {
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.0.render_into(ctx, out);
         // a hug gives back the width it does not need and takes the

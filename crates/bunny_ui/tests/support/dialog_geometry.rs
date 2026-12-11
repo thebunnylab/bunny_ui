@@ -22,7 +22,7 @@ struct Scene {
     nested: State<bool>,
     nested_controller: State<DialogGeometry>,
 }
-impl Component for Scene {
+impl View for Scene {
     fn body(self) -> impl View {
         text("parent").dialog(
             self.open.binding(),

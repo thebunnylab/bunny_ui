@@ -82,7 +82,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "bunny-cli"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-formats",
  "bunny-ui-preview",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-android",
  "bunny-ui-core",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui-android"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-core",
  "bunny-ui-vulkan",
@@ -120,7 +120,7 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui-apple"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-core",
  "foreign-types",
@@ -131,14 +131,15 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui-core"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
+ "bunny-ui-macros",
  "bunny-ui-motor",
 ]
 
 [[package]]
 name = "bunny-ui-dylib"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-android",
  "bunny-ui-core",
@@ -152,14 +153,14 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui-formats"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "ed25519-dalek",
 ]
 
 [[package]]
 name = "bunny-ui-hot"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-core",
  "bunny-ui-motor",
@@ -167,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui-ios"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-apple",
  "bunny-ui-core",
@@ -177,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui-linux"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-core",
  "bunny-ui-vulkan",
@@ -187,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui-macos"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-apple",
  "bunny-ui-core",
@@ -199,12 +200,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bunny-ui-macros"
+version = "0.7.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bunny-ui-motor"
-version = "0.5.0"
+version = "0.7.0"
 
 [[package]]
 name = "bunny-ui-preview"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-core",
  "bunny-ui-hot",
@@ -212,11 +222,11 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui-preview-macros"
-version = "0.5.0"
+version = "0.7.0"
 
 [[package]]
 name = "bunny-ui-release"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "semver",
  "serde",
@@ -224,8 +234,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bunny-ui-shell"
+version = "0.7.0"
+dependencies = [
+ "bunny-ui-core",
+ "bunny-ui-preview",
+]
+
+[[package]]
 name = "bunny-ui-updater"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-core",
  "bunny-ui-formats",
@@ -235,21 +253,21 @@ dependencies = [
 
 [[package]]
 name = "bunny-ui-vulkan"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-core",
 ]
 
 [[package]]
 name = "bunny-ui-web"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-core",
 ]
 
 [[package]]
 name = "bunny-ui-windows"
-version = "0.5.0"
+version = "0.7.0"
 dependencies = [
  "bunny-ui-core",
  "countries-core",
@@ -475,6 +493,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
+name = "fidelity-corpus"
+version = "0.1.0"
+dependencies = [
+ "bunny-ui-core",
+ "bunny-ui-web",
+]
+
+[[package]]
 name = "finder-web"
 version = "0.1.0"
 dependencies = [
@@ -586,6 +612,14 @@ name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+
+[[package]]
+name = "hello-block"
+version = "0.1.0"
+dependencies = [
+ "bunny-ui-core",
+ "bunny-ui-shell",
+]
 
 [[package]]
 name = "hexf-parse"

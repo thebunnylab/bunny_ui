@@ -32,7 +32,7 @@ impl Page {
     }
 }
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         vstack!(
             button(text("Details"), move || self.popover.set(true)).popover(

@@ -47,7 +47,7 @@ use crate::layout::{Color, Edges};
 use crate::provenance::{NodeKind, Quiet, Site};
 use crate::state_ext::StateExt;
 use crate::text_input::KeyboardType;
-use crate::view::{Component, NodeList, Single, View};
+use crate::view::{NodeList, View, Views};
 use crate::views::{button, hstack, icon, text_field};
 use crate::words::{Word, Words};
 
@@ -102,9 +102,9 @@ impl SearchField {
 }
 
 impl View for SearchField {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         let words = Words::for_locale(&ctx.environment::<Locale>());
         Body {
@@ -130,7 +130,7 @@ struct Body {
     summon: Option<(Beat, bool)>,
 }
 
-impl Component for Body {
+impl View for Body {
     fn body(self) -> impl View {
         let focused = State::new(false);
         let theme = crate::theme::current();

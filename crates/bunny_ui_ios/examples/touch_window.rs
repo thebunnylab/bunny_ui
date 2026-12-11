@@ -87,7 +87,7 @@ struct Playground {
     zoom: Rc<RefCell<f64>>,
 }
 
-impl Component for Playground {
+impl View for Playground {
     fn body(self) -> impl View {
         let count = self.count;
         let opened = self.opened;

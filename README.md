@@ -30,7 +30,7 @@ nothing to pick by hand. A crate that only builds views, such as a component
 library or a theme, leaves the shell to the application:
 
 ```toml
-bunny-ui = { version = "0.5", default-features = false }
+bunny-ui = { version = "0.7", default-features = false }
 ```
 
 To start an app with every platform's files already in place, the `bunny`
@@ -48,44 +48,58 @@ bunny new my_app
 use bunny_ui::prelude::*;
 
 // A component: its state, and the body that shows it.
-#[derive(Clone, Copy)]
+#[derive(Component, Clone, Copy)]
 struct Counter {
     count: State<i32>,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
-        vstack!(
+        vstack((
             text!("Count: {}", self.count),
             button(text("Tap"), move || self.count.add(1)),
-        )
+        ))
     }
 }
 
 // The first view the app shows.
 fn home() -> impl View {
-    Counter { count: State::new(0) }
+    counter()
 }
 
-// Writes `run()`: it opens the window and puts `home()` in it.
-bunny_ui::app!(home, bunny_ui::AppConfig::new().size(280.0, 180.0));
-
 fn main() {
-    run()
+    // bunny_ui::run_with_config(home, bunny_ui::AppConfig::new().size(280.0, 180.0));
+    bunny_ui::run(home);
 }
 ```
 
-`main` calls `run()`, `run()` opens the window, the window shows `home()`, and
-`home()` builds the `Counter`. The text node records the read: a tap changes the
-state and updates that node without running the body again. `text(self.count)`
-also binds directly; `text!("Count: {}", self.count)` adds formatting.
+`#[derive(Component)]` writes `counter()`, which makes a `Counter` with
+each field at its default, and one method for each field:
+`counter().count(State::new(10))`. The struct literal
+`Counter { count: State::new(0) }` works too. A component can also be a
+function:
 
-That file runs on macOS, Windows, Linux and iOS. A project from `bunny new`
-keeps the same code in `src/lib.rs`, and `src/main.rs` is the one line
-`my_app::run()` — the package's name, and the `run` that `app!` wrote. Android
-and the web start from the library, not from a `main`: `app!` writes their
-entries too, the Android activity and the page's `start` export. `bunny run`
-reloads that library hot.
+```rust
+#[component]
+fn badge(label: String) -> impl View {
+    let taps = State::new(0);
+    button(text!("{} ({})", label, taps), move || taps.add(1))
+}
+
+// badge().label("Inbox".to_owned()).padding()
+```
+
+The [components guide](docs/components.md) explains the three ways to
+write a view, and when a view is one view or a group.
+
+`run` calls `home` to build the first view. The text node records its read of
+`count`, so a tap updates only that node. `text(self.count)` also binds directly,
+and `text!("Count: {}", self.count)` adds formatting.
+
+Run `cargo run` on the desktop. A project from `bunny new` uses the same
+`src/main.rs` across platforms. `bunny run` prepares the Android activity and
+the browser entry and supports hot reload on desktop, the iOS Simulator, and
+Android. Existing projects can continue to use the deprecated `bunny_ui::app!`.
 
 Desktop scenes can ask owner-bound Yes/No questions with
 [asynchronous confirmations](docs/confirmations.md).
@@ -121,6 +135,16 @@ execution counters that verify update granularity.
 Keep presentation properties and commands on a model and supply it through a
 `vm` field. Each property remains independently reactive.
 
+There are two ways to write the model. The view is the same for both:
+`text(self.vm.count)` shows a field, and `self.vm.count.set(5)` writes it.
+
+| You write | A method changes a field with | Use it when |
+|---|---|---|
+| a struct of `State` fields | `self.count.add(1)`, `self.count.set(n)` | you want to see each reactive property in the code |
+| a struct with `#[observable]` | `self.count += 1`, `self.count = n` | you want the model to read as plain Rust |
+
+### A struct of `State` fields
+
 ```rust
 use bunny_ui::prelude::*;
 
@@ -140,15 +164,60 @@ struct Counter {
     vm: CounterModel,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
-        vstack!(
+        vstack((
             text(self.vm.count),
             button(text("Increment"), move || self.vm.increment()),
-        )
+        ))
     }
 }
 ```
+
+### A struct with `#[observable]`
+
+```rust
+use bunny_ui::prelude::*;
+
+#[observable]
+struct CounterModel {
+    count: i32,
+}
+
+#[observable]
+impl CounterModel {
+    fn new() -> Self {
+        Self { count: 0 }
+    }
+
+    fn increment(&mut self) {
+        self.count += 1;
+    }
+
+    fn new_value(&mut self, n: i32) {
+        self.count = n;
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Counter {
+    vm: CounterModel,
+}
+
+impl View for Counter {
+    fn body(self) -> impl View {
+        vstack((
+            text(self.vm.count),
+            button(text("Increment"), move || self.vm.increment()),
+        ))
+    }
+}
+```
+
+The fields are ordinary values, and a method reads and assigns them as plain
+Rust. `CounterModel` is a `Copy` handle, and each of its fields is a handle
+that a view reads and writes as it does a `State`. A reader of one field does
+not run when a different field changes.
 
 The model's commands can be tested without a window. Domain models and services
 remain independent of Bunny UI. Prefer separate `State` properties when fields

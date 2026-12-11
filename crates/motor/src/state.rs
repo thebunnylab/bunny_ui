@@ -885,11 +885,23 @@ impl<T> Clone for State<T> {
 
 impl<T> Copy for State<T> {}
 
-impl<T: Clone + 'static> State<T> {
+/// A state that starts at the default value of its type: the same as
+/// `State::new(T::default())`, with the same owner and the same life.
+/// It is what lets a struct of states derive `Default`.
+impl<T: Default + Clone + 'static> Default for State<T> {
+    #[track_caller]
+    fn default() -> Self {
+        State::new(T::default())
+    }
+}
+
+/// What a state does with a value of any type: a model that the framework
+/// keeps need not be `Clone`.
+impl<T: 'static> State<T> {
     #[track_caller]
     pub fn new(value: T) -> Self {
         let constructor = std::panic::Location::caller();
-        match crate::identity::claim_anchor(TypeId::of::<T>()) {
+        match crate::identity::claim_anchor(TypeId::of::<T>(), std::any::type_name::<T>()) {
             crate::identity::Claim::Existing { index, generation, dep } => {
                 // identity already mounted: revive the slot, discard the initial
                 State { index, generation, dep, _marker: PhantomData }
@@ -905,18 +917,6 @@ impl<T: Clone + 'static> State<T> {
                 State { index, generation, dep, _marker: PhantomData }
             }
         }
-    }
-
-    pub fn wrappedValue(&self) -> T {
-        crate::identity::record_read(crate::identity::DepKey::State(self.dep));
-        with_arena::<T, _>(|arena| {
-            arena
-                .slots
-                .get(self.index)
-                .filter(|slot| slot.generation == self.generation)
-                .and_then(|slot| slot.value.clone())
-                .expect(DEAD_STATE)
-        })
     }
 
     /// Reads the value in place: `f` sees it borrowed, and no clone is
@@ -965,22 +965,6 @@ impl<T: Clone + 'static> State<T> {
         result
     }
 
-    /// The value's version: the state's identity and the writes its slot
-    /// has taken. Two equal versions are the same content; a reader that
-    /// kept a copy of what it saw at a version may keep it while the
-    /// version stands. Records no read.
-    pub fn version(&self) -> (u64, u64) {
-        let writes = with_arena_ref::<T, _>(|arena| {
-            arena
-                .slots
-                .get(self.index)
-                .filter(|slot| slot.generation == self.generation)
-                .map(|slot| slot.writes)
-                .expect(DEAD_STATE)
-        });
-        (self.dep, writes)
-    }
-
     pub fn set(&self, value: T) {
         with_arena::<T, _>(|arena| {
             let slot = arena
@@ -1019,6 +1003,69 @@ impl<T: Clone + 'static> State<T> {
         });
         crate::identity::record_write(crate::identity::DepKey::State(self.dep));
         result
+    }
+
+    /// Takes the value out of the state, with no record of a read. Until
+    /// [`State::settle`] gives it back, the state has no value, and a read
+    /// or a write of it fails loudly. A model that lends each of its
+    /// fields to one of its methods uses this pair; application code uses
+    /// [`State::update`].
+    pub fn lend(&self) -> T {
+        with_arena::<T, _>(|arena| {
+            arena
+                .slots
+                .get_mut(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .and_then(|slot| slot.value.take())
+                .expect(DEAD_STATE)
+        })
+    }
+
+    /// Gives back the value that [`State::lend`] took. `wrote` says whether
+    /// the value can be different: the write is recorded only then.
+    pub fn settle(&self, value: T, wrote: bool) {
+        with_arena::<T, _>(|arena| {
+            let slot = arena
+                .slots
+                .get_mut(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .expect(DEAD_STATE);
+            slot.value = Some(value);
+            slot.writes += u64::from(wrote);
+        });
+        if wrote {
+            crate::identity::record_write(crate::identity::DepKey::State(self.dep));
+        }
+    }
+}
+
+impl<T: Clone + 'static> State<T> {
+    pub fn wrappedValue(&self) -> T {
+        crate::identity::record_read(crate::identity::DepKey::State(self.dep));
+        with_arena::<T, _>(|arena| {
+            arena
+                .slots
+                .get(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .and_then(|slot| slot.value.clone())
+                .expect(DEAD_STATE)
+        })
+    }
+
+    /// The value's version: the state's identity and the writes its slot
+    /// has taken. Two equal versions are the same content; a reader that
+    /// kept a copy of what it saw at a version may keep it while the
+    /// version stands. Records no read.
+    pub fn version(&self) -> (u64, u64) {
+        let writes = with_arena_ref::<T, _>(|arena| {
+            arena
+                .slots
+                .get(self.index)
+                .filter(|slot| slot.generation == self.generation)
+                .map(|slot| slot.writes)
+                .expect(DEAD_STATE)
+        });
+        (self.dep, writes)
     }
 
     /// `$x` — the binding projection.

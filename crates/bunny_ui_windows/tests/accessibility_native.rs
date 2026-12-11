@@ -1000,7 +1000,7 @@ mod probe {
         density: State<u8>,
         theme: State<u8>,
     }
-    impl Component for Form {
+    impl View for Form {
         fn body(self) -> impl View {
             vstack!(
                 text("Native UIA witness"),

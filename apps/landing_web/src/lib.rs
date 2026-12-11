@@ -90,15 +90,15 @@ impl Shape {
 
 // MARK: - Type
 
-fn mono(words: &str, size: f64, ink: Color) -> impl View<Arity = Single> + use<> {
+fn mono(words: &str, size: f64, ink: Color) -> impl View + use<> {
     text(std::sync::Arc::<str>::from(words)).monospaced().font_family(MONO).font_size(size).foreground_color(ink)
 }
 
-fn eyebrow(words: &str, ink: Color) -> impl View<Arity = Single> + use<> {
+fn eyebrow(words: &str, ink: Color) -> impl View + use<> {
     mono(words, 12.0, ink).tracking_em(0.18)
 }
 
-fn heading(words: &str) -> impl View<Arity = Single> + use<> {
+fn heading(words: &str) -> impl View + use<> {
     text(words)
         .font_family(DISPLAY)
         .bold()
@@ -109,17 +109,17 @@ fn heading(words: &str) -> impl View<Arity = Single> + use<> {
         .element("h2")
 }
 
-fn paragraph(words: &str) -> impl View<Arity = Single> + use<> {
+fn paragraph(words: &str) -> impl View + use<> {
     text(words).font_family(BODY).font_size(16.0).line_height(25.6).foreground_color(FG2)
 }
 
 /// A run of a sentence — the words around an inline `code`.
-fn run(words: &str) -> impl View<Arity = Single> + use<> {
+fn run(words: &str) -> impl View + use<> {
     text(words).element("span")
 }
 
 /// A word set apart in a sentence.
-fn code(words: &str) -> impl View<Arity = Single> + use<> {
+fn code(words: &str) -> impl View + use<> {
     mono(words, 13.0, FG1).element("code")
 }
 
@@ -127,12 +127,12 @@ fn code(words: &str) -> impl View<Arity = Single> + use<> {
 
 /// Takes the width it is offered, never the height: the column's
 /// children reach both edges, and the page stays as tall as it reads.
-fn wide<V: View<Arity = Single>>(view: V) -> impl View<Arity = Single> {
+fn wide<V: View>(view: V) -> impl View {
     view.frame_max(f64::INFINITY, f64::MAX, Alignment::Leading)
 }
 
 /// A page band: edge to edge, its content held in the centred column.
-fn band<V: View<Arity = Single>>(shape: Shape, top: f64, bottom: f64, content: V) -> impl View<Arity = Single> {
+fn band<V: View>(shape: Shape, top: f64, bottom: f64, content: V) -> impl View {
     wide(content)
         .padding_edge(Edge::Leading, shape.side)
         .padding_edge(Edge::Trailing, shape.side)
@@ -142,26 +142,26 @@ fn band<V: View<Arity = Single>>(shape: Shape, top: f64, bottom: f64, content: V
 
 /// A hairline across whatever holds it: a row of nothing but a spacer
 /// takes the width it is offered, and the frame pins it one point tall.
-fn hrule(ink: Color) -> impl View<Arity = Single> {
+fn hrule(ink: Color) -> impl View {
     hstack!(spacer()).frame_height(1.0).background_color(ink)
 }
 
 /// The upright twin: as tall as the row it stands in.
-fn vrule(ink: Color) -> impl View<Arity = Single> {
+fn vrule(ink: Color) -> impl View {
     vstack!(spacer()).frame_width(1.0).background_color(ink)
 }
 
 /// A hairline above a band, the design's `border-top`.
-fn ruled<V: View<Arity = Single>>(content: V) -> impl View<Arity = Single> {
+fn ruled<V: View>(content: V) -> impl View {
     vstack!(hrule(HAIRLINE), wide(content))
 }
 
 /// Two columns side by side when the width allows, else one under the
 /// other — the design's `repeat(auto-fit, minmax(380px, 1fr))`.
-fn columns<A, B>(shape: Shape, gap: f64, first: A, second: B) -> impl View<Arity = Single>
+fn columns<A, B>(shape: Shape, gap: f64, first: A, second: B) -> impl View
 where
-    A: View<Arity = Single>,
-    B: View<Arity = Single>,
+    A: View,
+    B: View,
 {
     if shape.split {
         Either::First(
@@ -179,7 +179,7 @@ where
 }
 
 /// A file in an editor pane: its name on a bar, its lines under it.
-fn pane(name: &str, status: Option<&str>, ground: Color, lines: &[&[(&str, Color)]]) -> impl View<Arity = Single> + use<> {
+fn pane(name: &str, status: Option<&str>, ground: Color, lines: &[&[(&str, Color)]]) -> impl View + use<> {
     let bar = hstack!(
         mono(name, 11.0, FG4),
         spacer(),
@@ -209,7 +209,7 @@ fn pane(name: &str, status: Option<&str>, ground: Color, lines: &[&[(&str, Color
 
 /// Lines of code, each a sentence of coloured runs: the whitespace
 /// stays, a long line wraps in a narrow pane.
-fn listing(lines: &[&[(&str, Color)]], size: f64, leading: f64) -> impl View<Arity = Single> + use<> {
+fn listing(lines: &[&[(&str, Color)]], size: f64, leading: f64) -> impl View + use<> {
     let lines: Vec<Vec<(String, Color)>> = lines
         .iter()
         .map(|line| line.iter().map(|(words, ink)| (words.to_string(), *ink)).collect())
@@ -241,7 +241,7 @@ fn listing(lines: &[&[(&str, Color)]], size: f64, leading: f64) -> impl View<Ari
 }
 
 /// The primary press: a filled button that leaves for `url`.
-fn primary(label: &str, url: &str, fill: Color, hover: Color, ink: Color) -> impl View<Arity = Single> + use<> {
+fn primary(label: &str, url: &str, fill: Color, hover: Color, ink: Color) -> impl View + use<> {
     hstack!(text(label).font_family(BODY).font_weight(Weight::Medium).font_size(14.0))
         .spacing(8.0)
         .alignment(VerticalAlignment::Center)
@@ -258,7 +258,7 @@ fn primary(label: &str, url: &str, fill: Color, hover: Color, ink: Color) -> imp
 }
 
 /// The quiet press: an outline that lights under the pointer.
-fn outline(label: &str, url: &str) -> impl View<Arity = Single> + use<> {
+fn outline(label: &str, url: &str) -> impl View + use<> {
     text(label)
         .font_family(BODY)
         .font_weight(Weight::Medium)
@@ -276,7 +276,7 @@ fn outline(label: &str, url: &str) -> impl View<Arity = Single> + use<> {
 }
 
 /// A link set in mono, faint until the pointer finds it.
-fn quiet_link(label: &str, url: &str) -> impl View<Arity = Single> + use<> {
+fn quiet_link(label: &str, url: &str) -> impl View + use<> {
     mono(label, 12.0, FG3).foreground_hovered(FG1).link(url)
 }
 
@@ -289,7 +289,7 @@ struct Landing {
     texture: ImageSource,
 }
 
-impl Component for Landing {
+impl View for Landing {
     fn body(self) -> impl View {
         let shape = Shape::of(environment::<Viewport>().width.max(320.0));
         scroll(
@@ -316,7 +316,7 @@ impl Component for Landing {
     }
 }
 
-fn nav(shape: Shape, mark: ImageSource) -> impl View<Arity = Single> {
+fn nav(shape: Shape, mark: ImageSource) -> impl View {
     let brand = hstack!(
         image(mark).resizable().frame(13.4, 22.0),
         text("bunny_ui")
@@ -389,7 +389,7 @@ fn nav(shape: Shape, mark: ImageSource) -> impl View<Arity = Single> {
     .element("nav")
 }
 
-fn hero(shape: Shape, texture: ImageSource) -> impl View<Arity = Single> {
+fn hero(shape: Shape, texture: ImageSource) -> impl View {
     let calls = hstack!(
         primary("view the source  →", GITHUB, PURPLE, PURPLE_HOVER, FG1),
         outline("read the docs", DOCS),
@@ -483,7 +483,7 @@ const PRINCIPLES: [(&str, &str, &str); 4] = [
     ),
 ];
 
-fn quick_look(shape: Shape) -> impl View<Arity = Single> {
+fn quick_look(shape: Shape) -> impl View {
     let principles = vstack!(for_each(
         PRINCIPLES.to_vec(),
         |(number, _, _)| number.to_string(),
@@ -542,7 +542,7 @@ fn quick_look(shape: Shape) -> impl View<Arity = Single> {
         &[("    count: ", p), ("State", t), ("<", p), ("i32", t), (">,", p)],
         &[("}", p)],
         &[],
-        &[("impl", k), (" ", p), ("Component", t), (" ", p), ("for", k), (" ", p), ("Counter", t), (" {", p)],
+        &[("impl", k), (" ", p), ("View", t), (" ", p), ("for", k), (" ", p), ("Counter", t), (" {", p)],
         &[
             ("    ", p),
             ("fn", k),
@@ -600,7 +600,7 @@ const TARGETS: [(&str, &str, &str); 6] = [
     ("TARGET 06", "Web ×3", "canvas · dom · gpu tier"),
 ];
 
-fn targets(shape: Shape) -> impl View<Arity = Single> {
+fn targets(shape: Shape) -> impl View {
     let per_row = shape.targets;
     let rows: Vec<usize> = (0..TARGETS.len().div_ceil(per_row)).collect();
     let cell = move |index: usize| {
@@ -665,7 +665,7 @@ fn targets(shape: Shape) -> impl View<Arity = Single> {
     .element("section")
 }
 
-fn work_that_waits(shape: Shape) -> impl View<Arity = Single> {
+fn work_that_waits(shape: Shape) -> impl View {
     let story = vstack!(
         eyebrow("01 — WORK THAT WAITS", VIOLET),
         heading("A view can own asynchronous work."),
@@ -735,7 +735,7 @@ fn work_that_waits(shape: Shape) -> impl View<Arity = Single> {
     .element("section")
 }
 
-fn a_box_of_its_own(shape: Shape) -> impl View<Arity = Single> {
+fn a_box_of_its_own(shape: Shape) -> impl View {
     let story = vstack!(
         eyebrow("02 — A BOX THE APPLICATION OWNS", VIOLET),
         heading("Some content has no interface vocabulary."),
@@ -815,7 +815,7 @@ const PAINT: [(&str, &str, &str); 3] = [
     ),
 ];
 
-fn paint(shape: Shape) -> impl View<Arity = Single> {
+fn paint(shape: Shape) -> impl View {
     let card = |index: usize| {
         let (title, detail, code) = PAINT[index];
         vstack!(
@@ -904,7 +904,7 @@ const RULES: [(&str, &str); 4] = [
     ("04", "The layout protocol is a proposal from the parent and a response from the child."),
 ];
 
-fn rules(shape: Shape) -> impl View<Arity = Single> {
+fn rules(shape: Shape) -> impl View {
     let list = vstack!(for_each(
         RULES.to_vec(),
         |(number, _)| number.to_string(),
@@ -952,7 +952,7 @@ const DEMOS: [(&str, &str); 6] = [
     ("cargo run -p countries-pure", "A full sample application."),
 ];
 
-fn status(shape: Shape) -> impl View<Arity = Single> {
+fn status(shape: Shape) -> impl View {
     let c = FG4;
     let p = FG2;
     let build: &[&[(&str, Color)]] = &[
@@ -1014,7 +1014,7 @@ fn status(shape: Shape) -> impl View<Arity = Single> {
         .element("section")
 }
 
-fn trinity(shape: Shape, plain: ImageSource, skeleton: ImageSource) -> impl View<Arity = Single> {
+fn trinity(shape: Shape, plain: ImageSource, skeleton: ImageSource) -> impl View {
     let story = vstack!(
         eyebrow("BUILT WITH IT — TRINITY", PINK),
         heading("The editor is built in the framework it edits."),
@@ -1064,7 +1064,7 @@ fn trinity(shape: Shape, plain: ImageSource, skeleton: ImageSource) -> impl View
     .element("section")
 }
 
-fn footer(shape: Shape) -> impl View<Arity = Single> {
+fn footer(shape: Shape) -> impl View {
     let links = hstack!(
         quiet_link("github", GITHUB),
         quiet_link("docs", DOCS),

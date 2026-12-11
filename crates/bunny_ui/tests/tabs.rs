@@ -22,7 +22,7 @@ enum Pane {
 #[derive(Clone, Copy)]
 struct Counter;
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         let count = State::new(0u32);
         button(text!("Count {}", count), move || count.add(1)).id("count")
@@ -44,7 +44,7 @@ impl Settings {
     }
 }
 
-impl Component for Settings {
+impl View for Settings {
     fn body(self) -> impl View {
         tab_view(
             self.pane.binding(),
@@ -187,7 +187,7 @@ struct BarOnly {
     pane: State<Pane>,
 }
 
-impl Component for BarOnly {
+impl View for BarOnly {
     fn body(self) -> impl View {
         tabs(self.pane.binding(), [(Pane::General, "General"), (Pane::Advanced, "Advanced")]).id("bar")
     }

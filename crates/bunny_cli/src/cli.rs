@@ -76,6 +76,14 @@ pub const COMMANDS: &[Command] = &[
         run: commands::upgrade::run,
     },
     Command {
+        name: "migrate",
+        summary: commands::migrate::SUMMARY,
+        usage: commands::migrate::USAGE,
+        about: commands::migrate::ABOUT,
+        options: commands::migrate::OPTIONS,
+        run: commands::migrate::run,
+    },
+    Command {
         name: "doctor",
         summary: commands::doctor::SUMMARY,
         usage: commands::doctor::USAGE,
@@ -90,6 +98,22 @@ pub const COMMANDS: &[Command] = &[
         about: commands::setup::ABOUT,
         options: commands::setup::OPTIONS,
         run: commands::setup::run,
+    },
+    Command {
+        name: "fidelity",
+        summary: commands::fidelity::SUMMARY,
+        usage: commands::fidelity::USAGE,
+        about: commands::fidelity::ABOUT,
+        options: commands::fidelity::OPTIONS,
+        run: commands::fidelity::run,
+    },
+    Command {
+        name: "import",
+        summary: commands::import::SUMMARY,
+        usage: commands::import::USAGE,
+        about: commands::import::ABOUT,
+        options: commands::import::OPTIONS,
+        run: commands::import::run,
     },
     Command {
         name: "devices",

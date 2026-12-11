@@ -79,7 +79,7 @@ impl Tabs {
     }
 }
 
-impl Component for Tabs {
+impl View for Tabs {
     fn body(self) -> impl View {
         if self.tab.get() == 0 {
             Either::First(
@@ -169,7 +169,7 @@ struct Pair {
     second: State<String>,
 }
 
-impl Component for Pair {
+impl View for Pair {
     fn body(self) -> impl View {
         vstack!(
             text_field("First", self.first.binding()).focus_on(self.summon).id("first"),

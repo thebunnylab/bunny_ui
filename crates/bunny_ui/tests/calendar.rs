@@ -44,7 +44,7 @@ impl Inline {
     }
 }
 
-impl Component for Inline {
+impl View for Inline {
     fn body(self) -> impl View {
         let (low, high) = self.range.get();
         vstack!(
@@ -72,7 +72,7 @@ impl Field {
     }
 }
 
-impl Component for Field {
+impl View for Field {
     fn body(self) -> impl View {
         vstack!(
             date_picker(self.due.binding()).disabled(self.locked.get()).id("due"),
@@ -101,7 +101,7 @@ fn runtime() -> Runtime {
 }
 
 /// A frame, and what it holds.
-fn heard(runtime: &Runtime, view: &impl View) -> Vec<Heard> {
+fn heard(runtime: &Runtime, view: &impl Views) -> Vec<Heard> {
     runtime.display_frame(view, SIZE);
     runtime
         .accessibility_tree()
@@ -120,11 +120,11 @@ fn heard(runtime: &Runtime, view: &impl View) -> Vec<Heard> {
         .collect()
 }
 
-fn days(runtime: &Runtime, view: &impl View) -> Vec<Heard> {
+fn days(runtime: &Runtime, view: &impl Views) -> Vec<Heard> {
     heard(runtime, view).into_iter().filter(|node| node.role == Role::RadioButton).collect()
 }
 
-fn named(runtime: &Runtime, view: &impl View, label: &str) -> Heard {
+fn named(runtime: &Runtime, view: &impl Views, label: &str) -> Heard {
     heard(runtime, view)
         .into_iter()
         .find(|node| node.label == label)
@@ -132,16 +132,16 @@ fn named(runtime: &Runtime, view: &impl View, label: &str) -> Heard {
 }
 
 /// The name of what holds the keyboard.
-fn keyboard(runtime: &Runtime, view: &impl View) -> Option<String> {
+fn keyboard(runtime: &Runtime, view: &impl Views) -> Option<String> {
     heard(runtime, view).into_iter().find(|node| node.focused).map(|node| node.label)
 }
 
 /// The days that are checked, by name.
-fn chosen(runtime: &Runtime, view: &impl View) -> Vec<String> {
+fn chosen(runtime: &Runtime, view: &impl Views) -> Vec<String> {
     days(runtime, view).into_iter().filter(|day| day.checked == Some(true)).map(|day| day.label).collect()
 }
 
-fn lines(runtime: &Runtime, view: &impl View) -> Vec<String> {
+fn lines(runtime: &Runtime, view: &impl Views) -> Vec<String> {
     runtime
         .display_frame(view, SIZE)
         .as_slice()
@@ -153,7 +153,7 @@ fn lines(runtime: &Runtime, view: &impl View) -> Vec<String> {
         .collect()
 }
 
-fn shows(runtime: &Runtime, view: &impl View, title: &str) -> bool {
+fn shows(runtime: &Runtime, view: &impl Views, title: &str) -> bool {
     lines(runtime, view).iter().any(|line| line == title)
 }
 
@@ -170,7 +170,7 @@ fn key(runtime: &Runtime, key: Key) -> bool {
 }
 
 /// Tab until the keyboard is on a day.
-fn onto_the_days(runtime: &Runtime, view: &impl View) {
+fn onto_the_days(runtime: &Runtime, view: &impl Views) {
     runtime.display_frame(view, SIZE);
     for _ in 0..4 {
         assert!(key(runtime, Key::Tab));

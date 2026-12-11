@@ -10,7 +10,12 @@ keywords = ["ui", "gui", "declarative", "reactive", "swiftui"]
 categories = ["gui"]
 
 [features]
-default = ["shell", "canvas"]
+default = ["shell", "canvas", "derive"]
+# `#[derive(Component)]` and `#[component]`: the function that makes a
+# component and one method for each field. Off, a component is still
+# complete: write the struct, its `impl View` and the struct literal.
+# The macros bring `syn`, at build time only.
+derive = ["bunny-ui-core/derive"]
 # The shell of the target: macOS, iOS, Windows, Linux, Android or the
 # web, behind `run_window` and `platform`. Off for a crate that only
 # builds views — a component library, a theme — and leaves the window

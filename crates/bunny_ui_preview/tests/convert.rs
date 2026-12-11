@@ -18,7 +18,7 @@ use bunny_ui_preview::wire::{self, Strings};
 #[derive(Clone)]
 struct Page;
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         vstack!(
             text!("Hello, wire").font(Font::Title).foreground_color(theme::accent()),

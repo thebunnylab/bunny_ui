@@ -35,12 +35,12 @@ struct Counter {
     vm: CounterModel,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
-        vstack!(
+        vstack((
             text(self.vm.caption()),
             button(text("Increment"), move || self.vm.increment()),
-        )
+        ))
     }
 }
 
@@ -53,6 +53,242 @@ or temporarily hidden without disposing of that externally owned state. A
 `vm` field stores the supplied handles; it does not implicitly initialize,
 reinitialize or adopt them into the receiving component's lifetime.
 
+## A model written with `#[observable]`
+
+`#[observable]` is a second way to write the same model. The fields are
+ordinary values, not `State` handles, and a method reads and assigns them as
+plain Rust.
+
+```rust
+#[observable]
+#[derive(Default)]
+struct CounterModel {
+    count: i32,
+    label: String,
+}
+
+#[observable]
+impl CounterModel {
+    fn new(label: String) -> Self {
+        Self { count: 0, label }
+    }
+
+    fn increment(&mut self) {
+        self.count += 1;
+    }
+
+    fn new_value(&mut self, n: i32) {
+        self.count = n;
+    }
+
+    fn caption(&self) -> String {
+        format!("{}: {}", self.label, self.count)
+    }
+}
+```
+
+Put the attribute on the struct and on its `impl`. The view does not change:
+
+```rust
+#[derive(Clone, Copy)]
+struct Counter {
+    vm: CounterModel,
+}
+
+impl View for Counter {
+    fn body(self) -> impl View {
+        vstack((
+            text(self.vm.caption()),
+            button(text("Increment"), move || self.vm.increment()),
+        ))
+    }
+}
+
+let counter = Counter { vm: CounterModel::new("Count".to_owned()) };
+```
+
+### What the macro writes
+
+`CounterModel` becomes a `Copy` handle. The fields go to a struct with the
+name `CounterModelData`, and the methods that you wrote stay on it.
+
+| For | The handle gets |
+|---|---|
+| each field `count: i32` | a field `count` that is a `State<i32>` |
+| a method with `&mut self` | the same method. It changes the model and tells the readers. |
+| a method with `&self` | the same method. Its caller becomes a reader. |
+| a method with `self` | the method as you wrote it. Its `self` is the handle. |
+| a function that returns `Self` | the same function. It returns the handle. |
+| `#[derive(Default)]` on the struct | `CounterModel::default()` |
+
+A method of the handle takes `self` by value, so a closure can take the
+handle with `move`.
+
+### A field from outside the model
+
+In a method of the model, `self.count` is the value. In a view, `vm.count` is
+a `State` of that value. It reads and writes as each state does, and a
+function that takes a `State<i32>` takes it:
+
+```rust
+text(vm.count)                 // shows the field, and follows it
+vm.count.get()                 // reads the value
+vm.count.set(5)                // writes the value
+vm.count.add(1)
+vm.count.update(|count| *count *= 2)
+text_field("Label", vm.label.binding())
+count_badge(vm.count)          // your own `fn count_badge(count: State<i32>)`
+```
+
+A write from outside tells the same readers as a write in a method: the
+readers of that field, and no others.
+
+### One field at a time
+
+The macro reads the body of each method and finds the fields of `self` that
+it reads and writes. `increment` writes `count`, so only the readers of
+`count` run. A view that shows `label` stays as it is.
+
+The handle lends to the body only the fields that it names. The other
+fields stay where they are, and a view can read them while the method runs.
+
+When the macro cannot follow what a method does, the handle lends each
+field of the model, and it counts each field as read or written. More
+readers run than necessary, but none is missed. This occurs when a method:
+
+- calls a different method of the model: `self.reset()`;
+- gives `self` to a function: `helper(self)`;
+- names `Self`;
+- names `self` in a macro that is not a list of expressions.
+
+For a model with many fields, keep such a method out of the code that runs
+for each frame: it moves each field out of its state and back.
+
+A method call on a field in a `&mut self` method, such as
+`self.items.len()`, counts as a write to that field.
+
+### Work that ends later
+
+A method with `&mut self` has the data only while it runs. Work that ends
+later needs the handle: a closure that a button keeps, or a request that
+waits for an answer. A method that takes `self` by value has it. In that
+method, `self` is the handle, and it reads and writes the model as a view
+does:
+
+```rust
+#[observable]
+impl Shelf {
+    fn load(&mut self, items: Vec<String>) {
+        self.items = items;
+        self.loading = false;
+    }
+
+    async fn refresh(self) {
+        self.loading.set(true);
+        let items = fetch_items().await;
+        self.load(items);
+    }
+}
+
+row.task(async move || vm.refresh().await)
+```
+
+An `async` method always takes `self` by value: it cannot hold the data
+while it waits.
+
+### A generic model
+
+The struct and the `impl` can have generic parameters. The data struct has
+the same parameters:
+
+```rust
+#[observable]
+struct Shelf<S: Source> {
+    source: S,
+    items: Vec<String>,
+}
+
+#[observable]
+impl<S: Source> Shelf<S> {
+    fn load(&mut self) {
+        self.items = self.source.fetch();
+    }
+}
+```
+
+The framework keeps the data, so each parameter must be `'static`.
+
+### A model in a model
+
+A large model has smaller models in it. Mark such a field `#[nested]`. Its
+type is a model, which is a handle already, so the handle of the outer
+model has a copy of it. A view reaches the fields of the inner model with
+no step between:
+
+```rust
+#[observable]
+struct Desk {
+    #[nested]
+    badge: Badge,
+    title: String,
+}
+
+#[observable]
+impl Desk {
+    fn new() -> Self {
+        Self { badge: Badge::new(), title: "Desk".to_owned() }
+    }
+
+    fn clear(&self) {
+        self.badge.reset();
+    }
+}
+
+text(desk.badge.count)         // a field of the inner model
+desk.badge.bump()              // a method of the inner model
+```
+
+A reader of `desk.badge.count` follows that field of the inner model only.
+A `#[nested]` field is set when the model is made. Do not assign a
+different model to it later: the handle keeps the first one.
+
+### Test the model with no framework
+
+The data struct is an ordinary struct. A test can make it and call its methods
+directly:
+
+```rust
+let mut model = CounterModelData { count: 1, label: "n".to_owned() };
+model.increment();
+assert_eq!(model.caption(), "n: 2");
+```
+
+### Limits
+
+- The type of a `#[nested]` field is `Copy`, as each model is.
+- The struct has named fields.
+- A method with `&self` or `&mut self` cannot return a reference to a field.
+  Return a copy.
+- A method with `&self` or `&mut self` cannot call a method that takes
+  `self` by value. The method with the handle is the one that calls.
+- While a method with `&mut self` runs, the fields that it names have no
+  value in their states. Code that the method calls must not read them
+  through the handle.
+- An `impl` of the model in a different module imports the data struct with
+  the model: `use super::{CounterModel, CounterModelData};`.
+- `#[observable]` comes with the `derive` feature of `bunny-ui`.
+
+### Which one to use
+
+| | `State` fields | `#[observable]` |
+|---|---|---|
+| A field in a method | `self.count.get()`, `self.count.set(n)` | `self.count`, `self.count = n` |
+| A field in a view | `text(self.vm.count)`, `self.vm.count.set(n)` | the same |
+| Needs a macro | no | yes |
+| A reader depends on | the `State` that it reads | the fields that it reads |
+
+Both forms work with a `vm` field and with `view_model`.
+
 ## A model owned by a component
 
 Declaring a model in a body remains valid when that component should manage
@@ -62,7 +298,7 @@ its lifetime. It can still pass the result into a child view's `vm` field:
 #[derive(Clone, Copy)]
 struct CounterScreen;
 
-impl Component for CounterScreen {
+impl View for CounterScreen {
     fn body(self) -> impl View {
         let vm = view_model(CounterModel::new);
         Counter { vm }

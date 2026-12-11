@@ -13,6 +13,8 @@ on:
       # the preview crates: the facade-entry step tests them
       - 'crates/bunny_ui_preview/**'
       - 'crates/bunny_ui_preview_macros/**'
+      # the derive: the facade exports it
+      - 'crates/bunny_ui_macros/**'
       - 'crates/bunny_ui_hot/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -115,22 +117,36 @@ jobs:
             cargo run -p bunny-ui --locked --features preview --example preview --target aarch64-apple-darwin \
             | tee preview-check.log
           grep -c '^@@bunny-preview card_' preview-check.log | grep -qx 3
-          # A new app exports its real root, without adding a marked preview.
-          app_dir="$RUNNER_TEMP/studio_app_preview"
-          cargo run -p bunny-cli --locked -- new "$app_dir" --org io.bunny --bunny-ui-path "$PWD/crates/bunny_ui_facade"
-          BUNNY_PREVIEW_CHECK=app CARGO_TARGET_DIR="$PWD/target" \
-            cargo run --manifest-path "$app_dir/Cargo.toml" --features bunny-ui/preview --target aarch64-apple-darwin \
-            | tee app-preview-check.log
-          grep '^@@bunny-preview app commands=' app-preview-check.log
-          if BUNNY_PREVIEW_CHECK=missing "$PWD/target/aarch64-apple-darwin/debug/studio_app_preview" > missing-preview-check.log; then
-            cat missing-preview-check.log
-            exit 1
-          fi
-          grep '^@@bunny-preview missing failed ' missing-preview-check.log
+          # A new app's whole-app preview runs through the CLI-generated entry.
+          (
+            app_dir="$RUNNER_TEMP/studio_app_preview"
+            bunny="$PWD/target/debug/bunny"
+            export CARGO_TARGET_DIR="$PWD/target"
+            cargo run -p bunny-cli --locked -- new "$app_dir" --org io.bunny --bunny-ui-path "$PWD/crates/bunny_ui_facade"
+            cd "$app_dir"
+            "$bunny" preview app --png "$RUNNER_TEMP/app-preview" --engine house
+            test -s "$RUNNER_TEMP/app-preview/app.png"
+            if "$bunny" preview missing --png "$RUNNER_TEMP/app-preview" --engine house > missing-preview-check.log 2>&1; then
+              cat missing-preview-check.log
+              exit 1
+            fi
+            grep -F 'is a preview of this app' missing-preview-check.log
+          )
           cargo test -p bunny-ui-preview-macros --locked --all-targets
+          # the derive: what it writes, and what it refuses
+          cargo test -p bunny-ui-macros --locked --all-targets
+          cargo test -p bunny-ui-macros --locked --doc
+          cargo clippy -p bunny-ui-macros --locked --all-targets --no-deps -- -D warnings
           # the preview wire, the reference scan and the conversions to the core's types
           cargo test -p bunny-ui-preview --locked --all-targets
           cargo test -p bunny-ui-preview --locked --all-targets --all-features
+          # the Trinity shell target: the protocol alone, then the guest and
+          # the test host with the hello block held to its native render,
+          # and the block built for its zero-import sandbox
+          cargo test -p bunny-ui-shell --locked --all-targets
+          cargo test -p bunny-ui-shell -p hello-block --locked --all-targets --features bunny-ui-shell/engine
+          cargo clippy -p bunny-ui-shell -p hello-block --locked --all-targets --features bunny-ui-shell/engine --no-deps -- -D warnings
+          cargo clippy -p hello-block --locked --target wasm32-unknown-unknown --no-deps -- -D warnings
           for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-ios-sim \
             aarch64-linux-android wasm32-unknown-unknown; do
             cargo check -p bunny-ui --locked --all-targets --features hot --target "$target"

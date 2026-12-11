@@ -95,7 +95,7 @@ struct Finder {
     files: Rc<Vec<(Arc<str>, Arc<str>)>>,
 }
 
-impl Component for Finder {
+impl View for Finder {
     fn body(self) -> impl View {
         let query = self.query.get();
         let items: Vec<(usize, Arc<str>, Arc<str>)> = self
@@ -169,7 +169,7 @@ struct AnimatedFinder {
     files: Rc<Vec<(Arc<str>, Arc<str>)>>,
 }
 
-impl Component for AnimatedFinder {
+impl View for AnimatedFinder {
     fn body(self) -> impl View {
         let query = self.query.get();
         let items: Vec<(usize, Arc<str>, Arc<str>)> = self
@@ -242,7 +242,7 @@ struct VirtualFinder {
     files: Rc<Vec<(Arc<str>, Arc<str>)>>,
 }
 
-impl Component for VirtualFinder {
+impl View for VirtualFinder {
     fn body(self) -> impl View {
         let files = Rc::clone(&self.files);
         let visible = self.visible.get();

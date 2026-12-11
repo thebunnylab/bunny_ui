@@ -1,0 +1,22 @@
+[package]
+name = "bunny-ui-macros"
+version.workspace = true
+edition.workspace = true
+description = "The macros of bunny-ui — #[derive(Component)] and #[component] write a component, and #[observable] writes a view model from an ordinary struct"
+license-file.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["bunny-ui", "derive", "gui"]
+categories = ["gui", "development-tools"]
+
+[lib]
+proc-macro = true
+
+# The derive reads a whole struct: generics, bounds, attributes, types.
+# `syn` reads them all, and an application that derives anything already
+# has it in its tree. It runs at build time only: nothing of it reaches
+# the application's binary.
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", default-features = false, features = ["clone-impls", "derive", "full", "parsing", "printing", "proc-macro", "visit"] }

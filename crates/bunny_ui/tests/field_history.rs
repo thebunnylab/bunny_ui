@@ -175,7 +175,7 @@ struct Mounted {
     shown: State<bool>,
     nested: State<bool>,
 }
-impl Component for Mounted {
+impl View for Mounted {
     fn body(self) -> impl View {
         self.shown.get().then(|| {
             if self.nested.get() {

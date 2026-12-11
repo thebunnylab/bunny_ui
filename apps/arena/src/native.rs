@@ -60,11 +60,11 @@ enum Event {
 /// The script, mounted on a view: the first frame is announced, stdin's
 /// boundaries are answered on the main thread, and `DONE` ends the process.
 /// `on_step` sees every boundary and every streamed append.
-pub(super) fn scripted<V: View<Arity = Single>>(
+pub(super) fn scripted<V: View>(
     view: V,
     args: Args,
     on_step: impl Fn(Step) + 'static,
-) -> impl View<Arity = Single> {
+) -> impl View {
     let on_step = std::rc::Rc::new(on_step);
     view.task(move || {
         let args = args.clone();

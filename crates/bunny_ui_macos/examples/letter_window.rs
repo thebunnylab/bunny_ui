@@ -122,7 +122,7 @@ struct Reader {
     fired: State<bool>,
 }
 
-impl Component for Reader {
+impl View for Reader {
     fn body(self) -> impl View {
         let (policy, fetched, linked) = (self.policy, self.fetched, self.linked);
         let (committed, commits) = (self.committed, self.commits);

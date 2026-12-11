@@ -1,7 +1,6 @@
 //! Hot reload on this computer, the whole road without a window: a
-//! project `bunny new` writes, built the way `bunny run` builds it hot —
-//! the binary on the framework's shared library, and two generations of
-//! the app's library, the second after an edit. The binary loads both
+//! legacy `app!` project with a binary on the framework's shared library
+//! and two generations of the app's library. The binary loads both
 //! and draws its first view as text after each (`BUNNY_HOT_CHECK`), so a
 //! machine with no screen proves the load, the entry and the swap.
 //!
@@ -56,6 +55,12 @@ fn two_generations_load_into_the_running_app() {
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let app = here.join("hot_app");
+    let main = app.join("src/main.rs");
+    let lib = app.join("src/lib.rs");
+    let source = fs::read_to_string(&main).unwrap();
+    let (library, _) = source.split_once("fn main() {").expect("the scaffold ends in main");
+    fs::write(&lib, format!("#![allow(deprecated)]\n{library}bunny_ui::app!(home);\n")).unwrap();
+    fs::write(main, "fn main() { hot_app::run(); }\n").unwrap();
     let (host, std_libs) = host();
     let hot = ["--features", "bunny-ui/hot", "--target", host.as_str()];
     let generation = |salt: u32, into: &Path| {
@@ -73,7 +78,6 @@ fn two_generations_load_into_the_running_app() {
     cargo(&app, &[&["build", "--bin", "hot_app"][..], &hot].concat());
     let first = here.join(format!("generation-1.{}", std::env::consts::DLL_EXTENSION));
     generation(1, &first);
-    let lib = app.join("src/lib.rs");
     let source = fs::read_to_string(&lib).unwrap();
     fs::write(&lib, source.replace("\"Hello from bunny-ui\"", "\"Hello again\"")).unwrap();
     let second = here.join(format!("generation-2.{}", std::env::consts::DLL_EXTENSION));

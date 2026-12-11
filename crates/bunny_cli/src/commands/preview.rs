@@ -24,7 +24,7 @@ pub const SUMMARY: &str = "Render the app's #[preview] functions, and keep them 
 pub const USAGE: &str = "bunny preview [NAME...] [--list] [--json] [--png DIR | --snapshot DIR] [OPTIONS]";
 
 pub const ABOUT: &str = "\
-Lists the app! root and previews marked with #[preview] (--list), or
+Lists the app's mounted root and previews marked with #[preview] (--list), or
 builds the app with its preview entries, starts it as a preview host —
 no window — and renders the named previews (every preview, when none is
 named). Each frame the host sends shows up as a line; a save reloads the
@@ -255,7 +255,7 @@ fn list(report: &bunny_ui_preview::scan::ScanReport) {
     if report.previews.is_empty() && report.app.is_none() {
         println!(
             "{}",
-            term::dim("no app! or #[preview] functions under src/")
+            term::dim("no app entry or #[preview] functions under src/")
         );
     }
     if let Some(site) = &report.app {
@@ -404,7 +404,7 @@ fn print_event(event: &Event, _wanted: &[String]) {
             if report.previews.is_empty() && report.app.is_none() {
                 println!(
                     "{}",
-                    term::warn("no app! or #[preview] functions under src/ — mark one and save")
+                    term::warn("no app entry or #[preview] functions under src/ — mark one and save")
                 );
             }
         }

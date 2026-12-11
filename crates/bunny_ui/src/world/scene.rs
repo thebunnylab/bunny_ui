@@ -20,7 +20,7 @@ use super::store::{Entity, World};
 use super::view::CameraSource;
 use crate::custom::{CustomElement, CustomView, ElementEvent, EventCtx, PaintCtx, Painter, Response, custom};
 use crate::layout::{Color, Point, Rect, Size};
-use crate::view::{Component, View};
+use crate::view::{View};
 
 /// Where a label stands in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,7 +137,7 @@ impl<C: CameraSource> SceneView<C> {
     }
 }
 
-impl<C: CameraSource> Component for SceneView<C> {
+impl<C: CameraSource> View for SceneView<C> {
     fn body(self) -> impl View {
         let element: CustomView = custom(SceneElement {
             world: self.world,
@@ -274,7 +274,7 @@ mod tests {
         picked: State<Option<Entity>>,
     }
 
-    impl Component for Viewer {
+    impl View for Viewer {
         fn body(self) -> impl View {
             BODIES.with(|bodies| bodies.set(bodies.get() + 1));
             scene_view(self.world, self.camera)

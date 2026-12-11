@@ -104,7 +104,7 @@ fn fields_and_custom_editors_never_undo_the_enclosing_application() {
 struct Panel {
     calls: State<usize>,
 }
-impl Component for Panel {
+impl View for Panel {
     fn body(self) -> impl View {
         button(text("Panel"), || {})
             .id("panel")
@@ -117,7 +117,7 @@ struct MountedPanel {
     mounted: State<bool>,
     calls: State<usize>,
 }
-impl Component for MountedPanel {
+impl View for MountedPanel {
     fn body(self) -> impl View {
         vstack!(
             self.mounted.get().then_some(Panel { calls: self.calls }),

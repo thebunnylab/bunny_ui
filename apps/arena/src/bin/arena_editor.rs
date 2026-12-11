@@ -20,7 +20,7 @@ struct Editor {
     text: State<String>,
 }
 
-impl Component for Editor {
+impl View for Editor {
     fn body(self) -> impl View {
         line_box(
             text_editor("", self.text.binding())
@@ -34,13 +34,13 @@ impl Component for Editor {
 /// The Windows contract's line box: sixteen units, the rhythm every
 /// framework measured beside it is given.
 #[cfg(target_os = "windows")]
-fn line_box(editor: impl View<Arity = Single>) -> impl View {
+fn line_box(editor: impl View) -> impl View {
     editor.line_height(16.0)
 }
 
 /// macOS keeps the face's own line box.
 #[cfg(not(target_os = "windows"))]
-fn line_box(editor: impl View<Arity = Single>) -> impl View {
+fn line_box(editor: impl View) -> impl View {
     editor
 }
 

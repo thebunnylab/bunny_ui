@@ -24,7 +24,7 @@ use crate::action::Key;
 use crate::custom::{CustomElement, ElementEvent, EventCtx, Metrics, PaintCtx, Painter, Response};
 use crate::icon::{Paint, Verb};
 use crate::layout::{Axis, Color, Point, Proposal, Rect, Size};
-use crate::view::{Component, View};
+use crate::view::{View};
 
 // =============================================================================
 // Validated data snapshots
@@ -355,7 +355,7 @@ impl LineChart {
         self
     }
 }
-impl Component for LineChart {
+impl View for LineChart {
     fn body(mut self) -> impl View {
         self.input = crate::model::view_model(|| Rc::new(Cell::new(InspectionInput::default())));
         crate::custom::custom(self)

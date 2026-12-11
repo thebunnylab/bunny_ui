@@ -3,7 +3,7 @@
 //! The example starts an updater that never reaches a feed, then puts
 //! each state on the pill with a button: what a person sees while a real
 //! update runs. In an app built by `bunny build` with an updater
-//! configuration, `app!` starts the real one, and the app only places
+//! configuration, `mount` starts the real one, and the app only places
 //! `update_pill()`.
 //!
 //! cargo run -p bunny-ui --features updater --example updater
@@ -65,8 +65,6 @@ fn home() -> impl View {
     .update_banner()
 }
 
-bunny_ui::app!(home, bunny_ui::AppConfig::new().title("updater").size(420.0, 420.0));
-
 fn main() {
     let config = UpdaterConfig::new(
         Feed::Server("https://example.invalid".into()),
@@ -74,5 +72,5 @@ fn main() {
         "1.0.0".parse().expect("a version"),
     );
     bunny_ui::updater::start_with(config, Arc::new(Nowhere), Schedule::Manual);
-    run()
+    bunny_ui::run_with_config(home, bunny_ui::AppConfig::new().title("updater").size(420.0, 420.0));
 }

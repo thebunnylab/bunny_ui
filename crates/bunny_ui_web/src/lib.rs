@@ -111,6 +111,12 @@ unsafe extern "C" {
     /// The page's clock, in milliseconds (`performance.now`) — the stage
     /// timers read it when a page asks for the table (`?stats`).
     fn js_now() -> f64;
+    #[cfg(feature = "canvas")]
+    fn js_viewport_width() -> f64;
+    #[cfg(feature = "canvas")]
+    fn js_viewport_height() -> f64;
+    #[cfg(feature = "canvas")]
+    fn js_viewport_scale() -> f64;
     /// The host overlay, in three verbs — the mac's `host_place` and
     /// `host_sweep` discipline with the glue holding the elements
     /// (`docs/video.md`). `begin` opens a pass; `video` places one
@@ -262,6 +268,10 @@ fn install_panic_hook() {
 fn install_platform() {
     install_panic_hook();
     bunny_ui::clipboard::install(clipboard_write, || None);
+    // a probe build keeps every text's frame: a harness tells the glyphs'
+    // pixels from the rest by them
+    #[cfg(feature = "probe")]
+    bunny_ui::layout::record_text_frames(true);
 }
 
 /// The glue's key table, mirrored: one number per named key.
@@ -549,6 +559,10 @@ enum Event {
     /// Probe builds: the hit table of the last layout is asked for.
     #[cfg(feature = "probe")]
     Hits,
+    /// Probe builds: the test-id and text frames of the last layout are
+    /// asked for.
+    #[cfg(feature = "probe")]
+    TestFrames,
     /// The glue's slow clock beat once — the tooltip ages, then shows.
     TooltipTick,
     /// A right press (the browser's contextmenu, default prevented).
@@ -681,10 +695,21 @@ fn dispatch(event: Event) {
     }
 }
 
+/// Mounts the root on the page that started the app's Rust `main`.
+#[cfg(feature = "canvas")]
+pub fn mount(root: impl Views + 'static) {
+    // The loader attaches its imports and measures the host before it
+    // calls the binary's main. These imports take no pointers.
+    let (width, height, scale) = unsafe {
+        (js_viewport_width(), js_viewport_height(), js_viewport_scale())
+    };
+    start(width, height, scale, root);
+}
+
 /// Boots the shell with the app's root view. The demo crate calls this
 /// from its exported `start`; everything after travels through events.
 #[cfg(feature = "canvas")]
-pub fn start(width: f64, height: f64, scale: f64, root: impl View + 'static) {
+pub fn start(width: f64, height: f64, scale: f64, root: impl Views + 'static) {
     let runtime = Runtime::new()
         .text_engine(Rc::new(CanvasTextEngine::new()))
         .image_engine(Rc::new(CanvasImageEngine::new()));
@@ -705,7 +730,7 @@ pub fn start_with(
     height: f64,
     scale: f64,
     runtime: Rc<Runtime>,
-    root: impl View + 'static,
+    root: impl Views + 'static,
 ) {
     install_platform();
     // the pixel lowering presents the list and never reads it: what no pixel
@@ -762,11 +787,12 @@ pub fn start_with(
         // the hosts first, as the desktops do: the page's elements over
         // the canvas follow the layout the list was built from
         sync_hosts(runtime);
+        // the same display list, no Surface in the path — the frame IS
+        // the drawable. A tier that could not take the frame went, and
+        // the CPU takes it below
         #[cfg(feature = "gpu")]
-        if tier::active() {
-            // the same display list, no Surface in the path — the frame
-            // IS the drawable
-            tier::present_window(
+        if tier::active()
+            && tier::present_window(
                 None,
                 &display,
                 size,
@@ -774,7 +800,8 @@ pub fn start_with(
                 canvas,
                 &*runtime.text(),
                 &*runtime.images(),
-            );
+            )
+        {
             note_presented();
             if runtime.wants_frame() {
                 unsafe { js_request_frame() };
@@ -1006,6 +1033,8 @@ pub fn start_with(
             }
             #[cfg(feature = "probe")]
             Event::Hits => probe_hits(&runtime),
+            #[cfg(feature = "probe")]
+            Event::TestFrames => probe_test_frames(&runtime),
             Event::Wake => {
                 // The work always lands: the tasks are polled. The FRAME is
                 // for a turn that changed something. Most wakes change
@@ -1063,14 +1092,14 @@ pub fn start_with(
 /// `glue_dom.js` calls on a page it loads (`start_dom` unless the page
 /// names another), or the closure the page hands the module glue's
 /// `attachDom` where another loader made the instance.
-pub fn start_dom(width: f64, height: f64, scale: f64, root: impl View + 'static) {
+pub fn start_dom(width: f64, height: f64, scale: f64, root: impl Views + 'static) {
     start_dom_with(width, height, scale, false, root)
 }
 
 /// [`start_dom`] over a page the BUILD already painted: the runtime
 /// adopts the served elements as its retained truth, and the first
 /// frame says nothing — only the islands blit their first pixels.
-pub fn start_dom_hydrated(width: f64, height: f64, scale: f64, root: impl View + 'static) {
+pub fn start_dom_hydrated(width: f64, height: f64, scale: f64, root: impl Views + 'static) {
     start_dom_with(width, height, scale, true, root)
 }
 
@@ -1079,7 +1108,7 @@ fn start_dom_with(
     height: f64,
     scale: f64,
     hydrate: bool,
-    root: impl View + 'static,
+    root: impl Views + 'static,
 ) {
     install_platform();
     let runtime = Runtime::new()
@@ -1369,6 +1398,8 @@ fn start_dom_with(
             }
             #[cfg(feature = "probe")]
             Event::Hits => probe_hits(&runtime),
+            #[cfg(feature = "probe")]
+            Event::TestFrames => probe_test_frames(&runtime),
             // hover, wheel and the rest belong to the browser in this
             // mode — nothing to do on our side of the border
             _ => {}
@@ -1760,6 +1791,44 @@ pub extern "C" fn bunny_hits_json() -> u32 {
     PROBE.with(|probe| probe.borrow().len() as u32)
 }
 
+/// The frames of the last layout a harness compares against another
+/// renderer, as JSON: every view a `.test_id(…)` names and every text,
+/// in the window's coordinates — the probe's answer, written where
+/// [`bunny_probe_ptr`] reads it.
+#[cfg(feature = "probe")]
+fn probe_test_frames(runtime: &Runtime) {
+    // JSON has no infinity: a frame the layout could not bound is written
+    // as null, which a reader takes for a box it lacks
+    let number = |value: f64| if value.is_finite() { value.to_string() } else { String::from("null") };
+    let rect = |rect: &bunny_ui::layout::Rect| {
+        format!(
+            "\"x\":{},\"y\":{},\"w\":{},\"h\":{}",
+            number(rect.origin.x),
+            number(rect.origin.y),
+            number(rect.size.width),
+            number(rect.size.height)
+        )
+    };
+    let ids: Vec<String> = runtime
+        .test_frames()
+        .iter()
+        .map(|(id, frame)| format!("{{\"id\":\"{}\",{}}}", id.replace('\\', "\\\\").replace('"', "\\\""), rect(frame)))
+        .collect();
+    let texts: Vec<String> = runtime.text_frames().iter().map(|frame| format!("{{{}}}", rect(frame))).collect();
+    let json = format!("{{\"ids\":[{}],\"texts\":[{}]}}", ids.join(","), texts.join(","));
+    PROBE.with(|probe| *probe.borrow_mut() = json);
+}
+
+/// Probe builds only: fills the test-id and text frames of the last
+/// layout as JSON and returns its length; [`bunny_probe_ptr`] is where
+/// it starts.
+#[cfg(feature = "probe")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bunny_test_frames_json() -> u32 {
+    dispatch(Event::TestFrames);
+    PROBE.with(|probe| u32::try_from(probe.borrow().len()).unwrap_or(u32::MAX))
+}
+
 /// Probe builds only: the bytes of the last probe answer.
 #[cfg(feature = "probe")]
 #[unsafe(no_mangle)]
@@ -1941,6 +2010,15 @@ pub extern "C" fn bunny_gpu_restored(width: u32, height: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn bunny_gpu_forced() {
     gpu::force();
+}
+
+/// Whether the GPU tier presents the page — what a harness asks, since
+/// the element cannot say: a page taller than the device draws shows the
+/// tier's bands on a 2D surface.
+#[cfg(feature = "gpu")]
+#[unsafe(no_mangle)]
+pub extern "C" fn bunny_gpu_presenting() -> u32 {
+    u32::from(gpu::active())
 }
 
 /// Clears the drawable to one colour and reads the middle pixel back,

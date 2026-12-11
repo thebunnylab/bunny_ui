@@ -9,7 +9,7 @@ use std::rc::Rc;
 #[derive(Clone)]
 struct Blank;
 
-impl Component for Blank {
+impl View for Blank {
     fn body(self) -> impl View {
         crate::views::spacer()
     }

@@ -21,7 +21,7 @@ pub mod words;
 
 use bunny_ui_core::layout::{Color, Truncation, UnitPoint};
 use bunny_ui_core::prelude::{Context, Edge, Locale, ViewExt};
-use bunny_ui_core::view::{NodeList, Single, View};
+use bunny_ui_core::view::{NodeList, View, Views};
 use bunny_ui_core::views::{Alignment, empty, grid, text};
 
 use model::Tone;
@@ -38,19 +38,36 @@ const RESOLUTION: usize = 1000;
 
 /// The update control: [`update_pill`].
 #[derive(Clone, Copy, Debug, Default)]
-pub struct UpdatePill;
+pub struct UpdatePill {
+    truncating: bool,
+}
 
 /// The update control. Nothing (no size, no node of its own) while the
 /// updater has nothing to say or no updater runs.
+///
+/// It keeps the width of its words: a container that runs out of room
+/// moves or folds its other content, and the pill never reads as a
+/// lone "…". Call [`UpdatePill::truncating`] where the pill must fit
+/// a fixed space instead.
 #[must_use]
 pub fn update_pill() -> UpdatePill {
-    UpdatePill
+    UpdatePill::default()
+}
+
+impl UpdatePill {
+    /// Lets the pill give up width: squeezed, its words end in an ellipsis
+    /// on one line. For a pill in a space that cannot move or fold.
+    #[must_use]
+    pub fn truncating(mut self) -> UpdatePill {
+        self.truncating = true;
+        self
+    }
 }
 
 impl View for UpdatePill {
-    type Arity = Single;
+    bunny_ui_core::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         // reading the state here makes this view follow it
         let state = crate::state().map(|state| state.wrappedValue()).unwrap_or_default();
         let words = words::WORDS.pick(&ctx.environment::<Locale>());
@@ -63,21 +80,29 @@ impl View for UpdatePill {
             Tone::Action => theme.accent,
             Tone::Quiet => theme.fg_secondary,
         };
-        // one line: a squeezed pill ends in an ellipsis, never over its
-        // neighbors
-        let label = text(reading.label)
-            .font_size(FONT_SIZE)
-            .foreground_color(ink)
-            .truncation_mode(Truncation::End)
-            .padding_edge(Edge::Leading, 8.0)
-            .padding_edge(Edge::Trailing, 8.0)
-            .frame_height(HEIGHT)
-            .background(UnitPoint::CENTER, Ground { filled: reading.filled, well: theme.control, wash: wash(theme.accent) });
-        if reading.clickable {
-            label.on_click(crate::click).id("update-pill").render_into(ctx, out);
+        let words = text(reading.label).font_size(FONT_SIZE).foreground_color(ink);
+        let ground = Ground { filled: reading.filled, well: theme.control, wash: wash(theme.accent) };
+        // rigid by default: a pill that shrinks to "…" looks broken; a
+        // truncating one ends in an ellipsis on one line when squeezed
+        if self.truncating {
+            finish(words.truncation_mode(Truncation::End), ground, reading.clickable, ctx, out);
         } else {
-            label.id("update-pill").render_into(ctx, out);
+            finish(words, ground, reading.clickable, ctx, out);
         }
+    }
+}
+
+/// The words on the pill's ground, with the click when there is one.
+fn finish<V: View>(words: V, ground: Ground, clickable: bool, ctx: &Context, out: &mut NodeList) {
+    let label = words
+        .padding_edge(Edge::Leading, 8.0)
+        .padding_edge(Edge::Trailing, 8.0)
+        .frame_height(HEIGHT)
+        .background(UnitPoint::CENTER, ground);
+    if clickable {
+        label.on_click(crate::click).id("update-pill").render_into(ctx, out);
+    } else {
+        label.id("update-pill").render_into(ctx, out);
     }
 }
 
@@ -102,9 +127,9 @@ struct Ground {
 }
 
 impl View for Ground {
-    type Arity = Single;
+    bunny_ui_core::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let units = self.filled.map_or(0, |share| (f64::from(share.clamp(0.0, 1.0)) * RESOLUTION as f64).round() as usize);
         let fill = (units > 0).then(|| {
             empty()
@@ -127,15 +152,15 @@ impl View for Ground {
 }
 
 /// `.update_banner()` on any view.
-pub trait UpdateBannerExt: View<Arity = Single> + Sized {
+pub trait UpdateBannerExt: View + Sized {
     /// The view with the update control over its top trailing corner,
     /// for a window with no title bar or toolbar to hold it.
-    fn update_banner(self) -> impl View<Arity = Single> {
+    fn update_banner(self) -> impl View {
         self.overlay(UnitPoint::TOP_TRAILING, update_pill().padding_edge(Edge::Top, 8.0).padding_edge(Edge::Trailing, 8.0))
     }
 }
 
-impl<V: View<Arity = Single>> UpdateBannerExt for V {}
+impl<V: View> UpdateBannerExt for V {}
 
 #[cfg(test)]
 #[path = "ui_tests.rs"]

@@ -33,7 +33,7 @@ macro_rules! a_field_ask_crosses {
                 beat: State<u64>,
             }
 
-            impl Component for Scene {
+            impl View for Scene {
                 fn body(self) -> impl View {
                     vstack!(
                         text_field("Find", self.query.binding())
@@ -85,7 +85,7 @@ a_field_ask_crosses! {
     a_field_beat_written_after_a_drop_target_takes_the_keyboard: { .on_drop::<String>(|_| {}) }
 }
 
-fn painted(view: &impl View, recording: bool) -> Vec<DrawCommand> {
+fn painted(view: &impl Views, recording: bool) -> Vec<DrawCommand> {
     let runtime = Runtime::new();
     runtime.record_sites(recording);
     let display = runtime.display_frame(view, SIZE);
@@ -162,7 +162,7 @@ fn recording_sites_keeps_a_field_modifier() {
         beat: State<u64>,
     }
 
-    impl Component for Scene {
+    impl View for Scene {
         fn body(self) -> impl View {
             vstack!(
                 text_field("Find", self.query.binding())
@@ -193,7 +193,7 @@ fn recording_sites_keeps_a_field_modifier() {
 #[derive(Clone, Copy)]
 struct Row(usize);
 
-impl Component for Row {
+impl View for Row {
     fn body(self) -> impl View {
         text(format!("row {}", self.0)).frame_height(20.0)
     }
@@ -230,7 +230,7 @@ fn a_field_ask_that_reaches_no_field_says_so() {
     assert!(hints[0].site.file().ends_with("leaf_modifier_order.rs"));
 }
 
-fn offset_after_reveal(view: &impl View) -> f64 {
+fn offset_after_reveal(view: &impl Views) -> f64 {
     let runtime = Runtime::new();
     runtime.render_stable(view);
     let layout = runtime.layout(view, Proposal::exact(SIZE));

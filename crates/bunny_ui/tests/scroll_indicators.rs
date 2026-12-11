@@ -18,7 +18,7 @@ fn list(indicators: ScrollIndicators) -> impl View {
     .id("list")
 }
 
-fn laid(runtime: &Runtime, view: &impl View) -> LayoutResult {
+fn laid(runtime: &Runtime, view: &impl Views) -> LayoutResult {
     runtime.layout(view, Proposal::exact(VIEWPORT))
 }
 

@@ -73,7 +73,7 @@ use crate::icon::house as symbol;
 use crate::layout::{Color, ControlKind, GroupSpec, Side};
 use crate::provenance::{NodeKind, Quiet, Site};
 use crate::state_ext::StateExt;
-use crate::view::{Component, NodeList, Single, View};
+use crate::view::{NodeList, View, Views};
 use crate::views::{Alignment, ControlSpec, button, control, empty, grid, hstack, icon, spacer, text, vstack};
 use crate::words::{Word, Words};
 
@@ -137,9 +137,9 @@ impl Calendar {
 }
 
 impl View for Calendar {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         let locale = ctx.environment::<Locale>();
         let words = Words::for_locale(&locale);
@@ -194,7 +194,7 @@ impl Month {
     }
 }
 
-impl Component for Month {
+impl View for Month {
     fn body(self) -> impl View {
         // The month on show is counted FROM the month of the chosen day.
         // A day written from outside moves the calendar with it, and no
@@ -348,9 +348,9 @@ impl DatePicker {
 }
 
 impl View for DatePicker {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         Opened {
             selection: self.selection.clone(),
@@ -374,7 +374,7 @@ struct Opened {
     names: DateNames,
 }
 
-impl Component for Opened {
+impl View for Opened {
     fn body(self) -> impl View {
         let open = State::new(false);
         let shown: Arc<str> = Arc::from(self.names.date(self.selection.wrappedValue()));

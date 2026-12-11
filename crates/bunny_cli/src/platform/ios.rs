@@ -46,12 +46,17 @@ pub fn build_simulator_with(project: &Project, options: &Options, more_features:
     let bin = project.require_bin()?;
     let plist_path = project.platform_dir("ios")?.join("Info.plist");
     let env = build_env(project)?;
+    let what = if !more_features.is_empty() && project.uses_run_entry() {
+        project.mount_target(None, false)?
+    } else {
+        Target::Bin(bin.to_string())
+    };
     let mut features = options.features.clone();
     features.extend(more_features.iter().cloned());
     let built = cargo::build(&cargo::Build {
         manifest: project.manifest.clone(),
         package: project.package.clone(),
-        what: Target::Bin(bin.to_string()),
+        what,
         release: options.release,
         profile: None,
         target: Some(simulator_target().to_string()),

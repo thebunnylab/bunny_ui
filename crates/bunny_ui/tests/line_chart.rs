@@ -20,7 +20,7 @@ struct Plot {
     data: State<LineSeries>,
     selected: State<Option<u64>>,
 }
-impl Component for Plot {
+impl View for Plot {
     fn body(self) -> impl View {
         line_chart(move || self.data.get())
             .inspection(self.selected.binding(), |s| {
@@ -383,7 +383,7 @@ fn themes_repaint_existing_plots_and_explicit_ink_remains_stable() {
                 DrawCommand::Image {
                     source: ImageSource::Path { ink, .. },
                     ..
-                } => Some(*ink),
+                } => Some(**ink),
                 _ => None,
             })
             .unwrap()

@@ -110,7 +110,7 @@ struct Composer {
     fired: State<bool>,
 }
 
-impl Component for Composer {
+impl View for Composer {
     fn body(self) -> impl View {
         let (scheme, body, pasted, read) = (self.scheme, self.body, self.pasted, self.read);
         let (fetched, commits) = (self.fetched, self.commits);

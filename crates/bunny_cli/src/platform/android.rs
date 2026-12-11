@@ -105,19 +105,7 @@ pub fn build_with(project: &Project, options: &Options, toolchain: &Toolchain, s
         features.push(hot.feature.to_string());
         rustc_args.extend([String::from("-C"), format!("metadata=bunny-salt-{}", hot.salt)]);
     }
-    let built = cargo::build(&cargo::Build {
-        manifest: project.manifest.clone(),
-        package: project.package.clone(),
-        what: Target::CdylibLib,
-        release: options.release,
-        profile: None,
-        target: Some(triple.to_string()),
-        features,
-        env: cargo_env(project, toolchain, triple),
-        rustc_args,
-        quiet: false,
-        diagnostics: cargo::Diagnostics::Render,
-    })?;
+    let built = build_library(project, toolchain, triple, options.release, features, rustc_args)?;
     let shared = built.artifact;
     check_entry(toolchain, &shared)?;
     let file = shared.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -127,7 +115,7 @@ pub fn build_with(project: &Project, options: &Options, toolchain: &Toolchain, s
     super::fresh_dir(&jni.join(&abi))?;
     super::copy_binary(&shared, &jni.join(&abi).join(&file))?;
     if let Some(hot) = &hot {
-        for library in hot_libraries(&shared, hot.std_libs)? {
+        for library in hot_libraries(built.framework_dylib.as_deref(), hot.std_libs)? {
             let name = library.file_name().unwrap_or_default();
             super::copy_binary(&library, &jni.join(&abi).join(name))?;
         }
@@ -148,6 +136,38 @@ pub fn build_with(project: &Project, options: &Options, toolchain: &Toolchain, s
         return Err(Error::new(format!("Gradle finished without {}", path.display())));
     }
     Ok(Apk { path, package })
+}
+
+/// Builds a library with the Activity export for either a plain main or
+/// a project that already declares its own entry point.
+pub fn build_library(
+    project: &Project,
+    toolchain: &Toolchain,
+    triple: &str,
+    release: bool,
+    features: Vec<String>,
+    rustc_args: Vec<String>,
+) -> Result<cargo::Built> {
+    let what = if project.uses_run_entry() {
+        let name = project.require_bin()?.replace('-', "_");
+        let library = project.out_dir("android", triple, release).join(format!("lib{name}.so"));
+        project.mount_target(Some(library), true)?
+    } else {
+        Target::CdylibLib
+    };
+    cargo::build(&cargo::Build {
+        manifest: project.manifest.clone(),
+        package: project.package.clone(),
+        what,
+        release,
+        profile: None,
+        target: Some(triple.to_string()),
+        features,
+        env: cargo_env(project, toolchain, triple),
+        rustc_args,
+        quiet: false,
+        diagnostics: cargo::Diagnostics::Render,
+    })
 }
 
 /// The environment of every cargo build for the device: who the app is,
@@ -173,12 +193,10 @@ pub fn page_args() -> Vec<String> {
 
 /// The shared libraries a hot app's library links: the framework's, next
 /// to it in cargo's `deps`, and the toolchain's standard library.
-fn hot_libraries(shared: &Path, std_libs: &Path) -> Result<Vec<PathBuf>> {
-    let framework = shared.parent().map(|dir| dir.join("deps").join("libbunny_ui_dylib.so")).unwrap_or_default();
-    if !framework.is_file() {
-        return Err(Error::new(format!("the hot build made no {}", framework.display())));
-    }
-    let mut libraries = vec![framework];
+fn hot_libraries(framework: Option<&Path>, std_libs: &Path) -> Result<Vec<PathBuf>> {
+    let framework = framework.filter(|path| path.is_file())
+        .ok_or_else(|| Error::new("the hot build made no libbunny_ui_dylib.so"))?;
+    let mut libraries = vec![framework.to_path_buf()];
     let entries = std::fs::read_dir(std_libs).map_err(error::at(std_libs))?;
     libraries.extend(entries.flatten().map(|entry| entry.path()).filter(|path| {
         path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("libstd-") && name.ends_with(".so"))
@@ -195,7 +213,7 @@ pub fn check_entry(toolchain: &Toolchain, shared: &Path) -> Result<()> {
         .map_err(|error| Error::new(format!("llvm-nm: {error}")))?;
     if !out.stdout.lines().any(|line| line.ends_with(" ANativeActivity_onCreate")) {
         return Err(Error::new("the library exports no ANativeActivity_onCreate: Android has nothing to start")
-            .hint("end src/lib.rs with `bunny_ui::app!(home)`"));
+            .hint("start the app with `bunny_ui::run(home)` in src/main.rs"));
     }
     Ok(())
 }

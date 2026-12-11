@@ -36,7 +36,7 @@ use motor::view::RenderNode;
 
 use crate::ext::ViewExt;
 use crate::layout::{LayoutNode, Size as LayoutSize};
-use crate::view::{NodeList, Single, View};
+use crate::view::{NodeList, View, Views};
 use crate::views::{Alignment, empty, grid};
 
 /// How many equal tracks the bar is divided into: the fill's length is
@@ -75,9 +75,9 @@ pub(crate) fn covered(value: f32) -> usize {
 }
 
 impl View for ProgressView {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
         let Some(value) = self.value else {
             out.push(RenderNode::leaf(crate::view::print_label("ProgressView")));
             out.push_layout(LayoutNode::Leaf {

@@ -914,7 +914,7 @@ mod tests {
         label: State<String>,
         value: State<String>,
     }
-    impl Component for Form {
+    impl View for Form {
         fn body(self) -> impl View {
             vstack!(
                 text(self.label),

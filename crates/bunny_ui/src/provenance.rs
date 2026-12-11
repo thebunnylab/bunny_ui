@@ -432,10 +432,10 @@ pub(crate) fn quiet<R>(render: impl FnOnce() -> R) -> R {
 pub(crate) struct Quiet<V>(pub V);
 
 impl<V: crate::view::View> crate::view::View for Quiet<V> {
-    type Arity = V::Arity;
+    crate::__no_body!();
 
-    fn render_into(&self, ctx: &Context, out: &mut NodeList) {
-        quiet(|| self.0.render_into(ctx, out));
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
+        quiet(|| self.0.render_node(ctx, out));
     }
 }
 
@@ -445,9 +445,9 @@ impl<V: crate::view::View> crate::view::View for Quiet<V> {
 #[derive(Clone)]
 pub(crate) struct Written<V>(pub V);
 
-impl<V: crate::view::View> crate::view::View for Written<V> {
-    type Arity = V::Arity;
-
+// A group, not one view: the app's label may be a view or several, and
+// the wrapper stands where a child stands.
+impl<V: crate::view::Views> crate::view::Views for Written<V> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         written(|| self.0.render_into(ctx, out));
     }

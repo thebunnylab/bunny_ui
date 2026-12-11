@@ -17,7 +17,7 @@ const SIZE: Size = Size {
     height: 300.0,
 };
 
-fn told(seen: &Rc<Cell<Option<f64>>>) -> impl View<Arity = Single> + use<> {
+fn told(seen: &Rc<Cell<Option<f64>>>) -> impl View + use<> {
     let seen = Rc::clone(seen);
     canvas(move |ctx, _| seen.set(ctx.anchor_x())).frame(160.0, 60.0)
 }

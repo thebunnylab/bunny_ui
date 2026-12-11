@@ -34,7 +34,7 @@ impl Profile {
     }
 }
 
-impl Component for Profile {
+impl View for Profile {
     fn body(self) -> impl View {
         form!(
             labeled("Name", text_field("Jane Appleseed", self.name.binding()).id("name")),

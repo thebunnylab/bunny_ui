@@ -22,7 +22,7 @@ use motor::state::{Binding, LayoutDirection};
 use crate::action::Key;
 use crate::custom::{CustomElement, ElementEvent, EventCtx, Metrics, PaintCtx, Painter, Response};
 use crate::layout::{Axis, Point, Proposal, Rect, Size};
-use crate::view::{Component, View};
+use crate::view::{View};
 
 // =============================================================================
 // Validated numeric domain
@@ -238,7 +238,7 @@ enum Gesture {
     Cancelled,
 }
 
-impl Component for Slider {
+impl View for Slider {
     fn body(self) -> impl View {
         let gesture = crate::model::view_model(|| Rc::new(Cell::new(Gesture::Idle)));
         if self.disabled {

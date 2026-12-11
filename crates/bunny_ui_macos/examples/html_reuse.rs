@@ -19,7 +19,7 @@ mod native {
         pulse: State<u8>,
         handle: WebviewHandle,
     }
-    impl Component for Probe {
+    impl View for Probe {
         fn body(self) -> impl View {
             let phase = self.phase.get();
             let answer = self.answer;
@@ -76,7 +76,7 @@ mod native {
         handle: WebviewHandle,
         pulse: State<u8>,
     }
-    impl Component for Secondary {
+    impl View for Secondary {
         fn body(self) -> impl View {
             let _ = self.pulse.get();
             webview_html(

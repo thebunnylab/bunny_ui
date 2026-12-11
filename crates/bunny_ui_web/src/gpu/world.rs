@@ -14,7 +14,13 @@ impl GlFamily for WebGl {
         PRELUDE_300ES
     }
 
-    fn program(&mut self, vertex: &str, fragment: &str, attributes: &[&str], blocks: &[(&str, u32)]) -> Result<u32, String> {
+    fn program(
+        &mut self,
+        vertex: &str,
+        fragment: &str,
+        attributes: &[&str],
+        blocks: &[(&str, u32)],
+    ) -> Result<u32, String> {
         // the world's own stages fix their locations in the source; the
         // composite shares the 2D sprite stage and its way of binding them
         let vs = compile(GL_VERTEX_SHADER, vertex);
@@ -90,10 +96,27 @@ impl GlFamily for WebGl {
     fn enable_vertex_attrib_array(&mut self, index: u32) {
         unsafe { gl_enable_vertex_attrib_array(index) }
     }
-    fn vertex_attrib_pointer(&mut self, index: u32, size: i32, kind: u32, normalized: bool, stride: i32, offset: usize) {
-        unsafe { gl_vertex_attrib_pointer(index, size, kind, normalized as u32, stride, offset as i32) }
+    fn vertex_attrib_pointer(
+        &mut self,
+        index: u32,
+        size: i32,
+        kind: u32,
+        normalized: bool,
+        stride: i32,
+        offset: usize,
+    ) {
+        unsafe {
+            gl_vertex_attrib_pointer(index, size, kind, normalized as u32, stride, offset as i32)
+        }
     }
-    fn vertex_attrib_i_pointer(&mut self, index: u32, size: i32, kind: u32, stride: i32, offset: usize) {
+    fn vertex_attrib_i_pointer(
+        &mut self,
+        index: u32,
+        size: i32,
+        kind: u32,
+        stride: i32,
+        offset: usize,
+    ) {
         unsafe { gl_vertex_attrib_i_pointer(index, size, kind, stride, offset as i32) }
     }
     fn vertex_attrib_divisor(&mut self, index: u32, divisor: u32) {
@@ -115,9 +138,34 @@ impl GlFamily for WebGl {
     fn tex_parameteri(&mut self, name: u32, value: i32) {
         unsafe { gl_tex_parameteri(GL_TEXTURE_2D, name, value) }
     }
-    fn tex_image_2d(&mut self, level: i32, internal: u32, width: i32, height: i32, format: u32, kind: u32, bytes: &[u8]) {
-        let pointer = if bytes.is_empty() { std::ptr::null() } else { bytes.as_ptr() };
-        unsafe { gl_tex_image_2d(GL_TEXTURE_2D, level, internal as i32, width, height, format, kind, pointer, bytes.len()) }
+    fn tex_image_2d(
+        &mut self,
+        level: i32,
+        internal: u32,
+        width: i32,
+        height: i32,
+        format: u32,
+        kind: u32,
+        bytes: &[u8],
+    ) {
+        let pointer = if bytes.is_empty() {
+            std::ptr::null()
+        } else {
+            bytes.as_ptr()
+        };
+        unsafe {
+            gl_tex_image_2d(
+                GL_TEXTURE_2D,
+                level,
+                internal as i32,
+                width,
+                height,
+                format,
+                kind,
+                pointer,
+                bytes.len(),
+            )
+        }
     }
 
     fn create_framebuffer(&mut self) -> u32 {
@@ -144,8 +192,17 @@ impl GlFamily for WebGl {
     fn delete_renderbuffer(&mut self, renderbuffer: u32) {
         unsafe { gl_delete_renderbuffer(renderbuffer) }
     }
-    fn renderbuffer_storage(&mut self, renderbuffer: u32, samples: i32, internal: u32, width: i32, height: i32) {
-        unsafe { gl_renderbuffer_storage_multisample(renderbuffer, samples, internal, width, height) }
+    fn renderbuffer_storage(
+        &mut self,
+        renderbuffer: u32,
+        samples: i32,
+        internal: u32,
+        width: i32,
+        height: i32,
+    ) {
+        unsafe {
+            gl_renderbuffer_storage_multisample(renderbuffer, samples, internal, width, height)
+        }
     }
     fn blit_color(&mut self, from: [i32; 4], to: [i32; 2]) {
         unsafe { gl_blit_framebuffer(from[0], from[1], from[2], from[3], to[0], to[1]) }
@@ -198,8 +255,16 @@ impl GlFamily for WebGl {
     fn depth_mask(&mut self, write: bool) {
         unsafe { gl_depth_mask(write as u32) }
     }
-    fn blend_func_separate(&mut self, source_rgb: u32, destination_rgb: u32, source_alpha: u32, destination_alpha: u32) {
-        unsafe { gl_blend_func_separate(source_rgb, destination_rgb, source_alpha, destination_alpha) }
+    fn blend_func_separate(
+        &mut self,
+        source_rgb: u32,
+        destination_rgb: u32,
+        source_alpha: u32,
+        destination_alpha: u32,
+    ) {
+        unsafe {
+            gl_blend_func_separate(source_rgb, destination_rgb, source_alpha, destination_alpha)
+        }
     }
     fn cull_face(&mut self, face: u32) {
         unsafe { gl_cull_face(face) }
@@ -220,10 +285,28 @@ impl GlFamily for WebGl {
     fn draw_arrays_instanced(&mut self, mode: u32, first: i32, count: i32, instances: i32) {
         unsafe { gl_draw_arrays_instanced(mode, first, count, instances) }
     }
-    fn draw_elements_instanced(&mut self, mode: u32, count: i32, kind: u32, offset: usize, instances: i32) {
+    fn draw_elements_instanced(
+        &mut self,
+        mode: u32,
+        count: i32,
+        kind: u32,
+        offset: usize,
+        instances: i32,
+    ) {
         unsafe { gl_draw_elements_instanced(mode, count, kind, offset as i32, instances) }
     }
     fn read_pixels(&mut self, width: i32, height: i32, out: &mut [u8]) {
-        unsafe { gl_read_pixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, out.as_mut_ptr(), out.len()) }
+        unsafe {
+            gl_read_pixels(
+                0,
+                0,
+                width,
+                height,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        }
     }
 }

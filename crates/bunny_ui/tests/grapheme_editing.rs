@@ -178,7 +178,7 @@ fn retained_field_deletion_invalidates_the_whole_cluster_for_ime() {
     struct Form {
         value: State<String>,
     }
-    impl Component for Form {
+    impl View for Form {
         fn body(self) -> impl View {
             text_field("Name", self.value.binding())
         }

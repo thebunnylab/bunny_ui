@@ -246,7 +246,7 @@ pub fn raise(step: Step) {
 /// observations, and `DONE` ends the process (`native`). `over` belongs to
 /// the producer there, which aims its own wheel.
 #[cfg(target_os = "windows")]
-pub fn scripted<V: View<Arity = Single>>(
+pub fn scripted<V: View>(
     view: V,
     args: Args,
     over: (f64, f64),
@@ -260,7 +260,7 @@ pub fn scripted<V: View<Arity = Single>>(
 /// appears, the first frame is announced, and `Done` ends the process.
 /// `on_step` sees every step before it is raised — a stream appends there.
 #[cfg(target_os = "macos")]
-pub fn scripted<V: View<Arity = Single>>(
+pub fn scripted<V: View>(
     view: V,
     args: Args,
     over: (f64, f64),

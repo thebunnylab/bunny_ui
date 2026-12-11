@@ -18,7 +18,7 @@ fn panel_ink() -> Color {
 /// column and the detail beside it (held to the row's top), then a 200 pt
 /// footer. The content is 900 pt tall, so the region travels 700 pt; the
 /// row spans 100–700 of it.
-fn catalogue(detail: impl View<Arity = Single>) -> impl View<Arity = Single> {
+fn catalogue(detail: impl View) -> impl View {
     scroll(
         vstack!(
             text("Build your workspace").frame_height(100.0),
@@ -32,7 +32,7 @@ fn catalogue(detail: impl View<Arity = Single>) -> impl View<Arity = Single> {
 }
 
 /// The detail: an 80 pt panel that sticks 10 pt below the region's top.
-fn detail() -> impl View<Arity = Single> {
+fn detail() -> impl View {
     text("Detail").frame(100.0, 80.0).background_color(panel_ink()).sticky(10.0)
 }
 
@@ -41,7 +41,7 @@ fn detail() -> impl View<Arity = Single> {
 #[derive(Clone, Copy)]
 struct Modules;
 
-impl Component for Modules {
+impl View for Modules {
     fn body(self) -> impl View {
         catalogue(detail())
     }
@@ -49,7 +49,7 @@ impl Component for Modules {
 
 /// Lays `view` out once, scrolls its region to `offset`, and lays it out
 /// again.
-fn scrolled_to(runtime: &Runtime, view: &impl View, offset: f64) -> LayoutResult {
+fn scrolled_to(runtime: &Runtime, view: &impl Views, offset: f64) -> LayoutResult {
     runtime.render_stable(view);
     let layout = runtime.layout(view, Proposal::exact(BOX));
     let path = layout.scrolls.first().expect("the catalogue scrolls").path.clone();
@@ -111,7 +111,7 @@ struct Catalogue {
     presses: State<u32>,
 }
 
-impl Component for Catalogue {
+impl View for Catalogue {
     fn body(self) -> impl View {
         let presses = self.presses;
         catalogue(
@@ -150,7 +150,7 @@ fn presses_reach_the_view_where_it_is_stuck_and_not_its_slot() {
 #[derive(Clone, Copy)]
 struct Flying;
 
-impl Component for Flying {
+impl View for Flying {
     fn body(self) -> impl View {
         catalogue(
             vstack!(for_each(vec!["badge"], |id| id.to_string(), |id| text(*id).animated(Spring::smooth())))
@@ -203,9 +203,10 @@ fn an_exact_interior_gives_the_sticky_view_its_containing_block() {
     // pointer of its own
     assert!(page.html.contains("height:600px"), "{}", page.html);
     assert!(page.css.contains("pointer-events:none"), "{}", page.css);
-    // the view: in the flow at the top of its block, stuck by the browser
+    // the view: in the flow at the top of its block, stuck by the browser,
+    // its pinned size a floor too
     assert!(
-        page.html.contains("height:80px;pointer-events:auto;position:sticky;top:10px;width:100px"),
+        page.html.contains("height:80px;min-height:80px;min-width:100px;pointer-events:auto;position:sticky;top:10px;width:100px"),
         "{}",
         page.html
     );

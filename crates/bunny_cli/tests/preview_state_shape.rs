@@ -16,7 +16,7 @@ use std::{
 const BEFORE: &str = r#"use bunny_ui::prelude::*;
 #[derive(Clone, Copy)]
 struct Post { likes: State<i32> }
-impl Component for Post {
+impl View for Post {
     fn body(self) -> impl View {
         vstack!(text!("Likes: {}", self.likes), button(text("Like"), move || self.likes.add(1)))
     }
@@ -24,7 +24,7 @@ impl Component for Post {
 fn first() -> Post { Post { likes: State::new(7) } }
 fn second() -> Post { Post { likes: State::new(11) } }
 fn root() -> impl View { vstack!(first(), second()).padding() }
-bunny_ui::app!(root);
+fn main() { bunny_ui::run(root); }
 "#;
 
 fn expect<T>(live: &mut Preview<Live>, mut pick: impl FnMut(&ToIde) -> Option<T>) -> T {
@@ -124,8 +124,8 @@ fn click(live: &mut Preview<Live>, instance: &SceneInstanceId, frame: &Frame) {
     }
 }
 
-fn edit(live: &mut Preview<Live>, lib: &Path, source: &str) -> Vec<Event> {
-    fs::write(lib, source).unwrap();
+fn edit(live: &mut Preview<Live>, main_source: &Path, source: &str) -> Vec<Event> {
+    fs::write(main_source, source).unwrap();
     let until = Instant::now() + Duration::from_secs(5);
     while live.saved().is_none() {
         assert!(Instant::now() < until, "edit was not observed");
@@ -170,8 +170,8 @@ fn adding_a_same_type_field_restarts_without_reassigning_live_state() {
         ),
     )
     .unwrap();
-    let lib = app.join("src/lib.rs");
-    fs::write(&lib, BEFORE).unwrap();
+    let main_source = app.join("src/main.rs");
+    fs::write(&main_source, BEFORE).unwrap();
     let mut events = Vec::new();
     let mut live = start(
         Preview::new(&app, Options::default())
@@ -196,7 +196,7 @@ fn adding_a_same_type_field_restarts_without_reassigning_live_state() {
 
     // A body/initializer edit still preserves each mounted value.
     let body_edit = BEFORE.replace("State::new(7)", "State::new(70)");
-    let events = edit(&mut live, &lib, &body_edit);
+    let events = edit(&mut live, &main_source, &body_edit);
     assert!(
         events.iter().any(|e| matches!(
             e,
@@ -217,7 +217,7 @@ fn adding_a_same_type_field_restarts_without_reassigning_live_state() {
         "struct Post { likes: State<i32> }",
         "struct Post { likes: State<i32>, score: MissingType }",
     );
-    let events = edit(&mut live, &lib, &invalid);
+    let events = edit(&mut live, &main_source, &invalid);
     assert!(
         events
             .iter()
@@ -248,7 +248,7 @@ fn adding_a_same_type_field_restarts_without_reassigning_live_state() {
         )
         .replace("State::new(70) }", "State::new(70), score: State::new(5) }")
         .replace("State::new(11) }", "State::new(11), score: State::new(5) }");
-    let events = edit(&mut live, &lib, &structural);
+    let events = edit(&mut live, &main_source, &structural);
     let restart = events.iter().any(
         |e| matches!(e, Event::RestartNeeded(why) if why.contains("type") && why.contains("state")),
     );

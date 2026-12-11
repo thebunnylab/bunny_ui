@@ -33,7 +33,7 @@ struct Counter {
     sleeper: bool,
 }
 
-impl Component for Counter {
+impl View for Counter {
     fn body(self) -> impl View {
         vstack!(
             text!("Count: {}", self.count).font(Font::Title),

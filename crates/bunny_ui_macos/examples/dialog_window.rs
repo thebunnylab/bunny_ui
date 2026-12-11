@@ -37,7 +37,7 @@ struct Page {
     reached: State<i32>,
 }
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         let open = self.open;
         let theme = self.theme;

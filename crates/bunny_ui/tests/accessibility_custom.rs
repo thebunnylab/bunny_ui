@@ -68,7 +68,7 @@ struct Screen {
     surface: Surface,
 }
 
-impl Component for Screen {
+impl View for Screen {
     fn body(self) -> impl View {
         vstack!(text("Toolbar"), custom(self.surface).frame(300.0, 160.0).id("page"))
     }

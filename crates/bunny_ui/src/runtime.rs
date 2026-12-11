@@ -36,7 +36,7 @@ use crate::image_engine::{ImageEngine, RawImages};
 use crate::text_engine::{FontSpec, MeasureCache, PixelFont, TextEngine, line_caret_x, line_hit};
 use crate::text_geometry::{CaretAffinity, CaretHit};
 use crate::text_input::{CaretState, EditCommand, word_around};
-use crate::view::{NodeList, View};
+use crate::view::{NodeList, Views};
 
 /// The result of an edit command: `applied` = a focused field was there
 /// to receive it (the shell repaints); `output` = the text that `Read`/
@@ -226,6 +226,10 @@ impl CaretPhase {
     }
 }
 
+/// The frames a harness reads back: every view a `.test_id(…)` names,
+/// and every text.
+type TestFrames = (Vec<(Rc<str>, Rect)>, Vec<Rect>);
+
 pub struct Runtime {
     accessibility: RefCell<crate::accessibility::State>,
     /// The environment every body reads. Behind a cell because the
@@ -252,6 +256,8 @@ pub struct Runtime {
     /// in paint order — the hit-test
     /// map for pointer events.
     last_hits: RefCell<Vec<(String, Rect)>>,
+    /// The test-id frames and the text frames of the last layout.
+    last_test_frames: RefCell<TestFrames>,
     /// The sited nodes of the last layout (`crate::provenance`) — empty
     /// unless [`Runtime::record_sites`] turned recording on.
     last_sites: RefCell<Vec<crate::provenance::SitePlacement>>,
@@ -1937,6 +1943,7 @@ impl Runtime {
             last_root: RefCell::new(None),
             last_root_type: Cell::new(None),
             last_hits: RefCell::new(Vec::new()),
+            last_test_frames: RefCell::new((Vec::new(), Vec::new())),
             last_sites: RefCell::new(Vec::new()),
             observation_lifetime: RefCell::new(Rc::new(())),
             last_hover_sensitive: RefCell::new(Vec::new()),
@@ -2120,7 +2127,7 @@ impl Runtime {
     /// One incremental pass: walk with skips, isolated re-runs of dirty
     /// views the walk missed, effect-queue reassembly, and the sweep.
     /// Returns both outputs (print and layout) still holding references.
-    fn render_pass<R: View>(&self, root: &R) -> NodeList {
+    fn render_pass<R: Views>(&self, root: &R) -> NodeList {
         // the tokens the bodies read are this runtime's, not the last scene's
         self.enter_theme();
         let _accessibility = crate::accessibility::CaptureScope::enter(self.accessibility.borrow().enabled);
@@ -2235,6 +2242,7 @@ impl Runtime {
 
         crate::stats::time(crate::stats::Stage::Sweep, || {
             let dead = motor::identity::end_pass();
+            crate::diagnostics::pass_ended();
             reconciler::forget(&dead);
             if let Some(pass_root) = &pass_root {
                 // the twin of the sweep above, for views with no state of their own
@@ -5934,7 +5942,7 @@ impl Runtime {
     #[cfg(feature = "canvas")]
     pub fn frame(
         &self,
-        root: &impl View,
+        root: &impl Views,
         size: crate::layout::Size,
         scale: usize,
         background: crate::layout::Color,
@@ -5957,7 +5965,7 @@ impl Runtime {
     /// its retained [`Surface`] and blits only the damage.
     ///
     /// [`Surface`]: crate::raster::Surface
-    pub fn display_frame<R: View>(
+    pub fn display_frame<R: Views>(
         &self,
         root: &R,
         size: crate::layout::Size,
@@ -5994,7 +6002,7 @@ impl Runtime {
     /// at rest, that is nearly every frame.
     fn reread_hover(
         &self,
-        root: &impl View,
+        root: &impl Views,
         size: crate::layout::Size,
         first: &crate::layout::LayoutResult,
     ) -> Option<crate::layout::LayoutResult> {
@@ -6303,7 +6311,7 @@ impl Runtime {
     /// the real-event path (the documented contract). Hover still
     /// re-resolves: content slides under a still pointer while
     /// something animates.
-    pub fn animation_frame<R: View>(
+    pub fn animation_frame<R: Views>(
         &self,
         root: &R,
         size: crate::layout::Size,
@@ -6335,7 +6343,7 @@ impl Runtime {
     /// hover never re-resolves (the glue sends no pointer moves —
     /// `:hover` belongs to the browser, and the scene is pointer-
     /// invariant by construction).
-    pub fn dom_frame<R: View>(
+    pub fn dom_frame<R: Views>(
         &self,
         root: &R,
         size: crate::layout::Size,
@@ -6435,6 +6443,7 @@ impl Runtime {
             scroll_offsets: &offsets,
             font: FontSpec::DEFAULT,
             line_height: None,
+            line_limit: 0,
             text_align: None,
             direction: self.layout_direction(),
             flips: false,
@@ -6517,7 +6526,7 @@ impl Runtime {
     /// holds these elements, ids assigned by the same pre-order. The
     /// next [`Runtime::dom_frame`] diffs against a page that is
     /// already true and says nothing.
-    pub fn dom_adopt<R: View>(&self, root: &R, size: crate::layout::Size) {
+    pub fn dom_adopt<R: Views>(&self, root: &R, size: crate::layout::Size) {
         // the build's frame knew its window: a body that bends with the
         // width must see the same one here, or it adopts another scene
         self.note_viewport(crate::layout::Proposal::exact(size));
@@ -6582,6 +6591,7 @@ impl Runtime {
             scroll_offsets: &offsets,
             font: FontSpec::DEFAULT,
             line_height: None,
+            line_limit: 0,
             text_align: None,
             direction: self.layout_direction(),
             flips: false,
@@ -6692,6 +6702,19 @@ impl Runtime {
     /// page that has no elements to query.
     pub fn hits_snapshot(&self) -> Vec<(String, Rect)> {
         self.last_hits.borrow().clone()
+    }
+
+    /// Every view a `.test_id(…)` names in the last layout, with its
+    /// frame in the window's coordinates, in placement order. Empty on a
+    /// frame lowered to elements: there the page itself holds the boxes.
+    pub fn test_frames(&self) -> Vec<(Rc<str>, Rect)> {
+        self.last_test_frames.borrow().0.clone()
+    }
+
+    /// Every text's frame in the last layout, while
+    /// [`crate::layout::record_text_frames`] is on.
+    pub fn text_frames(&self) -> Vec<Rect> {
+        self.last_test_frames.borrow().1.clone()
     }
 
     /// Record where every node was written (`crate::provenance`): from the
@@ -7725,7 +7748,7 @@ impl Runtime {
         self.text.families()
     }
 
-    pub fn render(&self, root: &impl View) -> String {
+    pub fn render(&self, root: &impl Views) -> String {
         // retention built without print has no line to expand —
         // rebuild once and go back to normal incremental
         if self.printless.get() {
@@ -7991,9 +8014,18 @@ impl Runtime {
 
     /// The lists that follow their tail: kept at the END while following,
     /// and told where the reader is. A region found where the list left
-    /// it (or at the end) follows on to the new end as the content grows;
-    /// one the reader scrolled away ends the follow, and its binding hears
+    /// it (or below it) follows on to the new end as the content grows;
+    /// one the reader moved UP ends the follow, and its binding hears
     /// false; one the reader brought back to the end resumes it.
+    ///
+    /// The reader leaves by ANY move up, however small. A trackpad opens
+    /// a gesture in steps of a pixel or two with a frame between them: a
+    /// band around the end that still counted as "at the end" took every
+    /// one of those steps back, and the reader could not leave the tail
+    /// at all. The band exists only for the way BACK — a hand that
+    /// scrolls to the bottom lands within a line of it — and it resumes
+    /// the follow only for a reader who moved toward the end into it,
+    /// never for one who stopped inside it on the way out.
     fn apply_tail_follow(&self, result: &crate::layout::LayoutResult) -> bool {
         /// Within this of the end is at the end: a reader who scrolled
         /// back to the bottom by hand lands within a line of it.
@@ -8005,24 +8037,33 @@ impl Runtime {
             let Some(following) = cache.follow.borrow().clone() else { continue };
             let end = (region.content.height.round() - region.frame.size.height.round()).max(0.0);
             let at = self.scroll_offset(&region.path);
-            let at_end = at.y >= end - AT_END;
+            let short_of_end = at.y < end - 0.5;
             if following.wrappedValue() {
-                let left_there = cache.followed_to.get().is_none_or(|left| (left - at.y).abs() < 0.5);
-                if left_there || at_end {
+                // up from where the list left it, and short of the end:
+                // nothing but the reader moves a region that way
+                let reader_left = short_of_end && cache.followed_to.get().is_some_and(|left| at.y < left - 0.5);
+                if reader_left {
+                    cache.followed_to.set(None);
+                    cache.parked_at.set(Some(at.y));
+                    following.set(false);
+                } else {
                     if (at.y - end).abs() >= 0.5 {
                         self.set_scroll_offset(&region.path, Point { x: at.x, y: end });
                         moved = true;
                     }
                     cache.followed_to.set(Some(end));
-                } else {
-                    // the reader moved it: the tail is theirs to leave
-                    cache.followed_to.set(None);
-                    following.set(false);
+                    cache.parked_at.set(None);
                 }
-            } else if at_end {
-                // back at the end by hand: the follow resumes
-                cache.followed_to.set(Some(at.y));
-                following.set(true);
+            } else {
+                let toward_end = cache.parked_at.get().is_none_or(|parked| at.y > parked + 0.5);
+                if !short_of_end || (toward_end && at.y >= end - AT_END) {
+                    // back at the end by hand: the follow resumes
+                    cache.followed_to.set(Some(at.y));
+                    cache.parked_at.set(None);
+                    following.set(true);
+                } else {
+                    cache.parked_at.set(Some(at.y));
+                }
             }
         }
         moved
@@ -8069,7 +8110,7 @@ impl Runtime {
     /// The FRAME-path pass: identical to the print one, but the printed
     /// tree's lines are not even formatted (printing is for people;
     /// frames are for pixels).
-    fn frame_pass(&self, root: &impl View) -> NodeList {
+    fn frame_pass(&self, root: &impl Views) -> NodeList {
         crate::stats::note_body_pass();
         crate::view::set_print(false);
         self.printless.set(true);
@@ -8088,7 +8129,7 @@ impl Runtime {
     /// exactly what a headless probe writes first.
     pub fn settled_layout(
         &self,
-        root: &impl View,
+        root: &impl Views,
         proposal: crate::layout::Proposal,
     ) -> crate::layout::LayoutResult {
         self.settle(root);
@@ -8104,7 +8145,7 @@ impl Runtime {
     /// pair a probe wants.
     pub fn layout(
         &self,
-        root: &impl View,
+        root: &impl Views,
         proposal: crate::layout::Proposal,
     ) -> crate::layout::LayoutResult {
         let mut result = self.layout_once(root, proposal);
@@ -8449,14 +8490,14 @@ impl Runtime {
 
     fn layout_once(
         &self,
-        root: &impl View,
+        root: &impl Views,
         proposal: crate::layout::Proposal,
     ) -> crate::layout::LayoutResult {
         self.layout_once_with(root, proposal, false, true).0
     }
 
     /// One layout pass, optionally with the Dom capture riding it.
-    fn layout_once_with<R: View>(
+    fn layout_once_with<R: Views>(
         &self,
         root: &R,
         proposal: crate::layout::Proposal,
@@ -8558,6 +8599,7 @@ impl Runtime {
             scroll_offsets: &offsets,
             font: FontSpec::DEFAULT,
             line_height: None,
+            line_limit: 0,
             text_align: None,
             direction: self.layout_direction(),
             flips: false,
@@ -8595,6 +8637,11 @@ impl Runtime {
         // `clone_from`, not a fresh clone: the tables keep their capacity
         // from frame to frame, and the paths inside keep their buffers
         self.last_hits.borrow_mut().clone_from(&result.hits);
+        {
+            let mut tests = self.last_test_frames.borrow_mut();
+            tests.0.clone_from(&result.test_frames);
+            tests.1.clone_from(&result.text_frames);
+        }
         self.last_sites.borrow_mut().clone_from(&result.sites);
         self.last_hover_sensitive.borrow_mut().clone_from(&result.hover_sensitive);
         self.last_sensitive_groups.borrow_mut().clone_from(&result.sensitive_groups);
@@ -8665,7 +8712,7 @@ impl Runtime {
     /// Forces every body (drops the retention before the pass) — the
     /// test oracle: incremental must print byte-for-byte what full
     /// prints.
-    pub fn render_full(&self, root: &impl View) -> String {
+    pub fn render_full(&self, root: &impl Views) -> String {
         reconciler::clear();
         self.render(root)
     }
@@ -8674,7 +8721,7 @@ impl Runtime {
     /// proposal and rasterization of the display list — what the
     /// platform backend blits to the window.
     #[cfg(feature = "canvas")]
-    pub fn paint(&self, root: &impl View, size: crate::layout::Size) -> crate::raster::Bitmap {
+    pub fn paint(&self, root: &impl Views, size: crate::layout::Size) -> crate::raster::Bitmap {
         self.paint_at_scale(root, size, 1)
     }
 
@@ -8683,7 +8730,7 @@ impl Runtime {
     #[cfg(feature = "canvas")]
     pub fn paint_at_scale(
         &self,
-        root: &impl View,
+        root: &impl Views,
         size: crate::layout::Size,
         scale: usize,
     ) -> crate::raster::Bitmap {
@@ -8790,7 +8837,7 @@ impl Runtime {
     /// Stable = printed tree still, no effect observed a change, and no
     /// view dirty. The dirt check PEEKS without draining — pending dirt
     /// is input for the next pass, not for the loop.
-    pub fn render_stable(&self, root: &impl View) -> String {
+    pub fn render_stable(&self, root: &impl Views) -> String {
         let mut previous = String::new();
         self.pump_fresh.set(true);
         for _ in 0..8 {
@@ -8821,7 +8868,7 @@ impl Runtime {
     /// observed a change and no view is dirty — bodies having run asks
     /// for no confirmation (a pass with no new dirt produced a
     /// consistent tree by definition; the next pass would be all-skip).
-    pub fn settle<R: View>(&self, root: &R) {
+    pub fn settle<R: Views>(&self, root: &R) {
         crate::stats::time(crate::stats::Stage::Settle, || {
             // the frame that was asked for is this one. A request made
             // DURING the settle — a pump that scrolls, a task that asks —
@@ -8889,7 +8936,7 @@ impl Runtime {
     /// `BUNNY_PARANOID=settle`: the round the quiet settle skipped is run
     /// anyway, and must come out empty — no body ran, no effect observed a
     /// change, nothing dirty, nothing fell.
-    fn assert_quiet_settle(&self, root: &impl View) {
+    fn assert_quiet_settle(&self, root: &impl Views) {
         let retained = reconciler::retained_snapshot();
         // the check's own pass counts for nobody
         let counted = crate::stats::snapshot();

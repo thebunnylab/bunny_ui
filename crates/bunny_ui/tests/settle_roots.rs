@@ -15,7 +15,7 @@ const SIZE: Size = Size { width: 300.0, height: 100.0 };
 #[derive(Clone)]
 struct First;
 
-impl Component for First {
+impl View for First {
     fn body(self) -> impl View {
         text!("first").on_click(|| {}).id("first-root")
     }
@@ -26,7 +26,7 @@ struct Second {
     landed: State<bool>,
 }
 
-impl Component for Second {
+impl View for Second {
     fn body(self) -> impl View {
         let landed = self.landed;
         text!("second").on_click(|| {}).id("second-root").task(move || async move { landed.set(true) })
@@ -54,7 +54,7 @@ fn a_plain_root_rebuilt_with_another_task_starts_it() {
     assert_eq!(runs.get(), 2, "a plain root rebuilt with another task starts that task");
 }
 
-fn hit(runtime: &Runtime, view: &impl View, name: &str) -> bool {
+fn hit(runtime: &Runtime, view: &impl Views, name: &str) -> bool {
     runtime.settled_layout(view, Proposal::exact(SIZE)).hits.iter().any(|(path, _)| path.contains(name))
 }
 

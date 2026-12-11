@@ -33,7 +33,7 @@ use bunny_ui::layout::{Axis, Size};
 use bunny_ui::menu::{AltTap, MenuKey};
 use bunny_ui::pacing::{Beat, FramePacer, Urgency, Verdict};
 use bunny_ui::prelude::{EditCommand, Locale, Runtime};
-use bunny_ui::view::{Either, Single, View};
+use bunny_ui::view::{Either, View, Views};
 
 use ffi::AppEvent;
 pub use gl::OffscreenGl;
@@ -92,7 +92,7 @@ fn key_pattern(stroke: &ffi::KeyStroke) -> Option<KeyPattern> {
 
 /// Opens the window and enters the live cycle. Returns when the app
 /// quits (closing the window quits).
-pub fn run_window(title: &str, size: Size, root: impl View) {
+pub fn run_window(title: &str, size: Size, root: impl Views) {
     // real text and real images: the platform engines take the place
     // of the house defaults
     let runtime = Runtime::new()
@@ -133,7 +133,7 @@ impl Default for Manners {
 /// Like [`run_window`], but with the `Runtime` assembled by the caller —
 /// the path for apps with their own environment (the text engine is
 /// still the assembler's responsibility).
-pub fn run_window_with(title: &str, size: Size, runtime: Runtime, root: impl View) {
+pub fn run_window_with(title: &str, size: Size, runtime: Runtime, root: impl Views) {
     run_window_chrome(title, size, Chrome::Native, runtime, root)
 }
 
@@ -478,7 +478,7 @@ impl App {
     /// then shown, so it never appears blank. A window is usually
     /// opened from inside an event, so the first paint goes through
     /// the new slot's own handler, not the door's road.
-    pub fn open(&self, spec: WindowSpec, runtime: Rc<Runtime>, root: impl View) -> WindowId {
+    pub fn open(&self, spec: WindowSpec, runtime: Rc<Runtime>, root: impl Views) -> WindowId {
         let slot = mount(&spec, runtime, root);
         self.inner.relationships.register(slot.lifecycle.id());
         ffi::register_geometry(slot.window, Rc::clone(slot.lifecycle.geometry_events()));
@@ -713,7 +713,7 @@ pub fn run_window_chrome(
     size: Size,
     chrome: Chrome,
     runtime: Runtime,
-    root: impl View,
+    root: impl Views,
 ) {
     let app = App::new();
     app.open(
@@ -756,19 +756,21 @@ fn sync_frame_driver(runtime: &Runtime, pacer: &FramePacer, window: usize) {
 /// nodes, the component is one. The window's own root, so the house
 /// bar can stack above it.
 #[derive(Clone)]
-struct WindowRoot<V: View> {
+struct WindowRoot<V: Views> {
     root: V,
 }
 
-impl<V: View> bunny_ui::view::Component for WindowRoot<V> {
-    fn body(self) -> impl View {
+impl<V: Views> bunny_ui::view::View for WindowRoot<V> {
+    bunny_ui::__no_body!();
+
+    fn body_views(self) -> impl Views {
         self.root
     }
 }
 
 /// The app's root under the house bar, or the root alone — one type
 /// either way, so `mount` stays one function.
-fn framed(bar: Option<(Rc<str>, bool)>, root: impl View) -> impl View<Arity = Single> {
+fn framed(bar: Option<(Rc<str>, bool)>, root: impl Views) -> impl View {
     let root = WindowRoot { root };
     match bar {
         Some((title, minimizable)) => {
@@ -782,17 +784,17 @@ fn framed(bar: Option<(Rc<str>, bool)>, root: impl View) -> impl View<Arity = Si
 /// crown answers — for a compositor that draws no frame of its own.
 /// The whole bar drags the window; the buttons are the window's own
 /// (`.window_control`), so the platform closes, minimizes, maximizes.
-fn house_bar(title: Rc<str>, minimizable: bool) -> impl View<Arity = Single> {
+fn house_bar(title: Rc<str>, minimizable: bool) -> impl View {
     use bunny_ui::layout::{Color, WindowControl};
     use bunny_ui::prelude::*;
     const BAR_H: f64 = 32.0;
     const CAPTION_W: f64 = 40.0;
     const CLEAR: Color = Color { r: 0, g: 0, b: 0, a: 0 };
     fn caption(
-        glyph: impl UnaryView + 'static,
+        glyph: impl View + 'static,
         control: WindowControl,
         wash: Color,
-    ) -> impl View<Arity = Single> {
+    ) -> impl View {
         glyph
             .frame(CAPTION_W, BAR_H)
             .background_color(CLEAR)
@@ -851,7 +853,7 @@ struct DialogWindow {
 /// Raises the window `spec` asks for and wires everything that lives
 /// as long as it does — the frame path, the pools, the gates and the
 /// event handler — into a slot the app routes to.
-fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
+fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl Views) -> Rc<Slot> {
     runtime.set_dialog_geometry_dispatch(ffi::queue_dialog_geometry);
     let lifecycle = Rc::new(Lifecycle::default());
     let confirmation = bunny_ui::window::FrameworkConfirmation::new(lifecycle.id());

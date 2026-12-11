@@ -1,4 +1,4 @@
-//! The browser: the app's library built for wasm, the page put together
+//! The browser: the app built for wasm, the page put together
 //! around it — the project's `web/`, the framework's glue — and served.
 //!
 //! The glue comes from the `bunny-ui-web` cargo resolved for this very
@@ -18,10 +18,21 @@ use crate::wasm;
 
 pub const TARGET: &str = "wasm32-unknown-unknown";
 
+/// The wasm's stack: eight megabytes.
+///
+/// Rust links the target with one, and a screen of real size — a month
+/// of a calendar, a dashboard, a dozen stacks deep with their modifiers —
+/// lays out deeper than that: the page dies with "memory access out of
+/// bounds" before it draws. Linear memory costs nothing until touched.
+#[must_use]
+pub fn stack_args() -> Vec<String> {
+    vec![String::from("-C"), String::from("link-arg=-zstack-size=8388608")]
+}
+
 /// Which glue the page boots the wasm with — by the entry it exports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// `start`: the framework paints every pixel.
+    /// `main` or `start`: the framework paints every pixel.
     Canvas,
     /// `start_dom`: the framework lowers to HTML elements.
     Dom,
@@ -43,38 +54,45 @@ pub struct Site {
     pub mode: Mode,
     /// The wasm's file name in `dir`.
     pub wasm: String,
+    /// The startup export called by the loader.
+    pub entry: &'static str,
 }
 
 /// Builds the app for the browser and assembles its page. `dev` adds the
 /// script that reloads the page and reports its errors to `bunny run`.
 pub fn build(project: &Project, options: &Options, dev: bool) -> Result<Site> {
-    if !project.has_lib {
-        return Err(Error::new("the web runs the app's library, and this app has none")
-            .hint("move the app into src/lib.rs, ending in `bunny_ui::app!(…)`"));
-    }
+    let uses_run_entry = project.uses_run_entry();
+    let target = if uses_run_entry || !project.has_lib {
+        Target::Bin(project.require_bin()?.to_string())
+    } else {
+        Target::CdylibLib
+    };
     let release = options.release;
     let built = cargo::build(&cargo::Build {
         manifest: project.manifest.clone(),
         package: project.package.clone(),
-        what: Target::CdylibLib,
+        what: target,
         release,
         profile: (release && project.has_web_profile()).then(|| String::from("web")),
         target: Some(TARGET.to_string()),
         features: options.features.clone(),
         env: project.build_env(),
-        rustc_args: Vec::new(),
+        rustc_args: stack_args(),
         quiet: false,
         diagnostics: cargo::Diagnostics::Render,
     })?;
     let bytes = fs::read(&built.artifact).map_err(error::at(&built.artifact))?;
     let exports = wasm::exports(&bytes).map_err(|why| Error::new(format!("{}: {why}", built.artifact.display())))?;
-    let mode = if exports.iter().any(|name| name == "start") {
-        Mode::Canvas
-    } else if exports.iter().any(|name| name == "start_dom") {
-        Mode::Dom
+    let has_export = |expected: &str| exports.iter().any(|name| name == expected);
+    let (entry, mode) = if uses_run_entry && has_export("main") {
+        ("main", Mode::Canvas)
+    } else if has_export("start") {
+        ("start", Mode::Canvas)
+    } else if has_export("start_dom") {
+        ("start_dom", Mode::Dom)
     } else {
-        return Err(Error::new("the wasm exports no `start` for the page to call")
-            .hint("end src/lib.rs with `bunny_ui::app!(home)`"));
+        return Err(Error::new("the wasm exports no Bunny UI entry for the page to call")
+            .hint("call `bunny_ui::run(home)` from src/main.rs"));
     };
     let glue = package_dir(&built.packages, "bunny_ui_web")
         .map(|dir| dir.join("glue"))
@@ -100,14 +118,14 @@ pub fn build(project: &Project, options: &Options, dev: bool) -> Result<Site> {
     let stamp = format!("{:08x}", templates::fnv64(&bytes) as u32);
     let scripts: Vec<String> = mode.scripts().iter().map(|script| format!("{script}?v={stamp}")).collect();
     let template = fs::read_to_string(web.join("index.html")).map_err(error::at(&web))?;
-    let page = page(&template, &project.name, &format!("{wasm_name}?v={stamp}"), &scripts, dev)?;
+    let page = page(&template, &project.name, &format!("{wasm_name}?v={stamp}"), entry, &scripts, dev)?;
     fs::write(dir.join("index.html"), page).map_err(error::at(&dir))?;
-    Ok(Site { dir, mode, wasm: wasm_name })
+    Ok(Site { dir, mode, wasm: wasm_name, entry })
 }
 
 /// The project's page with its markers filled: the name, and the scripts
 /// that boot the wasm — `wasm` and `scripts` as the page names them.
-pub fn page(template_text: &str, name: &str, wasm: &str, scripts: &[String], dev: bool) -> Result<String> {
+pub fn page(template_text: &str, name: &str, wasm: &str, entry: &str, scripts: &[String], dev: bool) -> Result<String> {
     if !template_text.contains("id=\"app\"") {
         return Err(Error::new("web/index.html has no element with id=\"app\"").hint("the app draws into <div id=\"app\"></div>"));
     }
@@ -115,7 +133,11 @@ pub fn page(template_text: &str, name: &str, wasm: &str, scripts: &[String], dev
     if dev {
         tags.push_str("<script src=\"/__bunny/dev.js\"></script>\n    ");
     }
-    tags.push_str(&format!("<script>window.BUNNY_WASM = \"{wasm}\";</script>"));
+    tags.push_str(&format!("<script>window.BUNNY_WASM = \"{wasm}\";"));
+    if entry == "main" {
+        tags.push_str(" window.BUNNY_RUST_MAIN = true;");
+    }
+    tags.push_str("</script>");
     for script in scripts {
         tags.push_str(&format!("\n    <script src=\"{script}\"></script>"));
     }
@@ -198,20 +220,21 @@ mod tests {
 
     #[test]
     fn the_page_boots_the_wasm_with_its_glue() {
-        let page = page(PAGE, "Tom & Jerry", "notes.wasm?v=1a2b3c4d", &named(Mode::Canvas, "?v=1a2b3c4d"), true).unwrap();
+        let page = page(PAGE, "Tom & Jerry", "notes.wasm?v=1a2b3c4d", "main", &named(Mode::Canvas, "?v=1a2b3c4d"), true).unwrap();
         assert!(page.contains("<title>Tom &amp; Jerry</title>"));
         let dev = page.find("/__bunny/dev.js").unwrap();
         let wasm = page.find("window.BUNNY_WASM = \"notes.wasm?v=1a2b3c4d\"").unwrap();
         let surface = page.find("surface.js?v=1a2b3c4d").unwrap();
         let glue = page.find("\"glue.js?v=1a2b3c4d\"").unwrap();
         assert!(dev < wasm && wasm < surface && surface < glue, "{page}");
-        let dom = super::page(PAGE, "N", "n.wasm", &named(Mode::Dom, ""), false).unwrap();
-        assert!(dom.contains("glue_dom.js") && !dom.contains("surface.js") && !dom.contains("dev.js"));
+        assert!(page.contains("window.BUNNY_RUST_MAIN = true"));
+        let dom = super::page(PAGE, "N", "n.wasm", "start_dom", &named(Mode::Dom, ""), false).unwrap();
+        assert!(dom.contains("glue_dom.js") && !dom.contains("surface.js") && !dom.contains("dev.js") && !dom.contains("BUNNY_RUST_MAIN"));
     }
 
     #[test]
     fn a_page_without_the_app_element_is_refused() {
-        assert!(page("<body>@BUNNY_SCRIPTS@</body>", "N", "n.wasm", &[], true).is_err());
+        assert!(page("<body>@BUNNY_SCRIPTS@</body>", "N", "n.wasm", "main", &[], true).is_err());
     }
 
     #[test]

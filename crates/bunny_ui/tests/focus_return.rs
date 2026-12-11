@@ -29,7 +29,7 @@ impl Form {
     }
 }
 
-impl Component for Form {
+impl View for Form {
     fn body(self) -> impl View {
         vstack!(
             self.opener

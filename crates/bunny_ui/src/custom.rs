@@ -48,7 +48,7 @@ use crate::layout::{
     Size,
 };
 use crate::text_engine::{FontSpec, LineMetrics, MeasureCache, TextEngine};
-use crate::view::{NodeList, Single, View};
+use crate::view::{NodeList, View};
 
 #[cfg(test)]
 #[path = "custom_geometry_tests.rs"]
@@ -708,11 +708,11 @@ impl<'a> Painter<'a> {
                 DrawCommand::Gradient { rect, paint, corner_radius } => DrawCommand::Gradient {
                     rect: self.shift(rect),
                     paint: match paint {
-                        crate::layout::GradientPaint::Radial { center, start, end, aspect, inner, outer } => {
-                            crate::layout::GradientPaint::Radial { center: self.at(center), start, end, aspect, inner, outer }
+                        crate::layout::GradientPaint::Radial { center, start, end, aspect, inner, outer, stops } => {
+                            crate::layout::GradientPaint::Radial { center: self.at(center), start, end, aspect, inner, outer, stops }
                         }
-                        crate::layout::GradientPaint::Linear { start, end, from, to } => {
-                            crate::layout::GradientPaint::Linear { start: self.at(start), end: self.at(end), from, to }
+                        crate::layout::GradientPaint::Linear { start, end, from, to, stops } => {
+                            crate::layout::GradientPaint::Linear { start: self.at(start), end: self.at(end), from, to, stops }
                         }
                     },
                     corner_radius,
@@ -1633,9 +1633,9 @@ impl CustomView {
 }
 
 impl View for CustomView {
-    type Arity = Single;
+    crate::__no_body!();
 
-    fn render_into(&self, _ctx: &Context, out: &mut NodeList) {
+    fn render_node(&self, _ctx: &Context, out: &mut NodeList) {
         out.push(RenderNode::leaf(if crate::view::print_enabled() {
             format!("Custom({})", self.element.element().name())
         } else {
@@ -1710,7 +1710,7 @@ mod tests {
     use crate::runtime::Runtime;
     use crate::text_input::EditCommand;
     use crate::state_ext::StateExt;
-    use crate::view::{Component, Either};
+    use crate::view::{Either};
     use motor::state::State;
 
     /// A surface that fills itself and remembers what it was told.
@@ -1913,7 +1913,7 @@ mod tests {
             seen: Rc<Cell<Option<(Rect, FontSpec, Color)>>>,
             color: Color,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 custom(Bar { color: Color::FILL, seen: self.seen })
@@ -1935,7 +1935,7 @@ mod tests {
     fn the_printed_tree_names_the_element() {
         #[derive(Clone)]
         struct Screen;
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 canvas(|ctx, painter| painter.fill(ctx.bounds(), Color::FILL))
             }
@@ -1954,7 +1954,7 @@ mod tests {
         // becomes a canvas, and the subtree under it is PIXELS
         #[derive(Clone)]
         struct Screen;
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 canvas(|ctx, painter| painter.fill(ctx.bounds(), Color::hex(0x3B82F6)))
@@ -2017,7 +2017,7 @@ mod tests {
         struct Screen {
             log: Rc<std::cell::RefCell<Vec<ElementEvent>>>,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 custom(Recorder::new(&self.log))
@@ -2059,7 +2059,7 @@ mod tests {
         struct Screen {
             fired: Rc<Cell<bool>>,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 let fired = Rc::clone(&self.fired);
                 crate::zstack!(
@@ -2084,7 +2084,7 @@ mod tests {
             log: Rc<std::cell::RefCell<Vec<ElementEvent>>>,
             takes_wheel: Rc<Cell<bool>>,
         }
-        impl Component for Scrolled {
+        impl View for Scrolled {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 let (log, takes_wheel) = (self.log, self.takes_wheel);
@@ -2128,7 +2128,7 @@ mod tests {
         struct Page {
             log: Rc<std::cell::RefCell<Vec<ElementEvent>>>,
         }
-        impl Component for Page {
+        impl View for Page {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 let log = self.log;
@@ -2170,7 +2170,7 @@ mod tests {
         struct Screen {
             log: Rc<std::cell::RefCell<Vec<ElementEvent>>>,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 custom(Recorder::new(&self.log))
             }
@@ -2202,7 +2202,7 @@ mod tests {
         struct Screen {
             log: Rc<std::cell::RefCell<Vec<ElementEvent>>>,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 crate::hstack!(
@@ -2282,7 +2282,7 @@ mod tests {
             minted: Rc<std::cell::RefCell<Vec<&'static str>>>,
         }
 
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 // inset, so the box's own point is NOT the scene's
                 use crate::ext::ViewExt as _;
@@ -2375,7 +2375,7 @@ mod tests {
 
         #[derive(Clone, Copy)]
         struct Screen;
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 custom(Sheet)
             }
@@ -2436,7 +2436,7 @@ mod tests {
         struct Screen {
             reach: bool,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 // the grip over the middle of the cells: (94, 44) to (106, 56)
@@ -2493,7 +2493,7 @@ mod tests {
         }
         #[derive(Clone, Copy)]
         struct Screen;
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 use crate::views::{button, text};
@@ -2583,7 +2583,7 @@ mod tests {
         struct Screen {
             editor: MiniEditor,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 // the editor on 0..40, the chrome on 40..46, a plain box on 46..52
@@ -2626,7 +2626,7 @@ mod tests {
         struct Screen {
             log: Rc<std::cell::RefCell<Vec<ElementEvent>>>,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 custom(Recorder::new(&self.log))
             }
@@ -2715,7 +2715,7 @@ mod tests {
         box_: Commander,
     }
 
-    impl Component for Commanding {
+    impl View for Commanding {
         fn body(self) -> impl View {
             use crate::ext::ViewExt;
             custom(self.box_).frame(200.0, 40.0)
@@ -2887,7 +2887,7 @@ mod tests {
         editor: MiniEditor,
     }
 
-    impl Component for Editing {
+    impl View for Editing {
         fn body(self) -> impl View {
             use crate::ext::ViewExt;
             crate::vstack!(
@@ -3025,7 +3025,7 @@ mod tests {
         struct Beating {
             editor: MiniEditor,
         }
-        impl Component for Beating {
+        impl View for Beating {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 crate::vstack!(
@@ -3058,7 +3058,7 @@ mod tests {
         struct Screen {
             log: Rc<std::cell::RefCell<Vec<ElementEvent>>>,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 custom(Recorder::new(&self.log))
             }
@@ -3100,7 +3100,7 @@ mod tests {
             editor: MiniEditor,
             gone: State<bool>,
         }
-        impl Component for Screen {
+        impl View for Screen {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 if self.gone.get() {

@@ -21,7 +21,7 @@ impl Form {
     }
 }
 
-impl Component for Form {
+impl View for Form {
     fn body(self) -> impl View {
         vstack!(
             text_field("First", self.value.binding()).id("first"),
@@ -132,7 +132,7 @@ struct Choices {
     disabled: State<bool>,
     presses: State<usize>,
 }
-impl Component for Choices {
+impl View for Choices {
     fn body(self) -> impl View {
         vstack!(
             checkbox(text("Reimbursable"), self.checked.binding())
@@ -211,7 +211,7 @@ fn checkbox_has_real_state_and_disabled_controls_reject_every_activation_road() 
 fn tab_reveals_all_twelve_rows_and_reverse_walk_returns_to_the_top() {
     #[derive(Clone, Copy)]
     struct Row(usize);
-    impl Component for Row {
+    impl View for Row {
         fn body(self) -> impl View {
             button(text(format!("Row {}", self.0)), || {}).frame(160.0, 40.0)
         }
@@ -263,7 +263,7 @@ struct Popup {
     open: State<bool>,
     presses: State<usize>,
 }
-impl Component for Popup {
+impl View for Popup {
     fn body(self) -> impl View {
         button(text("Choose"), move || self.open.set(true))
             .id("opener")
@@ -287,7 +287,7 @@ struct Hint {
     open: State<bool>,
     value: State<String>,
 }
-impl Component for Hint {
+impl View for Hint {
     fn body(self) -> impl View {
         vstack!(
             text_field("Name", self.value.binding())
@@ -421,7 +421,7 @@ fn focus_ring_is_retained_without_a_caret_timer_and_belongs_to_keyboard_focus() 
 fn keyed_reorder_follows_the_control_and_removal_releases_it() {
     #[derive(Clone, Copy)]
     struct Rows(State<Vec<u32>>);
-    impl Component for Rows {
+    impl View for Rows {
         fn body(self) -> impl View {
             vstack(for_each(
                 self.0,
@@ -513,7 +513,7 @@ fn custom_slider_joins_the_order_and_retains_its_own_keys() {
 fn a_sheet_blocks_background_named_focus_and_restores_the_previous_owner() {
     #[derive(Clone, Copy)]
     struct Sheet(State<bool>);
-    impl Component for Sheet {
+    impl View for Sheet {
         fn body(self) -> impl View {
             button(text("Open"), move || self.0.set(true))
                 .id("open")
@@ -546,7 +546,7 @@ fn disabling_a_focused_custom_control_releases_keyboard_ownership() {
         disabled: State<bool>,
         value: State<f64>,
     }
-    impl Component for Range {
+    impl View for Range {
         fn body(self) -> impl View {
             slider(self.value.binding(), SliderRange::new(0.0..=10.0).unwrap())
                 .disabled(self.disabled.get())
@@ -575,7 +575,7 @@ fn background_auto_focus_cannot_take_the_keyboard_from_a_popup() {
         beat: State<u64>,
         open: State<bool>,
     }
-    impl Component for Page {
+    impl View for Page {
         fn body(self) -> impl View {
             vstack!(
                 text_field("Editor", self.value.binding())

@@ -10,13 +10,13 @@ use bunny_ui_core::runtime::Runtime;
 struct Post {
     likes: State<i32>,
 }
-impl Component for Post {
+impl View for Post {
     fn body(self) -> impl View {
         text!("Likes: {}", self.likes)
     }
 }
 
-fn layout(runtime: &Runtime, view: &impl View) -> Vec<SitePlacement> {
+fn layout(runtime: &Runtime, view: &impl Views) -> Vec<SitePlacement> {
     runtime.layout(
         view,
         Proposal::exact(Size {
@@ -82,7 +82,7 @@ fn keyed_rows_keep_read_edges_on_reorder_and_old_rows_expire_on_remount() {
         keys: State<Vec<i32>>,
         shared: State<i32>,
     }
-    impl Component for Rows {
+    impl View for Rows {
         fn body(self) -> impl View {
             vstack(for_each(self.keys, i32::to_string, move |_| Post {
                 likes: self.shared,
@@ -122,7 +122,7 @@ fn changed_dependencies_follow_evaluation_and_recording_revokes_old_tokens() {
         a: State<i32>,
         b: State<i32>,
     }
-    impl Component for Conditional {
+    impl View for Conditional {
         fn body(self) -> impl View {
             text!(
                 "{}",

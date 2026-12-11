@@ -18,7 +18,7 @@ struct RangeForm {
     label: State<String>,
     range: SliderRange,
 }
-impl Component for RangeForm {
+impl View for RangeForm {
     fn body(self) -> impl View {
         vstack!(if self.shown.get() {
             erased(

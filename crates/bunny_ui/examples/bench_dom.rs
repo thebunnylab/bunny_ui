@@ -83,7 +83,7 @@ struct Row {
     on: State<bool>,
 }
 
-impl Component for Row {
+impl View for Row {
     fn body(self) -> impl View {
         let on = self.on.get();
         let toggle = self.on;
@@ -120,7 +120,7 @@ struct Table {
     toggles: Rc<Vec<State<bool>>>,
 }
 
-impl Component for Table {
+impl View for Table {
     fn body(self) -> impl View {
         let count = if self.filtered.get() { FILTERED } else { ROWS };
         let toggles = self.toggles.clone();

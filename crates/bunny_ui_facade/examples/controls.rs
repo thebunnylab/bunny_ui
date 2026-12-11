@@ -45,7 +45,7 @@ struct Choices {
     fruit: State<Fruit>,
 }
 
-impl Component for Choices {
+impl View for Choices {
     fn body(self) -> impl View {
         let held = format!(
             "{} · {} · {:?} · {:?}",
@@ -94,7 +94,7 @@ struct Numbers {
     level: State<f64>,
 }
 
-impl Component for Numbers {
+impl View for Numbers {
     fn body(self) -> impl View {
         // a range that does not go up is a mistake of the page, not of the reader
         let percent = SliderRange::new(0.0..=100.0)
@@ -124,7 +124,7 @@ struct Words {
     query: State<String>,
 }
 
-impl Component for Words {
+impl View for Words {
     fn body(self) -> impl View {
         // the search field filters nothing: the page reads the same binding
         let query = self.query.get().to_lowercase();
@@ -148,7 +148,7 @@ struct Dates {
     day: State<Date>,
 }
 
-impl Component for Dates {
+impl View for Dates {
     fn body(self) -> impl View {
         let day = self.day.get();
         let held = format!("{day} · {:?}", day.weekday());
@@ -172,7 +172,7 @@ struct Gallery {
     dates: Dates,
 }
 
-impl Component for Gallery {
+impl View for Gallery {
     fn body(self) -> impl View {
         // a page is on the scene only while its tab is the one shown; the
         // values live here, above the tabs, so a page finds them again
@@ -203,8 +203,6 @@ fn home() -> impl View {
     }
 }
 
-bunny_ui::app!(home, bunny_ui::AppConfig::new().title("Controls").size(460.0, 560.0));
-
 fn main() {
-    run()
+    bunny_ui::run_with_config(home, bunny_ui::AppConfig::new().title("Controls").size(460.0, 560.0));
 }

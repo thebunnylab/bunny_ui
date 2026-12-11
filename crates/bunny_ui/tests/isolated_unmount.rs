@@ -27,7 +27,7 @@ struct Bar {
     query: State<String>,
 }
 
-impl Component for Bar {
+impl View for Bar {
     fn body(self) -> impl View {
         text_field("Find", self.query.binding())
             .id(format!("query-{}", self.row))
@@ -55,7 +55,7 @@ impl Pane {
     }
 }
 
-impl Component for Pane {
+impl View for Pane {
     fn body(self) -> impl View {
         let bar = self.open.get().then_some(Bar {
             row: self.row,
@@ -74,7 +74,7 @@ struct Row {
     pane: Pane,
 }
 
-impl Component for Row {
+impl View for Row {
     fn body(self) -> impl View {
         self.pane
     }
@@ -86,7 +86,7 @@ struct Page {
     panes: [Pane; 2],
 }
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         let panes = self.panes;
         for_each(self.order, |row| row.to_string(), move |row: &usize| Row { pane: panes[*row] })

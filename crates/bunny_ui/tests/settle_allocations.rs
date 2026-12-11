@@ -81,12 +81,15 @@ struct Row<B> {
     body: B,
 }
 
-impl<B, V> Component for Row<B>
+impl<B, V> View for Row<B>
 where
     B: Fn(Item) -> V + Copy + 'static,
-    V: View,
+    V: Views,
 {
-    fn body(self) -> impl View {
+    bunny_ui::__no_body!();
+
+    // a group: the children of the boundary itself
+    fn body_views(self) -> impl Views {
         (self.body)(self.item)
     }
 }
@@ -98,10 +101,10 @@ struct Page<B> {
     body: B,
 }
 
-impl<B, V> Component for Page<B>
+impl<B, V> View for Page<B>
 where
     B: Fn(Item) -> V + Copy + 'static,
-    V: View,
+    V: Views,
 {
     fn body(self) -> impl View {
         let body = self.body;
@@ -126,7 +129,7 @@ fn items(count: usize) -> Rc<Vec<Item>> {
 fn mount_of<B, V>(stage: Stage, count: usize, body: B) -> u64
 where
     B: Fn(Item) -> V + Copy + 'static,
-    V: View,
+    V: Views,
 {
     stats::set_clock(Some(clock));
     stats::set_alloc_probe(Some(made));
@@ -144,7 +147,7 @@ where
 fn settle_of<B, V>(count: usize, body: B) -> u64
 where
     B: Fn(Item) -> V + Copy + 'static,
-    V: View,
+    V: Views,
 {
     mount_of(Stage::Settle, count, body)
 }
@@ -155,7 +158,7 @@ where
 fn per_row<B, V>(body: B) -> u64
 where
     B: Fn(Item) -> V + Copy + 'static,
-    V: View,
+    V: Views,
 {
     const ROWS: usize = 100;
     let once = settle_of(ROWS, body);
@@ -187,7 +190,7 @@ fn a_row_that_mounts_pays_for_its_entry_and_nothing_else() {
 fn beyond_empty<B, V>(body: B) -> u64
 where
     B: Fn(Item) -> V + Copy + 'static,
-    V: View,
+    V: Views,
 {
     per_row(body).saturating_sub(per_row(|_| empty()))
 }
@@ -281,7 +284,7 @@ fn a_hint_rides_the_node_it_names() {
 /// The row of the keyed benchmark: its own class, an id cell, a cell
 /// with a link to its bound label, a cell with a link around a glyph,
 /// and an empty cell — seven hints and two actions.
-fn benchmark_row(item: Item) -> impl View {
+fn benchmark_row(item: Item) -> impl Views {
     let id = item.id;
     (
         boundary_class_when(item.on, "danger"),

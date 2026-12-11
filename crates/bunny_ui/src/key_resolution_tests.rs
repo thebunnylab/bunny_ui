@@ -45,7 +45,7 @@ impl CustomElement for Modal {
 }
 
 /// Clicks the first box the layout placed, so it holds the keyboard.
-fn focus_the_box(runtime: &Runtime, view: &impl Component) {
+fn focus_the_box(runtime: &Runtime, view: &impl View) {
     runtime.render_stable(view);
     let placed = runtime.layout(view, viewport());
     let frame = placed.customs.first().expect("the box is placed").frame;
@@ -73,7 +73,7 @@ struct Workbench {
     mode: State<&'static str>,
 }
 
-impl Component for Workbench {
+impl View for Workbench {
     fn body(self) -> impl View {
         let editor = custom(Modal { heard: Rc::clone(&self.heard) })
             .id("editor")
@@ -394,7 +394,7 @@ struct Keyboard {
     strokes: Rc<RefCell<Vec<bool>>>,
 }
 
-impl Component for Keyboard {
+impl View for Keyboard {
     fn body(self) -> impl View {
         let board = Board { heard: Rc::clone(&self.heard), strokes: Rc::clone(&self.strokes) };
         vstack!(custom(board).id("board"))

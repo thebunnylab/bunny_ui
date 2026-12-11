@@ -34,7 +34,7 @@ struct Page {
     answered: State<&'static str>,
 }
 
-impl Component for Page {
+impl View for Page {
     fn body(self) -> impl View {
         let (asking, long, reached, answered) = (self.asking, self.long, self.reached, self.answered);
         vstack!(
