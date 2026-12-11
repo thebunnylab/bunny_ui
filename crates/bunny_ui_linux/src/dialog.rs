@@ -172,14 +172,30 @@ pub fn open_files(prompt: &str) -> Vec<PathBuf> {
     open(prompt, false, true)
 }
 
+/// The portal's save dialog: the reader names the file and picks where it
+/// goes, starting from `suggested`. `None` = cancelled (or no portal).
+pub fn save_file(prompt: &str, suggested: &str) -> Option<PathBuf> {
+    let (Ok(title), Ok(name)) = (CString::new(prompt), CString::new(suggested)) else {
+        return None;
+    };
+    let options = [(c"current_name", Variant::Text(&name))];
+    unsafe { ask_the_portal(&title, c"SaveFile", &options) }?.into_iter().next()
+}
+
 fn open(prompt: &str, directory: bool, many: bool) -> Vec<PathBuf> {
     let Ok(title) = CString::new(prompt) else {
         return Vec::new();
     };
-    unsafe { ask_the_portal(&title, directory, many) }.unwrap_or_default()
+    // a container, not a file; one answer, or as many as the reader selects
+    let options = [(c"directory", Variant::Flag(directory)), (c"multiple", Variant::Flag(many))];
+    unsafe { ask_the_portal(&title, c"OpenFile", &options) }.unwrap_or_default()
 }
 
-unsafe fn ask_the_portal(title: &CStr, directory: bool, many: bool) -> Option<Vec<PathBuf>> {
+unsafe fn ask_the_portal(
+    title: &CStr,
+    method: &CStr,
+    options: &[(&CStr, Variant<'_>)],
+) -> Option<Vec<PathBuf>> {
     unsafe {
         let mut error = DbusError::new();
         let connection = dbus_bus_get_private(DBUS_BUS_SESSION, &mut error);
@@ -187,7 +203,7 @@ unsafe fn ask_the_portal(title: &CStr, directory: bool, many: bool) -> Option<Ve
             dbus_error_free(&mut error);
             return None;
         }
-        let chosen = converse(connection, title, directory, many, &mut error);
+        let chosen = converse(connection, title, method, options, &mut error);
         dbus_error_free(&mut error);
         dbus_connection_close(connection);
         dbus_connection_unref(connection);
@@ -198,8 +214,8 @@ unsafe fn ask_the_portal(title: &CStr, directory: bool, many: bool) -> Option<Ve
 unsafe fn converse(
     connection: *mut c_void,
     title: &CStr,
-    directory: bool,
-    many: bool,
+    method: &CStr,
+    options: &[(&CStr, Variant<'_>)],
     error: *mut DbusError,
 ) -> Option<Vec<PathBuf>> {
     unsafe {
@@ -225,13 +241,13 @@ unsafe fn converse(
             c"org.freedesktop.portal.Desktop".as_ptr(),
             c"/org/freedesktop/portal/desktop".as_ptr(),
             c"org.freedesktop.portal.FileChooser".as_ptr(),
-            c"OpenFile".as_ptr(),
+            method.as_ptr(),
         );
         if message.is_null() {
             return None;
         }
         let parent = parent_window();
-        write_request(message, &parent, title, token, directory, many);
+        write_request(message, &parent, title, token, options);
         let reply =
             dbus_connection_send_with_reply_and_block(connection, message, ACCEPT_TIMEOUT_MS, error);
         dbus_message_unref(message);
@@ -276,14 +292,13 @@ fn parent_window() -> CString {
     CString::new(identifier).unwrap_or_default()
 }
 
-/// `OpenFile(s parent_window, s title, a{sv} options)`.
+/// `OpenFile` or `SaveFile(s parent_window, s title, a{sv} options)`.
 unsafe fn write_request(
     message: *mut c_void,
     parent: &CStr,
     title: &CStr,
     token: &CStr,
-    directory: bool,
-    many: bool,
+    chosen: &[(&CStr, Variant<'_>)],
 ) {
     unsafe {
         let mut iter = DbusIter::new();
@@ -300,14 +315,14 @@ unsafe fn write_request(
         );
         // the token the answer's object path is built from
         append_option(&mut options, c"handle_token", Variant::Text(token));
-        // a container, not a file: the one flag this module exists for
-        append_option(&mut options, c"directory", Variant::Flag(directory));
-        // one answer, or as many as the reader selects
-        append_option(&mut options, c"multiple", Variant::Flag(many));
+        for (key, value) in chosen {
+            append_option(&mut options, key, *value);
+        }
         dbus_message_iter_close_container(&mut iter, &mut options);
     }
 }
 
+#[derive(Clone, Copy)]
 enum Variant<'a> {
     Text(&'a CStr),
     Flag(bool),
