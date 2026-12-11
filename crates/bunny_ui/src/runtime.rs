@@ -549,6 +549,10 @@ pub struct Runtime {
     /// Original word/line selected by a field press. Held motion extends
     /// from this entire unit, never from a partially swept caret.
     field_unit_anchor: Cell<Option<(usize, usize)>>,
+    /// The press's field was selected whole while the button was down (a
+    /// selecting beat answering the focus it brought): the rest of the
+    /// sweep keeps the pointer and leaves the selection as it is.
+    field_sweep_held: Cell<bool>,
     /// The finger's state machine — what a touch means is decided here
     /// and performed through the pointer's own doors ([`crate::touch`]).
     touch: RefCell<crate::touch::Recognizer>,
@@ -2033,6 +2037,7 @@ impl Runtime {
             pressed_clicks: Cell::new(1),
             pressed_modifiers: Cell::new(crate::action::Modifiers::NONE),
             field_unit_anchor: Cell::new(None),
+            field_sweep_held: Cell::new(false),
             touch: RefCell::new(crate::touch::Recognizer::new()),
             touch_modality: Cell::new(false),
             in_touch: Cell::new(false),
@@ -2411,6 +2416,9 @@ impl Runtime {
         let swept = self.interaction.borrow().field_drag.clone();
         if let Some(path) = swept {
             self.interaction.borrow_mut().pointer = Some(Point { x, y });
+            if self.field_sweep_held.get() {
+                return false;
+            }
             return self.sweep_to(&path, x, y);
         }
         // a box that took the press owns every move until the release —
@@ -3064,6 +3072,7 @@ impl Runtime {
         self.pressed_clicks.set(clicks);
         self.pressed_modifiers.set(modifiers);
         self.field_unit_anchor.set(None);
+        self.field_sweep_held.set(false);
         let target = self.hover_target(x, y);
         // a press inside the app's box hands it the pointer: nothing
         // arms by default (a box has no up-inside action to mis-fire)
@@ -8396,6 +8405,11 @@ impl Runtime {
         let mut state = self.carets.borrow().get(path).copied().unwrap_or_default();
         let _ = reconciler::run_editor(path, EditCommand::SelectAll, &mut state);
         self.carets.borrow_mut().insert(path.to_string(), state);
+        // a press still sweeping this field would pull the caret back to
+        // the hand and keep only the text before it: the sweep holds still
+        if self.interaction.borrow().field_drag.as_deref() == Some(path) {
+            self.field_sweep_held.set(true);
+        }
         self.frame_asked.set(true);
     }
 
