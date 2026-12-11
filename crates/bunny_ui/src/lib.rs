@@ -7330,6 +7330,51 @@ mod tests {
         assert_eq!(runtime.focused(), None, "a free keyboard is not owed to anyone");
     }
 
+    /// A browser's address field selects its whole text when a click
+    /// brings it the keyboard: the app answers the focus with a selecting
+    /// beat while the button is still down. The press's sweep ends there,
+    /// so the hand moving a hair before the release does not pull the
+    /// caret back to the click and leave only the text before it selected.
+    #[test]
+    fn a_selecting_beat_during_a_press_keeps_the_whole_text_selected() {
+        use crate::layout::{Proposal, Size};
+
+        #[derive(Clone, Copy)]
+        struct Bar {
+            address: State<String>,
+            beat: State<u64>,
+        }
+
+        impl Component for Bar {
+            fn body(self) -> impl View {
+                vstack!(text_field("address", self.address.binding()).select_on_beat(self.beat.get()).id("address"))
+                    .frame(320.0, 40.0)
+            }
+        }
+
+        let bar = Bar { address: State::new("https://example.com/notifications/".to_owned()), beat: State::new(0) };
+        let runtime = Runtime::new();
+        let viewport = Proposal::exact(Size { width: 320.0, height: 40.0 });
+        let lay = || {
+            runtime.render_stable(&bar);
+            runtime.layout(&bar, viewport)
+        };
+        let result = lay();
+        let field = result.fields.first().expect("the address is placed").frame;
+        let (x, y) = (field.origin.x + field.size.width / 2.0, field.origin.y + field.size.height / 2.0);
+        runtime.pointer_pressed(x, y);
+        assert!(runtime.focused().is_some_and(|path| path.ends_with("[address]")), "the press takes the keys");
+
+        // the app answers the focus with a selecting beat, the button still down
+        bar.beat.set(1);
+        lay();
+        runtime.pointer_moved(x + 1.0, y, false);
+        runtime.pointer_released(x + 1.0, y);
+
+        assert!(runtime.key(EditCommand::Insert("hop".into())).applied);
+        assert_eq!(bar.address.get(), "hop", "typing replaced the whole address");
+    }
+
     /// ⌘F on a find bar already open (Trinity T2-BUNNY-257): a selecting
     /// beat takes the keys AND selects the query, so typing replaces it —
     /// whether the beat moved the keyboard to the field or found it there.
