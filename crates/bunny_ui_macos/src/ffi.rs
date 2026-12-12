@@ -1902,6 +1902,11 @@ pub fn place_traffic_lights(window: Id) {
     }) else {
         return;
     };
+    // Full screen moves the buttons into AppKit's shorter, sliding title bar.
+    // Leave its geometry alone and resume scene placement on return.
+    if fullscreen_ops::is_full(window) {
+        return;
+    }
     unsafe {
         for (index, kind) in WINDOW_BUTTONS.into_iter().enumerate() {
             let button = msg_id_u64(window, sel("standardWindowButton:"), kind);
