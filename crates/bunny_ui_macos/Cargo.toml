@@ -11,6 +11,7 @@ bunny-ui = { workspace = true, features = ["canvas", "gpu"] }
 bunny-ui-apple.workspace = true
 
 [features]
+web-renderer = ["bunny-ui/web-renderer", "bunny-ui-apple/web-renderer"]
 # Worlds drawn by Metal itself (the world pass of `bunny-ui-apple`).
 # Without it a world still shows: the CPU draws it.
 3d = ["bunny-ui/3d", "bunny-ui-apple/3d"]
