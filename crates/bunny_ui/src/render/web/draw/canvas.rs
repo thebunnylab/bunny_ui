@@ -1,0 +1,1987 @@
+use std::cmp::Ordering;
+
+use crate::render::web::draw::area::Area;
+use crate::render::web::draw::color::{
+    Rgba, blit_shadow, blit_solid, bytes, clipped, coverage_byte, lay_pixel, mul_div_255_round,
+    pipeline_over, premultiplied, straight, write_full,
+};
+use crate::render::web::draw::coverage::Coverage as GlyphMask;
+use crate::render::web::draw::lowered::{Op, layer_frame};
+use crate::render::web::draw::pixmap::Pixmap;
+use crate::render::web::draw::place::Place;
+use crate::render::web::draw::plane::Plane;
+use std::sync::Arc;
+
+use crate::render::web::draw::resample::{Sampled, Tiling};
+use crate::render::web::draw::shadow::{ByteMask, mul_div_255};
+use crate::render::web::draw::shapes::{Mask, Polygon, Rounded, box_pass, box_radii};
+use crate::render::web::draw::skia::{self, Grid, Paint, Runs, Shape};
+use crate::render::web::vector::{
+    FillRule, IntRect, SkiaFigure, SkiaPath, SkiaPoint, SkiaVerb, Span,
+};
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "callers clamp to the bitmap first"
+)]
+fn pixel(value: f64) -> u32 {
+    value as u32
+}
+
+fn overlap(low: f64, high: f64, pixel: u32) -> f64 {
+    let start = f64::from(pixel);
+    (high.min(start + 1.0) - low.max(start)).clamp(0.0, 1.0)
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the value is clamped to 0..=255"
+)]
+fn channel(value: f64) -> u8 {
+    value.round().clamp(0.0, 255.0) as u8
+}
+
+fn bilinear(image: &Pixmap, x: f64, y: f64) -> Rgba {
+    let (left, top) = (pixel(x.floor()), pixel(y.floor()));
+    let (right, bottom) = (
+        (left + 1).min(image.width - 1),
+        (top + 1).min(image.height - 1),
+    );
+    let texel = |column: u32, row: u32| image.pixel(column, row).unwrap_or(Rgba::TRANSPARENT);
+    let texels = [
+        texel(left, top),
+        texel(right, top),
+        texel(left, bottom),
+        texel(right, bottom),
+    ];
+    weighed(texels, (x - x.floor(), y - y.floor()))
+}
+
+/// The bilinear mean of `texels` (top left, top right, bottom left, bottom right) weighed by their
+/// alpha, `across` and `down` the sample's place between them.
+fn weighed(texels: [Rgba; 4], (across, down): (f64, f64)) -> Rgba {
+    if !across.is_nan()
+        && !down.is_nan()
+        && let Some(same) = alike(&texels)
+    {
+        return same;
+    }
+    mean(texels, (across, down))
+}
+
+/// The weighed mean [`weighed`] stands for, always worked out.
+fn mean(texels: [Rgba; 4], (across, down): (f64, f64)) -> Rgba {
+    let weights = [
+        (1.0 - across) * (1.0 - down),
+        across * (1.0 - down),
+        (1.0 - across) * down,
+        across * down,
+    ];
+    let mut sum = [0.0_f64; 4];
+    for (color, weight) in texels.into_iter().zip(weights) {
+        let alpha = ALPHA_FRACTIONS[usize::from(color.a)] * weight;
+        sum[0] = f64::from(color.r).mul_add(alpha, sum[0]);
+        sum[1] = f64::from(color.g).mul_add(alpha, sum[1]);
+        sum[2] = f64::from(color.b).mul_add(alpha, sum[2]);
+        sum[3] += alpha;
+    }
+    if sum[3] <= 0.0 {
+        return Rgba::TRANSPARENT;
+    }
+    Rgba::new(
+        channel(sum[0] / sum[3]),
+        channel(sum[1] / sum[3]),
+        channel(sum[2] / sum[3]),
+        channel(sum[3] * 255.0),
+    )
+}
+
+/// `image` at half its size, rounded down, each pixel the mean of the two by two it covers
+/// weighed by their alpha; an odd last row or column is left out.
+fn halved_smoothly(image: &Pixmap) -> Pixmap {
+    let (width, height) = ((image.width / 2).max(1), (image.height / 2).max(1));
+    let mut pixels = Vec::with_capacity(width as usize * height as usize);
+    for y in 0..height {
+        let rows = [
+            (2 * y).min(image.height - 1),
+            (2 * y + 1).min(image.height - 1),
+        ];
+        for x in 0..width {
+            let columns = [
+                (2 * x).min(image.width - 1),
+                (2 * x + 1).min(image.width - 1),
+            ];
+            let mut sum = [0_u32; 4];
+            for row in rows {
+                for column in columns {
+                    let color = image.pixel(column, row).unwrap_or(Rgba::TRANSPARENT);
+                    let alpha = u32::from(color.a);
+                    sum[0] += u32::from(color.r) * alpha;
+                    sum[1] += u32::from(color.g) * alpha;
+                    sum[2] += u32::from(color.b) * alpha;
+                    sum[3] += alpha;
+                }
+            }
+            if sum[3] == 0 {
+                pixels.push(Rgba::TRANSPARENT);
+                continue;
+            }
+            #[allow(clippy::cast_possible_truncation, reason = "means of bytes")]
+            let mean = |total: u32| ((total + sum[3] / 2) / sum[3]) as u8;
+            #[allow(clippy::cast_possible_truncation, reason = "a mean of bytes")]
+            let alpha = ((sum[3] + 2) / 4) as u8;
+            pixels.push(Rgba::new(mean(sum[0]), mean(sum[1]), mean(sum[2]), alpha));
+        }
+    }
+    Pixmap {
+        width,
+        height,
+        pixels,
+    }
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "texel indices are checked against the image before use"
+)]
+fn sample(image: Texels<'_>, u: f64, v: f64) -> Rgba {
+    let (left, top) = (u.floor(), v.floor());
+    let (across, down) = (u - left, v - top);
+    let (ox, oy) = image.origin;
+    let texel = |column: f64, row: f64| {
+        if column < 0.0 || row < 0.0 {
+            return Rgba::TRANSPARENT;
+        }
+        let (Some(column), Some(row)) = (
+            (column as u32).checked_sub(ox),
+            (row as u32).checked_sub(oy),
+        ) else {
+            return Rgba::TRANSPARENT;
+        };
+        image.pixels.pixel(column, row).unwrap_or(Rgba::TRANSPARENT)
+    };
+    let texels = [
+        texel(left, top),
+        texel(left + 1.0, top),
+        texel(left, top + 1.0),
+        texel(left + 1.0, top + 1.0),
+    ];
+    weighed(texels, (across, down))
+}
+
+/// An image a group drew apart: the pixels it holds, the texel the first of them is, and how
+/// many texels the whole image has across and down; texels it does not hold are clear.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Texels<'a> {
+    pub(crate) pixels: &'a Pixmap,
+    pub(crate) origin: (u32, u32),
+    pub(crate) size: (u32, u32),
+}
+
+impl<'a> Texels<'a> {
+    pub(crate) const fn whole(pixels: &'a Pixmap) -> Self {
+        Self {
+            pixels,
+            origin: (0, 0),
+            size: (pixels.width, pixels.height),
+        }
+    }
+}
+
+/// What a bilinear sample of `texels` comes to without weighing them, when that is sure: nothing
+/// when none has alpha, and the texel when all four are the one color. The weights are never
+/// negative and sum to one, so the weighed mean lands within 1e-12 of that color's bytes and
+/// rounds to them.
+fn alike(texels: &[Rgba; 4]) -> Option<Rgba> {
+    if texels.iter().all(|texel| texel.a == 0) {
+        return Some(Rgba::TRANSPARENT);
+    }
+    let [first, rest @ ..] = texels;
+    rest.iter().all(|texel| texel == first).then_some(*first)
+}
+
+/// `pixels` of a layer laid on `targets` at `opacity`, the last blend worked out handed on.
+fn lay(
+    targets: &mut [Rgba],
+    pixels: &[Rgba],
+    opacity: u8,
+    mut last: Option<(Rgba, Rgba, Rgba)>,
+) -> Option<(Rgba, Rgba, Rgba)> {
+    let runs = targets.chunks_mut(CLEAR_RUN).zip(pixels.chunks(CLEAR_RUN));
+    for (targets, pixels) in runs.filter(|(_, pixels)| !is_clear(pixels)) {
+        for (target, pixel) in targets.iter_mut().zip(pixels) {
+            if pixel.a == 0 {
+                continue;
+            }
+            if opacity == 255 && pixel.a == 255 {
+                *target = *pixel;
+                continue;
+            }
+            let blended = match last {
+                Some((under, over, blended)) if under == *target && over == *pixel => blended,
+                _ => lay_pixel(*target, *pixel, opacity),
+            };
+            last = Some((*target, *pixel, blended));
+            *target = blended;
+        }
+    }
+    last
+}
+
+/// A picture's `area` snapped to whole pixels, and where it shows inside `clip`; `None` when
+/// it shows nowhere.
+pub(crate) fn image_target(image: &Pixmap, area: Area, clip: Area) -> Option<(Area, Area)> {
+    let area = Area {
+        left: area.left.round(),
+        top: area.top.round(),
+        right: area.right.round(),
+        bottom: area.bottom.round(),
+    };
+    let target = area.intersect(clip);
+    (!target.is_empty() && image.width > 0 && image.height > 0).then_some((area, target))
+}
+
+/// Turns premultiplied pixels straight.
+fn unpremultiply(pixmap: &mut Pixmap) {
+    for pixel in &mut pixmap.pixels {
+        if pixel.a != 255 && pixel.a != 0 {
+            *pixel = straight(bytes(*pixel));
+        }
+    }
+}
+
+/// Pixels checked at once for having no alpha at all.
+pub(crate) const CLEAR_RUN: usize = 16;
+
+/// Whether no pixel of `pixels` has alpha: or-ed together, so that it runs a vector at a time.
+pub(crate) fn is_clear(pixels: &[Rgba]) -> bool {
+    pixels.iter().fold(0, |alpha, pixel| alpha | pixel.a) == 0
+}
+
+/// Layer pixels a thread keeps for the next layer, at most.
+const SPARE_PIXELS: usize = 2 << 20;
+
+thread_local! {
+    static SPARE: std::cell::RefCell<Vec<Vec<Rgba>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A clear layer `width` by `height`, in pixels an earlier layer on this thread let go when
+/// there are some.
+fn spare_layer(width: u32, height: u32) -> Pixmap {
+    let size = width as usize * height as usize;
+    let kept = SPARE.with(|spare| spare.borrow_mut().pop());
+    let Some(mut pixels) = kept.filter(|pixels| pixels.capacity() >= size) else {
+        return Pixmap::new(width, height);
+    };
+    pixels.clear();
+    pixels.resize(size, Rgba::TRANSPARENT);
+    Pixmap {
+        width,
+        height,
+        pixels,
+    }
+}
+
+/// Keeps a finished layer's pixels for the next layer this thread opens.
+fn keep_layer(layer: Pixmap) {
+    if layer.pixels.capacity() > SPARE_PIXELS {
+        return;
+    }
+    SPARE.with(|spare| {
+        let mut spare = spare.borrow_mut();
+        if spare.len() < 2 {
+            spare.push(layer.pixels);
+        }
+    });
+}
+
+/// Each alpha byte over 255, as `f64::from(alpha) / 255.0` gives it.
+const ALPHA_FRACTIONS: [f64; 256] = {
+    let mut fractions = [0.0; 256];
+    let mut alpha = 0;
+    while alpha < 256 {
+        #[allow(clippy::cast_precision_loss, reason = "a byte")]
+        let value = alpha as f64;
+        fractions[alpha] = value / 255.0;
+        alpha += 1;
+    }
+    fractions
+};
+
+fn byte(value: f64) -> u8 {
+    channel(value)
+}
+
+fn clip_overlap(clip: Area, x: u32, y: u32) -> f64 {
+    overlap(clip.left, clip.right, x) * overlap(clip.top, clip.bottom, y)
+}
+
+pub(crate) struct ShadowMask(pub(crate) Mask);
+
+/// The premultiplied color of a shadow and its alpha.
+pub(crate) fn shadow_paint(color: Rgba) -> ([u32; 3], u32) {
+    let alpha = u32::from(color.a);
+    (
+        [color.r, color.g, color.b].map(|c| mul_div_255(u32::from(c), alpha)),
+        alpha,
+    )
+}
+
+/// Rows of a shadow's coverage: from column `first` of row `y`, a byte per pixel.
+pub(crate) trait ShadowRows {
+    fn row(&mut self, y: u32, first: u32, coverage: &[u8]);
+}
+
+/// A shadow blitted into a canvas's pixels, the last blit worked out handed on.
+struct ShadowBlit<'a> {
+    frame: &'a mut Frame,
+    paint: ([u32; 3], u32),
+    last: Option<(u8, Rgba, Rgba)>,
+}
+
+impl ShadowRows for ShadowBlit<'_> {
+    fn row(&mut self, y: u32, first: u32, coverage: &[u8]) {
+        let (color, alpha) = self.paint;
+        for (x, &coverage) in (first..).zip(coverage) {
+            if coverage == 0 {
+                continue;
+            }
+            if let Some(pixel) = self.frame.pixel_mut(x, y) {
+                let mixed = match self.last {
+                    Some((was, below, mixed)) if was == coverage && below == *pixel => mixed,
+                    _ => blit_shadow(color, alpha, coverage, *pixel),
+                };
+                self.last = Some((coverage, *pixel, mixed));
+                *pixel = mixed;
+            }
+        }
+    }
+}
+
+/// The coverage a blurred shadow `mask` blits with, its pixels `shift` past the canvas's, cut
+/// by the clip of `place` and by the element `cut` as `keep_inside` asks, row by row into
+/// `rows`; a pixel's coverage is the mask's byte merged with what the clip and the element
+/// leave of it. Rows wholly inside a plain clip and the canvas pixels `frame` leave out the
+/// solid middle of an outer shadow's element.
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "mask sizes are far below i64::MAX, and the drawn span lies inside the mask"
+)]
+pub(crate) fn shadow_rows<R: ShadowRows>(
+    place: &Place,
+    frame: IntRect,
+    (mask, shift): (&ByteMask, (i64, i64)),
+    cut: Option<(&Rounded, bool)>,
+    rows: &mut R,
+) {
+    let clip = place.clip();
+    let shaped = place.shaped();
+    let side = |value: f64| value.clamp(-1.0e15, 1.0e15) as i64;
+    let (left, top) = (mask.left - shift.0, mask.top - shift.1);
+    let width = i64::try_from(mask.width).unwrap_or(i64::MAX);
+    let first = left.max(side(clip.left.floor())).max(0);
+    let last = (left + width)
+        .min(side(clip.right.ceil()))
+        .min(i64::from(u32::MAX));
+    let height = i64::try_from(mask.height).unwrap_or(i64::MAX);
+    let above = top.max(side(clip.top.floor())).max(0);
+    let below = (top + height)
+        .min(side(clip.bottom.ceil()))
+        .min(i64::from(u32::MAX));
+    if first >= last || above >= below {
+        return;
+    }
+    let (skip, count) = ((first - left) as usize, (last - first) as usize);
+    let whole = (side(clip.left.ceil()), side(clip.right.floor()));
+    let inner = !shaped
+        && whole.0 <= first
+        && last <= whole.1
+        && first >= i64::from(frame.left)
+        && last <= i64::from(frame.right);
+    let cutting = cut.map(|(shape, keep_inside)| {
+        (
+            crate::render::web::draw::shade::cut_coverage(
+                shape,
+                [first, above, last, below],
+                keep_inside,
+            ),
+            keep_inside,
+        )
+    });
+    let mut merged = vec![0; count];
+    let lines = mask
+        .alpha
+        .chunks_exact(mask.width.max(1))
+        .skip((above - top) as usize);
+    for (y, line) in (above..below).zip(lines) {
+        let row = (y - above) as usize;
+        let cuts = cutting
+            .as_ref()
+            .map(|(cover, keep)| (&cover.alpha[row * count..][..count], *keep));
+        let Ok(y) = u32::try_from(y) else {
+            continue;
+        };
+        let vertical = overlap(clip.top, clip.bottom, y);
+        if vertical <= 0.0 {
+            continue;
+        }
+        let line = &line[skip..skip + count];
+        if line.iter().all(|&coverage| coverage == 0) {
+            continue;
+        }
+        merged.fill(0);
+        if inner && vertical >= 1.0 {
+            if i64::from(y) >= i64::from(frame.top) && i64::from(y) < i64::from(frame.bottom) {
+                for (column, &coverage) in line.iter().enumerate() {
+                    merged[column] =
+                        cut_by(coverage, cuts.map(|(cover, keep)| (cover[column], keep)));
+                }
+                rows.row(y, first as u32, &merged);
+            }
+            continue;
+        }
+        for (column, &coverage) in line.iter().enumerate() {
+            let coverage = cut_by(coverage, cuts.map(|(cover, keep)| (cover[column], keep)));
+            if coverage == 0 {
+                continue;
+            }
+            let at = first + column as i64;
+            let x = at as u32;
+            let horizontal = if (whole.0..whole.1).contains(&at) {
+                1.0
+            } else {
+                overlap(clip.left, clip.right, x)
+            };
+            let mut factor = horizontal * vertical;
+            if factor <= 0.0 {
+                continue;
+            }
+            if shaped {
+                factor *= place.clip_coverage(x, y);
+            }
+            merged[column] = clipped(coverage, factor);
+        }
+        rows.row(y, first as u32, &merged);
+    }
+}
+
+/// A shadow's mask byte through the anti-aliased clip of its element: kept inside the element's
+/// coverage `cover` for an inset shadow, outside it for an outer one, as `SkAAClipBlitter`
+/// merges a mask with its clip.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a product of bytes over 255"
+)]
+fn cut_by(coverage: u8, cut: Option<(u8, bool)>) -> u8 {
+    match cut {
+        None => coverage,
+        Some((cover, keep_inside)) => {
+            let alpha = if keep_inside { cover } else { 255 - cover };
+            mul_div_255_round(u32::from(coverage), u32::from(alpha)) as u8
+        }
+    }
+}
+
+/// The pixels a canvas holds, premultiplied as Skia's N32 pixels are: the window of its
+/// surface from `left`, `top` on, addressed in the surface's pixels.
+#[derive(Debug, Clone, PartialEq)]
+struct Frame {
+    pixels: Pixmap,
+    left: u32,
+    top: u32,
+}
+
+impl Frame {
+    fn index(&self, x: u32, y: u32) -> Option<usize> {
+        let (x, y) = (x.checked_sub(self.left)?, y.checked_sub(self.top)?);
+        let (width, height) = (self.pixels.width, self.pixels.height);
+        (x < width && y < height).then(|| y as usize * width as usize + x as usize)
+    }
+
+    fn pixel(&self, x: u32, y: u32) -> Option<Rgba> {
+        self.pixels.pixels.get(self.index(x, y)?).copied()
+    }
+
+    fn pixel_mut(&mut self, x: u32, y: u32) -> Option<&mut Rgba> {
+        let index = self.index(x, y)?;
+        self.pixels.pixels.get_mut(index)
+    }
+
+    /// Blits a solid `color` over the pixel at `x`, `y` at `coverage`.
+    fn blend(&mut self, x: u32, y: u32, color: Rgba, coverage: u8) {
+        if let Some(pixel) = self.pixel_mut(x, y) {
+            *pixel = blit_solid(*pixel, color, coverage);
+        }
+    }
+
+    /// Blends a premultiplied texel over the pixel at `x`, `y` at `coverage`.
+    fn texel(&mut self, x: u32, y: u32, texel: [u8; 4], coverage: u8) {
+        if let Some(pixel) = self.pixel_mut(x, y) {
+            *pixel = crate::render::web::draw::color::pixel(pipeline_over(
+                texel,
+                bytes(*pixel),
+                coverage,
+            ));
+        }
+    }
+
+    /// Writes `color` over the pixel at `x`, `y` as a full-coverage blit does.
+    fn write(&mut self, x: u32, y: u32, color: Rgba) {
+        if let Some(pixel) = self.pixel_mut(x, y) {
+            *pixel = write_full(*pixel, color);
+        }
+    }
+
+    /// Where the window ends, right and down.
+    const fn end(&self) -> (u32, u32) {
+        (self.left + self.pixels.width, self.top + self.pixels.height)
+    }
+
+    fn rect(&self) -> IntRect {
+        let (right, bottom) = self.end();
+        let side = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
+        IntRect::new(side(self.left), side(self.top), side(right), side(bottom))
+    }
+
+    /// The pixels from column `from` to `to` of row `y`, all of them inside the window.
+    fn row_mut(&mut self, y: u32, from: u32, to: u32) -> &mut [Rgba] {
+        let stride = self.pixels.width as usize;
+        let start = (y - self.top) as usize * stride + (from - self.left) as usize;
+        &mut self.pixels.pixels[start..start + (to - from) as usize]
+    }
+
+    fn row(&self, y: u32, from: u32, to: u32) -> &[Rgba] {
+        let stride = self.pixels.width as usize;
+        let start = (y - self.top) as usize * stride + (from - self.left) as usize;
+        &self.pixels.pixels[start..start + (to - from) as usize]
+    }
+
+    /// A clear frame over this one's pixels, or over those of them inside `bound`.
+    fn spare(&self, bound: Option<IntRect>) -> Self {
+        Self::clear(layer_frame(self.rect(), bound))
+    }
+
+    /// A clear frame over the canvas pixels `frame`.
+    #[allow(clippy::cast_sign_loss, reason = "frames lie inside the canvas")]
+    fn clear(frame: IntRect) -> Self {
+        let (left, top) = (frame.left as u32, frame.top as u32);
+        if frame.is_empty() {
+            return Self {
+                pixels: Pixmap::new(0, 0),
+                left,
+                top,
+            };
+        }
+        Self {
+            pixels: spare_layer(frame.width(), frame.height()),
+            left,
+            top,
+        }
+    }
+
+    /// Skia's A8 blit of `mask`, its top left pixel at `x`, `y`, over `[left, top, right,
+    /// bottom]` of the canvas, every pixel of it wholly inside a plain clip, the last blend
+    /// reused while it repeats.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the span is checked to lie in the canvas and the mask"
+    )]
+    fn blit_mask(
+        &mut self,
+        mask: &GlyphMask,
+        (x, y): (i64, i64),
+        [left, top, right, bottom]: [i64; 4],
+        paint: crate::render::web::vector::SkiaColor,
+    ) {
+        if left >= right {
+            return;
+        }
+        let (from, count) = ((left - x) as usize, (right - left) as usize);
+        let mut last: Option<(Rgba, u8, Rgba)> = None;
+        for row in top..bottom {
+            let start = (row - y) as usize * mask.width + from;
+            let Some(line) = mask.alpha.get(start..start + count) else {
+                continue;
+            };
+            let pixels = self.row_mut(row as u32, left as u32, right as u32);
+            for (pixel, &alpha) in pixels.iter_mut().zip(line) {
+                if alpha == 0 {
+                    continue;
+                }
+                let blended = match last {
+                    Some((under, was, blended)) if under == *pixel && was == alpha => blended,
+                    _ => skia::mask_blend(*pixel, paint, alpha),
+                };
+                last = Some((*pixel, alpha, blended));
+                *pixel = blended;
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Canvas {
+    bitmap: Frame,
+    place: Place,
+    layers: Vec<Frame>,
+}
+
+impl Canvas {
+    pub(crate) fn new(width: u32, height: u32) -> Self {
+        Self::cropped(IntRect::from_size(width, height))
+    }
+
+    /// A canvas of a surface that holds only its pixels `window`, whose sides are not
+    /// negative: what draws past them is lost, and what draws inside lands as it would on the
+    /// whole surface.
+    #[allow(clippy::cast_sign_loss, reason = "the window's sides are not negative")]
+    pub(crate) fn cropped(window: IntRect) -> Self {
+        let base = Area {
+            left: f64::from(window.left),
+            top: f64::from(window.top),
+            right: f64::from(window.right),
+            bottom: f64::from(window.bottom),
+        };
+        let pixels = Pixmap::new(window.width(), window.height());
+        Self {
+            bitmap: Frame {
+                pixels,
+                left: window.left.max(0) as u32,
+                top: window.top.max(0) as u32,
+            },
+            place: Place::new(base, None),
+            layers: Vec::new(),
+        }
+    }
+
+    /// A page canvas, which Chrome rasterizes in tiles.
+    pub(crate) fn page(width: u32, height: u32) -> Self {
+        let mut canvas = Self::new(width, height);
+        canvas.place.grid = Some(Grid::whole(width, height));
+        canvas
+    }
+
+    /// The pixels `window` of a page canvas `layer` large, tiled as the whole page would be.
+    pub(crate) fn page_window(window: IntRect, layer: IntRect) -> Self {
+        let mut canvas = Self::new(window.width(), window.height());
+        canvas.place.grid = Some(Grid {
+            offset: (window.left, window.top),
+            layer,
+        });
+        canvas
+    }
+
+    /// The pixels of the whole-pixel `window` as premultiplied RGBA bytes, when the canvas
+    /// holds all of them: a backdrop translucent paint can be laid on and put back exactly.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the window is checked to lie in the canvas first"
+    )]
+    pub(crate) fn backdrop_window(&self, window: Area) -> Option<Vec<u8>> {
+        let (first, last) = self.bitmap.end();
+        let (start, end) = (f64::from(self.bitmap.left), f64::from(self.bitmap.top));
+        if window.left < start
+            || window.top < end
+            || window.right > f64::from(first)
+            || window.bottom > f64::from(last)
+        {
+            return None;
+        }
+        let (left, top) = (window.left as u32, window.top as u32);
+        let (right, bottom) = (window.right as u32, window.bottom as u32);
+        let mut bytes = Vec::with_capacity(((right - left) * (bottom - top) * 4) as usize);
+        for y in top..bottom {
+            for pixel in self.bitmap.row(y, left, right) {
+                bytes.extend_from_slice(&crate::render::web::draw::color::bytes(*pixel));
+            }
+        }
+        Some(bytes)
+    }
+
+    /// Puts premultiplied `pixels`, laid over the canvas's own already, back over the
+    /// whole-pixel `window`: where the clip covers a pixel whole they replace it, elsewhere they
+    /// are laid over it at the clip's coverage.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the window is whole pixels inside the canvas"
+    )]
+    pub(crate) fn put_back(&mut self, pixels: &[[u8; 4]], window: Area) {
+        let target = window.intersect(self.clip());
+        if target.is_empty() {
+            return;
+        }
+        let width = (window.right - window.left) as usize;
+        let shaped = self.place.shaped();
+        let (left, top) = (window.left as u32, window.top as u32);
+        for y in pixel(target.top.floor())..pixel(target.bottom.ceil()) {
+            let vertical = overlap(target.top, target.bottom, y);
+            for x in pixel(target.left.floor())..pixel(target.right.ceil()) {
+                let mut cut = overlap(target.left, target.right, x) * vertical;
+                if shaped {
+                    cut *= self.place.clip_coverage(x, y);
+                }
+                let at = (y - top) as usize * width + (x - left) as usize;
+                let (Some(&texel), cut) = (pixels.get(at), coverage_byte(cut)) else {
+                    continue;
+                };
+                if cut == 255 {
+                    if let Some(pixel) = self.bitmap.pixel_mut(x, y) {
+                        *pixel = crate::render::web::draw::color::pixel(texel);
+                    }
+                } else if cut > 0 && texel[3] > 0 {
+                    self.bitmap.texel(x, y, texel, cut);
+                }
+            }
+        }
+    }
+
+    /// The layer pixel the canvas pixel at `x`, `y` shows, for a canvas of a page Chrome tiles.
+    pub(crate) fn layer_pixel(&self, x: f64, y: f64) -> Option<(i32, i32)> {
+        self.place.layer_pixel(x, y)
+    }
+
+    /// Draws `shape` (device coordinates) through Skia when the clip allows; false otherwise.
+    fn skia(&mut self, shape: &Shape<'_>, area: Area, color: Rgba) -> bool {
+        let frame = self.bitmap.rect();
+        let mut paint = Paint::new(&mut self.bitmap.pixels, color);
+        self.place.skia((&mut paint, frame), shape, area, color)
+    }
+
+    pub(crate) fn clip(&self) -> Area {
+        self.place.clip()
+    }
+
+    pub(crate) fn push_clip(&mut self, area: Area) {
+        self.place.push_clip(area);
+    }
+
+    pub(crate) fn push_rounded_clip(&mut self, shape: Rounded) {
+        self.place.push_rounded_clip(shape);
+    }
+
+    pub(crate) fn push_polygon_clip(&mut self, shape: Polygon) {
+        self.place.push_polygon_clip(shape);
+    }
+
+    pub(crate) fn pop_clip(&mut self) {
+        self.place.pop_clip();
+    }
+
+    /// The coverage of the pixel at `x`, `y` by `coverage` and the clip's shapes, as a byte.
+    fn coverage(&self, x: u32, y: u32, coverage: f64) -> u8 {
+        let coverage = if self.place.shaped() {
+            coverage * self.place.clip_coverage(x, y)
+        } else {
+            coverage
+        };
+        coverage_byte(coverage)
+    }
+
+    /// Blends a premultiplied sample of a raster image as Skia's raster pipeline does.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "premultiplied samples are bytes"
+    )]
+    fn blend_premultiplied(&mut self, x: u32, y: u32, color: [u32; 4], coverage: f64) {
+        let coverage = self.coverage(x, y, coverage);
+        if coverage > 0 {
+            self.bitmap
+                .texel(x, y, color.map(|channel| channel.min(255) as u8), coverage);
+        }
+    }
+
+    /// Blends a straight texel as Skia's raster pipeline does.
+    fn blend_texel(&mut self, x: u32, y: u32, color: Rgba, coverage: f64) {
+        let coverage = self.coverage(x, y, coverage);
+        if coverage > 0 && color.a > 0 {
+            self.bitmap.texel(x, y, premultiplied(color), coverage);
+        }
+    }
+
+    /// Blits a solid color as Skia's solid-color blitter does.
+    fn blend(&mut self, x: u32, y: u32, color: Rgba, coverage: f64) {
+        let coverage = self.coverage(x, y, coverage);
+        if coverage > 0 {
+            self.bitmap.blend(x, y, color, coverage);
+        }
+    }
+
+    /// Starts a layer; with a `bound`, one that holds only the pixels inside it, nothing
+    /// drawing past it.
+    pub(crate) fn push_layer(&mut self, bound: Option<IntRect>) {
+        let fresh = self.bitmap.spare(bound);
+        self.layers.push(std::mem::replace(&mut self.bitmap, fresh));
+    }
+
+    /// Ends a layer, laid on what is under it at `opacity`, nothing of it at none.
+    pub(crate) fn pop_layer(&mut self, opacity: u8) {
+        let Some(below) = self.layers.pop() else {
+            return;
+        };
+        let layer = std::mem::replace(&mut self.bitmap, below);
+        if opacity == 0 {
+            keep_layer(layer.pixels);
+            return;
+        }
+        let mut last: Option<(Rgba, Rgba, Rgba)> = None;
+        let (left, top) = (layer.left, layer.top);
+        let (right, bottom) = layer.end();
+        let width = layer.pixels.width.max(1) as usize;
+        let rows = layer.pixels.pixels.chunks_exact(width);
+        for (y, pixels) in (top..bottom).zip(rows) {
+            let targets = self.bitmap.row_mut(y, left, right);
+            last = lay(targets, pixels, opacity, last);
+        }
+        keep_layer(layer.pixels);
+    }
+
+    /// Ends a layer, keeping it only as far as `plane` covers.
+    pub(crate) fn pop_layer_masked(&mut self, plane: &Plane) {
+        let Some(below) = self.layers.pop() else {
+            return;
+        };
+        let layer = std::mem::replace(&mut self.bitmap, below);
+        for row in 0..plane.height {
+            for column in 0..plane.width {
+                let alpha = plane.alpha[(row * plane.width + column) as usize];
+                let (x, y) = (plane.left + column, plane.top + row);
+                if alpha <= 0.0 {
+                    continue;
+                }
+                if let Some(pixel) = layer.pixel(x, y).filter(|pixel| pixel.a > 0) {
+                    let coverage = coverage_byte(f64::from(alpha));
+                    self.bitmap.texel(x, y, bytes(pixel), coverage);
+                }
+            }
+        }
+        keep_layer(layer.pixels);
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the blurred region lies inside the bitmap, whose sides fit in u32"
+    )]
+    pub(crate) fn blur_layer(&mut self, region: Area, sigma: f64) {
+        let area = region.intersect(self.place.base);
+        if area.is_empty() {
+            return;
+        }
+        let (left, top) = (pixel(area.left.floor()), pixel(area.top.floor()));
+        let (right, bottom) = (pixel(area.right.ceil()), pixel(area.bottom.ceil()));
+        let (width, height) = ((right - left) as usize, (bottom - top) as usize);
+        let mut channels: [Vec<f32>; 4] = std::array::from_fn(|_| vec![0.0; width * height]);
+        for row in 0..height {
+            for column in 0..width {
+                let color = self
+                    .bitmap
+                    .pixel(left + column as u32, top + row as u32)
+                    .unwrap_or(Rgba::TRANSPARENT);
+                let at = row * width + column;
+                channels[0][at] = f32::from(color.r);
+                channels[1][at] = f32::from(color.g);
+                channels[2][at] = f32::from(color.b);
+                channels[3][at] = f32::from(color.a) / 255.0;
+            }
+        }
+        for radius in box_radii(sigma) {
+            for channel in &mut channels {
+                box_pass(channel, width, height, radius, true);
+                box_pass(channel, width, height, radius, false);
+            }
+        }
+        for row in 0..height {
+            for column in 0..width {
+                let at = row * width + column;
+                let alpha = channels[3][at];
+                let alpha = byte(f64::from(alpha) * 255.0);
+                let color = if alpha == 0 {
+                    Rgba::TRANSPARENT
+                } else {
+                    let channel = |value: f32| byte(f64::from(value)).min(alpha);
+                    Rgba::new(
+                        channel(channels[0][at]),
+                        channel(channels[1][at]),
+                        channel(channels[2][at]),
+                        alpha,
+                    )
+                };
+                if let Some(target) = self
+                    .bitmap
+                    .pixel_mut(left + column as u32, top + row as u32)
+                {
+                    *target = color;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn fill_rounded(&mut self, shape: Rounded, color: Rgba) {
+        let area = shape.area.intersect(self.clip());
+        if area.is_empty() || color.is_transparent() {
+            return;
+        }
+        if self.skia(&Shape::RRect(&shape.skia()), shape.area, color) {
+            return;
+        }
+        for y in pixel(area.top.floor())..pixel(area.bottom.ceil()) {
+            for x in pixel(area.left.floor())..pixel(area.right.ceil()) {
+                let coverage = shape.coverage(x, y) * clip_overlap(area, x, y);
+                self.blend(x, y, color, coverage);
+            }
+        }
+    }
+
+    pub(crate) fn fill_ring(
+        &mut self,
+        outer: Rounded,
+        inner: Rounded,
+        colors: [Rgba; 4],
+        widths: [f64; 4],
+    ) {
+        let area = outer.area.intersect(self.clip());
+        if area.is_empty() {
+            return;
+        }
+        let uniform = colors.iter().all(|color| *color == colors[0]);
+        if uniform && !colors[0].is_transparent() {
+            let (skia_outer, skia_inner) = (outer.skia(), inner.skia());
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "Skia strokes in single precision"
+            )]
+            let drawn = match outer.stroke_width(&inner).map(|width| width as f32) {
+                Some(width) => {
+                    let color = skia::hairline_color(colors[0], width);
+                    self.skia(
+                        &Shape::Stroke(&skia_outer, &skia_inner, width),
+                        outer.area,
+                        color,
+                    )
+                }
+                None => self.skia(
+                    &Shape::DRRect(&skia_outer, &skia_inner),
+                    outer.area,
+                    colors[0],
+                ),
+            };
+            if drawn {
+                return;
+            }
+        }
+        let (first, last) = (pixel(area.left.floor()), pixel(area.right.ceil()));
+        let count = last.saturating_sub(first) as usize;
+        let (mut outside, mut hole) = (Vec::with_capacity(count), Vec::with_capacity(count));
+        for y in pixel(area.top.floor())..pixel(area.bottom.ceil()) {
+            let solid = inner.solid_span(i64::from(y), i64::from(first), count);
+            for part in [0..solid.start, solid.end..count] {
+                let start = first + u32::try_from(part.start).unwrap_or(u32::MAX);
+                outside.clear();
+                hole.clear();
+                outer.row_coverage(i64::from(y), i64::from(start), part.len(), &mut outside);
+                inner.row_coverage(i64::from(y), i64::from(start), part.len(), &mut hole);
+                self.ring_part(y, (start, &outside, &hole), (outer, area), (colors, widths));
+            }
+        }
+    }
+
+    /// The pixels of row `y` from column `first` on of [`Canvas::fill_ring`], where `outside`
+    /// and `hole` give the coverage of its outer and inner shapes.
+    fn ring_part(
+        &mut self,
+        y: u32,
+        (first, outside, hole): (u32, &[f64], &[f64]),
+        (outer, area): (Rounded, Area),
+        (colors, widths): ([Rgba; 4], [f64; 4]),
+    ) {
+        let uniform = colors.iter().all(|color| *color == colors[0]);
+        for (x, (&outside, &hole)) in (first..).zip(outside.iter().zip(hole)) {
+            let ring = (outside - hole).max(0.0);
+            if ring <= 0.0 {
+                continue;
+            }
+            let coverage = ring * clip_overlap(area, x, y);
+            if coverage <= 0.0 {
+                continue;
+            }
+            let color = if uniform {
+                colors[0]
+            } else {
+                let (cx, cy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+                let distance = |offset: f64, width: f64| {
+                    if width > 0.0 {
+                        offset / width
+                    } else {
+                        f64::INFINITY
+                    }
+                };
+                let sides = [
+                    distance(cy - outer.area.top, widths[0]),
+                    distance(outer.area.right - cx, widths[1]),
+                    distance(outer.area.bottom - cy, widths[2]),
+                    distance(cx - outer.area.left, widths[3]),
+                ];
+                let nearest = (0..4)
+                    .min_by(|&a, &b| sides[a].partial_cmp(&sides[b]).unwrap_or(Ordering::Equal))
+                    .unwrap_or(0);
+                colors[nearest]
+            };
+            self.blend(x, y, color, coverage);
+        }
+    }
+
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "mask sides are bounded by the canvas size"
+    )]
+    pub(crate) fn draw_alpha(
+        &mut self,
+        mask: &ShadowMask,
+        color: Rgba,
+        cut: Option<(&Rounded, bool)>,
+    ) {
+        let clip = self.clip();
+        let mask = &mask.0;
+        for row in 0..mask.height {
+            for column in 0..mask.width {
+                let (x, y) = (mask.left + column as i64, mask.top + row as i64);
+                let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+                    continue;
+                };
+                let mut alpha = f64::from(mask.alpha[row * mask.width + column]);
+                if alpha <= 0.0 {
+                    continue;
+                }
+                alpha *= clip_overlap(clip, x, y);
+                if let Some((shape, keep_inside)) = cut {
+                    let inside = shape.coverage(x, y);
+                    alpha *= if keep_inside { inside } else { 1.0 - inside };
+                }
+                self.blend(x, y, color, alpha);
+            }
+        }
+    }
+
+    /// Draws `color` through byte coverage `mask` as Skia blits a blurred shadow, cut by the
+    /// element and the clip (see [`shadow_rows`]).
+    pub(crate) fn draw_coverage(
+        &mut self,
+        mask: (&ByteMask, (i64, i64)),
+        color: Rgba,
+        cut: Option<(&Rounded, bool)>,
+    ) {
+        let frame = self.bitmap.rect();
+        let mut blit = ShadowBlit {
+            frame: &mut self.bitmap,
+            paint: shadow_paint(color),
+            last: None,
+        };
+        shadow_rows(&self.place, frame, mask, cut, &mut blit);
+    }
+
+    /// The polygon through `points` (device coordinates) filled with anti-aliased edges.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Skia draws in single precision"
+    )]
+    pub(crate) fn fill_polygon(&mut self, points: &[(f64, f64)], color: Rgba) {
+        let polygon = Polygon::new(points.to_vec(), false);
+        let area = polygon.area();
+        if area.intersect(self.clip()).is_empty() || color.is_transparent() {
+            return;
+        }
+        let mut path = SkiaPath::new(FillRule::NonZero);
+        for (index, &(x, y)) in points.iter().enumerate() {
+            let point = SkiaPoint::new(x as f32, y as f32);
+            path.push(if index == 0 {
+                SkiaVerb::Move(point)
+            } else {
+                SkiaVerb::Line(point)
+            });
+        }
+        path.push(SkiaVerb::Close);
+        path.resolve_convexity();
+        if self.skia(&Shape::Path(&path), area, color) {
+            return;
+        }
+        self.push_polygon_clip(polygon);
+        self.fill(area, color);
+        self.pop_clip();
+    }
+
+    pub(crate) fn fill(&mut self, area: Area, color: Rgba) {
+        if area.intersect(self.clip()).is_empty() || color.is_transparent() {
+            return;
+        }
+        if self.fill_whole_pixels(area, color) {
+            return;
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "Skia draws in single precision"
+        )]
+        let rect = [
+            area.left as f32,
+            area.top as f32,
+            area.right as f32,
+            area.bottom as f32,
+        ];
+        if self.skia(&Shape::Rect(rect), area, color) {
+            return;
+        }
+        let area = area.intersect(self.clip());
+        let (first, last) = (pixel(area.left.floor()), pixel(area.right.ceil()));
+        let shaped = self.place.shaped();
+        let mut clipped = Vec::new();
+        for y in pixel(area.top.floor())..pixel(area.bottom.ceil()) {
+            let vertical = overlap(area.top, area.bottom, y);
+            if shaped {
+                self.place
+                    .clip_row(y, first, last.saturating_sub(first) as usize, &mut clipped);
+            }
+            let mut last_blend: Option<(Rgba, u8, Rgba)> = None;
+            for (column, x) in (first..last).enumerate() {
+                let mut coverage = overlap(area.left, area.right, x) * vertical;
+                if shaped {
+                    coverage *= clipped[column];
+                }
+                let coverage = coverage_byte(coverage);
+                if coverage == 0 {
+                    continue;
+                }
+                let Some(under) = self.bitmap.pixel_mut(x, y) else {
+                    continue;
+                };
+                let blended = match last_blend {
+                    Some((before, kept, after)) if before == *under && kept == coverage => after,
+                    _ => blit_solid(*under, color, coverage),
+                };
+                last_blend = Some((*under, coverage, blended));
+                *under = blended;
+            }
+        }
+    }
+
+    /// Fills an opaque rect on whole pixels inside a plain whole-pixel clip, as Skia's
+    /// `AntiFillRect` does it there (see [`Place::whole_pixels`]); false otherwise.
+    fn fill_whole_pixels(&mut self, area: Area, color: Rgba) -> bool {
+        let Some(rows) = self.place.whole_pixels(self.bitmap.rect(), area, color) else {
+            return false;
+        };
+        let [left, top, right, bottom] = rows;
+        for y in top..bottom {
+            self.bitmap.row_mut(y, left, right).fill(color);
+        }
+        true
+    }
+
+    /// A uniform border `width` wide around `area`, as Blink strokes it: a rect stroke down the
+    /// middle of the border.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Skia draws in single precision"
+    )]
+    pub(crate) fn frame(&mut self, area: Area, width: f64, color: Rgba) -> bool {
+        if color.is_transparent() || area.intersect(self.clip()).is_empty() {
+            return true;
+        }
+        let half = width / 2.0;
+        let rect = [
+            (area.left + half) as f32,
+            (area.top + half) as f32,
+            (area.right - half) as f32,
+            (area.bottom - half) as f32,
+        ];
+        self.skia(&Shape::Frame(rect, width as f32), area, color)
+    }
+
+    pub(crate) fn draw_mask(&mut self, mask: &GlyphMask, left: i64, top: i64, color: Rgba) {
+        let clip = self.clip();
+        if clip.is_empty() || color.is_transparent() {
+            return;
+        }
+        let bounds = |low: f64, high: f64, start: i64, length: usize| {
+            let end = start.saturating_add(i64::try_from(length).unwrap_or(i64::MAX));
+            let low = i64::from(pixel(low.floor())).max(start);
+            let high = i64::from(pixel(high.ceil())).min(end);
+            (low, high)
+        };
+        let paint = skia::skia_color(color);
+        if let Some(rect) = self.place.glyph_blit(self.bitmap.rect(), mask, (left, top)) {
+            self.bitmap.blit_mask(mask, (left, top), rect, paint);
+            return;
+        }
+        let (x_low, x_high) = bounds(clip.left, clip.right, left, mask.width);
+        let (y_low, y_high) = bounds(clip.top, clip.bottom, top, mask.height);
+        for y in y_low..y_high {
+            let (Ok(row), Ok(device_y)) = (usize::try_from(y - top), u32::try_from(y)) else {
+                continue;
+            };
+            let vertical = overlap(clip.top, clip.bottom, device_y);
+            for x in x_low..x_high {
+                let (Ok(column), Ok(device_x)) = (usize::try_from(x - left), u32::try_from(x))
+                else {
+                    continue;
+                };
+                let alpha = mask.get(column, row);
+                if alpha == 0 {
+                    continue;
+                }
+                let mut factor = overlap(clip.left, clip.right, device_x) * vertical;
+                if self.place.shaped() {
+                    factor *= self.place.clip_coverage(device_x, device_y);
+                }
+                let alpha = clipped(alpha, factor);
+                if alpha == 0 {
+                    continue;
+                }
+                if let Some(pixel) = self.bitmap.pixel_mut(device_x, device_y) {
+                    *pixel = skia::mask_blend(*pixel, paint, alpha);
+                }
+            }
+        }
+    }
+
+    /// Draws `image` one pixel per device pixel with its top-left corner at `left`, `top`,
+    /// scaled by `alpha`.
+    pub(crate) fn draw_pixels(&mut self, image: &Pixmap, left: i64, top: i64, alpha: u8) {
+        let clip = self.clip();
+        if clip.is_empty() || alpha == 0 {
+            return;
+        }
+        let opacity = f64::from(alpha) / 255.0;
+        for (row, line) in image.pixels.chunks(image.width as usize).enumerate() {
+            let Ok(y) = u32::try_from(top.saturating_add(i64::try_from(row).unwrap_or(i64::MAX)))
+            else {
+                continue;
+            };
+            let vertical = overlap(clip.top, clip.bottom, y);
+            if vertical <= 0.0 {
+                continue;
+            }
+            for (column, color) in line.iter().enumerate() {
+                let x = left.saturating_add(i64::try_from(column).unwrap_or(i64::MAX));
+                let Ok(x) = u32::try_from(x) else {
+                    continue;
+                };
+                if color.a > 0 {
+                    let coverage = overlap(clip.left, clip.right, x) * vertical * opacity;
+                    let coverage = self.coverage(x, y, coverage);
+                    if let Some(pixel) = self.bitmap.pixel_mut(x, y).filter(|_| coverage > 0) {
+                        *pixel = lay_pixel(
+                            *pixel,
+                            crate::render::web::draw::color::pixel(premultiplied(*color)),
+                            coverage,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Draws a recorded Skia draw call in `color`: through Skia in Chrome's tiles inside a plain
+    /// clip, else with the clip's coverage laid over the figure's.
+    pub(crate) fn draw_figure(&mut self, figure: &SkiaFigure, color: Rgba) {
+        let Some(area) = skia::figure_area(figure) else {
+            return;
+        };
+        if color.is_transparent() || area.intersect(self.clip()).is_empty() {
+            return;
+        }
+        if self.skia(&Shape::Figure(figure), area, color) {
+            return;
+        }
+        let clip = self.clip();
+        let frame = self.bitmap.rect();
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "clamped to the canvas first"
+        )]
+        let reach = IntRect::new(
+            clip.left.floor().max(f64::from(frame.left)) as i32,
+            clip.top.floor().max(f64::from(frame.top)) as i32,
+            clip.right.ceil().min(f64::from(frame.right)) as i32,
+            clip.bottom.ceil().min(f64::from(frame.bottom)) as i32,
+        );
+        if reach.is_empty() {
+            return;
+        }
+        let mut spans = Vec::new();
+        figure
+            .shape()
+            .draw(reach, &mut |span: Span| spans.push(span));
+        for span in spans {
+            let Ok(y) = u32::try_from(span.y) else {
+                continue;
+            };
+            for x in span.x..span.end() {
+                let Ok(x) = u32::try_from(x) else { continue };
+                let covered = f64::from(span.coverage) / 255.0 * clip_overlap(clip, x, y);
+                self.blend(x, y, color, covered);
+            }
+        }
+    }
+
+    /// Lays premultiplied `pixels`, their top left pixel at `left`, `top`, at `opacity`, as a
+    /// layer that holds them alone is laid when it ends; the clip cuts them first.
+    pub(crate) fn lay_pixels(&mut self, pixels: &Pixmap, (left, top): (i64, i64), opacity: u8) {
+        let clip = self.clip();
+        if opacity == 0 || clip.is_empty() || pixels.width == 0 {
+            return;
+        }
+        let frame = self.bitmap.rect();
+        let side = |value: i64| i32::try_from(value).unwrap_or(i32::MAX);
+        let (width, height) = (i64::from(pixels.width), i64::from(pixels.height));
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "clamped to the canvas first"
+        )]
+        let shown = IntRect::new(
+            side(left),
+            side(top),
+            side(left + width),
+            side(top + height),
+        )
+        .intersect(frame)
+        .intersect(IntRect::new(
+            clip.left.floor().max(-1.0e9) as i32,
+            clip.top.floor().max(-1.0e9) as i32,
+            clip.right.ceil().min(1.0e9) as i32,
+            clip.bottom.ceil().min(1.0e9) as i32,
+        ));
+        if shown.is_empty() {
+            return;
+        }
+        let whole = self.place.pixel_clip().is_some();
+        let stride = pixels.width as usize;
+        let mut last = None;
+        #[allow(
+            clippy::cast_sign_loss,
+            clippy::cast_possible_truncation,
+            reason = "the shown pixels lie in the canvas and pixels"
+        )]
+        for y in shown.top..shown.bottom {
+            let row = (i64::from(y) - top) as usize * stride;
+            let from = row + (i64::from(shown.left) - left) as usize;
+            let source = &pixels.pixels[from..from + shown.width() as usize];
+            let (y, first) = (y as u32, shown.left as u32);
+            if whole {
+                let targets = self.bitmap.row_mut(y, first, shown.right as u32);
+                last = lay(targets, source, opacity, last);
+                continue;
+            }
+            for (x, pixel) in (first..).zip(source) {
+                let cut = coverage_byte(clip_overlap(clip, x, y) * self.place.clip_coverage(x, y));
+                if pixel.a == 0 || cut == 0 {
+                    continue;
+                }
+                let kept = if cut == 255 {
+                    *pixel
+                } else {
+                    crate::render::web::draw::color::pixel(bytes(*pixel).map(|channel| {
+                        u8::try_from(mul_div_255_round(u32::from(channel), u32::from(cut)))
+                            .unwrap_or(u8::MAX)
+                    }))
+                };
+                if let Some(target) = self.bitmap.pixel_mut(x, y) {
+                    *target = lay_pixel(*target, kept, opacity);
+                }
+            }
+        }
+    }
+
+    /// Draws `image` stretched over `area` snapped to whole pixels, as Chrome's software raster
+    /// does: from the mipmap level it would pick (see [`resample`]), sampled bilinearly in
+    /// sixteenths of a texel.
+    pub(crate) fn draw_image(&mut self, image: &Arc<Pixmap>, area: Area, tiling: Tiling) {
+        let Some((area, target)) = image_target(image, area, self.clip()) else {
+            return;
+        };
+        self.sample_image(image, (area, target), tiling);
+    }
+
+    /// Draws `image` as [`Canvas::draw_image`] does over an `area` already placed, which may
+    /// cover its edge pixels in part.
+    pub(crate) fn draw_placed_image(&mut self, image: &Arc<Pixmap>, area: Area, tiling: Tiling) {
+        let target = area.intersect(self.clip());
+        if target.is_empty() || image.width == 0 || image.height == 0 {
+            return;
+        }
+        self.sample_image(image, (area, target), tiling);
+    }
+
+    fn sample_image(&mut self, image: &Arc<Pixmap>, (area, target): (Area, Area), tiling: Tiling) {
+        Sampled::new(image, area, target, (tiling, self.place.base.left)).each(|x, y, color| {
+            let coverage =
+                overlap(target.left, target.right, x) * overlap(target.top, target.bottom, y);
+            self.blend_premultiplied(x, y, color, coverage);
+        });
+    }
+
+    /// Draws `image` pixel for pixel when `area` holds it exactly on whole pixels, blending each
+    /// premultiplied pixel over the page as `SkARGB32_Blitter` blends a full-coverage write,
+    /// so that content drawn apart and laid on lands where Chrome's direct drawing does; pixels
+    /// a clip covers only in part blend by that part. `false` when the image would be scaled
+    /// or shifted.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::float_cmp,
+        reason = "the area is checked to hold whole, non-negative pixels first"
+    )]
+    fn draw_whole(&mut self, image: &Pixmap, area: Area, target: Area) -> bool {
+        let whole = |v: f64| v.fract() == 0.0;
+        let exact = [area.left, area.top, area.right, area.bottom]
+            .into_iter()
+            .all(whole)
+            && area.right - area.left == f64::from(image.width)
+            && area.bottom - area.top == f64::from(image.height)
+            && target.left >= 0.0
+            && target.top >= 0.0;
+        if !exact {
+            return false;
+        }
+        let shaped = self.place.shaped();
+        let (left, top) = (area.left as i64, area.top as i64);
+        for y in pixel(target.top.floor())..pixel(target.bottom.ceil()) {
+            let vertical = overlap(target.top, target.bottom, y);
+            for x in pixel(target.left.floor())..pixel(target.right.ceil()) {
+                let mut cut = overlap(target.left, target.right, x) * vertical;
+                if shaped {
+                    cut *= self.place.clip_coverage(x, y);
+                }
+                let source = (i64::from(x) - left, i64::from(y) - top);
+                let Some(color) = u32::try_from(source.0)
+                    .ok()
+                    .zip(u32::try_from(source.1).ok())
+                    .and_then(|(sx, sy)| image.pixel(sx, sy))
+                else {
+                    continue;
+                };
+                let cut = coverage_byte(cut);
+                if color.a == 0 || cut == 0 {
+                    continue;
+                }
+                if cut < 255 {
+                    self.bitmap.texel(x, y, premultiplied(color), cut);
+                } else {
+                    self.bitmap.write(x, y, color);
+                }
+            }
+        }
+        true
+    }
+
+    /// Draws `image`, pixels standing for vector content (an SVG document or a canvas drawn
+    /// apart), stretched over `area` with exact bilinear weights; shown at half its size or less
+    /// it is first halved as often as it can be while it still holds the pixels shown.
+    pub(crate) fn draw_smooth(&mut self, image: &Pixmap, area: Area) {
+        let target = area.intersect(self.clip());
+        if target.is_empty() || image.width == 0 || image.height == 0 {
+            return;
+        }
+        if self.draw_whole(image, area, target) {
+            return;
+        }
+        let shown = (area.right - area.left, area.bottom - area.top);
+        let ratio = (f64::from(image.width) / shown.0.max(1.0))
+            .min(f64::from(image.height) / shown.1.max(1.0));
+        let mut reduced = None;
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "at most 32"
+        )]
+        let halvings = if ratio >= 2.0 {
+            ratio.log2().floor().min(32.0) as u32
+        } else {
+            0
+        };
+        for _ in 0..halvings {
+            let from = reduced.as_ref().unwrap_or(image);
+            if from.width < 2 && from.height < 2 {
+                break;
+            }
+            reduced = Some(halved_smoothly(from));
+        }
+        let image = reduced.as_ref().unwrap_or(image);
+        let (width, height) = (f64::from(image.width), f64::from(image.height));
+        let source = |device: u32, start: f64, end: f64, size: f64| {
+            ((f64::from(device) + 0.5 - start) / (end - start))
+                .mul_add(size, -0.5)
+                .clamp(0.0, size - 1.0)
+        };
+        for y in pixel(target.top.floor())..pixel(target.bottom.ceil()) {
+            let vertical = overlap(target.top, target.bottom, y);
+            let row = source(y, area.top, area.bottom, height);
+            for x in pixel(target.left.floor())..pixel(target.right.ceil()) {
+                let coverage = overlap(target.left, target.right, x) * vertical;
+                let color = bilinear(image, source(x, area.left, area.right, width), row);
+                self.blend_texel(x, y, color, coverage);
+            }
+        }
+    }
+
+    /// Draws `image` over `area`, each device pixel sampled where `source` maps its center;
+    /// pixels outside `reach` are left alone, as their samples would be clear.
+    pub(crate) fn draw_warped(
+        &mut self,
+        image: Texels<'_>,
+        (area, reach): (Area, Area),
+        source: impl Fn(f64, f64) -> (f64, f64),
+    ) {
+        let target = area.intersect(self.clip());
+        let scan = target.intersect(reach);
+        if scan.is_empty() || image.size.0 == 0 || image.size.1 == 0 {
+            return;
+        }
+        let (width, height) = (f64::from(image.size.0), f64::from(image.size.1));
+        for y in pixel(scan.top.floor())..pixel(scan.bottom.ceil()) {
+            let vertical = overlap(target.top, target.bottom, y);
+            for x in pixel(scan.left.floor())..pixel(scan.right.ceil()) {
+                let (u, v) = source(f64::from(x) + 0.5, f64::from(y) + 0.5);
+                if !(u > -1.0 && v > -1.0 && u < width && v < height) {
+                    continue;
+                }
+                let color = sample(image, u, v);
+                if color.a > 0 {
+                    let coverage = overlap(target.left, target.right, x) * vertical;
+                    self.blend_texel(x, y, color, coverage);
+                }
+            }
+        }
+    }
+
+    /// Runs one primitive of a lowered stream.
+    pub(crate) fn apply(&mut self, op: &Op) {
+        match op {
+            Op::PushLayer(frame) => {
+                let fresh = Frame::clear(*frame);
+                self.layers.push(std::mem::replace(&mut self.bitmap, fresh));
+            }
+            Op::PopLayer(opacity) => self.pop_layer(*opacity),
+            Op::Solid {
+                rows: [left, top, right, bottom],
+                color,
+            } => {
+                for y in *top..*bottom {
+                    self.bitmap.row_mut(y, *left, *right).fill(*color);
+                }
+            }
+            Op::Runs { color, runs } => {
+                let mut paint = Paint::new(&mut self.bitmap.pixels, *color);
+                for run in runs.iter() {
+                    paint.run(run.y, (run.x, run.x + run.len), run.coverage, run.blit);
+                }
+            }
+            Op::Mask {
+                mask,
+                origin,
+                rect,
+                color,
+            } => {
+                self.bitmap
+                    .blit_mask(mask, *origin, *rect, skia::skia_color(*color));
+            }
+            Op::Shadow {
+                color,
+                origin: (left, top),
+                mask,
+            } => {
+                let frame = &mut self.bitmap;
+                let mut blit = ShadowBlit {
+                    frame,
+                    paint: shadow_paint(*color),
+                    last: None,
+                };
+                for (y, row) in (*top..).zip(mask.alpha.chunks_exact(mask.width.max(1))) {
+                    blit.row(y, *left, row);
+                }
+            }
+            Op::Image(sampled) => {
+                sampled.each(|x, y, color| {
+                    #[allow(clippy::cast_possible_truncation, reason = "premultiplied bytes")]
+                    let texel = color.map(|channel| channel.min(255) as u8);
+                    self.bitmap.texel(x, y, texel, 255);
+                });
+            }
+            Op::Pixels {
+                image,
+                origin,
+                rect: [left, top, right, bottom],
+                alpha,
+            } => {
+                for y in *top..*bottom {
+                    for x in *left..*right {
+                        let at = (i64::from(x) - origin.0, i64::from(y) - origin.1);
+                        let color = u32::try_from(at.0)
+                            .ok()
+                            .zip(u32::try_from(at.1).ok())
+                            .and_then(|(column, row)| image.pixel(column, row));
+                        let Some(color) = color.filter(|color| color.a > 0) else {
+                            continue;
+                        };
+                        if let Some(pixel) = self.bitmap.pixel_mut(x, y) {
+                            let color =
+                                crate::render::web::draw::color::pixel(premultiplied(color));
+                            *pixel = lay_pixel(*pixel, color, *alpha);
+                        }
+                    }
+                }
+            }
+            Op::Picture {
+                image,
+                origin,
+                rect: [left, top, right, bottom],
+            } => {
+                for y in *top..*bottom {
+                    for x in *left..*right {
+                        let at = (i64::from(x) - origin.0, i64::from(y) - origin.1);
+                        let color = u32::try_from(at.0)
+                            .ok()
+                            .zip(u32::try_from(at.1).ok())
+                            .and_then(|(column, row)| image.pixel(column, row));
+                        if let Some(color) = color.filter(|color| color.a > 0) {
+                            self.bitmap.write(x, y, color);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs `filter` over the canvas's premultiplied pixels, as Skia's image filters run.
+    pub(crate) fn premultiplied(&mut self, filter: impl FnOnce((&mut Pixmap, (u32, u32)))) {
+        filter((&mut self.bitmap.pixels, (self.bitmap.left, self.bitmap.top)));
+    }
+
+    /// Filters what is painted inside `area` as `backdrop-filter` does; where a rounded clip
+    /// covers a pixel only in part, the filtered pixel is laid over the one it replaces at that
+    /// coverage, as the layer Chrome filters into is laid back through its clip.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the area lies inside the canvas"
+    )]
+    pub(crate) fn backdrop(
+        &mut self,
+        area: Area,
+        chain: &crate::render::web::draw::filters::Chain,
+    ) {
+        if !self.place.shaped() {
+            self.premultiplied(|bitmap| {
+                crate::render::web::draw::filters::filter_backdrop(bitmap, area, chain)
+            });
+            return;
+        }
+        let held = self.bitmap.rect();
+        let held = Area {
+            left: f64::from(held.left),
+            top: f64::from(held.top),
+            right: f64::from(held.right),
+            bottom: f64::from(held.bottom),
+        };
+        let shown = area.intersect(held);
+        if shown.is_empty() {
+            return;
+        }
+        let (left, top) = (pixel(shown.left.floor()), pixel(shown.top.floor()));
+        let (right, bottom) = (pixel(shown.right.ceil()), pixel(shown.bottom.ceil()));
+        let mut before = Vec::with_capacity(((right - left) * (bottom - top)) as usize);
+        for y in top..bottom {
+            before.extend_from_slice(self.bitmap.row(y, left, right));
+        }
+        self.premultiplied(|bitmap| {
+            crate::render::web::draw::filters::filter_backdrop(bitmap, area, chain)
+        });
+        let width = (right - left) as usize;
+        for y in top..bottom {
+            for x in left..right {
+                let cut = coverage_byte(self.place.clip_coverage(x, y));
+                if cut == 255 {
+                    continue;
+                }
+                let under = before[(y - top) as usize * width + (x - left) as usize];
+                if let Some(pixel) = self.bitmap.pixel_mut(x, y) {
+                    let filtered = bytes(*pixel);
+                    *pixel = if cut == 0 {
+                        under
+                    } else {
+                        crate::render::web::draw::color::pixel(pipeline_over(
+                            filtered,
+                            bytes(under),
+                            cut,
+                        ))
+                    };
+                }
+            }
+        }
+    }
+
+    /// The canvas's pixels, straight.
+    pub(crate) fn finish(self) -> Pixmap {
+        let mut pixels = self.bitmap.pixels;
+        unpremultiply(&mut pixels);
+        pixels
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INK: Rgba = Rgba::opaque(10, 20, 30);
+
+    fn area(left: f64, top: f64, right: f64, bottom: f64) -> Area {
+        Area {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    fn painted(bitmap: &Pixmap) -> Vec<(u32, u32)> {
+        (0..bitmap.height)
+            .flat_map(|y| (0..bitmap.width).map(move |x| (x, y)))
+            .filter(|(x, y)| bitmap.pixel(*x, *y) != Some(Rgba::TRANSPARENT))
+            .collect()
+    }
+
+    #[test]
+    fn four_texels_of_one_color_sample_to_that_color_wherever_the_sample_falls() {
+        let steps = [
+            0.0,
+            1.0e-9,
+            0.1,
+            0.25,
+            1.0 / 3.0,
+            0.5,
+            0.7,
+            0.999_999,
+            1.0 - f64::EPSILON,
+        ];
+        for alpha in [1, 2, 77, 128, 200, 254, 255] {
+            for value in [0, 1, 17, 127, 128, 254, 255] {
+                let color = Rgba::new(value, 255 - value, value / 2, alpha);
+                for &across in &steps {
+                    for &down in &steps {
+                        assert_eq!(mean([color; 4], (across, down)), color, "{across} {down}");
+                    }
+                }
+            }
+        }
+        let clear = Rgba::new(255, 255, 255, 0);
+        assert_eq!(mean([clear; 4], (0.3, 0.6)), Rgba::TRANSPARENT);
+        assert_eq!(weighed([clear; 4], (0.3, 0.6)), Rgba::TRANSPARENT);
+    }
+
+    #[test]
+    fn opaque_rects_on_whole_pixels_fill_as_skia_draws_them() {
+        let layer = IntRect::new(0, 0, 900, 700);
+        let windows = [
+            IntRect::new(0, 0, 508, 508),
+            IntRect::new(253, 250, 761, 700),
+        ];
+        let rects = [
+            area(0.0, 0.0, 900.0, 700.0),
+            area(10.0, 250.0, 600.0, 260.0),
+            area(253.0, 253.0, 255.0, 254.0),
+            area(300.0, 100.0, 301.0, 600.0),
+            area(-40.0, 3.0, 2.0, 4.0),
+            area(-3.0e7, 20.0, 9.0e7, 3.5e8),
+        ];
+        for window in windows {
+            for rect in rects {
+                for clip in [None, Some(area(5.0, 7.0, 260.0, 300.0))] {
+                    let mut fast = Canvas::page_window(window, layer);
+                    fast.fill(area(0.0, 0.0, 508.0, 508.0), Rgba::new(90, 90, 90, 128));
+                    if let Some(clip) = clip {
+                        fast.push_clip(clip);
+                    }
+                    let mut skia = fast.clone();
+                    #[allow(clippy::cast_possible_truncation, reason = "whole test pixels")]
+                    let sides = [rect.left, rect.top, rect.right, rect.bottom].map(|v| v as f32);
+                    assert!(skia.skia(&Shape::Rect(sides), rect, INK));
+                    fast.fill(rect, INK);
+                    assert_eq!(fast.bitmap, skia.bitmap, "{rect:?} in {window:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fills_under_shaped_clips_blend_each_pixel_as_alone() {
+        let rounded = Rounded::new(area(3.25, 2.5, 53.25, 32.5), [(9.5, 6.0); 4]);
+        let triangle = Polygon::new(vec![(0.0, 0.0), (60.0, 4.0), (10.0, 40.0)], false);
+        let mut fast = Canvas::new(64, 48);
+        fast.fill(area(0.0, 0.0, 64.0, 48.0), Rgba::new(200, 100, 0, 90));
+        fast.push_rounded_clip(rounded);
+        fast.push_polygon_clip(triangle);
+        let mut alone = fast.clone();
+        let fill = area(1.5, 0.25, 62.0, 47.5);
+        let color = Rgba::new(10, 200, 90, 180);
+        fast.fill(fill, color);
+        let inside = fill.intersect(alone.clip());
+        for y in pixel(inside.top.floor())..pixel(inside.bottom.ceil()) {
+            for x in pixel(inside.left.floor())..pixel(inside.right.ceil()) {
+                let coverage =
+                    overlap(inside.left, inside.right, x) * overlap(inside.top, inside.bottom, y);
+                alone.blend(x, y, color, coverage);
+            }
+        }
+        assert_eq!(fast.bitmap, alone.bitmap);
+    }
+
+    #[test]
+    fn the_alpha_table_holds_each_byte_over_255_to_the_bit() {
+        for alpha in 0..=u8::MAX {
+            let fraction = ALPHA_FRACTIONS[usize::from(alpha)];
+            assert_eq!(fraction.to_bits(), (f64::from(alpha) / 255.0).to_bits());
+        }
+    }
+
+    #[test]
+    fn fill_covers_partial_pixels_proportionally() {
+        let mut canvas = Canvas::new(4, 1);
+        canvas.fill(area(0.5, 0.0, 2.0, 1.0), INK);
+        let bitmap = canvas.finish();
+        assert_eq!(bitmap.pixel(0, 0), Some(Rgba::new(10, 20, 30, 127)));
+        assert_eq!(bitmap.pixel(1, 0), Some(INK));
+        assert_eq!(bitmap.pixel(2, 0), Some(Rgba::TRANSPARENT));
+    }
+
+    #[test]
+    fn nested_clips_intersect_and_pop() {
+        let mut canvas = Canvas::new(10, 10);
+        canvas.push_clip(area(2.0, 2.0, 8.0, 8.0));
+        canvas.push_clip(area(5.0, 0.0, 10.0, 4.0));
+        canvas.fill(area(0.0, 0.0, 10.0, 10.0), INK);
+        canvas.pop_clip();
+        canvas.fill(area(2.0, 7.0, 3.0, 8.0), INK);
+        canvas.pop_clip();
+        canvas.pop_clip();
+        canvas.fill(area(9.0, 9.0, 10.0, 10.0), INK);
+        let mut expected: Vec<(u32, u32)> =
+            (2..4).flat_map(|y| (5..8).map(move |x| (x, y))).collect();
+        expected.extend([(2, 7), (9, 9)]);
+        assert_eq!(painted(&canvas.finish()), expected);
+    }
+
+    #[test]
+    fn mask_draws_inside_the_clip_only() {
+        let mask = GlyphMask {
+            width: 3,
+            height: 2,
+            alpha: vec![255, 255, 255, 255, 0, 128],
+        };
+        let mut canvas = Canvas::new(6, 4);
+        canvas.push_clip(area(0.0, 0.0, 4.0, 4.0));
+        canvas.draw_mask(&mask, 2, 1, INK);
+        canvas.draw_mask(&mask, -10, -10, INK);
+        let bitmap = canvas.finish();
+        assert_eq!(painted(&bitmap), [(2, 1), (3, 1), (2, 2)]);
+    }
+
+    #[test]
+    fn mask_scales_by_fractional_clip_edges() {
+        let mask = GlyphMask {
+            width: 1,
+            height: 1,
+            alpha: vec![255],
+        };
+        let mut canvas = Canvas::new(2, 1);
+        canvas.push_clip(area(0.0, 0.0, 0.5, 1.0));
+        canvas.draw_mask(&mask, 0, 0, INK);
+        assert_eq!(
+            canvas.finish().pixel(0, 0),
+            Some(Rgba::new(10, 20, 30, 128))
+        );
+    }
+
+    #[test]
+    fn image_scales_bilinearly_across_its_area() {
+        let image = Pixmap {
+            width: 2,
+            height: 1,
+            pixels: vec![Rgba::BLACK, Rgba::WHITE],
+        };
+        let mut canvas = Canvas::new(4, 1);
+        canvas.draw_image(&Arc::new(image), area(0.0, 0.0, 4.0, 1.0), Tiling::PAGE);
+        let levels: Vec<u8> = canvas.finish().pixels.iter().map(|pixel| pixel.r).collect();
+        assert_eq!(levels, [0, 63, 191, 255]);
+    }
+
+    #[test]
+    fn images_shown_at_a_quarter_are_halved_twice_before_sampling() {
+        let pixels = (0..64).map(|i| {
+            if (i % 8 + i / 8) % 2 == 0 {
+                Rgba::BLACK
+            } else {
+                Rgba::WHITE
+            }
+        });
+        let image = Pixmap {
+            width: 8,
+            height: 8,
+            pixels: pixels.collect(),
+        };
+        let mut canvas = Canvas::new(2, 2);
+        canvas.draw_image(&Arc::new(image), area(0.0, 0.0, 2.0, 2.0), Tiling::PAGE);
+        let levels: Vec<u8> = canvas.finish().pixels.iter().map(|pixel| pixel.r).collect();
+        assert_eq!(
+            levels, [127; 4],
+            "a checkerboard averages to gray instead of aliasing"
+        );
+    }
+
+    #[test]
+    fn translucent_images_blend_over_opaque_pixels_in_premultiplied_bytes() {
+        let image = Pixmap {
+            width: 1,
+            height: 1,
+            pixels: vec![Rgba::new(255, 0, 0, 128)],
+        };
+        let mut canvas = Canvas::new(1, 1);
+        canvas.fill(area(0.0, 0.0, 1.0, 1.0), Rgba::WHITE);
+        canvas.draw_image(&Arc::new(image), area(0.0, 0.0, 1.0, 1.0), Tiling::PAGE);
+        assert_eq!(
+            canvas.finish().pixel(0, 0),
+            Some(Rgba::opaque(255, 127, 127))
+        );
+    }
+
+    #[test]
+    fn image_blends_premultiplied_alpha_inside_the_clip() {
+        let image = Pixmap {
+            width: 2,
+            height: 1,
+            pixels: vec![Rgba::new(255, 0, 0, 255), Rgba::TRANSPARENT],
+        };
+        let mut canvas = Canvas::new(4, 2);
+        canvas.push_clip(area(0.0, 0.0, 4.0, 1.0));
+        canvas.draw_image(&Arc::new(image), area(0.0, 0.0, 4.0, 2.0), Tiling::PAGE);
+        let bitmap = canvas.finish();
+        assert_eq!(bitmap.pixel(0, 0), Some(Rgba::new(255, 0, 0, 255)));
+        assert_eq!(bitmap.pixel(1, 0), Some(Rgba::new(255, 0, 0, 191)));
+        assert_eq!(bitmap.pixel(3, 0), Some(Rgba::TRANSPARENT));
+        assert_eq!(bitmap.pixel(0, 1), Some(Rgba::TRANSPARENT));
+    }
+
+    #[test]
+    fn empty_and_inverted_areas_paint_nothing() {
+        let mut canvas = Canvas::new(3, 3);
+        canvas.fill(area(2.0, 2.0, 1.0, 3.0), INK);
+        canvas.fill(area(f64::NAN, 0.0, 3.0, 3.0), INK);
+        canvas.fill(area(-5.0, -5.0, -1.0, -1.0), INK);
+        canvas.push_clip(area(0.0, f64::NAN, 3.0, 3.0));
+        canvas.fill(area(0.0, 0.0, 3.0, 3.0), INK);
+        assert_eq!(painted(&canvas.finish()), Vec::<(u32, u32)>::new());
+    }
+}

@@ -1,0 +1,178 @@
+use crate::render::web::vector::raster::IntRect;
+
+/// Chrome's software raster tiles: squares of `size` pixels overlapping by `border` pixels.
+///
+/// Each tile is drawn in its own coordinates and clipped to itself. A shape that
+/// crosses a tile edge is cut there, so its edges come out as Skia's edge clipper leaves them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChromeTiles {
+    size: i32,
+    border: i32,
+}
+
+/// One raster tile under a shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChromeTile {
+    /// Where tile space starts in layer space: draw with this subtracted.
+    pub origin: (i32, i32),
+    /// The tile's raster clip, in tile space.
+    pub clip: IntRect,
+    /// The layer pixels this tile shows; its border pixels belong to its neighbours.
+    pub owned: IntRect,
+}
+
+impl Default for ChromeTiles {
+    fn default() -> Self {
+        Self::SOFTWARE
+    }
+}
+
+/// The tile side `cc` gives a layer at most when it rasters it on the CPU, and the side of a
+/// layer it rasters whole in one tile.
+const TILE: i32 = 256;
+const UNTILED: i32 = 512;
+/// What `cc` rounds the side of a tile it fits to a small layer up to.
+const ROUND_UP: i32 = 64;
+
+impl ChromeTiles {
+    /// `cc`'s default tile for software raster: 256 pixels with a one-pixel border.
+    pub const SOFTWARE: Self = Self {
+        size: 256,
+        border: 1,
+    };
+
+    pub const fn new(size: i32, border: i32) -> Self {
+        Self { size, border }
+    }
+
+    const fn inner(self) -> i32 {
+        self.size - 2 * self.border
+    }
+
+    const fn index(self, v: i32) -> i32 {
+        if v < self.border {
+            0
+        } else {
+            (v - self.border) / self.inner()
+        }
+    }
+
+    /// Where the layer pixel `v` (a column or a row) falls in the tile that owns it.
+    pub const fn local(self, v: i32) -> i32 {
+        v - self.index(v) * self.inner()
+    }
+
+    /// Where the tile that owns layer pixel `v` starts: what it is drawn from.
+    pub const fn origin(self, v: i32) -> i32 {
+        v - self.local(v)
+    }
+
+    /// Whether layer pixel `v` is the first one a tile after the first owns.
+    pub const fn starts(self, v: i32) -> bool {
+        self.index(v) > 0 && self.local(v) == self.border
+    }
+
+    /// The tiles `cc` rasters a composited layer `width` by `height` pixels in, across and
+    /// down: it stretches the tiles of a narrow or short layer along it, rounded up to 64
+    /// pixels, and rasters a layer under 512 pixels both ways in one tile.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "layer sides are clamped first"
+    )]
+    pub fn in_layer(width: f64, height: f64) -> (Self, Self) {
+        let side = |value: f64| value.ceil().clamp(0.0, f64::from(i32::MAX)) as i32;
+        let (width, height) = (side(width), side(height));
+        let (mut wide, mut tall) = (TILE, TILE);
+        if width < wide {
+            tall = UNTILED;
+        }
+        if height < tall {
+            wide = UNTILED;
+        }
+        if width < UNTILED && height < UNTILED {
+            (wide, tall) = (UNTILED, UNTILED);
+        }
+        let fit = |content: i32, most: i32| {
+            if content < most {
+                let rounded = content.saturating_add(ROUND_UP - 1) / ROUND_UP * ROUND_UP;
+                rounded.min(most)
+            } else {
+                most
+            }
+        };
+        (
+            Self::new(fit(width, wide), 1),
+            Self::new(fit(height, tall), 1),
+        )
+    }
+
+    /// The tiles of a layer `layer` big that `bounds` (layer pixels) touches, top to bottom.
+    pub fn covering(self, bounds: IntRect, layer: IntRect) -> impl Iterator<Item = ChromeTile> {
+        let bounds = bounds.intersect(layer);
+        let (columns, rows) = if bounds.is_empty() {
+            (1..1, 1..1)
+        } else {
+            (
+                self.index(bounds.left)..self.index(bounds.right - 1) + 1,
+                self.index(bounds.top)..self.index(bounds.bottom - 1) + 1,
+            )
+        };
+        rows.flat_map(move |j| columns.clone().map(move |i| self.tile(i, j, layer)))
+    }
+
+    /// The layer pixels the tiles `bounds` touches draw, borders and all: a canvas this large
+    /// cuts no tile under `bounds` short.
+    pub fn hull(self, bounds: IntRect, layer: IntRect) -> IntRect {
+        self.covering(bounds, layer)
+            .fold(IntRect::EMPTY, |hull, tile| {
+                let (x, y) = tile.origin;
+                let extent = IntRect::new(
+                    tile.clip.left + x,
+                    tile.clip.top + y,
+                    tile.clip.right + x,
+                    tile.clip.bottom + y,
+                );
+                if hull.is_empty() {
+                    extent
+                } else {
+                    IntRect::new(
+                        hull.left.min(extent.left),
+                        hull.top.min(extent.top),
+                        hull.right.max(extent.right),
+                        hull.bottom.max(extent.bottom),
+                    )
+                }
+            })
+    }
+
+    fn tile(self, i: i32, j: i32, layer: IntRect) -> ChromeTile {
+        let inner = self.inner();
+        let origin = (i * inner, j * inner);
+        let extent = IntRect::new(
+            origin.0,
+            origin.1,
+            origin.0 + self.size,
+            origin.1 + self.size,
+        );
+        let clip = extent.intersect(layer);
+        let start = |index: i32, at: i32| if index == 0 { at } else { at + self.border };
+        let owned = IntRect::new(
+            start(i, origin.0),
+            start(j, origin.1),
+            origin.0 + self.border + inner,
+            origin.1 + self.border + inner,
+        )
+        .intersect(layer);
+        ChromeTile {
+            origin,
+            clip: IntRect::new(
+                clip.left - origin.0,
+                clip.top - origin.1,
+                clip.right - origin.0,
+                clip.bottom - origin.1,
+            ),
+            owned,
+        }
+    }
+}

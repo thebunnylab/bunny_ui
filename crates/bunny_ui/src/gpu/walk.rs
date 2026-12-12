@@ -641,6 +641,14 @@ impl RunAtlas {
         self.size == ATLAS_MAX_SIZE && self.walk == self.reset_walk.wrapping_add(1)
     }
 
+    /// Forgets a purged shared texture after in-flight frames have drained.
+    pub fn reset_shared(&mut self) {
+        self.packer.reset();
+        self.entries.clear();
+        self.images.clear();
+        self.reset_walk = self.walk;
+    }
+
     /// Drops every entry and every shelf. `grow` doubles the texture
     /// (1024 → 2048 → 4096); the ground re-makes it lazily. The caller
     /// MUST have drained in-flight frames — this is the one moment
@@ -652,11 +660,8 @@ impl RunAtlas {
             self.size = (self.size * 2).min(ATLAS_MAX_SIZE);
             ground.drop_shared();
             self.packer = ShelfPacker::new(self.size, self.size);
-        } else {
-            self.packer.reset();
         }
-        self.entries.clear();
-        self.images.clear();
+        self.reset_shared();
         for entry in self.dedicated.values() {
             ground.drop_dedicated(entry.id);
         }
@@ -669,7 +674,6 @@ impl RunAtlas {
         for entry in self.live.values_mut() {
             entry.stale = true;
         }
-        self.reset_walk = self.walk;
     }
 
     /// Gives back the feeds no walk read for [`LIVE_IDLE_WALKS`] walks.
@@ -2934,6 +2938,32 @@ mod tests {
         assert_eq!(ground.live_updates, 2, "and its bytes were uploaded again");
         assert!(present(&mut ground, &mut atlas, &frame));
         assert_eq!(ground.live_updates, 2, "once");
+    }
+
+    #[test]
+    fn losing_the_shared_atlas_keeps_dedicated_images_and_uploaded_feeds() {
+        let mut ground = RecordingGround::default();
+        let mut atlas = RunAtlas::new();
+        let feed = crate::image_engine::ImageFeed::new();
+        push_frame(&feed, (8, 8), 7);
+        let mut frame = photos(2, 10, (40.0, 130.0));
+        frame.extend(photos(1, 20, (16.0, 16.0)));
+        frame.extend(feed_frame(&feed, (80.0, 80.0)));
+        frame.extend(scene());
+        assert!(present(&mut ground, &mut atlas, &frame));
+        assert!(!atlas.entries.is_empty() && !atlas.images.is_empty());
+        let dedicated = ground.dedicated.clone();
+        let uploads = ground.uploads.len();
+        let feeds = ground.live_updates;
+
+        atlas.reset_shared();
+
+        assert!(atlas.entries.is_empty() && atlas.images.is_empty());
+        assert_eq!(ground.dedicated, dedicated);
+        assert!(present(&mut ground, &mut atlas, &frame));
+        assert!(ground.uploads.len() > uploads, "shared pixels must be restored");
+        assert_eq!(ground.dedicated, dedicated, "independent textures stay resident");
+        assert_eq!(ground.live_updates, feeds, "uploaded feeds need no new copy");
     }
 
     #[test]

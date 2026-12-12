@@ -15,6 +15,8 @@ default = ["canvas"]
 # measure, place — compiles away. The gated APIs then fail LOUDLY at
 # compile time, never silently at runtime.
 canvas = []
+# Explicit web drawing; never changes the native profile.
+web-renderer = []
 # The SVG door: the subset parser behind `Symbol::from_svg` and the
 # svg2icon converter. Off by default — the shipped binary carries no
 # parser. Its tests need it too: `cargo test --features svg`.

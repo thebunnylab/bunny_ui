@@ -10,6 +10,7 @@ repository.workspace = true
 bunny-ui = { workspace = true, features = ["canvas", "gpu"] }
 
 [features]
+web-renderer = ["bunny-ui/web-renderer"]
 wgpu-surface = ["dep:wgpu", "dep:metal", "dep:foreign-types"]
 # Worlds drawn by Metal itself: the world pass, its targets and its
 # shaders, compiled the first time a box paints a world. Without it a

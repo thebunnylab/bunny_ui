@@ -25,6 +25,7 @@ shell = [
 ]
 # The core's own features, passed through (see bunny-ui-core).
 canvas = ["bunny-ui-core/canvas"]
+web-renderer = ["bunny-ui-core/web-renderer", "bunny-ui-macos?/web-renderer"]
 svg = ["bunny-ui-core/svg"]
 gpu = ["bunny-ui-core/gpu"]
 codec = ["bunny-ui-core/codec"]

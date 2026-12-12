@@ -411,3 +411,19 @@ Bunny UI is source-available under the [PolyForm Perimeter License 1.0.1](LICENS
 - **Don't sell it as a competitor.** Offering a fork, port or rewrite built from this code as a commercial alternative to Bunny UI is not allowed.
 
 Extensions may say they are "for Bunny UI"; names that suggest an official product, such as "Bunny UI Pro", are reserved. [LICENSE.md](LICENSE.md) holds the binding terms; this summary does not replace them.
+
+## Embedded web rendering
+
+The optional `web-renderer` feature exposes `bunny_ui::render::web`: sealed web drawing
+streams, vector coverage, a CPU reference and integer lowering for accelerators. Native
+views keep their existing rendering rules; this feature changes no native defaults.
+The web profile is selected by recording web commands, independently of other views in
+the same window. On macOS `platform::web_renderer` offers integer Metal compositing;
+unsupported operations return to the CPU reference. No external dependency is added.
+
+Hop retains DOM, CSS, layout and the adapter that records these commands. Its historical
+`hop_draw` and `hop_vector` names forward this toolkit API, without owning rasterizers.
+[Skia notices](crates/bunny_ui/src/render/web/THIRD_PARTY.md) accompany this profile.
+
+`Chrome::SceneToolbar(lights)` opts a macOS scene into the system unified-toolbar frame,
+including its system-managed window corners. Existing window styles retain their defaults.

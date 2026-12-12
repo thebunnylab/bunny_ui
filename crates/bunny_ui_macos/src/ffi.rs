@@ -4501,7 +4501,7 @@ unsafe fn scene_view(window: Id) -> Id {
 }
 
 /// Creates the app + the window with the event view, ready for blit.
-/// `scene_chrome` hides the system title bar: full-size content, a
+/// Scene chrome hides the system title bar: full-size content, a
 /// transparent titlebar and no title text — the native traffic lights
 /// stay at the corner and the SCENE draws the bar. `min`, when given, is
 /// the content floor a drag cannot go under — the same
@@ -4515,10 +4515,11 @@ pub fn create_window(
     title: &str,
     size: CGSize,
     min: Option<CGSize>,
-    scene_chrome: bool,
+    chrome: crate::Chrome,
     manners: Manners,
     background: WindowBackground,
 ) -> WindowHandle {
+    let scene_chrome = chrome.scene();
     unsafe {
         let pool = objc_autoreleasePoolPush();
         register_classes();
@@ -4558,6 +4559,18 @@ pub fn create_window(
             // NSWindowTitleHidden = 1 — the title still names the
             // window in Mission Control and the Dock
             msg_void_i64(window, sel("setTitleVisibility:"), 1);
+        }
+        if matches!(chrome, crate::Chrome::SceneToolbar(_)) {
+            let toolbar = msg_id_arg(
+                msg_id(class("NSToolbar"), sel("alloc")),
+                sel("initWithIdentifier:"),
+                ns_string("bunny.scene-toolbar"),
+            );
+            msg_void_bool(toolbar, sel("setShowsBaselineSeparator:"), ObjcBool::NO);
+            msg_void_id(window, sel("setToolbar:"), toolbar);
+            msg_void_i64(window, sel("setToolbarStyle:"), 3);
+            msg_void_bool(window, sel("setShowsToolbarButton:"), ObjcBool::NO);
+            msg_void(toolbar, sel("release"));
         }
         if let Some(min) = min {
             msg_void_size(window, sel("setContentMinSize:"), min);

@@ -8,6 +8,8 @@
 #![cfg(target_os = "macos")]
 
 pub use bunny_ui_apple::credentials;
+#[cfg(feature = "web-renderer")]
+pub use bunny_ui_apple::metal::web as web_renderer;
 pub mod audio;
 use bunny_ui_apple::trace;
 pub mod dialog;
@@ -341,6 +343,9 @@ pub enum Chrome {
     /// The spacing BETWEEN the three stays the system's own: the group
     /// moves, the buttons keep their manners.
     SceneAt(Lights),
+    /// Scene-drawn controls within a native unified toolbar window.
+    /// AppKit supplies the toolbar frame and its system corner geometry.
+    SceneToolbar(Lights),
 }
 
 /// Where the native window buttons sit, and how big they are.
@@ -375,13 +380,15 @@ impl Lights {
 impl Chrome {
     /// Does the scene draw the bar?
     fn scene(self) -> bool {
-        matches!(self, Chrome::Scene | Chrome::SceneAt(_))
+        matches!(self, Chrome::Scene | Chrome::SceneAt(_) | Chrome::SceneToolbar(_))
     }
 
     /// Where the app wants the native buttons, if it said.
     fn lights(self) -> Option<(f64, f64, Option<f64>)> {
         match self {
-            Chrome::SceneAt(lights) => Some((lights.x, lights.y, lights.size)),
+            Chrome::SceneAt(lights) | Chrome::SceneToolbar(lights) => {
+                Some((lights.x, lights.y, lights.size))
+            }
             _ => None,
         }
     }
@@ -1161,7 +1168,7 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
             title,
             cg_size(size),
             spec.min.map(cg_size),
-            chrome.scene(),
+            chrome,
             spec.manners,
             background,
         )
@@ -3011,6 +3018,15 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scene_toolbar_keeps_the_scenes_lights_and_the_systems_window_frame() {
+        let lights = Lights::at(16.0, 18.0).sized(12.0);
+        let chrome = Chrome::SceneToolbar(lights);
+        assert!(chrome.scene());
+        assert_eq!(chrome.lights(), Chrome::SceneAt(lights).lights());
+        assert_eq!(WindowSpec::titled("Default").chrome, Chrome::Native);
+    }
 
     #[test]
     fn a_question_outside_any_event_is_asked_of_the_key_window() {

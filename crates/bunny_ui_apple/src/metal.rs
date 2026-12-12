@@ -10,9 +10,8 @@
 //! House rules apply: no dependencies. Metal comes in through the same
 //! hand-written `objc_msgSend` border as the rest of the shell, and the shaders are a
 //! source string compiled at RUNTIME (`newLibraryWithSource:`) — zero
-//! build steps. No Objective-C blocks either: command-buffer recycling
-//! polls `status`, because the whole shell is one thread and a completion
-//! handler would be the only concurrent code in the codebase.
+//! build steps. Command-buffer recycling polls `status`; presentation
+//! callbacks only acknowledge frames through thread-safe receipts.
 //!
 //! On macOS, [`WindowPresenter`] starts bounded opaque scroll scenes on
 //! native layers, as well as bounded foregrounds over a solid background.
@@ -57,6 +56,7 @@ mod software_patch;
 #[cfg(target_os = "macos")]
 mod patch_canvas;
 mod presentation;
+mod landing;
 #[cfg(target_os = "macos")]
 mod scroll_bands;
 #[cfg(target_os = "macos")]
@@ -66,6 +66,8 @@ mod premultiplied_tests;
 #[cfg(test)]
 mod upload_tests;
 mod uploads;
+#[cfg(feature = "web-renderer")]
+pub mod web;
 use uploads::{LiveUpload, poll_uploads};
 #[cfg(target_os = "macos")]
 pub use window::WindowPresenter;
@@ -3126,14 +3128,10 @@ impl Easel {
     }
 }
 
-/// The patch a bridge keeps up, and the drawable of the FIRST whole
-/// frame it covered. It comes down once that one lands: a stream of
-/// whole frames (a video) replaces the newest drawable before it ever
-/// lands, and a bridge waiting for the newest stayed up for good —
-/// every frame of the stream paid a bridge and its wait.
+/// The patch stays until its first whole frame, or a later one, reaches the screen.
 struct Bridged {
     patch: usize,
-    under: ShownSurface,
+    under: landing::Submission,
 }
 
 /// A patch kept up over a whole frame, its box repainted from that
@@ -3180,10 +3178,10 @@ pub struct MetalPresenter {
     /// The last presented frame's key — an identical frame skips the
     /// encode entirely.
     retained: Option<KeptFrame>,
-    /// The last WHOLE frame: what the window's own layer shows. A patch
-    /// is measured against it, never against the patch before it — so a
-    /// patch always covers every pixel the layer under it has wrong.
+    /// The last submitted whole frame. Patches require its presentation receipt.
     base: Option<KeptFrame>,
+    base_submission: Option<landing::Submission>,
+    presentations: landing::Presentations,
     /// The layers that carry a change too small to repaint the window
     /// for — two per strategy at most, so a change that comes back (the caret's blink,
     /// a hover that leaves and returns) shows the box already painted
@@ -3319,7 +3317,7 @@ impl MetalPresenter {
         }
         unsafe {
             self.retire_bridge();
-            let window = self.drawables.offer(false);
+            let window = self.base_landed() && self.drawables.offer(false);
             let mut patch = true;
             for each in &mut self.patches {
                 #[cfg(target_os = "macos")]
@@ -3385,6 +3383,7 @@ impl MetalPresenter {
     fn forget_failed_frame(&mut self) {
         self.retained = None;
         self.base = None;
+        self.base_submission = None;
         self.previous = None;
         for patch in &mut self.patches {
             patch.held = None;
@@ -3503,6 +3502,7 @@ impl MetalPresenter {
             #[cfg(target_os = "macos")]
             if !live && !self.translucent && physical == self.physical && scale == self.scale
                 && self.base.as_ref().is_some_and(|(_, _, _, c)| *c == canvas)
+                && self.base_landed()
                 && !self.patches.iter().any(|p| p.shown.is_some())
                 && self.scroll_bands.present(scroll_bands::Frame { root: self.layer, display, physical, scale, canvas, text, images, boxes: &self.boxes })
             {
@@ -3583,7 +3583,7 @@ impl MetalPresenter {
                 // the system took the atlas while the window rested: its
                 // tiles are gone, and the walk below rasterizes anew
                 crate::trace::mark("X", format_args!("what=atlas-purged"));
-                self.atlas.reset(&mut self.ground, false);
+                self.atlas.reset_shared();
             }
             if physical != self.physical || scale != self.scale {
                 // the layer makes new drawables at the new size: the old
@@ -3713,6 +3713,7 @@ impl MetalPresenter {
                 objc_autoreleasePoolPop(pool);
                 return;
             }
+            let submission = self.presentations.submit(drawable);
             #[cfg(target_os = "macos")]
             let rows = if rows_active { self.scroll_bands.covered() } else { None };
             #[cfg(not(target_os = "macos"))]
@@ -3763,10 +3764,7 @@ impl MetalPresenter {
                     (Some(patch), Some(kept)) if kept.patch == patch => Some(kept),
                     (Some(patch), _) => Some(Bridged {
                         patch,
-                        under: ShownSurface::Presenting {
-                            drawable: msg_id(drawable, sel("retain")),
-                            at: std::time::Instant::now(),
-                        },
+                        under: submission,
                     }),
                     (None, _) => None,
                 };
@@ -3792,6 +3790,7 @@ impl MetalPresenter {
             self.previous = None;
             let kept = (Rc::new(display.clone()), physical, scale, canvas);
             self.base = Some(kept.clone());
+            self.base_submission = Some(submission);
             self.retained = Some(kept);
             objc_autoreleasePoolPop(pool);
         }
@@ -3875,8 +3874,8 @@ impl MetalPresenter {
     /// from then on the window's own layer shows the same pixels.
     unsafe fn retire_bridge(&mut self) {
         unsafe {
-            let Some(bridged) = self.bridge.as_mut() else { return };
-            if bridged.under.settled().is_none() {
+            let Some(bridged) = self.bridge.as_ref() else { return };
+            if !self.presentations.contains(bridged.under) {
                 return;
             }
             let at = bridged.patch;
@@ -3911,7 +3910,11 @@ impl MetalPresenter {
         let Some((base, base_physical, base_scale, base_canvas)) = &self.base else {
             return Plan::Whole;
         };
-        if *base_physical != physical || *base_scale != scale || *base_canvas != canvas {
+        if !self.base_landed()
+            || *base_physical != physical
+            || *base_scale != scale
+            || *base_canvas != canvas
+        {
             return Plan::Whole;
         }
         match list_damage(
@@ -3929,6 +3932,10 @@ impl MetalPresenter {
             ListDamage::Rect(_) if self.translucent => Plan::Whole,
             ListDamage::Rect(damage) => patch_box(damage, physical).map_or(Plan::Whole, Plan::Patch),
         }
+    }
+
+    fn base_landed(&self) -> bool {
+        self.base_submission.is_some_and(|submission| self.presentations.contains(submission))
     }
 
     /// Keep at most two patches per strategy: one on screen and one
@@ -4171,6 +4178,8 @@ impl MetalPresenter {
             batches: FrameBatches::default(),
             retained: None,
             base: None,
+            base_submission: None,
+            presentations: landing::Presentations::default(),
             patches: Vec::new(),
             #[cfg(target_os = "macos")]
             scroll_bands: scroll_bands::Presenter::default(),
@@ -5131,12 +5140,17 @@ mod tests {
         presenter.bridge.as_ref().map(|bridged| bridged.patch)
     }
 
-    /// Makes the first frame under the bridge `age` old, never reported
-    /// on screen — a window that is covered.
     #[cfg(target_os = "macos")]
-    fn age_bridge(presenter: &mut MetalPresenter, age: std::time::Duration) {
-        if let Some(Bridged { under: ShownSurface::Presenting { at, .. }, .. }) = &mut presenter.bridge {
-            *at = std::time::Instant::now() - age;
+    fn confirm_base(presenter: &MetalPresenter) {
+        if let Some(submission) = presenter.base_submission {
+            presenter.presentations.confirm(submission);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn confirm_bridge(presenter: &MetalPresenter) {
+        if let Some(bridged) = &presenter.bridge {
+            presenter.presentations.confirm(bridged.under);
         }
     }
 
@@ -5192,6 +5206,7 @@ mod tests {
             let mut presenter = MetalPresenter::attach(layer, 1.0).expect("a Metal presenter");
             let ground = Color::rgb(18, 22, 34);
             present_boxes(&mut presenter, &boxes_scene(false, false, ground));
+            confirm_base(&presenter);
             present_boxes(&mut presenter, &boxes_scene(true, false, ground));
             let (_, small) = shown_patch(&presenter);
             present_boxes(&mut presenter, &boxes_scene(false, true, ground));
@@ -5224,6 +5239,7 @@ mod tests {
             let mut presenter = MetalPresenter::attach(layer, 1.0).expect("a Metal presenter");
             let (first, second) = (Color::rgb(18, 22, 34), Color::rgb(30, 22, 34));
             present_boxes(&mut presenter, &boxes_scene(false, false, first));
+            confirm_base(&presenter);
             present_boxes(&mut presenter, &boxes_scene(true, false, first));
             let (at, rect) = shown_patch(&presenter);
             // the ground changes: a whole frame
@@ -5238,18 +5254,74 @@ mod tests {
                 rgba(second),
                 "repainted from the whole frame"
             );
-            // presented just now, never on screen: not landed
-            let fresh = |presenter: &mut MetalPresenter, age: std::time::Duration| {
-                age_bridge(presenter, age);
-            };
-            fresh(&mut presenter, std::time::Duration::ZERO);
             presenter.rest();
             assert_eq!(bridged(&presenter), Some(at), "a rest before it lands keeps the bridge");
             assert!(presenter.patches[at].shown.is_some());
-            fresh(&mut presenter, PRESENT_LANDS_IN);
+            confirm_bridge(&presenter);
             presenter.offer_drawables();
             assert_eq!(bridged(&presenter), None);
             assert!(presenter.patches[at].shown.is_none(), "down once the frame landed under it");
+            drop(presenter);
+            msg_void(layer, sel("release"));
+            objc_autoreleasePoolPop(pool);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_partial_update_requires_a_presented_base() {
+        if !device_present() {
+            return;
+        }
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let layer = msg_id(msg_id(class("CAMetalLayer"), sel("alloc")), sel("init"));
+            let mut presenter = MetalPresenter::attach(layer, 1.0).expect("a Metal presenter");
+            let ground = Color::rgb(18, 22, 34);
+            present_boxes(&mut presenter, &boxes_scene(false, false, ground));
+            let changed = boxes_scene(true, false, ground);
+            let plan = |presenter: &mut MetalPresenter| {
+                presenter.plan(&changed, (512, 512), 1, Color::CANVAS, &PixelFont)
+            };
+            assert_eq!(plan(&mut presenter), Plan::Whole);
+            if let Some(ShownSurface::Presenting { at, .. }) = &mut presenter.drawables.shown {
+                *at -= PRESENT_LANDS_IN;
+            }
+            assert!(!presenter.rest());
+            assert_eq!(presenter.drawables.offered(), 0, "unconfirmed pixels remain protected");
+            assert_eq!(plan(&mut presenter), Plan::Whole, "elapsed time is not presentation");
+            confirm_base(&presenter);
+            assert!(matches!(plan(&mut presenter), Plan::Patch(_)));
+            present_boxes(&mut presenter, &changed);
+            let (at, rect) = shown_patch(&presenter);
+            let inside = ((80 - rect.0) as usize, (70 - rect.1) as usize);
+            assert_eq!(contents_pixel(presenter.patches[at].layer, inside), rgba(BOX_SMALL));
+            drop(presenter);
+            msg_void(layer, sel("release"));
+            objc_autoreleasePoolPop(pool);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_patch_waits_for_the_whole_frame_under_its_bridge() {
+        if !device_present() {
+            return;
+        }
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let layer = msg_id(msg_id(class("CAMetalLayer"), sel("alloc")), sel("init"));
+            let mut presenter = MetalPresenter::attach(layer, 1.0).expect("a Metal presenter");
+            let first = Color::rgb(18, 22, 34);
+            let second = Color::rgb(30, 22, 34);
+            present_boxes(&mut presenter, &boxes_scene(false, false, first));
+            confirm_base(&presenter);
+            present_boxes(&mut presenter, &boxes_scene(true, false, first));
+            let (at, _) = shown_patch(&presenter);
+            present_boxes(&mut presenter, &boxes_scene(true, false, second));
+            present_boxes(&mut presenter, &boxes_scene(false, false, second));
+            assert_eq!(bridged(&presenter), Some(at), "the unpresented base still needs its bridge");
+            assert!(presenter.patches.iter().all(|patch| patch.held.is_none()), "the new frame is whole");
             drop(presenter);
             msg_void(layer, sel("release"));
             objc_autoreleasePoolPop(pool);
@@ -5272,11 +5344,12 @@ mod tests {
             let mut presenter = MetalPresenter::attach(layer, 1.0).expect("a Metal presenter");
             let ground = |shade: u8| Color::rgb(18, 22, shade);
             present_boxes(&mut presenter, &boxes_scene(false, false, ground(0)));
+            confirm_base(&presenter);
             present_boxes(&mut presenter, &boxes_scene(true, false, ground(0)));
             let (at, _) = shown_patch(&presenter);
             present_boxes(&mut presenter, &boxes_scene(true, false, ground(1)));
             assert_eq!(bridged(&presenter), Some(at), "the first whole frame is bridged");
-            age_bridge(&mut presenter, PRESENT_LANDS_IN);
+            confirm_bridge(&presenter);
             for shade in 2..6 {
                 present_boxes(&mut presenter, &boxes_scene(true, false, ground(shade)));
                 assert_eq!(bridged(&presenter), None, "frame {shade} has no bridge to paint");
@@ -5333,6 +5406,7 @@ mod tests {
             };
             for offset in [0.0, 24.0, 48.0] {
                 present(&mut presenter, &rows_scene(offset, Color::WHITE));
+                confirm_base(&presenter);
             }
             assert!(presenter.scroll_bands.active(), "the bands scroll the list");
             let rows = presenter.scroll_bands.covered().expect("what the bands cover");
@@ -5345,7 +5419,7 @@ mod tests {
             // physical row 60 lies in row 3, scrolled up by 48: 44..68
             let inside = |x: i64, y: i64| ((x - rows.0) as usize, (y - rows.1) as usize);
             assert_eq!(contents_pixel(patch, inside(90, 60)), [0x44, 0x66, 0xaa, 0xff], "the rows as they stand now");
-            age_bridge(&mut presenter, PRESENT_LANDS_IN);
+            confirm_bridge(&presenter);
             present(&mut presenter, &rows_scene(48.0, Color::hex(0xf4f0e8)));
             assert_eq!(bridged(&presenter), None, "down once the frame landed");
             drop(presenter);
@@ -5368,6 +5442,7 @@ mod tests {
             let mut presenter = MetalPresenter::attach(layer, 1.0).expect("a Metal presenter");
             let ground = Color::rgb(18, 22, 34);
             present_boxes(&mut presenter, &boxes_scene(false, false, ground));
+            confirm_base(&presenter);
             present_boxes(&mut presenter, &boxes_scene(true, false, ground));
             let (at, _) = shown_patch(&presenter);
             let taller = Size { width: 512.0, height: 640.0 };
@@ -6856,6 +6931,48 @@ mod tests {
             msg_void(layer, sel("release"));
             msg_void(device, sel("release"));
             objc_autoreleasePoolPop(outer);
+        }
+    }
+
+    #[test]
+    fn a_purged_shared_atlas_preserves_other_textures_and_pixels() {
+        if !device_present() {
+            return;
+        }
+        let feed = ImageFeed::new();
+        feed_frame(&feed, (8, 8), 7);
+        let root = hstack((
+            image(gradient_source(905)).resizable().frame(40.0, 130.0),
+            image(&feed).resizable().frame(40.0, 40.0),
+            text("scroll"),
+        ));
+        let display =
+            Runtime::new().display_frame(&root, Size { width: 300.0, height: 160.0 });
+        let mut gpu = OffscreenGpu::new(600, 320).expect("offscreen gpu");
+        let images = RawImages::default();
+        gpu.present_wait(&display, 2, Color::CANVAS, &PixelFont, &images);
+        let pixels = gpu.read_rgba();
+        let textures: HashMap<_, _> =
+            gpu.atlas.dedicated.iter().map(|(key, entry)| (*key, entry.id)).collect();
+        assert!(!textures.is_empty() && !gpu.atlas.entries.is_empty());
+        assert_eq!(gpu.atlas.live.len(), 1);
+        for _ in 0..3 {
+            unsafe {
+                gpu.ground.rest();
+                msg_u64_u64(gpu.ground.shared, sel("setPurgeableState:"), PURGEABLE_EMPTY);
+                assert!(!gpu.ground.wake());
+            }
+            gpu.atlas.reset_shared();
+            gpu.present_wait(&display, 2, Color::CANVAS, &PixelFont, &images);
+            assert!(gpu.read_rgba() == pixels, "restoring shared pixels preserves the frame");
+            for (key, id) in &textures {
+                assert_eq!(gpu.atlas.dedicated.get(key).map(|entry| entry.id), Some(*id));
+            }
+            assert_eq!(
+                gpu.ground.staging[gpu.ground.slot].cursor,
+                0,
+                "unchanged feeds need no upload"
+            );
         }
     }
 
