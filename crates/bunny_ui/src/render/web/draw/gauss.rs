@@ -55,6 +55,26 @@ impl Gauss {
         })
     }
 
+    /// Discrete convolution equivalent to the three sliding sums, with the
+    /// same single rounding step at the end of each axis.
+    pub(super) fn kernel(&self) -> Option<(Vec<u32>, u32, u32)> {
+        let mut weights = vec![1u32];
+        for radius in self.passes {
+            let mut next = vec![0; weights.len() + radius];
+            for (i, weight) in weights.into_iter().enumerate() {
+                for value in &mut next[i..=i + radius] {
+                    *value += weight;
+                }
+            }
+            weights = next;
+        }
+        Some((
+            weights,
+            u32::try_from(self.half).ok()?,
+            u32::try_from(self.factor).ok()?,
+        ))
+    }
+
     /// Whether `sigma` changes nothing: its window is one pixel.
     pub(crate) fn is_identity(sigma: f64) -> bool {
         (sigma * 3.0 * (2.0 * std::f64::consts::PI).sqrt() / 4.0 + 0.5).floor() < 2.0

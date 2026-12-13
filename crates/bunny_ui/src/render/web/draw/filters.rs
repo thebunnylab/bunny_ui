@@ -312,6 +312,37 @@ pub(crate) fn filter_backdrop(
     planes.write((bitmap, origin), area);
 }
 
+/// Share the mirror boundary and write-back rules with the software filter.
+pub(super) fn blur_backdrop(
+    (bitmap, origin): (&mut Pixmap, (u32, u32)),
+    area: Area,
+    margin: i64,
+    blur: impl FnOnce(Pixmap) -> Option<Pixmap>,
+) -> Option<()> {
+    if area.is_empty() {
+        return Some(());
+    }
+    let mut planes = Planes::read((bitmap, origin), area, margin, Beyond::Mirrored);
+    let pixels = (0..planes.width * planes.height)
+        .map(|i| super::color::pixel(std::array::from_fn(|c| byte(planes.channels[c][i]))))
+        .collect();
+    let output = blur(Pixmap {
+        width: u32::try_from(planes.width).ok()?,
+        height: u32::try_from(planes.height).ok()?,
+        pixels,
+    })?;
+    if output.pixels.len() != planes.width * planes.height {
+        return None;
+    }
+    for (i, p) in output.pixels.into_iter().enumerate() {
+        for (channel, v) in planes.channels.iter_mut().zip(super::color::bytes(p)) {
+            channel[i] = f32::from(v) / 255.0;
+        }
+    }
+    planes.write((bitmap, origin), area);
+    Some(())
+}
+
 /// The first pixel of `row` with alpha, skipping clear runs a vector at a time.
 fn first_inked(row: &[Rgba]) -> Option<usize> {
     let run = row.chunks(CLEAR_RUN).position(|pixels| !is_clear(pixels))?;

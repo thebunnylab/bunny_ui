@@ -633,6 +633,21 @@ pub(crate) struct Canvas {
 }
 
 impl Canvas {
+    pub(super) fn pass(frame: IntRect, place: Place, pixels: Pixmap) -> Self {
+        Self {
+            bitmap: Frame {
+                left: frame.left.max(0) as u32,
+                top: frame.top.max(0) as u32,
+                pixels,
+            },
+            place,
+            layers: Vec::new(),
+        }
+    }
+    pub(super) fn into_raw(self) -> Pixmap {
+        self.bitmap.pixels
+    }
+
     pub(crate) fn new(width: u32, height: u32) -> Self {
         Self::cropped(IntRect::from_size(width, height))
     }
@@ -1136,17 +1151,32 @@ impl Canvas {
         if self.skia(&Shape::Rect(rect), area, color) {
             return;
         }
-        let area = area.intersect(self.clip());
+        let bitmap = &mut self.bitmap;
+        let mut last_blend: Option<(Rgba, u8, Rgba)> = None;
+        Self::fill_coverage(&self.place, area, |x, y, coverage| {
+            let Some(under) = bitmap.pixel_mut(x, y) else {
+                return;
+            };
+            let blended = match last_blend {
+                Some((before, kept, after)) if before == *under && kept == coverage => after,
+                _ => blit_solid(*under, color, coverage),
+            };
+            last_blend = Some((*under, coverage, blended));
+            *under = blended;
+        });
+    }
+
+    pub(super) fn fill_coverage(place: &Place, area: Area, mut sample: impl FnMut(u32, u32, u8)) {
+        let area = area.intersect(place.clip());
         let (first, last) = (pixel(area.left.floor()), pixel(area.right.ceil()));
-        let shaped = self.place.shaped();
+        let shaped = place.shaped();
         let mut clipped = Vec::new();
         for y in pixel(area.top.floor())..pixel(area.bottom.ceil()) {
             let vertical = overlap(area.top, area.bottom, y);
             if shaped {
-                self.place
-                    .clip_row(y, first, last.saturating_sub(first) as usize, &mut clipped);
+                place.clip_row(y, first, last.saturating_sub(first) as usize, &mut clipped);
             }
-            let mut last_blend: Option<(Rgba, u8, Rgba)> = None;
+
             for (column, x) in (first..last).enumerate() {
                 let mut coverage = overlap(area.left, area.right, x) * vertical;
                 if shaped {
@@ -1156,15 +1186,7 @@ impl Canvas {
                 if coverage == 0 {
                     continue;
                 }
-                let Some(under) = self.bitmap.pixel_mut(x, y) else {
-                    continue;
-                };
-                let blended = match last_blend {
-                    Some((before, kept, after)) if before == *under && kept == coverage => after,
-                    _ => blit_solid(*under, color, coverage),
-                };
-                last_blend = Some((*under, coverage, blended));
-                *under = blended;
+                sample(x, y, coverage);
             }
         }
     }
@@ -1562,6 +1584,47 @@ impl Canvas {
     /// Runs one primitive of a lowered stream.
     pub(crate) fn apply(&mut self, op: &Op) {
         match op {
+            Op::Convolve {
+                image,
+                weights,
+                bias,
+                factor,
+                vertical,
+            } => {
+                let width = image.width as usize;
+                for (index, target) in self.bitmap.pixels.pixels.iter_mut().enumerate() {
+                    let (x, y) = (index % width, index / width);
+                    let mut sum = [u64::from(*bias); 4];
+                    for (i, w) in weights.iter().enumerate() {
+                        let at = |pos: usize| (pos + i).checked_sub(weights.len() / 2);
+                        let Some((sx, sy)) = (if *vertical {
+                            at(y).map(|row| (x, row))
+                        } else {
+                            at(x).map(|col| (col, y))
+                        }) else {
+                            continue;
+                        };
+                        if sx >= width || sy >= image.height as usize {
+                            continue;
+                        }
+                        for (s, c) in sum.iter_mut().zip(bytes(image.pixels[sy * width + sx])) {
+                            *s += u64::from(c) * u64::from(*w);
+                        }
+                    }
+                    *target = super::color::pixel(
+                        sum.map(|v| u8::try_from((v * u64::from(*factor)) >> 32).unwrap_or(255)),
+                    );
+                }
+            }
+            Op::Prepared { image, replace } => {
+                for (dst, src) in self.bitmap.pixels.pixels.iter_mut().zip(&image.pixels) {
+                    *dst = if *replace {
+                        *src
+                    } else {
+                        lay_pixel(*dst, *src, 255)
+                    };
+                }
+            }
             Op::PushLayer(frame) => {
                 let fresh = Frame::clear(*frame);
                 self.layers.push(std::mem::replace(&mut self.bitmap, fresh));
@@ -1674,10 +1737,22 @@ impl Canvas {
         area: Area,
         chain: &crate::render::web::draw::filters::Chain,
     ) {
+        self.backdrop_with(area, |bitmap| {
+            super::filters::filter_backdrop(bitmap, area, chain)
+        });
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the area lies inside the canvas"
+    )]
+    pub(super) fn backdrop_with(
+        &mut self,
+        area: Area,
+        filter: impl FnOnce((&mut Pixmap, (u32, u32))),
+    ) {
         if !self.place.shaped() {
-            self.premultiplied(|bitmap| {
-                crate::render::web::draw::filters::filter_backdrop(bitmap, area, chain)
-            });
+            self.premultiplied(filter);
             return;
         }
         let held = self.bitmap.rect();
@@ -1697,9 +1772,7 @@ impl Canvas {
         for y in top..bottom {
             before.extend_from_slice(self.bitmap.row(y, left, right));
         }
-        self.premultiplied(|bitmap| {
-            crate::render::web::draw::filters::filter_backdrop(bitmap, area, chain)
-        });
+        self.premultiplied(filter);
         let width = (right - left) as usize;
         for y in top..bottom {
             for x in left..right {
