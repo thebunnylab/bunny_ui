@@ -1,0 +1,582 @@
+//! Box shadows as mask filters: the eight-bit coverage of the shape casting shadow, blurred as
+//! Skia's software raster blurs it (analytically for a plain rect, by box passes otherwise),
+//! then blitted in the shadow's color, cut by the element.
+
+use std::sync::Arc;
+
+use crate::render::web::vector::{IntRect, SkiaMatrix, SkiaRRect, SkiaRadii, SkiaRasterizer, Span};
+
+use crate::render::web::draw::area::Area;
+use crate::render::web::draw::blurs::{self, Blurred, Exact, Region};
+use crate::render::web::draw::canvas::{Canvas, ShadowMask};
+use crate::render::web::draw::color::Rgba;
+use crate::render::web::draw::shadow::{self, ByteMask};
+use crate::render::web::draw::shapes::{Mask, Rounded};
+
+/// A box shadow in device pixels: the element's shape, what casts the shadow, the blur's
+/// standard deviation and the color.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoxShadow {
+    pub element: Rounded,
+    pub cast: Cast,
+    pub sigma: f64,
+    pub color: Rgba,
+}
+
+/// What casts a box shadow.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cast {
+    /// The element's shape moved and spread, outside the element; `square` when none of its
+    /// corners is round.
+    Outer { shape: Rounded, square: bool },
+    /// Everything but `hole` (the element's shape moved by `offset` and shrunk by the spread),
+    /// inside the element.
+    Inset { hole: Rounded, offset: (f64, f64) },
+}
+
+/// Whether blurred masks are kept across tiles and frames, or every draw blurs its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Keeping {
+    Shared,
+    Alone,
+}
+
+/// What a box shadow draws inside the clip `bounds` of a canvas whose pixels lie `shift` past
+/// its layer's: nothing, a byte mask blurred as Chrome blurs it, or the float blur.
+pub(crate) enum Shadowing<'a> {
+    Nothing,
+    Bytes {
+        shade: Shade,
+        cut: (&'a Rounded, bool),
+    },
+    Floats {
+        mask: ShadowMask,
+        cut: (&'a Rounded, bool),
+    },
+}
+
+pub(crate) fn shadowing(
+    shadow: &BoxShadow,
+    (bounds, shift): (Area, (i64, i64)),
+    keeping: Keeping,
+) -> Shadowing<'_> {
+    let BoxShadow {
+        element,
+        cast,
+        sigma,
+        color,
+    } = shadow;
+    let sigma = *sigma;
+    if color.is_transparent() {
+        return Shadowing::Nothing;
+    }
+    let reach = (sigma * 3.0).ceil() + 1.0;
+    let keep = (bounds, shift, keeping);
+    let (mask, cut) = match cast {
+        Cast::Outer { shape, square } => {
+            if let Some(shade) = byte_shadow((shape, *square), sigma, keep) {
+                return Shadowing::Bytes {
+                    shade,
+                    cut: (element, false),
+                };
+            }
+            (
+                shadow_mask(shape.area, bounds, reach, |x, y| shape.coverage_at(x, y)),
+                (element, false),
+            )
+        }
+        Cast::Inset { hole, offset } => {
+            if let Some(shade) = inset_byte_shadow((element, hole), sigma, *offset, keep) {
+                return Shadowing::Bytes {
+                    shade,
+                    cut: (element, true),
+                };
+            }
+            let mask = shadow_mask(element.area, bounds, reach, |x, y| {
+                1.0 - hole.coverage_at(x, y)
+            });
+            (mask, (element, true))
+        }
+    };
+    let Some(mut mask) = mask else {
+        return Shadowing::Nothing;
+    };
+    mask.0.blur(sigma);
+    Shadowing::Floats { mask, cut }
+}
+
+pub(crate) fn draw(canvas: &mut Canvas, shadow: &BoxShadow, keeping: Keeping) {
+    let bounds = canvas.clip();
+    let shift = canvas
+        .layer_pixel(0.0, 0.0)
+        .map_or((0, 0), |(x, y)| (i64::from(x), i64::from(y)));
+    match shadowing(shadow, (bounds, shift), keeping) {
+        Shadowing::Nothing => {}
+        Shadowing::Bytes { shade, cut } => {
+            canvas.draw_coverage(shade.mask(), shadow.color, Some(cut));
+        }
+        Shadowing::Floats { mask, cut } => canvas.draw_alpha(&mask, shadow.color, Some(cut)),
+    }
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "mask bounds are clamped to the canvas grown by the blur reach"
+)]
+fn shadow_mask(
+    area: Area,
+    bounds: Area,
+    reach: f64,
+    alpha: impl Fn(i64, i64) -> f64,
+) -> Option<ShadowMask> {
+    let grown = Area {
+        left: (area.left - reach).max(bounds.left - reach).floor(),
+        top: (area.top - reach).max(bounds.top - reach).floor(),
+        right: (area.right + reach).min(bounds.right + reach).ceil(),
+        bottom: (area.bottom + reach).min(bounds.bottom + reach).ceil(),
+    };
+    if grown.is_empty() {
+        return None;
+    }
+    let (left, top) = (grown.left as i64, grown.top as i64);
+    let width = (grown.right - grown.left) as usize;
+    let height = (grown.bottom - grown.top) as usize;
+    let mut values = vec![0.0_f32; width * height];
+    for row in 0..height {
+        for column in 0..width {
+            values[row * width + column] = alpha(left + column as i64, top + row as i64) as f32;
+        }
+    }
+    Some(ShadowMask(Mask {
+        left,
+        top,
+        width,
+        height,
+        alpha: values,
+    }))
+}
+
+/// An inset shadow blurred as Chrome's software raster does it: the eight-bit coverage of the
+/// area casting shadow into the hole but the hole, through Skia's mask blur. As Blink's
+/// `AreaCastingShadowInHole`, that area is the element grown by the blur radius, joined with
+/// itself moved against the shadow's offset.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "device pixel bounds of a shadow, checked against the pixel budget"
+)]
+fn inset_byte_shadow(
+    (element, hole): (&Rounded, &Rounded),
+    sigma: f64,
+    (dx, dy): (f64, f64),
+    (clip, shift, keeping): (Area, (i64, i64), Keeping),
+) -> Option<Shade> {
+    let area = element.area;
+    if !(area.left.is_finite() && area.top.is_finite()) || area.is_empty() || sigma <= 0.0 {
+        return None;
+    }
+    let blur = 2.0 * sigma;
+    let outer = Area {
+        left: (area.left.floor() - blur - dx.max(0.0)).floor(),
+        top: (area.top.floor() - blur - dy.max(0.0)).floor(),
+        right: (area.right.ceil() + blur - dx.min(0.0)).ceil(),
+        bottom: (area.bottom.ceil() + blur - dy.min(0.0)).ceil(),
+    };
+    let reach = (sigma * 6.0).ceil() + 2.0;
+    let kept = Area {
+        left: (clip.left - reach).floor(),
+        top: (clip.top - reach).floor(),
+        right: (clip.right + reach).ceil(),
+        bottom: (clip.bottom + reach).ceil(),
+    };
+    let region = outer.intersect(kept);
+    if region.is_empty() {
+        return None;
+    }
+    let (left, top) = (region.left, region.top);
+    let (width, height) = (
+        (region.right - left) as usize,
+        (region.bottom - top) as usize,
+    );
+    if width * height > BYTE_SHADOW_PIXELS {
+        return None;
+    }
+    let coverage = |part: Region| {
+        coverage_bytes(part, hole, |inside| {
+            ((1.0 - inside) * 255.0).round().clamp(0.0, 255.0) as u8
+        })
+    };
+    let region = [region.left, region.top, region.right, region.bottom].map(|side| side as i64);
+    let whole = [outer.left, outer.top, outer.right, outer.bottom].map(|side| side as i64);
+    let mut words = [0; 20];
+    words[0] = 2;
+    words[1..5].copy_from_slice(&element.bits()[..4]);
+    words[5..17].copy_from_slice(&hole.bits());
+    words[17..].copy_from_slice(&[dx, dy, sigma].map(f64::to_bits));
+    Some(kept_shadow(
+        (words, true, keeping),
+        (region, whole),
+        sigma,
+        shift,
+        coverage,
+    ))
+}
+
+/// The blur of a shadow's coverage over `region` of its `whole`, as kept for every tile, or
+/// blurred here alone: the same bytes over the canvas either way.
+fn kept_shadow(
+    (words, inset, keeping): ([u64; 20], bool, Keeping),
+    (region, whole): (Region, Region),
+    sigma: f64,
+    shift: (i64, i64),
+    coverage: impl Fn(Region) -> ByteMask,
+) -> Shade {
+    if keeping == Keeping::Alone {
+        return Shade::Drawn(shadow::blur(&coverage(region), sigma));
+    }
+    let exact = Exact { words, shift };
+    let (kept, offset) = blurs::blurred((exact, inset), (region, whole), sigma, coverage);
+    Shade::Kept(kept, (shift.0 + offset.0, shift.1 + offset.1))
+}
+
+/// The eight-bit coverage of `shape` over `[left, top, right, bottom]`, each pixel's byte from
+/// `byte`.
+fn coverage_bytes(
+    [left, top, right, bottom]: Region,
+    shape: &Rounded,
+    byte: impl Fn(f64) -> u8,
+) -> ByteMask {
+    let side = |length: i64| usize::try_from(length).unwrap_or(0);
+    let (width, height) = (side(right - left), side(bottom - top));
+    let mut alpha = Vec::with_capacity(width * height);
+    for y in top..top.max(bottom) {
+        shape.row_mapped(y, (left, width), &mut alpha, &byte);
+    }
+    ByteMask {
+        left,
+        top,
+        width,
+        height,
+        alpha,
+    }
+}
+
+/// The eight-bit coverage of `shape` over `[left, top, right, bottom]` as Skia's `DrawToMask`
+/// draws the path of a rounded rect into a shadow's mask.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "mask regions are clamped to the pixel budget, inside i32"
+)]
+pub(crate) fn skia_coverage([left, top, right, bottom]: Region, shape: &Rounded) -> ByteMask {
+    let side = |length: i64| usize::try_from(length).unwrap_or(0);
+    let (width, height) = (side(right - left), side(bottom - top));
+    let mut alpha = vec![0; width * height];
+    let pixel = |value: i64| i32::try_from(value).unwrap_or(0);
+    let clip = IntRect::new(pixel(left), pixel(top), pixel(right), pixel(bottom));
+    SkiaRasterizer::fill_path(&shape.skia().to_path(), clip, &mut |span: Span| {
+        let start =
+            (i64::from(span.y) - top) as usize * width + (i64::from(span.x) - left) as usize;
+        alpha[start..start + span.len as usize].fill(span.coverage);
+    });
+    ByteMask {
+        left,
+        top,
+        width,
+        height,
+        alpha,
+    }
+}
+
+/// The most pixels of an element drawn whole for the clip that cuts its shadow; a larger one is
+/// drawn over the part the canvas shows.
+const WHOLE_CUT_PIXELS: i64 = 1 << 22;
+
+/// What the element `shape` leaves of its shadow over `region`, a byte per pixel: its exact
+/// coverage for an inset shadow; for an outer one, whole pixels only where Skia covers the
+/// element whole, as Chrome leaves the shadow under the element's edge. The
+/// element is drawn whole when small enough, so that every window of a canvas sees the same
+/// bytes.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "regions are bounded by the pixel budget and the canvas"
+)]
+pub(crate) fn cut_coverage(shape: &Rounded, region: Region, keep_inside: bool) -> ByteMask {
+    if keep_inside {
+        return coverage_bytes(
+            region,
+            shape,
+            crate::render::web::draw::color::coverage_byte,
+        );
+    }
+    let side = |value: f64| value.clamp(-1.0e15, 1.0e15) as i64;
+    let area = shape.area;
+    let whole = [
+        side(area.left.floor()),
+        side(area.top.floor()),
+        side(area.right.ceil()),
+        side(area.bottom.ceil()),
+    ];
+    let pixels = (whole[2] - whole[0])
+        .max(0)
+        .saturating_mul((whole[3] - whole[1]).max(0));
+    let drawn = if pixels <= WHOLE_CUT_PIXELS {
+        whole
+    } else {
+        region
+    };
+    let source = skia_coverage(drawn, shape);
+    let [left, top, right, bottom] = region;
+    let (width, height) = (
+        (right - left).max(0) as usize,
+        (bottom - top).max(0) as usize,
+    );
+    let mut alpha = vec![0; width * height];
+    for (row, y) in (top..bottom).enumerate() {
+        if y < source.top || y >= source.top + source.height as i64 {
+            continue;
+        }
+        let line = &source.alpha[(y - source.top) as usize * source.width..][..source.width];
+        for (column, x) in (left..right).enumerate() {
+            if x >= source.left && x < source.left + source.width as i64 {
+                let cover = line[(x - source.left) as usize];
+                alpha[row * width + column] = if keep_inside || cover == u8::MAX {
+                    cover
+                } else {
+                    0
+                };
+            }
+        }
+    }
+    ByteMask {
+        left,
+        top,
+        width,
+        height,
+        alpha,
+    }
+}
+
+/// A shadow's blurred mask: drawn for this canvas alone, or kept for every tile in layer pixels
+/// `shift` past the canvas's.
+pub(crate) enum Shade {
+    Drawn(ByteMask),
+    Kept(Arc<Blurred>, (i64, i64)),
+}
+
+impl Shade {
+    pub(crate) fn mask(&self) -> (&ByteMask, (i64, i64)) {
+        match self {
+            Self::Drawn(mask) => (mask, (0, 0)),
+            Self::Kept(kept, shift) => (&kept.mask, *shift),
+        }
+    }
+}
+
+/// The largest shadow mask drawn the way Chrome blurs; larger ones take the float blur.
+const BYTE_SHADOW_PIXELS: usize = 16 << 20;
+
+/// The middle Skia leaves between a nine patch's corners, to stretch.
+const NINE_STRETCH: f32 = 3.0;
+
+/// The blur of a rounded rect as Skia's `filterRRectToNine` draws it, kept inside `keep`: a
+/// small copy of the rect with the same corners, its top left at the origin, is blurred, and
+/// its corners, edges and middle are laid over the rect's whole pixels grown by the blur's
+/// margin. `None` for ovals, and for rects too small to leave a middle to stretch.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "device pixel bounds of a shadow, checked against the pixel budget"
+)]
+fn nine_patch(shape: &Rounded, sigma: f64, keep: [i64; 4]) -> Option<ByteMask> {
+    let rounded = shape.skia();
+    if rounded.is_rect() || rounded.is_oval() {
+        return None;
+    }
+    let [left, top, right, bottom] = rounded.rect();
+    let [upper_left, upper_right, lower_right, lower_left] = rounded.radii();
+    let margin = shadow::border(sigma);
+    let twice = (2 * margin) as f32;
+    let left_side = upper_left.x.max(lower_left.x) + twice;
+    let top_side = upper_left.y.max(upper_right.y) + twice;
+    let small_width = left_side + upper_right.x.max(lower_right.x) + twice + NINE_STRETCH;
+    let small_height = top_side + lower_left.y.max(lower_right.y) + twice + NINE_STRETCH;
+    if small_width >= right - left || small_height >= bottom - top {
+        return None;
+    }
+    let small = SkiaRRect::new(
+        [0.0, 0.0, small_width, small_height],
+        SkiaRadii(rounded.radii()),
+    );
+    let (width, height) = (small_width.ceil() as usize, small_height.ceil() as usize);
+    let mut drawn = ByteMask {
+        left: 0,
+        top: 0,
+        width,
+        height,
+        alpha: vec![0; width * height],
+    };
+    let clip = IntRect::new(0, 0, width as i32, height as i32);
+    SkiaRasterizer::draw_rrect(&small, SkiaMatrix::IDENTITY, clip, &mut |span: Span| {
+        let start = span.y as usize * width + span.x as usize;
+        drawn.alpha[start..start + span.len as usize].fill(span.coverage);
+    });
+    let patch = shadow::blur(&drawn, sigma);
+    let margin = margin as i64;
+    let outer = [
+        f64::from(left).floor() as i64 - margin,
+        f64::from(top).floor() as i64 - margin,
+        f64::from(right).ceil() as i64 + margin,
+        f64::from(bottom).ceil() as i64 + margin,
+    ];
+    let region = [
+        outer[0].max(keep[0]),
+        outer[1].max(keep[1]),
+        outer[2].min(keep[2]),
+        outer[3].min(keep[3]),
+    ];
+    let (span_x, span_y) = (
+        (region[2] - region[0]).max(0),
+        (region[3] - region[1]).max(0),
+    );
+    if (span_x as usize) * (span_y as usize) > BYTE_SHADOW_PIXELS {
+        return None;
+    }
+    let (patch_width, patch_height) = (patch.width as i64, patch.height as i64);
+    let (center_x, center_y) = (left_side.ceil() as i64 + 1, top_side.ceil() as i64 + 1);
+    let place = |at: i64, near: i64, far: i64, center: i64, size: i64| {
+        if at < near + center {
+            Some(at - near)
+        } else if at >= far - (size - center - 1) {
+            Some(size - (far - at))
+        } else {
+            None
+        }
+    };
+    let mut alpha = Vec::with_capacity((span_x * span_y) as usize);
+    for y in region[1]..region[3] {
+        let row = place(y, outer[1], outer[3], center_y, patch_height);
+        for x in region[0]..region[2] {
+            let column = place(x, outer[0], outer[2], center_x, patch_width);
+            alpha.push(match (column, row) {
+                (None, None) => u8::MAX,
+                (column, row) => {
+                    let (column, row) = (column.unwrap_or(center_x), row.unwrap_or(center_y));
+                    patch.alpha[(row * patch_width + column) as usize]
+                }
+            });
+        }
+    }
+    Some(ByteMask {
+        left: region[0],
+        top: region[1],
+        width: span_x as usize,
+        height: span_y as usize,
+        alpha,
+    })
+}
+
+/// An outer shadow blurred as Chrome's software raster does it: a rectangle's analytically,
+/// another shape's by box passes over its eight-bit coverage (for sigmas of 2 and more).
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "device pixel bounds of a shadow, checked against the pixel budget"
+)]
+fn byte_shadow(
+    (shape, rect): (&Rounded, bool),
+    sigma: f64,
+    (clip, shift, keeping): (Area, (i64, i64), Keeping),
+) -> Option<Shade> {
+    let area = shape.area;
+    if !(area.left.is_finite() && area.top.is_finite()) || area.is_empty() || sigma < 0.0 {
+        return None;
+    }
+    let reach = (sigma * 6.0).ceil() as usize + 2;
+    let side = |value: f64| value.clamp(-1.0e15, 1.0e15) as i64;
+    let keep = [
+        side(clip.left.floor()) - 1,
+        side(clip.top.floor()) - 1,
+        side(clip.right.ceil()) + 1,
+        side(clip.bottom.ceil()) + 1,
+    ];
+    if sigma == 0.0 {
+        let region = [
+            side(area.left.floor()).max(keep[0]),
+            side(area.top.floor()).max(keep[1]),
+            side(area.right.ceil()).min(keep[2]),
+            side(area.bottom.ceil()).min(keep[3]),
+        ];
+        let (width, height) = (
+            (region[2] - region[0]).max(0),
+            (region[3] - region[1]).max(0),
+        );
+        if (width as usize) * (height as usize) > BYTE_SHADOW_PIXELS {
+            return None;
+        }
+        return Some(Shade::Drawn(skia_coverage(region, shape)));
+    }
+    if rect {
+        let (width, height) = (
+            (area.right - area.left).floor() as usize,
+            (area.bottom - area.top).floor() as usize,
+        );
+        if (width + 2 * reach) * (height + 2 * reach) > BYTE_SHADOW_PIXELS {
+            return None;
+        }
+        let (left, top) = (area.left.floor() as i64, area.top.floor() as i64);
+        return Some(Shade::Drawn(shadow::rectangle(
+            sigma,
+            (left, top),
+            (width, height),
+            keep,
+        )));
+    }
+    if let Some(mask) = nine_patch(shape, sigma, keep) {
+        return Some(Shade::Drawn(mask));
+    }
+    let (whole_width, whole_height) = (
+        (area.right.ceil() - area.left.floor()) as usize,
+        (area.bottom.ceil() - area.top.floor()) as usize,
+    );
+    if (whole_width + 2 * reach) * (whole_height + 2 * reach) > BYTE_SHADOW_PIXELS {
+        return None;
+    }
+    let grown = f64::from(u32::try_from(reach).unwrap_or(u32::MAX));
+    let keep = keep.map(|side| f64::from(i32::try_from(side).unwrap_or(0)));
+    let left = area.left.floor().max(keep[0] - grown);
+    let top = area.top.floor().max(keep[1] - grown);
+    let right = area.right.ceil().min(keep[2] + grown).max(left);
+    let bottom = area.bottom.ceil().min(keep[3] + grown).max(top);
+    let coverage = |part: Region| skia_coverage(part, shape);
+    let region = [left, top, right, bottom].map(|side| side as i64);
+    if region[2] <= region[0] || region[3] <= region[1] {
+        return Some(Shade::Drawn(shadow::blur(&coverage(region), sigma)));
+    }
+    let whole = [
+        area.left.floor(),
+        area.top.floor(),
+        area.right.ceil(),
+        area.bottom.ceil(),
+    ]
+    .map(|side| side as i64);
+    let mut words = [0; 20];
+    words[0] = 1;
+    words[1..13].copy_from_slice(&shape.bits());
+    words[13] = sigma.to_bits();
+    Some(kept_shadow(
+        (words, false, keeping),
+        (region, whole),
+        sigma,
+        shift,
+        coverage,
+    ))
+}

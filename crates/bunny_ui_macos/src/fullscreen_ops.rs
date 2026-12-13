@@ -60,7 +60,7 @@ fn live(window: usize) -> Result<Id, WindowError> {
     })
 }
 
-fn is_full(window: Id) -> bool {
+pub(super) fn is_full(window: Id) -> bool {
     unsafe { msg_u64(window, sel("styleMask")) & STYLE_FULLSCREEN != 0 }
 }
 
