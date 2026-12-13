@@ -138,7 +138,7 @@ fn metal_web_glyph_masks_and_shadows_match_at_every_coverage_in_cropped_tiles() 
 }
 
 #[test]
-fn unsupported_gpu_operations_keep_their_cpu_result() {
+fn metal_composites_layers_and_audit_detects_wrong_pixels() {
     use bunny_ui::render::web::{Executor, Pixmap, Tally};
     static AUDIT: Tally = Tally::new();
     let mut recording = Recorder::new(Surface::Plain {
@@ -160,7 +160,7 @@ fn unsupported_gpu_operations_keep_their_cpu_result() {
     let mut gpu = bunny_ui_apple::metal::web::Renderer::new().expect("Metal device");
     assert!(
         gpu.draw(&lower(&stream).expect("integer drawing"))
-            .is_none()
+            .is_some()
     );
     let mut executor = Executor::Accelerated {
         cpu: Cpu::alone(),
@@ -168,7 +168,7 @@ fn unsupported_gpu_operations_keep_their_cpu_result() {
         audit: Some(&AUDIT),
     };
     assert_eq!(executor.execute(&stream), Cpu::alone().execute(&stream));
-    assert_eq!(AUDIT.accelerated(), 0);
+    assert_eq!(AUDIT.accelerated(), 1);
     let mut broken = Executor::Accelerated {
         cpu: Cpu::alone(),
         draw: |_| Some(Pixmap::new(1, 1)),
@@ -176,4 +176,184 @@ fn unsupported_gpu_operations_keep_their_cpu_result() {
     };
     assert_eq!(broken.execute(&stream), Cpu::alone().execute(&stream));
     assert_eq!(AUDIT.mismatched(), 1);
+}
+
+#[test]
+fn metal_nested_layers_and_backdrop_passes_preserve_premultiplied_bytes() {
+    use bunny_ui::render::web::{Chain, Executor, Filter, Tally};
+    static AUDIT: Tally = Tally::new();
+    let mut executor = Executor::Accelerated {
+        cpu: Cpu::alone(),
+        draw: bunny_ui_apple::metal::web::draw,
+        audit: Some(&AUDIT),
+    };
+    for (i, sigma) in [1., 2., 3., 6.25, 10.].into_iter().enumerate() {
+        let mut recording = Recorder::new(Surface::Cropped {
+            window: IntRect::new(3, 4, 87, 75),
+        });
+        let area = Area {
+            left: 3.,
+            top: 4.,
+            right: 87.,
+            bottom: 75.,
+        };
+        recording.push(Command::Fill {
+            area,
+            color: Rgba::new(128, 30, 205, 190),
+        });
+        recording.push(Command::PushBoundedLayer(IntRect::new(7, 9, 69, 70)));
+        recording.push(Command::PushLayer);
+        for at in 0..12 {
+            let x = f64::from(at) * 5. + 7.;
+            recording.push(Command::Fill {
+                area: Area {
+                    left: x,
+                    right: x + 3.75,
+                    top: 12.,
+                    bottom: 68.,
+                },
+                color: Rgba::new(45, 210, 85, at * 19),
+            });
+        }
+        recording.push(Command::PopLayer(0.7));
+        let glass = Area {
+            left: 9.25,
+            top: 17.,
+            right: 68.5,
+            bottom: 62.,
+        };
+        recording.push(Command::PushRoundedClip(Rounded::new(glass, [(7., 7.); 4])));
+        recording.push(Command::Backdrop {
+            area: glass,
+            chain: Chain {
+                filters: vec![Filter::Blur(sigma)],
+                margin: 32,
+            }
+            .into(),
+        });
+        recording.push(Command::PopClip);
+        recording.push(Command::PopLayer(0.35));
+        let stream = recording.finish();
+        assert_eq!(executor.execute(&stream), Cpu::alone().execute(&stream));
+        assert_eq!(AUDIT.accelerated(), i + 1);
+        assert_eq!(AUDIT.mismatched(), 0, "sigma {sigma}");
+    }
+}
+
+#[test]
+fn deep_layers_split_into_metal_passes_without_rounding_between_groups() {
+    use bunny_ui::render::web::{Executor, Tally};
+    static AUDIT: Tally = Tally::new();
+    let mut recording = Recorder::new(Surface::Plain {
+        width: 17,
+        height: 19,
+    });
+    for i in 0..42 {
+        recording.push(Command::PushLayer);
+        recording.push(Command::Fill {
+            area: Area {
+                left: 0.25,
+                top: 0.5,
+                right: 16.75,
+                bottom: 18.,
+            },
+            color: Rgba::new(137, i * 6, 117, 93),
+        });
+    }
+    for i in 0..42 {
+        recording.push(Command::PopLayer(if i == 1 { 0. } else { 0.71 }));
+    }
+    let stream = recording.finish();
+    let mut executor = Executor::Accelerated {
+        cpu: Cpu::alone(),
+        draw: bunny_ui_apple::metal::web::draw,
+        audit: Some(&AUDIT),
+    };
+    assert_eq!(executor.execute(&stream), Cpu::alone().execute(&stream));
+    assert_eq!(AUDIT.accelerated(), 1);
+    assert_eq!(AUDIT.mismatched(), 0);
+}
+
+#[test]
+fn metal_images_match_cpu_at_tile_boundaries_with_all_source_alphas() {
+    use bunny_ui::render::web::{Executor, Pixmap, Sampling, Tally, Tiling};
+    use std::sync::Arc;
+    static AUDIT: Tally = Tally::new();
+    let mut executor = Executor::Accelerated {
+        cpu: Cpu::alone(),
+        draw: bunny_ui_apple::metal::web::draw,
+        audit: Some(&AUDIT),
+    };
+    let mut bitmap = Pixmap::new(321, 57);
+    for (i, p) in bitmap.pixels.iter_mut().enumerate() {
+        let [a, b, ..] = i.to_le_bytes();
+        *p = Rgba::new(a.wrapping_mul(17), b.wrapping_add(83), 255 - a, a);
+    }
+    let image = Arc::new(bitmap);
+    for (i, sampling) in [
+        Sampling::Mipmap(Tiling::PAGE),
+        Sampling::Placed(Tiling::PAGE),
+        Sampling::Smooth,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (j, clipped) in [false, true].into_iter().enumerate() {
+            let mut recording = Recorder::new(Surface::Cropped {
+                window: IntRect::new(12, 7, 318, 59),
+            });
+            recording.push(Command::Fill {
+                area: Area {
+                    left: 0.,
+                    top: 0.,
+                    right: 321.,
+                    bottom: 64.,
+                },
+                color: Rgba::new(98, 43, 228, 210),
+            });
+            recording.push(Command::PushBoundedLayer(IntRect::new(27, 13, 293, 55)));
+            recording.push(Command::Pixels {
+                image: image.clone(),
+                left: -5,
+                top: 6,
+                alpha: 187,
+            });
+            if clipped {
+                recording.push(Command::PushClip(Area {
+                    left: 29.5,
+                    top: 17.25,
+                    right: 277.75,
+                    bottom: 51.75,
+                }));
+            }
+            recording.push(Command::Image {
+                image: image.clone(),
+                area: Area {
+                    left: 2.,
+                    top: 4.,
+                    right: 323.,
+                    bottom: 61.,
+                },
+                sampling,
+            });
+            recording.push(Command::Image {
+                image: image.clone(),
+                area: Area {
+                    left: 17.25,
+                    top: 6.,
+                    right: 295.75,
+                    bottom: 57.,
+                },
+                sampling,
+            });
+            if clipped {
+                recording.push(Command::PopClip);
+            }
+            recording.push(Command::PopLayer(0.68));
+            let stream = recording.finish();
+            assert_eq!(executor.execute(&stream), Cpu::alone().execute(&stream));
+            assert_eq!(AUDIT.accelerated(), i * 2 + j + 1);
+            assert_eq!(AUDIT.mismatched(), 0, "{sampling:?}, clipped={clipped}");
+        }
+    }
 }

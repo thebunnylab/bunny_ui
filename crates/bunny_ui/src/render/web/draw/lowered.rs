@@ -25,6 +25,16 @@ use crate::render::web::draw::skia::{self, Run, Shape, figure_area};
 /// One primitive of a lowered stream: integers and fixed point only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
+    /// One axis of a separable, fixed-point convolution.
+    Convolve {
+        image: Arc<Pixmap>,
+        weights: Arc<[u32]>,
+        bias: u32,
+        factor: u32,
+        vertical: bool,
+    },
+    /// Premultiplied source samples or a snapshot from a previous pass.
+    Prepared { image: Arc<Pixmap>, replace: bool },
     /// Starts a layer holding the canvas pixels `frame`.
     PushLayer(IntRect),
     /// Ends a layer, laid on what is under it at this opacity in 255ths.
@@ -70,6 +80,7 @@ pub enum Op {
 /// A stream whose every primitive is lowered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lowered {
+    pub(super) raw: bool,
     surface: Surface,
     ops: Vec<Op>,
 }
@@ -251,6 +262,8 @@ impl Integral for Op {
                 origin,
                 mask,
             } => color.integral() + origin.integral() + mask.integral(),
+            Self::Convolve { image, weights, .. } => image.integral() + weights.len() + 3,
+            Self::Prepared { image, .. } => image.integral() + 1,
             Self::Image(sampled) => sampled.integral(),
             Self::Pixels {
                 image,
@@ -269,7 +282,11 @@ impl Integral for Op {
 
 impl Integral for Lowered {
     fn integral(&self) -> usize {
-        let Self { surface, ops } = self;
+        let Self {
+            surface,
+            ops,
+            raw: _,
+        } = self;
         surface.integral() + ops.integral()
     }
 }
@@ -310,6 +327,8 @@ pub(crate) fn surface_frame(surface: Surface) -> IntRect {
     )
 }
 
+#[path = "passes.rs"]
+pub(super) mod passes;
 struct Lowerer {
     place: Place,
     frames: Vec<IntRect>,
@@ -737,6 +756,7 @@ pub fn lower(stream: &Stream) -> Result<Lowered, CpuOnly> {
         }
     }
     Ok(Lowered {
+        raw: false,
         surface,
         ops: lowering.ops,
     })

@@ -128,7 +128,7 @@ fn accelerated(
     audit: Option<&Tally>,
     stream: &Stream,
 ) -> Pixmap {
-    let candidate = lower(stream).ok().and_then(|lowered| draw(&lowered));
+    let candidate = super::lowered::passes::render(cpu, stream, draw);
     let Some(tally) = audit else {
         return candidate.unwrap_or_else(|| cpu.execute(stream));
     };

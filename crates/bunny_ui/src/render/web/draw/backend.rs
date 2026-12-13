@@ -62,7 +62,7 @@ impl Cpu {
         canvas.finish()
     }
 
-    fn run(self, canvas: &mut Canvas, command: &Command) {
+    pub(super) fn run(self, canvas: &mut Canvas, command: &Command) {
         match command {
             Command::PushClip(area) => canvas.push_clip(*area),
             Command::PushRoundedClip(shape) => canvas.push_rounded_clip(*shape),
@@ -149,8 +149,8 @@ impl Cpu {
                 canvas.premultiplied(|bitmap| filter_layer(bitmap, clip, chain));
             }
             Command::Backdrop { area, chain } => canvas.backdrop(*area, chain),
-            Command::Warp(warp) => self.warp(canvas, warp),
-            Command::Project(project) => self.project(canvas, project),
+            Command::Warp(warp) => Self::warp(canvas, warp, self.draw(&warp.stream)),
+            Command::Project(project) => Self::project(canvas, project, self.draw(&project.stream)),
         }
     }
 
@@ -163,8 +163,7 @@ impl Cpu {
         canvas.pop_layer_masked(&plane);
     }
 
-    fn warp(self, canvas: &mut Canvas, warp: &Warp) {
-        let pixels = self.draw(&warp.stream);
+    pub(super) fn warp(canvas: &mut Canvas, warp: &Warp, pixels: Pixmap) {
         let held = warp.stream.surface().area();
         #[allow(
             clippy::cast_possible_truncation,
@@ -212,8 +211,7 @@ impl Cpu {
         });
     }
 
-    fn project(self, canvas: &mut Canvas, project: &Project) {
-        let image = self.draw(&project.stream);
+    pub(super) fn project(canvas: &mut Canvas, project: &Project, image: Pixmap) {
         let (left, top) = project.origin;
         let (resolution, scale, inverse) = (project.resolution, project.scale, project.inverse);
         canvas.draw_warped(
@@ -269,7 +267,11 @@ impl Cpu {
         for op in lowered.ops() {
             canvas.apply(op);
         }
-        canvas.finish()
+        if lowered.raw {
+            canvas.into_raw()
+        } else {
+            canvas.finish()
+        }
     }
 }
 
