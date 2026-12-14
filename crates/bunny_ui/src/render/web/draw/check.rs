@@ -2,8 +2,8 @@
 //! on every stream it draws.
 
 use std::fmt::Write as _;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use crate::render::web::draw::backend::{Backend, Cpu, Lowering, difference};
 use crate::render::web::draw::command::Stream;
@@ -92,28 +92,27 @@ impl Default for Tally {
 /// what the CPU samples in the time a draw waits for its round trip.
 const WORTH: u64 = 100_000;
 
-static WORTH_SET: AtomicU64 = AtomicU64::new(u64::MAX);
+static WORTH_SET: AtomicU64 = AtomicU64::new(WORTH);
+static WORTH_CHOSEN: AtomicBool = AtomicBool::new(false);
 
 /// Draws with less work than `work` go to the CPU; 0 sends every draw to the accelerator.
 pub fn route_below(work: u64) {
     WORTH_SET.store(work, Ordering::Relaxed);
+    WORTH_CHOSEN.store(true, Ordering::Release);
 }
 
 /// The line set by [`route_below`], else `BUNNY_WEB_WORTH`, else [`WORTH`].
 fn worth() -> u64 {
-    match WORTH_SET.load(Ordering::Relaxed) {
-        u64::MAX => {
-            let work = std::env::var("BUNNY_WEB_WORTH")
-                .ok()
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(WORTH)
-                .min(u64::MAX - 1);
-            let _ =
-                WORTH_SET.compare_exchange(u64::MAX, work, Ordering::Relaxed, Ordering::Relaxed);
-            WORTH_SET.load(Ordering::Relaxed)
-        }
-        work => work,
+    static FROM_ENV: OnceLock<u64> = OnceLock::new();
+    if WORTH_CHOSEN.load(Ordering::Acquire) {
+        return WORTH_SET.load(Ordering::Relaxed);
     }
+    *FROM_ENV.get_or_init(|| {
+        std::env::var("BUNNY_WEB_WORTH")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(WORTH)
+    })
 }
 
 /// An executor picked at run time.
@@ -261,6 +260,7 @@ mod tests {
     fn streams_without_work_for_the_accelerator_stay_on_the_cpu() {
         static TEXT: Tally = Tally::new();
         static PICTURE: Tally = Tally::new();
+        route_below(WORTH);
         let text = stream(false);
         assert_eq!(lower(&text).map(|lowered| lowered.work()), Ok(0));
         assert_eq!(most_work(&text), 0);
