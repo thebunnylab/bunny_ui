@@ -345,18 +345,29 @@ struct ShadowBlit<'a> {
 impl ShadowRows for ShadowBlit<'_> {
     fn row(&mut self, y: u32, first: u32, coverage: &[u8]) {
         let (color, alpha) = self.paint;
-        for (x, &coverage) in (first..).zip(coverage) {
+        let (right, bottom) = self.frame.end();
+        if y < self.frame.top || y >= bottom {
+            return;
+        }
+        let count = u32::try_from(coverage.len()).unwrap_or(u32::MAX);
+        let (from, to) = (
+            first.max(self.frame.left),
+            first.saturating_add(count).min(right),
+        );
+        if from >= to {
+            return;
+        }
+        let coverage = &coverage[(from - first) as usize..(to - first) as usize];
+        for (pixel, &coverage) in self.frame.row_mut(y, from, to).iter_mut().zip(coverage) {
             if coverage == 0 {
                 continue;
             }
-            if let Some(pixel) = self.frame.pixel_mut(x, y) {
-                let mixed = match self.last {
-                    Some((was, below, mixed)) if was == coverage && below == *pixel => mixed,
-                    _ => blit_shadow(color, alpha, coverage, *pixel),
-                };
-                self.last = Some((coverage, *pixel, mixed));
-                *pixel = mixed;
-            }
+            let mixed = match self.last {
+                Some((was, below, mixed)) if was == coverage && below == *pixel => mixed,
+                _ => blit_shadow(color, alpha, coverage, *pixel),
+            };
+            self.last = Some((coverage, *pixel, mixed));
+            *pixel = mixed;
         }
     }
 }
