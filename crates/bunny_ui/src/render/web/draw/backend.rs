@@ -233,6 +233,19 @@ impl Cpu {
 
 fn gradient(canvas: &mut Canvas, tile: &GradientTile) {
     let windows = (tile.tile, tile.window);
+    let window = tile.window;
+    let whole = [window.left, window.top, window.right, window.bottom]
+        .into_iter()
+        .all(|side| side.fract() == 0.0 && side >= 0.0);
+    if tile.ramp.is_opaque() && whole {
+        let paint = (tile.dither, None);
+        if let Some(pixels) = gradient_premultiplied(&tile.ramp, windows, tile.scale, paint) {
+            canvas.push_clip(tile.tile);
+            canvas.put_back(&pixels, window);
+            canvas.pop_clip();
+        }
+        return;
+    }
     let backdrop = if tile.ramp.is_opaque() {
         None
     } else {

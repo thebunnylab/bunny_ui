@@ -744,6 +744,24 @@ impl Canvas {
         Some(bytes)
     }
 
+    /// The columns of row `y` a picture over `target` covers whole when `vertical` is its
+    /// overlap with the row, inside the canvas pixels: empty unless the row is covered whole.
+    #[allow(
+        clippy::cast_sign_loss,
+        clippy::float_cmp,
+        reason = "frames lie inside the canvas; a whole row overlaps by exactly one"
+    )]
+    fn solid_run(&self, target: Area, y: u32, vertical: f64) -> (u32, u32) {
+        let frame = self.bitmap.rect();
+        let inside = i64::from(y) >= i64::from(frame.top) && i64::from(y) < i64::from(frame.bottom);
+        if vertical != 1.0 || !inside || frame.left < 0 {
+            return (0, 0);
+        }
+        let low = pixel(target.left.ceil()).max(frame.left as u32);
+        let high = pixel(target.right.floor()).min(frame.right.max(0) as u32);
+        (low, high.max(low))
+    }
+
     /// Puts premultiplied `pixels`, laid over the canvas's own already, back over the
     /// whole-pixel `window`: where the clip covers a pixel whole they replace it, elsewhere they
     /// are laid over it at the clip's coverage.
@@ -760,12 +778,42 @@ impl Canvas {
         let width = (window.right - window.left) as usize;
         let shaped = self.place.shaped();
         let (left, top) = (window.left as u32, window.top as u32);
+        let (first, last) = (pixel(target.left.floor()), pixel(target.right.ceil()));
+        let mut clips = Vec::new();
         for y in pixel(target.top.floor())..pixel(target.bottom.ceil()) {
             let vertical = overlap(target.top, target.bottom, y);
-            for x in pixel(target.left.floor())..pixel(target.right.ceil()) {
+            if shaped {
+                let count = usize::try_from(last.saturating_sub(first)).unwrap_or(0);
+                self.place.clip_row(y, first, count, &mut clips);
+            }
+            let (low, high) = self.solid_run(target, y, vertical);
+            let start = (y - top) as usize * width;
+            let (low, high) = if low < high
+                && low >= left
+                && (high - left) as usize <= width
+                && start + width <= pixels.len()
+            {
+                (low, high)
+            } else {
+                (0, 0)
+            };
+            if low < high {
+                let line = &pixels[start + (low - left) as usize..start + (high - left) as usize];
+                let skip = (low - first) as usize;
+                let row = self.bitmap.row_mut(y, low, high);
+                for (index, (pixel, &texel)) in row.iter_mut().zip(line).enumerate() {
+                    if !shaped || clips[skip + index] == 1.0 {
+                        *pixel = crate::render::web::draw::color::pixel(texel);
+                    }
+                }
+            }
+            for (x, column) in (first..last).zip(0..) {
+                if x >= low && x < high && (!shaped || clips[column] == 1.0) {
+                    continue;
+                }
                 let mut cut = overlap(target.left, target.right, x) * vertical;
                 if shaped {
-                    cut *= self.place.clip_coverage(x, y);
+                    cut *= clips[column];
                 }
                 let at = (y - top) as usize * width + (x - left) as usize;
                 let (Some(&texel), cut) = (pixels.get(at), coverage_byte(cut)) else {
@@ -1504,7 +1552,33 @@ impl Canvas {
                 let count = usize::try_from(last.saturating_sub(first)).unwrap_or(0);
                 self.place.clip_row(y, first, count, &mut clips);
             }
+            let (low, high) = self.solid_run(target, y, vertical);
+            let row_at = i64::from(y) - top;
+            let (low, high) = if low < high
+                && i64::from(low) >= left
+                && i64::from(high) - left <= i64::from(image.width)
+                && (0..i64::from(image.height)).contains(&row_at)
+            {
+                (low, high)
+            } else {
+                (0, 0)
+            };
+            if low < high {
+                let start = row_at as usize * image.width as usize;
+                let line = &image.pixels[start + (i64::from(low) - left) as usize
+                    ..start + (i64::from(high) - left) as usize];
+                let skip = (low - first) as usize;
+                let row = self.bitmap.row_mut(y, low, high);
+                for (index, (pixel, &color)) in row.iter_mut().zip(line).enumerate() {
+                    if color.a != 0 && (!shaped || clips[skip + index] == 1.0) {
+                        *pixel = write_full(*pixel, color);
+                    }
+                }
+            }
             for (x, column) in (first..last).zip(0..) {
+                if x >= low && x < high && (!shaped || clips[column] == 1.0) {
+                    continue;
+                }
                 let mut cut = overlap(target.left, target.right, x) * vertical;
                 if shaped {
                     cut *= clips[column];
