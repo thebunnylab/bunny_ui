@@ -782,6 +782,22 @@ impl Canvas {
         reason = "the window is whole pixels inside the canvas"
     )]
     pub(crate) fn put_back(&mut self, pixels: &[[u8; 4]], window: Area) {
+        self.put(pixels, window, false);
+    }
+
+    /// Lays premultiplied `pixels` that are each opaque or clear over the whole-pixel `window`
+    /// as [`Canvas::put_back`] does, leaving the canvas alone under the clear ones, as an
+    /// opaque picture drawn whole leaves it.
+    pub(crate) fn put_opaque(&mut self, pixels: &[[u8; 4]], window: Area) {
+        self.put(pixels, window, true);
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the window is whole pixels inside the canvas"
+    )]
+    fn put(&mut self, pixels: &[[u8; 4]], window: Area, keep_under_clear: bool) {
         let target = window.intersect(self.clip());
         if target.is_empty() {
             return;
@@ -813,7 +829,9 @@ impl Canvas {
                 let skip = (low - first) as usize;
                 let row = self.bitmap.row_mut(y, low, high);
                 for (index, (pixel, &texel)) in row.iter_mut().zip(line).enumerate() {
-                    if !shaped || clips[skip + index] == 1.0 {
+                    if (!shaped || clips[skip + index] == 1.0)
+                        && !(keep_under_clear && texel[3] == 0)
+                    {
                         *pixel = crate::render::web::draw::color::pixel(texel);
                     }
                 }
@@ -830,6 +848,9 @@ impl Canvas {
                 let (Some(&texel), cut) = (pixels.get(at), coverage_byte(cut)) else {
                     continue;
                 };
+                if keep_under_clear && texel[3] == 0 {
+                    continue;
+                }
                 if cut == 255 {
                     if let Some(pixel) = self.bitmap.pixel_mut(x, y) {
                         *pixel = crate::render::web::draw::color::pixel(texel);
