@@ -27,7 +27,7 @@ mod warp;
 pub use crate::render::web::vector::{Dither, IntRect, Spread};
 pub use area::Area;
 pub use backend::{Backend, Cpu, Lowering, Mismatch, compare};
-pub use check::{Executor, Tally};
+pub use check::{Executor, Tally, route_below};
 pub use color::{Rgba, composite};
 pub use command::{
     Command, GradientTile, Masks, Project, Recorder, Sampling, Stream, Surface, Warp,
@@ -37,7 +37,7 @@ pub use filters::{Chain, Filter};
 pub use gradient::{Ramp, Shading};
 pub use lowered::{CpuOnly, Lowered, Op, lower};
 pub use pixmap::Pixmap;
-pub use program::Program;
+pub use program::{PICTURE_WORDS, Program};
 pub use resample::{Sampled, Tiling, mipmap, mipmap_level};
 pub use shade::{BoxShadow, Cast};
 pub use shapes::{Polygon, Rounded};

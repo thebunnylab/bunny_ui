@@ -1,16 +1,38 @@
 //! Split at destination reads. Keep intermediate surfaces premultiplied, including
-//! when a filter needs a snapshot of just the current bounded layer.
+//! when a filter needs a snapshot of just the current bounded layer. The first read moves
+//! the rest of the stream to the CPU.
 use super::{
-    Command, Lowered, Lowerer, Op, Pixmap, Place, Run, Sampled, Sampling, SkiaBlit, Stream,
-    Surface, surface_frame, whole,
+    Command, IntRect, Lowered, Lowerer, Op, Pixmap, Place, Run, Sampled, Sampling, SkiaBlit,
+    Stream, Surface, surface_frame, whole,
 };
-use crate::render::web::draw::{Cpu, canvas::Canvas, plane::Plane, program::STACK_DEPTH};
+use crate::render::web::draw::{Cpu, canvas::Canvas, program::STACK_DEPTH};
+use std::cell::Cell;
 use std::sync::Arc;
 
 use crate::render::web::draw::{Filter, filters::blur_backdrop, gauss::Gauss};
-type Draw = fn(&Lowered) -> Option<Pixmap>;
 
-pub(crate) fn render(cpu: Cpu, stream: &Stream, draw: Draw) -> Option<Pixmap> {
+/// Where the draws of a stream go: to `draw` when they hold work enough to repay its round
+/// trip, else to the CPU, which draws the same bytes.
+#[derive(Debug)]
+pub(crate) struct Route {
+    pub(crate) cpu: Cpu,
+    pub(crate) draw: fn(&Lowered) -> Option<Pixmap>,
+    pub(crate) worth: u64,
+    /// How many draws went to `draw`.
+    pub(crate) sent: Cell<usize>,
+}
+
+impl Route {
+    fn draw(&self, lowered: &Lowered) -> Option<Pixmap> {
+        if lowered.work() < self.worth {
+            return Some(self.cpu.draw_lowered(lowered));
+        }
+        self.sent.set(self.sent.get() + 1);
+        (self.draw)(lowered)
+    }
+}
+
+pub(crate) fn render(cpu: Cpu, stream: &Stream, route: &Route) -> Option<Pixmap> {
     let surface = stream.surface();
     let mut state = Lowerer {
         place: Place::new(surface.area(), surface.grid()),
@@ -18,7 +40,14 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, draw: Draw) -> Option<Pixmap> {
         ops: vec![],
     };
     let mut starts = vec![0];
+    // Once a command needs a pass over the pixels drawn so far, the rest of the stream is
+    // drawn on that pass's canvas: a further pass would only send its pixels back.
+    let mut pass: Option<Canvas> = None;
     for command in stream.commands() {
+        if let Some(canvas) = pass.as_mut() {
+            on_pass(cpu, (&mut state, &mut starts), canvas, command, route)?;
+            continue;
+        }
         // Collapse groups from the inside out before a parent's pixel stack
         // would overflow. Opacity is applied exactly once, by the parent.
         let depth = starts.len() - 1;
@@ -32,7 +61,7 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, draw: Draw) -> Option<Pixmap> {
                 .iter()
                 .any(|op| matches!(op, Op::PushLayer(_)))
             {
-                let pixels = draw(&Lowered {
+                let pixels = route.draw(&Lowered {
                     surface: Surface::Cropped { window: frame },
                     ops: state.ops.split_off(start),
                     raw: true,
@@ -116,15 +145,6 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, draw: Draw) -> Option<Pixmap> {
             }
         }
         let start = *starts.last()?;
-        let mut snapshot = || {
-            let ops = state.ops.split_off(start);
-            draw(&Lowered {
-                surface: Surface::Cropped { window: frame },
-                ops,
-                raw: true,
-            })
-        };
-        let blank = || Pixmap::new(frame.width(), frame.height());
         // Resampling is independent of the destination. Exact-size smooth images
         // use a different full-coverage write at interior pixels of a shaped clip.
         #[allow(clippy::float_cmp, reason = "matches Canvas::draw_whole")]
@@ -141,82 +161,253 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, draw: Draw) -> Option<Pixmap> {
             Command::Warp(_) | Command::Project(_) | Command::Image { .. } => true,
             _ => false,
         };
-        let pixels = if source { blank() } else { snapshot()? };
-        let mut canvas = Canvas::pass(frame, state.place.clone(), pixels);
-        match command {
-            Command::Backdrop { area, chain } if matches!(&chain.filters[..],[Filter::Blur(sigma)] if Gauss::new(*sigma).is_some()) =>
-            {
-                let [Filter::Blur(sigma)] = chain.filters[..] else {
-                    return None;
-                };
-                let (weights, bias, factor) = Gauss::new(sigma)?.kernel()?;
-                let weights: Arc<[u32]> = weights.into();
-                let mut ok = Some(());
-                canvas.backdrop_with(*area, |bitmap| {
-                    ok = blur_backdrop(bitmap, *area, chain.margin, |mut pixels| {
-                        for vertical in [false, true] {
-                            let surface = Surface::Plain {
-                                width: pixels.width,
-                                height: pixels.height,
-                            };
-                            let op = Op::Convolve {
-                                image: Arc::new(pixels),
-                                weights: weights.clone(),
-                                bias,
-                                factor,
-                                vertical,
-                            };
-                            pixels = draw(&Lowered {
-                                surface,
-                                raw: true,
-                                ops: vec![op],
-                            })?;
-                        }
-                        Some(pixels)
-                    });
-                });
-                ok?;
-            }
-            Command::Warp(w) => Cpu::warp(&mut canvas, w, render(cpu, &w.stream, draw)?),
-            Command::Project(p) => Cpu::project(&mut canvas, p, render(cpu, &p.stream, draw)?),
-            Command::PopMasked(masks) => {
-                if starts.len() == 1 {
-                    state.ops.push(Op::Prepared {
-                        image: Arc::new(canvas.into_raw()),
-                        replace: true,
-                    });
-                    continue;
-                }
-                let [left, top, width, height] = masks.window;
-                let mut plane = Plane::new(left, top, width, height);
-                for (layer, luminance) in &masks.layers {
-                    plane.add_under(&render(cpu, layer, draw)?, *luminance);
-                }
-                let mut masked = Canvas::pass(frame, state.place.clone(), blank());
-                masked.push_layer(None);
-                masked.apply(&Op::Prepared {
-                    image: Arc::new(canvas.into_raw()),
-                    replace: true,
-                });
-                masked.pop_layer_masked(&plane);
-                state.ops.push(Op::Prepared {
-                    image: Arc::new(masked.into_raw()),
-                    replace: true,
-                });
-                state.lower(&Command::PopLayer(1.0));
-                starts.pop();
-                continue;
-            }
-            _ => cpu.run(&mut canvas, command),
+        if source {
+            let blank = Pixmap::new(frame.width(), frame.height());
+            let mut canvas = Canvas::pass(frame, state.place.clone(), blank);
+            run(cpu, &mut canvas, command, route)?;
+            state.ops.push(Op::Prepared {
+                image: Arc::new(canvas.into_raw()),
+                replace: false,
+            });
+            continue;
         }
-        state.ops.push(Op::Prepared {
-            image: Arc::new(canvas.into_raw()),
-            replace: !source,
-        });
+        let pixels = snapshot(route, frame, state.ops.split_off(start))?;
+        pass = Some(Canvas::pass(frame, state.place.clone(), pixels));
+        let canvas = pass.as_mut()?;
+        on_pass(cpu, (&mut state, &mut starts), canvas, command, route)?;
     }
-    draw(&Lowered {
-        surface,
-        ops: state.ops,
-        raw: false,
+    let Some(canvas) = pass else {
+        return route.draw(&Lowered {
+            surface,
+            ops: state.ops,
+            raw: false,
+        });
+    };
+    // Streams are balanced; one that is not is left to the CPU executor.
+    (starts.len() == 1 && !canvas.layered()).then(|| canvas.finish())
+}
+
+/// Runs `command` on the canvas of a stream's pass. When the layer the pass started in ends,
+/// the pixels of the layer under it are drawn and put under the canvas first.
+fn on_pass(
+    cpu: Cpu,
+    (state, starts): (&mut Lowerer, &mut Vec<usize>),
+    canvas: &mut Canvas,
+    command: &Command,
+    route: &Route,
+) -> Option<()> {
+    if matches!(command, Command::PopLayer(_) | Command::PopMasked(_))
+        && !canvas.layered()
+        && starts.len() > 1
+    {
+        let level = starts.pop()?;
+        let parent = *starts.last()?;
+        if !matches!(state.ops.get(level - 1), Some(Op::PushLayer(_))) {
+            return None;
+        }
+        state.frames.pop();
+        let mut ops = state.ops.split_off(parent);
+        ops.truncate(level - 1 - parent);
+        let frame = state.frame();
+        canvas.open_under(frame, snapshot(route, frame, ops)?);
+    }
+    run(cpu, canvas, command, route)
+}
+
+/// The premultiplied pixels `ops` draw over `frame`, without a draw when there is nothing to
+/// draw or when they are one picture of the frame already.
+fn snapshot(route: &Route, frame: IntRect, mut ops: Vec<Op>) -> Option<Pixmap> {
+    match ops.as_slice() {
+        [] => return Some(Pixmap::new(frame.width(), frame.height())),
+        [
+            Op::Prepared {
+                image,
+                replace: true,
+            },
+        ] if (image.width, image.height) == (frame.width(), frame.height()) => {
+            if let Some(Op::Prepared { image, .. }) = ops.pop() {
+                return Some(Arc::unwrap_or_clone(image));
+            }
+        }
+        _ => {}
+    }
+    route.draw(&Lowered {
+        surface: Surface::Cropped { window: frame },
+        ops,
+        raw: true,
     })
+}
+
+/// Runs one command that the lowering left to the CPU on a pass canvas. Backdrop blurs are
+/// still convolved by the route, and transformed groups are streams of their own.
+fn run(cpu: Cpu, canvas: &mut Canvas, command: &Command, route: &Route) -> Option<()> {
+    match command {
+        Command::Backdrop { area, chain } if matches!(&chain.filters[..],[Filter::Blur(sigma)] if Gauss::new(*sigma).is_some()) =>
+        {
+            let [Filter::Blur(sigma)] = chain.filters[..] else {
+                return None;
+            };
+            let (weights, bias, factor) = Gauss::new(sigma)?.kernel()?;
+            let weights: Arc<[u32]> = weights.into();
+            let mut ok = Some(());
+            canvas.backdrop_with(*area, |bitmap| {
+                ok = blur_backdrop(bitmap, *area, chain.margin, |mut pixels| {
+                    for vertical in [false, true] {
+                        let surface = Surface::Plain {
+                            width: pixels.width,
+                            height: pixels.height,
+                        };
+                        let op = Op::Convolve {
+                            image: Arc::new(pixels),
+                            weights: weights.clone(),
+                            bias,
+                            factor,
+                            vertical,
+                        };
+                        pixels = route.draw(&Lowered {
+                            surface,
+                            raw: true,
+                            ops: vec![op],
+                        })?;
+                    }
+                    Some(pixels)
+                });
+            });
+            ok?;
+        }
+        Command::Warp(w) => Cpu::warp(canvas, w, render(cpu, &w.stream, route)?),
+        Command::Project(p) => Cpu::project(canvas, p, render(cpu, &p.stream, route)?),
+        _ => cpu.run(canvas, command),
+    }
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::render::web::draw::area::Area;
+    use crate::render::web::draw::backend::{Backend, difference};
+    use crate::render::web::draw::color::Rgba;
+    use crate::render::web::draw::command::Recorder;
+    use crate::render::web::draw::lowered::lower;
+    use crate::render::web::draw::shapes::Rounded;
+
+    thread_local! {
+        static DRAWS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn counted(lowered: &Lowered) -> Option<Pixmap> {
+        DRAWS.with(|draws| draws.set(draws.get() + 1));
+        Some(Cpu::alone().draw_lowered(lowered))
+    }
+
+    fn area(left: f64, top: f64, right: f64, bottom: f64) -> Area {
+        Area {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    fn rounded(at: f64) -> Command {
+        Command::FillRounded {
+            shape: Rounded::new(
+                area(at, at * 0.5, at + 30.25, at * 0.5 + 21.5),
+                [(6.5, 4.0); 4],
+            ),
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "small"
+            )]
+            color: Rgba::new(200, at as u8, 40, 90 + at as u8),
+        }
+    }
+
+    /// Draws `stream` through the passes, checking it against the CPU executor and that the
+    /// lowering alone could not draw it; the draws it took.
+    fn draws(stream: &Stream) -> usize {
+        assert!(lower(stream).is_err());
+        DRAWS.with(|draws| draws.set(0));
+        let route = Route {
+            cpu: Cpu::alone(),
+            draw: counted,
+            worth: 0,
+            sent: Cell::new(0),
+        };
+        let drawn = render(Cpu::alone(), stream, &route).expect("drawn");
+        assert_eq!(route.sent.get(), DRAWS.with(Cell::get));
+        assert_eq!(difference(&Cpu::alone().execute(stream), &drawn), Ok(()));
+        DRAWS.with(Cell::get)
+    }
+
+    #[test]
+    fn rounded_fills_under_a_rounded_clip_take_one_snapshot() {
+        let mut recorder = Recorder::new(Surface::Page {
+            width: 120,
+            height: 90,
+        });
+        recorder.push(Command::Fill {
+            area: area(0.0, 0.0, 120.0, 90.0),
+            color: Rgba::new(240, 240, 230, 255),
+        });
+        recorder.push(Command::PushRoundedClip(Rounded::new(
+            area(4.5, 3.25, 113.0, 84.5),
+            [(14.0, 9.0); 4],
+        )));
+        for at in 0..40 {
+            recorder.push(rounded(f64::from(at) * 2.25));
+            recorder.push(Command::Fill {
+                area: area(10.0, f64::from(at), 60.5, f64::from(at) + 1.5),
+                color: Rgba::new(10, 20, 30, 128),
+            });
+        }
+        recorder.push(Command::PushLayer);
+        recorder.push(rounded(7.0));
+        recorder.push(Command::PopLayer(0.6));
+        recorder.push(Command::PopClip);
+        assert_eq!(draws(&recorder.finish()), 1);
+    }
+
+    #[test]
+    fn a_pass_inside_layers_draws_each_layer_under_it_once() {
+        let mut recorder = Recorder::new(Surface::Cropped {
+            window: IntRect::new(10, 6, 110, 86),
+        });
+        recorder.push(Command::Fill {
+            area: area(0.0, 0.0, 120.0, 90.0),
+            color: Rgba::new(30, 120, 220, 200),
+        });
+        recorder.push(Command::PushBoundedLayer(IntRect::new(12, 8, 100, 80)));
+        recorder.push(Command::Fill {
+            area: area(14.25, 9.5, 90.0, 70.0),
+            color: Rgba::new(220, 30, 60, 150),
+        });
+        recorder.push(Command::PushLayer);
+        recorder.push(Command::PushRoundedClip(Rounded::new(
+            area(16.0, 12.0, 96.0, 76.0),
+            [(10.0, 10.0); 4],
+        )));
+        for at in 0..12 {
+            recorder.push(rounded(f64::from(at) * 6.0 + 12.0));
+        }
+        recorder.push(Command::PopClip);
+        recorder.push(Command::Fill {
+            area: area(20.0, 20.0, 50.5, 40.0),
+            color: Rgba::new(0, 90, 0, 77),
+        });
+        recorder.push(Command::PopLayer(0.7));
+        recorder.push(rounded(30.0));
+        recorder.push(Command::PopLayer(0.45));
+        recorder.push(Command::Fill {
+            area: area(40.0, 50.0, 100.0, 60.5),
+            color: Rgba::new(250, 200, 0, 180),
+        });
+        // The inner layer holds nothing when the pass starts; each layer under it is drawn
+        // once when the one over it ends, and the root ends on the canvas.
+        assert_eq!(draws(&recorder.finish()), 2);
+    }
 }

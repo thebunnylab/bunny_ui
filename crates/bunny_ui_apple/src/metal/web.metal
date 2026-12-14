@@ -49,10 +49,10 @@ uint4 lay(uint4 under, uint4 src, uint opacity) {
     return min((src * weight + under * kept) >> 8, uint4(255));
 }
 
-uint4 filtered(device const uint *data, uint x, uint y) {
-    device const uint *u = data + 5 + 3 * (x + data[2]);
-    device const uint *v = data + 5 + 3 * (data[1] + y + data[3]);
-    device const uint *image = data + 5 + 3 * (data[1] + data[4]);
+uint4 filtered(device const uint *data, device const uint *arena, uint x, uint y) {
+    device const uint *u = data + 6 + 3 * (x + data[2]);
+    device const uint *v = data + 6 + 3 * (data[1] + y + data[3]);
+    device const uint *image = arena + data[5];
     device const uint *a = image + v[0] * data[0];
     device const uint *b = image + v[1] * data[0];
     return ((unpack(a[u[0]]) * (16 - u[2]) + unpack(a[u[1]]) * u[2]) * (16 - v[2]) +
@@ -76,7 +76,7 @@ uint4 convolve(device const uint *data, uint x, uint y, uint width, uint height)
     return min(mulhi(sum, uint4(data[2])), uint4(255));
 }
 
-kernel void web_pixels(device const uint *work [[buffer(0)]], device uint *output [[buffer(1)]], uint at [[thread_position_in_grid]]) {
+kernel void web_pixels(device const uint *work [[buffer(0)]], device uint *output [[buffer(1)]], device const uint *arena [[buffer(2)]], uint at [[thread_position_in_grid]]) {
     uint width = work[0], height = work[1];
     if (at >= width * height) return;
     uint x = at % width, y = at / width;
@@ -99,7 +99,7 @@ kernel void web_pixels(device const uint *work [[buffer(0)]], device uint *outpu
                 device const uint *data = work + work[4] + value;
                 if (mode == 10) { pixel = convolve(data, x, y, width, height); continue; }
                 uint dx = x - work[op], dy = y - work[op + 1];
-                uint4 src = mode == 8 ? filtered(data, dx, dy) : unpack(data[dy * (work[op+2] - work[op]) + dx]);
+                uint4 src = mode == 8 ? filtered(data, arena, dx, dy) : unpack(data[dy * (work[op+2] - work[op]) + dx]);
                 if (mode == 6) pixel = min(src + ((pixel * (256 - src.w)) >> 8), uint4(255));
                 else if (mode == 11) pixel = src;
                 else pixel = lay(pixel, src, alpha);

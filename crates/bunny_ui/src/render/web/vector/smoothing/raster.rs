@@ -193,9 +193,9 @@ fn row(cells: &mut Cells, edge: &Edge, base: i32) {
     let (low, high) = (start_x.min(end_x), start_x.max(end_x));
     if first == last {
         #[allow(clippy::cast_possible_truncation, reason = "within a pixel")]
-        let share = ((i64::from(end_x.abs_diff(start_x)) - i64::from((high & FRACTION) << 1)
+        let share = (((i64::from(end_x.abs_diff(start_x)) - i64::from((high & FRACTION) << 1)
             + 0x2000)
-            * i64::from(rise)
+            * i64::from(rise))
             >> 13) as i32;
         let column = (start_x + end_x) >> 13;
         cells.add(column, share);

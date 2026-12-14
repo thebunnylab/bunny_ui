@@ -99,6 +99,61 @@ impl Lowered {
     pub fn words(&self) -> usize {
         self.integral()
     }
+
+    /// The samples its pictures take and the taps its convolutions weigh: the work an
+    /// executor elsewhere takes off the CPU, which blits alone do not repay.
+    pub fn work(&self) -> u64 {
+        self.ops
+            .iter()
+            .map(|op| match op {
+                Op::Image(sampled) => {
+                    let [left, top, right, bottom] = sampled.rect;
+                    u64::from(right.saturating_sub(left)) * u64::from(bottom.saturating_sub(top))
+                }
+                Op::Convolve { image, weights, .. } => {
+                    u64::from(image.width) * u64::from(image.height) * weights.len() as u64
+                }
+                _ => 0,
+            })
+            .sum()
+    }
+}
+
+/// At least the [`Lowered::work`] of every draw `stream` can lead to, read from its commands
+/// before anything is lowered: each picture sampled over all it covers of the surface, and
+/// any backdrop blur as more than any line.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "sides clamped to the surface"
+)]
+pub(crate) fn most_work(stream: &Stream) -> u64 {
+    let surface = stream.surface().area();
+    let mut work = 0_u64;
+    for command in stream.commands() {
+        let more = match command {
+            Command::Image {
+                area,
+                sampling: Sampling::Mipmap(_) | Sampling::Placed(_),
+                ..
+            } => {
+                let shown = area.intersect(surface);
+                if shown.is_empty() {
+                    0
+                } else {
+                    let across = shown.right.ceil() as u64 - shown.left.floor() as u64;
+                    let down = shown.bottom.ceil() as u64 - shown.top.floor() as u64;
+                    across * down
+                }
+            }
+            Command::Backdrop { .. } => u64::MAX,
+            Command::Warp(warp) => most_work(&warp.stream),
+            Command::Project(project) => most_work(&project.stream),
+            _ => 0,
+        };
+        work = work.saturating_add(more);
+    }
+    work
 }
 
 /// Why a stream stays on the CPU: the first of its commands that needs floats per pixel.
