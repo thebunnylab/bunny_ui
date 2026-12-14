@@ -499,5 +499,7 @@ fn metal_pictures_kept_for_later_draws_match_cpu_after_the_arena_empties() {
         assert!(lowered.work() > 0);
         let actual = gpu.draw(&lowered).expect("GPU execution");
         assert_eq!(Cpu::alone().execute(&stream), actual, "picture {index}");
+        drop((lowered, stream));
+        assert_eq!(Arc::strong_count(&pictures[index]), 1, "picture {index} kept");
     }
 }

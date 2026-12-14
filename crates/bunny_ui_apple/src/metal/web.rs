@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 use bunny_ui::render::web::{Lowered, PICTURE_WORDS, Pixmap, Program, Rgba};
 
@@ -125,24 +125,36 @@ const KEPT_BYTES: usize = 8 << 20;
 static FAILURES: AtomicUsize = AtomicUsize::new(0);
 const GIVE_UP: usize = 3;
 
-/// Pictures written once and sampled by later draws, emptied when full.
+/// Pictures written once and sampled by later draws, emptied when full. It holds them weakly:
+/// a picture let go elsewhere is not kept alive here, and once none it holds is alive its
+/// buffer is let go too.
 #[derive(Default)]
 struct Arena {
     buffer: Option<(Owned, usize)>,
     used: usize,
-    held: Vec<(Arc<Pixmap>, usize)>,
+    held: Vec<(Weak<Pixmap>, usize)>,
 }
 
 impl Arena {
     fn offset(&self, picture: &Arc<Pixmap>) -> Option<usize> {
+        // A weak entry keeps its allocation, so no other picture can come to share its address.
         self.held
             .iter()
-            .find(|(kept, _)| Arc::ptr_eq(kept, picture))
+            .find(|(kept, _)| std::ptr::eq(kept.as_ptr(), Arc::as_ptr(picture)))
             .map(|(_, offset)| *offset)
+    }
+
+    /// Forgets the pictures dropped elsewhere, and lets the buffer go when none is left.
+    fn trim(&mut self) {
+        self.held.retain(|(kept, _)| kept.strong_count() > 0);
+        if self.held.is_empty() {
+            (self.buffer, self.used) = (None, 0);
+        }
     }
 
     /// Where each of `pictures` starts in the arena, those it lacks written first.
     fn place(&mut self, shared: &Shared, pictures: &[Arc<Pixmap>]) -> Option<Vec<u32>> {
+        self.trim();
         if pictures.is_empty() {
             return Some(Vec::new());
         }
@@ -153,18 +165,27 @@ impl Arena {
                 .map(|picture| picture.pixels.len())
                 .sum()
         };
-        if self.used + missing(self) > PICTURE_WORDS {
+        let room = self.buffer.as_ref().map_or(0, |(_, bytes)| bytes / 4);
+        if self.used + missing(self) > room {
+            // A larger buffer starts empty: what it held is written again when drawn again.
             (self.used, self.held) = (0, Vec::new());
-            if missing(self) > PICTURE_WORDS {
+            let needed = missing(self);
+            if needed > PICTURE_WORDS {
                 return None;
             }
+            if needed > room {
+                self.buffer = None;
+                let words = needed.next_power_of_two().clamp(1 << 18, PICTURE_WORDS);
+                shared.buffer(&mut self.buffer, words * 4)?;
+            }
         }
-        let buffer = shared.buffer(&mut self.buffer, PICTURE_WORDS * 4)?.id();
-        // SAFETY: the buffer holds PICTURE_WORDS words, and no draw reads it now: each is
-        // waited for before the next is encoded.
+        let (buffer, bytes) = self.buffer.as_ref()?;
+        let room = bytes / 4;
+        // SAFETY: the buffer holds `room` words, and no draw reads it now: each is waited for
+        // before the next is encoded.
         let words = unsafe {
-            let start = NonNull::new(msg_id(buffer, sel("contents")).cast::<u32>())?;
-            std::slice::from_raw_parts_mut(start.as_ptr(), PICTURE_WORDS)
+            let start = NonNull::new(msg_id(buffer.id(), sel("contents")).cast::<u32>())?;
+            std::slice::from_raw_parts_mut(start.as_ptr(), room)
         };
         pictures
             .iter()
@@ -173,8 +194,8 @@ impl Arena {
                     Some(offset) => offset,
                     None => {
                         let (offset, length) = (self.used, picture.pixels.len());
-                        Program::picture_words(picture, &mut words[offset..offset + length]);
-                        self.held.push((Arc::clone(picture), offset));
+                        Program::picture_words(picture, words.get_mut(offset..offset + length)?);
+                        self.held.push((Arc::downgrade(picture), offset));
                         self.used += length;
                         offset
                     }
@@ -228,6 +249,7 @@ impl Renderer {
                 *kept = None;
             }
         }
+        self.arena.trim();
         let pixels = pixels?;
         Some(Pixmap {
             width,
