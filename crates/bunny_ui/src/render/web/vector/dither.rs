@@ -62,7 +62,58 @@ impl Dither {
             | ((x & 4) >> 2);
         (entry as f32).mul_add(2.0 / 128.0, -63.0 / 128.0)
     }
+
+    /// [`Dither::nudge`] of the pixmap pixels `x`, `x + 1`, ... of row `y`, one per `out` slot.
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "Skia reads tile coordinates as unsigned bits"
+    )]
+    pub(crate) fn nudges(self, x: i32, y: i32, out: &mut [f32]) {
+        let start = self.origin.0.saturating_add(x);
+        let len = i32::try_from(out.len()).unwrap_or(i32::MAX);
+        if start.checked_add(len).is_none() {
+            for (offset, slot) in (0..).zip(out.iter_mut()) {
+                *slot = self.nudge(x.saturating_add(offset), y);
+            }
+            return;
+        }
+        let row = &NUDGES[(self.rows.local(self.origin.1.saturating_add(y)) as u32 & 7) as usize];
+        let (mut v, mut local, mut end) =
+            (start, self.columns.local(start), self.columns.end(start));
+        for slot in out {
+            if v == end {
+                local = self.columns.local(v);
+                end = self.columns.end(v);
+            }
+            *slot = row[(local as u32 & 7) as usize];
+            v += 1;
+            local += 1;
+        }
+    }
 }
+
+/// [`Dither::nudge`] by the low three bits of the tile row and column.
+#[allow(clippy::cast_precision_loss, reason = "the matrix entry is below 64")]
+const NUDGES: [[f32; 8]; 8] = {
+    let mut table = [[0.0; 8]; 8];
+    let mut row = 0;
+    while row < 8 {
+        let mut column = 0;
+        while column < 8 {
+            let (x, y) = (column as u32, row as u32 ^ column as u32);
+            let entry = ((y & 1) << 5)
+                | ((x & 1) << 4)
+                | ((y & 2) << 2)
+                | ((x & 2) << 1)
+                | ((y & 4) >> 1)
+                | ((x & 4) >> 2);
+            table[row][column] = entry as f32 * (2.0 / 128.0) - 63.0 / 128.0;
+            column += 1;
+        }
+        row += 1;
+    }
+    table
+};
 
 #[cfg(test)]
 mod tests {
@@ -83,6 +134,30 @@ mod tests {
         assert_eq!(dither.nudge(0, 460), Dither::at((0, 0)).nudge(0, 460 % 8));
         let wide = Dither::at((0, 0)).in_layer(1280.0, 477.0);
         assert_eq!(wide.nudge(0, 460), Dither::at((0, 0)).nudge(0, 460));
+    }
+
+    #[test]
+    fn rows_of_nudges_match_each_pixel_alone() {
+        let layers = [(0, 0), (250, 3), (-37, -5), (1000, 700)];
+        for origin in layers {
+            for dither in [
+                Dither::at(origin),
+                Dither::at(origin).in_layer(208.0, 477.0),
+                Dither::at(origin).in_layer(1280.0, 300.0),
+            ] {
+                for y in [-3, 0, 5, 253, 254, 255, 600] {
+                    let mut row = vec![9.0; 900];
+                    dither.nudges(-20, y, &mut row);
+                    for (x, nudge) in (-20..).zip(&row) {
+                        assert_eq!(
+                            nudge.to_bits(),
+                            dither.nudge(x, y).to_bits(),
+                            "{origin:?} {x} {y}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

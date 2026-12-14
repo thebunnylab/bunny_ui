@@ -297,7 +297,16 @@ impl<S: Shader> SpanSink for DitheredOver<'_, S> {
         self.shader.shade(span.x, span.y, colors);
         let coverage = f32::from(span.coverage) * (1.0 / 255.0);
         let clip = self.clip.map(|mask| mask.row(span.x, span.y, len));
+        let mut nudges = [0.0_f32; 64];
         for (index, (pixel, color)) in row.iter_mut().zip(colors.iter()).enumerate() {
+            let slot = index % nudges.len();
+            if slot == 0 {
+                let x = span
+                    .x
+                    .saturating_add(i32::try_from(index).unwrap_or(i32::MAX));
+                let count = (len - index).min(nudges.len());
+                self.dither.nudges(x, span.y, &mut nudges[..count]);
+            }
             let weight = match clip {
                 Some(clip) => {
                     coverage * f32::from(clip.get(index).copied().unwrap_or(0)) * (1.0 / 255.0)
@@ -307,10 +316,7 @@ impl<S: Shader> SpanSink for DitheredOver<'_, S> {
             if weight <= 0.0 {
                 continue;
             }
-            let x = span
-                .x
-                .saturating_add(i32::try_from(index).unwrap_or(i32::MAX));
-            let nudge = self.dither.nudge(x, span.y);
+            let nudge = nudges[slot];
             let alpha = color[3] * self.alpha;
             let nudged = |channel: f32| {
                 nudge
@@ -325,6 +331,15 @@ impl<S: Shader> SpanSink for DitheredOver<'_, S> {
                 nudged(color[2]),
                 alpha * weight,
             ];
+            if source[3] == 1.0 {
+                *pixel = Premultiplied::clamped(
+                    stored(source[0]),
+                    stored(source[1]),
+                    stored(source[2]),
+                    255,
+                );
+                continue;
+            }
             let backdrop = pixel.channels();
             let keep = 1.0 - source[3];
             let out: [u8; 4] = std::array::from_fn(|channel| {

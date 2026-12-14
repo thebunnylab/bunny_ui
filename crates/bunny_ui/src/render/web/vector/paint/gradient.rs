@@ -202,8 +202,10 @@ impl Gradient {
                 if close {
                     return None;
                 }
+                let pieces = pieces(&self.stops, self.premultiplied);
                 let ramp = Ramp {
                     stops: &self.stops,
+                    pieces: &pieces,
                     spread: Spread::Pad,
                     premultiplied: self.premultiplied,
                     table: None,
@@ -235,8 +237,10 @@ impl Gradient {
         let Some(inverse) = transform.invert() else {
             return visitor.visit(&transparent);
         };
+        let pieces = pieces(&self.stops, self.premultiplied);
         let ramp = Ramp {
             stops: &self.stops,
+            pieces: &pieces,
             spread: self.spread,
             premultiplied: self.premultiplied,
             table: self.table(),
@@ -289,6 +293,8 @@ impl Gradient {
 #[derive(Debug, Clone, Copy)]
 struct Ramp<'a> {
     stops: &'a [Stop],
+    /// Each stop's components, and the color between it and the next as `t * factor + bias`.
+    pieces: &'a [Piece],
     spread: Spread,
     premultiplied: bool,
     table: Option<&'a [Premultiplied; TABLE]>,
@@ -303,36 +309,21 @@ impl Ramp<'_> {
     /// precision: each interval's color as `t * factor + bias`, then premultiplied; or, mixed
     /// premultiplied, from colors premultiplied first.
     fn at(self, t: f64) -> Rgba {
-        let components = |color: Color| {
-            let [red, green, blue, alpha] = color.components();
-            if self.premultiplied {
-                [red * alpha, green * alpha, blue * alpha, alpha]
-            } else {
-                [red, green, blue, alpha]
-            }
-        };
         let t = if t.is_finite() {
             self.spread.fold(t)
         } else {
             t
         };
         let after = self.stops.partition_point(|stop| stop.offset <= t);
-        let color = match (
-            after.checked_sub(1).and_then(|index| self.stops.get(index)),
-            self.stops.get(after),
-        ) {
-            (Some(before), Some(next)) => {
-                let span = (next.offset - before.offset) as f32;
-                let (low, high) = (components(before.color), components(next.color));
+        let color = match (after.checked_sub(1), after < self.pieces.len()) {
+            (Some(before), true) => {
+                let Piece { factor, bias, .. } = self.pieces[before];
                 let t = t as f32;
-                std::array::from_fn(|channel| {
-                    let factor = (high[channel] - low[channel]) / span;
-                    let bias = factor.mul_add(-(before.offset as f32), low[channel]);
-                    t.mul_add(factor, bias)
-                })
+                std::array::from_fn(|channel| t.mul_add(factor[channel], bias[channel]))
             }
-            (Some(only), None) | (None, Some(only)) => components(only.color),
-            (None, None) => [0.0; 4],
+            (Some(only), false) => self.pieces[only].components,
+            (None, true) => self.pieces[0].components,
+            (None, false) => [0.0; 4],
         };
         if self.premultiplied {
             return color;
@@ -403,6 +394,56 @@ impl Ramp<'_> {
         };
         Some(Premultiplied::clamped(mix(0), mix(1), mix(2), mix(3)))
     }
+}
+
+/// A stop's components, premultiplied when the ramp mixes them so, and the line through them
+/// and the next stop's.
+#[derive(Debug, Clone, Copy)]
+struct Piece {
+    components: Rgba,
+    factor: Rgba,
+    bias: Rgba,
+}
+
+/// The pieces of `stops`, as Skia's gradient stages work them out in single precision.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "interpolation weights only need f32 precision"
+)]
+fn pieces(stops: &[Stop], premultiplied: bool) -> Vec<Piece> {
+    let components = |color: Color| {
+        let [red, green, blue, alpha] = color.components();
+        if premultiplied {
+            [red * alpha, green * alpha, blue * alpha, alpha]
+        } else {
+            [red, green, blue, alpha]
+        }
+    };
+    stops
+        .iter()
+        .enumerate()
+        .map(|(index, before)| {
+            let low = components(before.color);
+            let Some(next) = stops.get(index + 1) else {
+                return Piece {
+                    components: low,
+                    factor: [0.0; 4],
+                    bias: low,
+                };
+            };
+            let span = (next.offset - before.offset) as f32;
+            let high = components(next.color);
+            let factor: Rgba = std::array::from_fn(|channel| (high[channel] - low[channel]) / span);
+            let bias = std::array::from_fn(|channel| {
+                factor[channel].mul_add(-(before.offset as f32), low[channel])
+            });
+            Piece {
+                components: low,
+                factor,
+                bias,
+            }
+        })
+        .collect()
 }
 
 /// Mixes two pixels' lanes, `weight` out of 256 towards `to`, rounded.

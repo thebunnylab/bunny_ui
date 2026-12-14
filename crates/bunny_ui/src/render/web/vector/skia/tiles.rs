@@ -62,6 +62,11 @@ impl ChromeTiles {
         v - self.index(v) * self.inner()
     }
 
+    /// The first layer pixel past the ones the tile that owns `v` owns.
+    pub const fn end(self, v: i32) -> i32 {
+        (self.index(v) + 1) * self.inner() + self.border
+    }
+
     /// Where the tile that owns layer pixel `v` starts: what it is drawn from.
     pub const fn origin(self, v: i32) -> i32 {
         v - self.local(v)
