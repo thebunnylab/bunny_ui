@@ -6,12 +6,33 @@ use super::{
     Stream, Surface, surface_frame, whole,
 };
 use crate::render::web::draw::{Cpu, canvas::Canvas, program::STACK_DEPTH};
+use std::cell::Cell;
 use std::sync::Arc;
 
 use crate::render::web::draw::{Filter, filters::blur_backdrop, gauss::Gauss};
-type Draw = fn(&Lowered) -> Option<Pixmap>;
 
-pub(crate) fn render(cpu: Cpu, stream: &Stream, draw: Draw) -> Option<Pixmap> {
+/// Where the draws of a stream go: to `draw` when they hold work enough to repay its round
+/// trip, else to the CPU, which draws the same bytes.
+#[derive(Debug)]
+pub(crate) struct Route {
+    pub(crate) cpu: Cpu,
+    pub(crate) draw: fn(&Lowered) -> Option<Pixmap>,
+    pub(crate) worth: u64,
+    /// How many draws went to `draw`.
+    pub(crate) sent: Cell<usize>,
+}
+
+impl Route {
+    fn draw(&self, lowered: &Lowered) -> Option<Pixmap> {
+        if lowered.work() < self.worth {
+            return Some(self.cpu.draw_lowered(lowered));
+        }
+        self.sent.set(self.sent.get() + 1);
+        (self.draw)(lowered)
+    }
+}
+
+pub(crate) fn render(cpu: Cpu, stream: &Stream, route: &Route) -> Option<Pixmap> {
     let surface = stream.surface();
     let mut state = Lowerer {
         place: Place::new(surface.area(), surface.grid()),
@@ -24,7 +45,7 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, draw: Draw) -> Option<Pixmap> {
     let mut pass: Option<Canvas> = None;
     for command in stream.commands() {
         if let Some(canvas) = pass.as_mut() {
-            on_pass(cpu, (&mut state, &mut starts), canvas, command, draw)?;
+            on_pass(cpu, (&mut state, &mut starts), canvas, command, route)?;
             continue;
         }
         // Collapse groups from the inside out before a parent's pixel stack
@@ -40,7 +61,7 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, draw: Draw) -> Option<Pixmap> {
                 .iter()
                 .any(|op| matches!(op, Op::PushLayer(_)))
             {
-                let pixels = draw(&Lowered {
+                let pixels = route.draw(&Lowered {
                     surface: Surface::Cropped { window: frame },
                     ops: state.ops.split_off(start),
                     raw: true,
@@ -143,20 +164,20 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, draw: Draw) -> Option<Pixmap> {
         if source {
             let blank = Pixmap::new(frame.width(), frame.height());
             let mut canvas = Canvas::pass(frame, state.place.clone(), blank);
-            run(cpu, &mut canvas, command, draw)?;
+            run(cpu, &mut canvas, command, route)?;
             state.ops.push(Op::Prepared {
                 image: Arc::new(canvas.into_raw()),
                 replace: false,
             });
             continue;
         }
-        let pixels = snapshot(draw, frame, state.ops.split_off(start))?;
+        let pixels = snapshot(route, frame, state.ops.split_off(start))?;
         pass = Some(Canvas::pass(frame, state.place.clone(), pixels));
         let canvas = pass.as_mut()?;
-        on_pass(cpu, (&mut state, &mut starts), canvas, command, draw)?;
+        on_pass(cpu, (&mut state, &mut starts), canvas, command, route)?;
     }
     let Some(canvas) = pass else {
-        return draw(&Lowered {
+        return route.draw(&Lowered {
             surface,
             ops: state.ops,
             raw: false,
@@ -173,7 +194,7 @@ fn on_pass(
     (state, starts): (&mut Lowerer, &mut Vec<usize>),
     canvas: &mut Canvas,
     command: &Command,
-    draw: Draw,
+    route: &Route,
 ) -> Option<()> {
     if matches!(command, Command::PopLayer(_) | Command::PopMasked(_))
         && !canvas.layered()
@@ -188,14 +209,14 @@ fn on_pass(
         let mut ops = state.ops.split_off(parent);
         ops.truncate(level - 1 - parent);
         let frame = state.frame();
-        canvas.open_under(frame, snapshot(draw, frame, ops)?);
+        canvas.open_under(frame, snapshot(route, frame, ops)?);
     }
-    run(cpu, canvas, command, draw)
+    run(cpu, canvas, command, route)
 }
 
 /// The premultiplied pixels `ops` draw over `frame`, without a draw when there is nothing to
 /// draw or when they are one picture of the frame already.
-fn snapshot(draw: Draw, frame: IntRect, mut ops: Vec<Op>) -> Option<Pixmap> {
+fn snapshot(route: &Route, frame: IntRect, mut ops: Vec<Op>) -> Option<Pixmap> {
     match ops.as_slice() {
         [] => return Some(Pixmap::new(frame.width(), frame.height())),
         [
@@ -210,7 +231,7 @@ fn snapshot(draw: Draw, frame: IntRect, mut ops: Vec<Op>) -> Option<Pixmap> {
         }
         _ => {}
     }
-    draw(&Lowered {
+    route.draw(&Lowered {
         surface: Surface::Cropped { window: frame },
         ops,
         raw: true,
@@ -218,8 +239,8 @@ fn snapshot(draw: Draw, frame: IntRect, mut ops: Vec<Op>) -> Option<Pixmap> {
 }
 
 /// Runs one command that the lowering left to the CPU on a pass canvas. Backdrop blurs are
-/// still convolved by `draw`, and transformed groups are streams of their own.
-fn run(cpu: Cpu, canvas: &mut Canvas, command: &Command, draw: Draw) -> Option<()> {
+/// still convolved by the route, and transformed groups are streams of their own.
+fn run(cpu: Cpu, canvas: &mut Canvas, command: &Command, route: &Route) -> Option<()> {
     match command {
         Command::Backdrop { area, chain } if matches!(&chain.filters[..],[Filter::Blur(sigma)] if Gauss::new(*sigma).is_some()) =>
         {
@@ -243,7 +264,7 @@ fn run(cpu: Cpu, canvas: &mut Canvas, command: &Command, draw: Draw) -> Option<(
                             factor,
                             vertical,
                         };
-                        pixels = draw(&Lowered {
+                        pixels = route.draw(&Lowered {
                             surface,
                             raw: true,
                             ops: vec![op],
@@ -254,8 +275,8 @@ fn run(cpu: Cpu, canvas: &mut Canvas, command: &Command, draw: Draw) -> Option<(
             });
             ok?;
         }
-        Command::Warp(w) => Cpu::warp(canvas, w, render(cpu, &w.stream, draw)?),
-        Command::Project(p) => Cpu::project(canvas, p, render(cpu, &p.stream, draw)?),
+        Command::Warp(w) => Cpu::warp(canvas, w, render(cpu, &w.stream, route)?),
+        Command::Project(p) => Cpu::project(canvas, p, render(cpu, &p.stream, route)?),
         _ => cpu.run(canvas, command),
     }
     Some(())
@@ -311,7 +332,14 @@ mod tests {
     fn draws(stream: &Stream) -> usize {
         assert!(lower(stream).is_err());
         DRAWS.with(|draws| draws.set(0));
-        let drawn = render(Cpu::alone(), stream, counted).expect("drawn");
+        let route = Route {
+            cpu: Cpu::alone(),
+            draw: counted,
+            worth: 0,
+            sent: Cell::new(0),
+        };
+        let drawn = render(Cpu::alone(), stream, &route).expect("drawn");
+        assert_eq!(route.sent.get(), DRAWS.with(Cell::get));
         assert_eq!(difference(&Cpu::alone().execute(stream), &drawn), Ok(()));
         DRAWS.with(Cell::get)
     }

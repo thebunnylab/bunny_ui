@@ -162,6 +162,7 @@ fn metal_composites_layers_and_audit_detects_wrong_pixels() {
         gpu.draw(&lower(&stream).expect("integer drawing"))
             .is_some()
     );
+    bunny_ui::render::web::route_below(0);
     let mut executor = Executor::Accelerated {
         cpu: Cpu::alone(),
         draw: bunny_ui_apple::metal::web::draw,
@@ -182,6 +183,7 @@ fn metal_composites_layers_and_audit_detects_wrong_pixels() {
 fn metal_nested_layers_and_backdrop_passes_preserve_premultiplied_bytes() {
     use bunny_ui::render::web::{Chain, Executor, Filter, Tally};
     static AUDIT: Tally = Tally::new();
+    bunny_ui::render::web::route_below(0);
     let mut executor = Executor::Accelerated {
         cpu: Cpu::alone(),
         draw: bunny_ui_apple::metal::web::draw,
@@ -264,6 +266,7 @@ fn deep_layers_split_into_metal_passes_without_rounding_between_groups() {
         recording.push(Command::PopLayer(if i == 1 { 0. } else { 0.71 }));
     }
     let stream = recording.finish();
+    bunny_ui::render::web::route_below(0);
     let mut executor = Executor::Accelerated {
         cpu: Cpu::alone(),
         draw: bunny_ui_apple::metal::web::draw,
@@ -279,6 +282,7 @@ fn metal_images_match_cpu_at_tile_boundaries_with_all_source_alphas() {
     use bunny_ui::render::web::{Executor, Pixmap, Sampling, Tally, Tiling};
     use std::sync::Arc;
     static AUDIT: Tally = Tally::new();
+    bunny_ui::render::web::route_below(0);
     let mut executor = Executor::Accelerated {
         cpu: Cpu::alone(),
         draw: bunny_ui_apple::metal::web::draw,
@@ -363,6 +367,7 @@ fn metal_streams_that_turn_to_the_cpu_midway_match_cpu_in_and_out_of_layers() {
     use bunny_ui::render::web::{Executor, Pixmap, Sampling, Tally};
     use std::sync::Arc;
     static AUDIT: Tally = Tally::new();
+    bunny_ui::render::web::route_below(0);
     let mut executor = Executor::Accelerated {
         cpu: Cpu::alone(),
         draw: bunny_ui_apple::metal::web::draw,

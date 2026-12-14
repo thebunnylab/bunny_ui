@@ -27,7 +27,7 @@ mod warp;
 pub use crate::render::web::vector::{Dither, IntRect, Spread};
 pub use area::Area;
 pub use backend::{Backend, Cpu, Lowering, Mismatch, compare};
-pub use check::{Executor, Tally};
+pub use check::{Executor, Tally, route_below};
 pub use color::{Rgba, composite};
 pub use command::{
     Command, GradientTile, Masks, Project, Recorder, Sampling, Stream, Surface, Warp,

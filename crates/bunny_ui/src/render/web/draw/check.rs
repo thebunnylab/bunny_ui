@@ -3,11 +3,12 @@
 
 use std::fmt::Write as _;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use crate::render::web::draw::backend::{Backend, Cpu, Lowering, difference};
 use crate::render::web::draw::command::Stream;
-use crate::render::web::draw::lowered::{Lowered, lower};
+use crate::render::web::draw::lowered::passes::{Route, render};
+use crate::render::web::draw::lowered::{Lowered, lower, most_work};
 use crate::render::web::draw::pixmap::Pixmap;
 
 /// What a checking executor found over the streams it drew.
@@ -18,6 +19,7 @@ pub struct Tally {
     words: AtomicUsize,
     mismatched: AtomicUsize,
     accelerated: AtomicUsize,
+    routed: AtomicUsize,
     kept: Mutex<Vec<(&'static str, usize)>>,
 }
 
@@ -29,6 +31,7 @@ impl Tally {
             words: AtomicUsize::new(0),
             mismatched: AtomicUsize::new(0),
             accelerated: AtomicUsize::new(0),
+            routed: AtomicUsize::new(0),
             kept: Mutex::new(Vec::new()),
         }
     }
@@ -39,6 +42,11 @@ impl Tally {
 
     pub fn accelerated(&self) -> usize {
         self.accelerated.load(Ordering::Relaxed)
+    }
+
+    /// Streams an accelerated executor left to the CPU, too little work in them.
+    pub fn routed(&self) -> usize {
+        self.routed.load(Ordering::Relaxed)
     }
 
     fn keep(&self, kind: &'static str) {
@@ -55,12 +63,14 @@ impl Tally {
     /// drew other bytes lowered, and what kept the others on the CPU.
     pub fn report(&self) -> String {
         let mut line = format!(
-            "bunny-web: {} streams, {} lowered in {} words, {} mismatched, {} accelerated",
+            "bunny-web: {} streams, {} lowered in {} words, {} mismatched, {} accelerated, {} \
+             routed to the CPU",
             self.streams.load(Ordering::Relaxed),
             self.lowered.load(Ordering::Relaxed),
             self.words.load(Ordering::Relaxed),
             self.mismatched(),
             self.accelerated(),
+            self.routed(),
         );
         if let Ok(mut kept) = self.kept.lock() {
             kept.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
@@ -75,6 +85,34 @@ impl Tally {
 impl Default for Tally {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// How much work, in samples and taps, a draw needs before it goes to an accelerator: about
+/// what the CPU samples in the time a draw waits for its round trip.
+const WORTH: u64 = 100_000;
+
+static WORTH_SET: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// Draws with less work than `work` go to the CPU; 0 sends every draw to the accelerator.
+pub fn route_below(work: u64) {
+    WORTH_SET.store(work, Ordering::Relaxed);
+}
+
+/// The line set by [`route_below`], else `BUNNY_WEB_WORTH`, else [`WORTH`].
+fn worth() -> u64 {
+    match WORTH_SET.load(Ordering::Relaxed) {
+        u64::MAX => {
+            let work = std::env::var("BUNNY_WEB_WORTH")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(WORTH)
+                .min(u64::MAX - 1);
+            let _ =
+                WORTH_SET.compare_exchange(u64::MAX, work, Ordering::Relaxed, Ordering::Relaxed);
+            WORTH_SET.load(Ordering::Relaxed)
+        }
+        work => work,
     }
 }
 
@@ -128,7 +166,21 @@ fn accelerated(
     audit: Option<&Tally>,
     stream: &Stream,
 ) -> Pixmap {
-    let candidate = super::lowered::passes::render(cpu, stream, draw);
+    let route = Route {
+        cpu,
+        draw,
+        worth: worth(),
+        sent: std::cell::Cell::new(0),
+    };
+    // A stream that cannot hold work enough is not even lowered.
+    if most_work(stream) < route.worth {
+        if let Some(tally) = audit {
+            tally.streams.fetch_add(1, Ordering::Relaxed);
+            tally.routed.fetch_add(1, Ordering::Relaxed);
+        }
+        return cpu.execute(stream);
+    }
+    let candidate = render(cpu, stream, &route);
     let Some(tally) = audit else {
         return candidate.unwrap_or_else(|| cpu.execute(stream));
     };
@@ -137,11 +189,109 @@ fn accelerated(
     let Some(candidate) = candidate else {
         return expected;
     };
-    tally.accelerated.fetch_add(1, Ordering::Relaxed);
+    let counter = if route.sent.get() == 0 {
+        &tally.routed
+    } else {
+        &tally.accelerated
+    };
+    counter.fetch_add(1, Ordering::Relaxed);
     if let Err(pixel) = difference(&expected, &candidate) {
         tally.mismatched.fetch_add(1, Ordering::Relaxed);
         eprintln!("bunny-web: GPU mismatch at {pixel:?}; using CPU pixels");
         return expected;
     }
     candidate
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::render::web::draw::area::Area;
+    use crate::render::web::draw::color::Rgba;
+    use crate::render::web::draw::command::{Command, Recorder, Sampling, Surface};
+    use crate::render::web::draw::resample::Tiling;
+    use crate::render::web::draw::shapes::Rounded;
+
+    const PAGE: Area = Area {
+        left: 0.0,
+        top: 0.0,
+        right: 500.0,
+        bottom: 400.0,
+    };
+
+    fn stream(image: bool) -> Stream {
+        let mut recorder = Recorder::new(Surface::Page {
+            width: 500,
+            height: 400,
+        });
+        recorder.push(Command::Fill {
+            area: PAGE,
+            color: Rgba::WHITE,
+        });
+        recorder.push(Command::FillRounded {
+            shape: Rounded::new(
+                Area {
+                    left: 10.5,
+                    top: 20.25,
+                    right: 300.0,
+                    bottom: 90.75,
+                },
+                [(8.0, 8.0); 4],
+            ),
+            color: Rgba::new(20, 90, 200, 170),
+        });
+        if image {
+            let mut pixels = Pixmap::new(400, 300);
+            for (i, pixel) in pixels.pixels.iter_mut().enumerate() {
+                let [a, b, ..] = i.to_le_bytes();
+                *pixel = Rgba::new(a, b, a ^ b, 255);
+            }
+            recorder.push(Command::Image {
+                image: Arc::new(pixels),
+                area: PAGE,
+                sampling: Sampling::Mipmap(Tiling::PAGE),
+            });
+        }
+        recorder.finish()
+    }
+
+    #[test]
+    fn streams_without_work_for_the_accelerator_stay_on_the_cpu() {
+        static TEXT: Tally = Tally::new();
+        static PICTURE: Tally = Tally::new();
+        let text = stream(false);
+        assert_eq!(lower(&text).map(|lowered| lowered.work()), Ok(0));
+        assert_eq!(most_work(&text), 0);
+        let mut wrong = Executor::Accelerated {
+            cpu: Cpu::alone(),
+            draw: |_| Some(Pixmap::new(1, 1)),
+            audit: Some(&TEXT),
+        };
+        assert_eq!(wrong.execute(&text), Cpu::alone().execute(&text));
+        assert_eq!(
+            (TEXT.routed(), TEXT.accelerated(), TEXT.mismatched()),
+            (1, 0, 0)
+        );
+
+        let picture = stream(true);
+        let work = lower(&picture).map(|lowered| lowered.work());
+        assert_eq!(work, Ok(500 * 400));
+        assert_eq!(most_work(&picture), 500 * 400);
+        let mut drawn = Executor::Accelerated {
+            cpu: Cpu::alone(),
+            draw: |lowered| Some(Cpu::alone().draw_lowered(lowered)),
+            audit: Some(&PICTURE),
+        };
+        assert_eq!(drawn.execute(&picture), Cpu::alone().execute(&picture));
+        assert_eq!(
+            (
+                PICTURE.routed(),
+                PICTURE.accelerated(),
+                PICTURE.mismatched()
+            ),
+            (0, 1, 0)
+        );
+    }
 }
