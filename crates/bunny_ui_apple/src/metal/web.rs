@@ -203,12 +203,12 @@ impl Renderer {
     }
 
     pub fn draw(&mut self, drawing: &Lowered) -> Option<Pixmap> {
-        let program = Program::new(drawing)?;
-        let (width, height) = program.size();
-        let length = usize::try_from(u64::from(width) * u64::from(height)).ok()?;
         if FAILURES.load(Ordering::Relaxed) >= GIVE_UP {
             return None;
         }
+        let program = Program::new(drawing)?;
+        let (width, height) = program.size();
+        let length = usize::try_from(u64::from(width) * u64::from(height)).ok()?;
         let _pool = Pool::new();
         let pixels: Option<Vec<Rgba>> = self.encode(&program, length).map(|drawn| {
             drawn
