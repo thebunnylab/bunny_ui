@@ -648,6 +648,22 @@ impl Canvas {
         self.bitmap.pixels
     }
 
+    /// Whether a layer is open over the pixels the canvas started with.
+    pub(super) const fn layered(&self) -> bool {
+        !self.layers.is_empty()
+    }
+
+    /// Puts the premultiplied pixels of `frame` under all the canvas holds, as the layer
+    /// the bottom one was opened over.
+    pub(super) fn open_under(&mut self, frame: IntRect, pixels: Pixmap) {
+        let below = Frame {
+            pixels,
+            left: frame.left.max(0) as u32,
+            top: frame.top.max(0) as u32,
+        };
+        self.layers.insert(0, below);
+    }
+
     pub(crate) fn new(width: u32, height: u32) -> Self {
         Self::cropped(IntRect::from_size(width, height))
     }

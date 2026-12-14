@@ -357,3 +357,95 @@ fn metal_images_match_cpu_at_tile_boundaries_with_all_source_alphas() {
         }
     }
 }
+
+#[test]
+fn metal_streams_that_turn_to_the_cpu_midway_match_cpu_in_and_out_of_layers() {
+    use bunny_ui::render::web::{Executor, Pixmap, Sampling, Tally};
+    use std::sync::Arc;
+    static AUDIT: Tally = Tally::new();
+    let mut executor = Executor::Accelerated {
+        cpu: Cpu::alone(),
+        draw: bunny_ui_apple::metal::web::draw,
+        audit: Some(&AUDIT),
+    };
+    let area = |left: f64, top: f64, right: f64, bottom: f64| Area {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    let rounded = |at: f64, alpha: u8| Command::FillRounded {
+        shape: Rounded::new(
+            area(at, at * 0.5, at + 31.25, at * 0.5 + 19.5),
+            [(7.5, 5.0); 4],
+        ),
+        color: Rgba::new(190, 60, 30, alpha),
+    };
+    let mut bitmap = Pixmap::new(23, 17);
+    for (i, p) in bitmap.pixels.iter_mut().enumerate() {
+        let [a, ..] = i.to_le_bytes();
+        *p = Rgba::new(a.wrapping_mul(29), 255 - a, a.wrapping_add(90), a | 3);
+    }
+    let image = Arc::new(bitmap);
+    let mask = Arc::new(Coverage {
+        width: 16,
+        height: 16,
+        alpha: (0..=255).collect(),
+    });
+    for (i, depth) in [0, 1, 3].into_iter().enumerate() {
+        let mut recording = Recorder::new(Surface::Window {
+            window: IntRect::new(20, 10, 150, 98),
+            layer: IntRect::new(0, 0, 200, 120),
+        });
+        recording.push(Command::Fill {
+            area: area(0., 0., 200., 120.),
+            color: Rgba::new(240, 236, 228, 255),
+        });
+        for level in 0..depth {
+            let inset = 22. + f64::from(level) * 3.;
+            recording.push(Command::PushBoundedLayer(IntRect::new(
+                inset as i32,
+                inset as i32 - 8,
+                148 - level * 3,
+                96 - level * 2,
+            )));
+            recording.push(Command::Fill {
+                area: area(inset + 0.5, inset - 6.25, 120., 80.75),
+                color: Rgba::new(30, 90 + level as u8 * 40, 200, 140),
+            });
+        }
+        recording.push(Command::PushRoundedClip(Rounded::new(
+            area(24.5, 13.25, 146., 94.5),
+            [(12., 9.); 4],
+        )));
+        for at in 0..10 {
+            let x = f64::from(at) * 9. + 21.;
+            recording.push(rounded(x, 60 + at as u8 * 19));
+            recording.push(Command::Glyph {
+                mask: mask.clone(),
+                left: x as i64 + 3,
+                top: 40,
+                color: Rgba::new(10, 10, 10, 230),
+            });
+            recording.push(Command::Image {
+                image: image.clone(),
+                area: area(x + 0.5, 60.25, x + 20.75, 77.),
+                sampling: Sampling::Smooth,
+            });
+        }
+        recording.push(Command::PopClip);
+        for level in 0..depth {
+            recording.push(rounded(40. + f64::from(level) * 5., 120));
+            recording.push(Command::PopLayer(0.4 + f64::from(level) * 0.2));
+        }
+        recording.push(Command::Fill {
+            area: area(30.25, 70., 140., 82.5),
+            color: Rgba::new(0, 120, 60, 170),
+        });
+        let stream = recording.finish();
+        assert!(lower(&stream).is_err());
+        assert_eq!(executor.execute(&stream), Cpu::alone().execute(&stream));
+        assert_eq!(AUDIT.accelerated(), i + 1);
+        assert_eq!(AUDIT.mismatched(), 0, "depth {depth}");
+    }
+}
