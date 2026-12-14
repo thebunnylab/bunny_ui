@@ -1488,12 +1488,18 @@ impl Canvas {
         }
         let shaped = self.place.shaped();
         let (left, top) = (area.left as i64, area.top as i64);
+        let (first, last) = (pixel(target.left.floor()), pixel(target.right.ceil()));
+        let mut clips = Vec::new();
         for y in pixel(target.top.floor())..pixel(target.bottom.ceil()) {
             let vertical = overlap(target.top, target.bottom, y);
-            for x in pixel(target.left.floor())..pixel(target.right.ceil()) {
+            if shaped {
+                let count = usize::try_from(last.saturating_sub(first)).unwrap_or(0);
+                self.place.clip_row(y, first, count, &mut clips);
+            }
+            for (x, column) in (first..last).zip(0..) {
                 let mut cut = overlap(target.left, target.right, x) * vertical;
                 if shaped {
-                    cut *= self.place.clip_coverage(x, y);
+                    cut *= clips[column];
                 }
                 let source = (i64::from(x) - left, i64::from(y) - top);
                 let Some(color) = u32::try_from(source.0)
