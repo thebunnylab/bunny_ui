@@ -414,6 +414,7 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
         )
     });
     let mut merged = vec![0; count];
+    let mut clips = Vec::new();
     let lines = mask
         .alpha
         .chunks_exact(mask.width.max(1))
@@ -449,6 +450,9 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
             }
             continue;
         }
+        if shaped {
+            place.clip_row(y, first as u32, count, &mut clips);
+        }
         for (column, &coverage) in line.iter().enumerate() {
             let coverage = cut_by(coverage, cuts.map(|(cover, keep)| (cover[column], keep)));
             if coverage == 0 {
@@ -466,7 +470,7 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
                 continue;
             }
             if shaped {
-                factor *= place.clip_coverage(x, y);
+                factor *= clips[column];
             }
             merged[column] = clipped(coverage, factor);
         }

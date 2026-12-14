@@ -152,6 +152,11 @@ impl Place {
     /// [`Place::clip_coverage`] of `count` pixels of row `y` from column `first` on.
     pub(crate) fn clip_row(&self, y: u32, first: u32, count: usize, out: &mut Vec<f64>) {
         out.clear();
+        let mut shapes = self.clips.iter().filter_map(|entry| entry.shape.as_ref());
+        if let (Some(ClipShape::Rounded(shape)), None) = (shapes.next(), shapes.next()) {
+            shape.row_coverage(i64::from(y), i64::from(first), count, out);
+            return;
+        }
         out.resize(count, 1.0);
         let mut row = Vec::with_capacity(count);
         for shape in self.clips.iter().filter_map(|entry| entry.shape.as_ref()) {
