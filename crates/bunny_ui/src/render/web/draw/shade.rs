@@ -384,12 +384,14 @@ impl Shade {
 /// The largest shadow mask drawn the way Chrome blurs; larger ones take the float blur.
 const BYTE_SHADOW_PIXELS: usize = 16 << 20;
 
-/// How many blurred nine patches a thread keeps for shadows of the same corners and blur.
-const KEPT_PATCHES: usize = 8;
+/// The bytes of blurred nine patches a thread keeps at most; a patch larger than a quarter of
+/// that is blurred for its shadow alone.
+const KEPT_PATCH_BYTES: usize = 256 << 10;
 
 thread_local! {
-    /// The blurred nine patches last made, by corner radii and sigma: the patch's rect sits at
-    /// the origin, so every shadow of the same corners and blur blurs the same bytes.
+    /// The blurred nine patches last used, by corner radii and sigma, the least recently used
+    /// first: the patch's rect sits at the origin, so every shadow of the same corners and blur
+    /// blurs the same bytes.
     static PATCHES: std::cell::RefCell<Vec<PatchKey>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -437,8 +439,11 @@ fn nine_patch(shape: &Rounded, sigma: f64, keep: [i64; 4]) -> Option<ByteMask> {
     );
     let patch = PATCHES.with(|patches| {
         let mut patches = patches.borrow_mut();
-        if let Some((_, patch)) = patches.iter().find(|(kept, _)| *kept == key) {
-            return Arc::clone(patch);
+        if let Some(at) = patches.iter().position(|(kept, _)| *kept == key) {
+            let entry = patches.remove(at);
+            let patch = Arc::clone(&entry.1);
+            patches.push(entry);
+            return patch;
         }
         let (width, height) = (small_width.ceil() as usize, small_height.ceil() as usize);
         let mut drawn = ByteMask {
@@ -454,10 +459,14 @@ fn nine_patch(shape: &Rounded, sigma: f64, keep: [i64; 4]) -> Option<ByteMask> {
             drawn.alpha[start..start + span.len as usize].fill(span.coverage);
         });
         let patch = Arc::new(shadow::blur(&drawn, sigma));
-        if patches.len() >= KEPT_PATCHES {
-            patches.remove(0);
+        let size = patch.alpha.len();
+        if size <= KEPT_PATCH_BYTES / 4 {
+            let mut kept: usize = patches.iter().map(|(_, patch)| patch.alpha.len()).sum();
+            while kept + size > KEPT_PATCH_BYTES && !patches.is_empty() {
+                kept -= patches.remove(0).1.alpha.len();
+            }
+            patches.push((key, Arc::clone(&patch)));
         }
-        patches.push((key, Arc::clone(&patch)));
         patch
     });
     let margin = margin as i64;
@@ -608,4 +617,47 @@ fn byte_shadow(
         shift,
         coverage,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kept_bytes() -> usize {
+        PATCHES.with(|patches| {
+            patches
+                .borrow()
+                .iter()
+                .map(|(_, patch)| patch.alpha.len())
+                .sum()
+        })
+    }
+
+    #[test]
+    fn nine_patches_kept_stay_within_a_few_hundred_kib() {
+        let card = |radius: f64, side: f64| {
+            Rounded::new(
+                Area {
+                    left: 0.0,
+                    top: 0.0,
+                    right: side,
+                    bottom: side,
+                },
+                [(radius, radius); 4],
+            )
+        };
+        let keep = [0, 0, 16, 16];
+        assert!(nine_patch(&card(12.0, 300.0), 4.0, keep).is_some());
+        let small = kept_bytes();
+        assert!(
+            small > 0,
+            "a small patch is kept for the next shadow like it"
+        );
+        assert!(nine_patch(&card(600.0, 2400.0), 40.0, keep).is_some());
+        assert!(kept_bytes() <= 256 << 10, "{} bytes kept", kept_bytes());
+        for radius in 1..64 {
+            nine_patch(&card(f64::from(radius), 400.0), 4.0, keep);
+        }
+        assert!(kept_bytes() <= 256 << 10, "{} bytes kept", kept_bytes());
+    }
 }
