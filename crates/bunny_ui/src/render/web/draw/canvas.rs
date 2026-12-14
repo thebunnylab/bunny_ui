@@ -437,9 +437,13 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
         merged.fill(0);
         if inner && vertical >= 1.0 {
             if i64::from(y) >= i64::from(frame.top) && i64::from(y) < i64::from(frame.bottom) {
-                for (column, &coverage) in line.iter().enumerate() {
-                    merged[column] =
-                        cut_by(coverage, cuts.map(|(cover, keep)| (cover[column], keep)));
+                match cuts {
+                    None => merged.copy_from_slice(line),
+                    Some((cover, keep)) => {
+                        for ((out, &coverage), &cover) in merged.iter_mut().zip(line).zip(cover) {
+                            *out = cut_by(coverage, Some((cover, keep)));
+                        }
+                    }
                 }
                 rows.row(y, first as u32, &merged);
             }
