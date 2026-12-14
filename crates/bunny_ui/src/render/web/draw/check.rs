@@ -88,9 +88,10 @@ impl Default for Tally {
     }
 }
 
-/// How much work, in samples and taps, a draw needs before it goes to an accelerator: about
-/// what the CPU samples in the time a draw waits for its round trip.
-const WORTH: u64 = 100_000;
+/// How much work, in samples and taps, a draw needs before it goes to an accelerator: from
+/// about this many samples a tile's stream draws sooner through Metal than on the CPU, the
+/// round trip included.
+const WORTH: u64 = 30_000;
 
 static WORTH_SET: AtomicU64 = AtomicU64::new(WORTH);
 static WORTH_CHOSEN: AtomicBool = AtomicBool::new(false);
