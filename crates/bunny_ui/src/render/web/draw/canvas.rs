@@ -1314,11 +1314,20 @@ impl Canvas {
         }
         let (x_low, x_high) = bounds(clip.left, clip.right, left, mask.width);
         let (y_low, y_high) = bounds(clip.top, clip.bottom, top, mask.height);
+        let shaped = self.place.shaped();
+        let mut clips = Vec::new();
         for y in y_low..y_high {
             let (Ok(row), Ok(device_y)) = (usize::try_from(y - top), u32::try_from(y)) else {
                 continue;
             };
             let vertical = overlap(clip.top, clip.bottom, device_y);
+            let rows = shaped
+                .then(|| u32::try_from(x_low).ok())
+                .flatten()
+                .inspect(|&first| {
+                    let count = usize::try_from(x_high - x_low).unwrap_or(0);
+                    self.place.clip_row(device_y, first, count, &mut clips);
+                });
             for x in x_low..x_high {
                 let (Ok(column), Ok(device_x)) = (usize::try_from(x - left), u32::try_from(x))
                 else {
@@ -1329,8 +1338,11 @@ impl Canvas {
                     continue;
                 }
                 let mut factor = overlap(clip.left, clip.right, device_x) * vertical;
-                if self.place.shaped() {
-                    factor *= self.place.clip_coverage(device_x, device_y);
+                if shaped {
+                    factor *= match rows {
+                        Some(first) => clips[(device_x - first) as usize],
+                        None => self.place.clip_coverage(device_x, device_y),
+                    };
                 }
                 let alpha = clipped(alpha, factor);
                 if alpha == 0 {
