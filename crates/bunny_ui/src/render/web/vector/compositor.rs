@@ -297,7 +297,25 @@ impl<S: Shader> SpanSink for DitheredOver<'_, S> {
         self.shader.shade(span.x, span.y, colors);
         let coverage = f32::from(span.coverage) * (1.0 / 255.0);
         let clip = self.clip.map(|mask| mask.row(span.x, span.y, len));
+        let mut nudges = [0.0_f32; 64];
+        if clip.is_none()
+            && span.coverage == 255
+            && len > 8
+            && colors.first() == colors.last()
+            && colors.first() == colors.get(len / 2)
+        {
+            lay_repeating((span, row), colors, (self.alpha, coverage), self.dither);
+            return;
+        }
         for (index, (pixel, color)) in row.iter_mut().zip(colors.iter()).enumerate() {
+            let slot = index % nudges.len();
+            if slot == 0 {
+                let x = span
+                    .x
+                    .saturating_add(i32::try_from(index).unwrap_or(i32::MAX));
+                let count = (len - index).min(nudges.len());
+                self.dither.nudges(x, span.y, &mut nudges[..count]);
+            }
             let weight = match clip {
                 Some(clip) => {
                     coverage * f32::from(clip.get(index).copied().unwrap_or(0)) * (1.0 / 255.0)
@@ -307,10 +325,7 @@ impl<S: Shader> SpanSink for DitheredOver<'_, S> {
             if weight <= 0.0 {
                 continue;
             }
-            let x = span
-                .x
-                .saturating_add(i32::try_from(index).unwrap_or(i32::MAX));
-            let nudge = self.dither.nudge(x, span.y);
+            let nudge = nudges[slot];
             let alpha = color[3] * self.alpha;
             let nudged = |channel: f32| {
                 nudge
@@ -325,6 +340,15 @@ impl<S: Shader> SpanSink for DitheredOver<'_, S> {
                 nudged(color[2]),
                 alpha * weight,
             ];
+            if source[3] == 1.0 {
+                *pixel = Premultiplied::clamped(
+                    stored(source[0]),
+                    stored(source[1]),
+                    stored(source[2]),
+                    255,
+                );
+                continue;
+            }
             let backdrop = pixel.channels();
             let keep = 1.0 - source[3];
             let out: [u8; 4] = std::array::from_fn(|channel| {
@@ -333,6 +357,70 @@ impl<S: Shader> SpanSink for DitheredOver<'_, S> {
             });
             *pixel = Premultiplied::clamped(out[0], out[1], out[2], out[3]);
         }
+    }
+}
+
+/// [`SpanSink::span`] over a whole row of a run whose colors mostly repeat: a pixel whose
+/// color and nudge are those of the pixel eight before it, and which lays opaque, takes that
+/// pixel's bytes.
+#[allow(clippy::float_cmp, reason = "only exact repeats are reused")]
+fn lay_repeating(
+    (span, row): (Span, &mut [Premultiplied]),
+    colors: &[Rgba],
+    (global, coverage): (f32, f32),
+    dither: Dither,
+) {
+    let colors = &colors[..row.len().min(colors.len())];
+    let mut nudges = [0.0_f32; 64];
+    for (index, color) in colors.iter().enumerate() {
+        let slot = index % nudges.len();
+        if slot == 0 {
+            let x = span
+                .x
+                .saturating_add(i32::try_from(index).unwrap_or(i32::MAX));
+            let count = (colors.len() - index).min(nudges.len());
+            dither.nudges(x, span.y, &mut nudges[..count]);
+        }
+        let nudge = nudges[slot];
+        let alpha = color[3] * global;
+        if slot >= 8
+            && colors[index - 8] == *color
+            && nudges[slot - 8] == nudge
+            && alpha * coverage == 1.0
+        {
+            row[index] = row[index - 8];
+            continue;
+        }
+        let nudged = |channel: f32| {
+            nudge
+                .mul_add(1.0 / 255.0, channel * global)
+                .min(alpha)
+                .max(0.0)
+                * coverage
+        };
+        let source = [
+            nudged(color[0]),
+            nudged(color[1]),
+            nudged(color[2]),
+            alpha * coverage,
+        ];
+        let pixel = &mut row[index];
+        if source[3] == 1.0 {
+            *pixel = Premultiplied::clamped(
+                stored(source[0]),
+                stored(source[1]),
+                stored(source[2]),
+                255,
+            );
+            continue;
+        }
+        let backdrop = pixel.channels();
+        let keep = 1.0 - source[3];
+        let out: [u8; 4] = std::array::from_fn(|channel| {
+            let below = f32::from(backdrop[channel]) * (1.0 / 255.0);
+            stored(below.mul_add(keep, source[channel]))
+        });
+        *pixel = Premultiplied::clamped(out[0], out[1], out[2], out[3]);
     }
 }
 

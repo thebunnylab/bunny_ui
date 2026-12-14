@@ -337,19 +337,22 @@ pub(crate) fn cut_coverage(shape: &Rounded, region: Region, keep_inside: bool) -
         (bottom - top).max(0) as usize,
     );
     let mut alpha = vec![0; width * height];
+    let (from, to) = (
+        left.max(source.left),
+        right.min(source.left + source.width as i64),
+    );
     for (row, y) in (top..bottom).enumerate() {
-        if y < source.top || y >= source.top + source.height as i64 {
+        if y < source.top || y >= source.top + source.height as i64 || from >= to {
             continue;
         }
         let line = &source.alpha[(y - source.top) as usize * source.width..][..source.width];
-        for (column, x) in (left..right).enumerate() {
-            if x >= source.left && x < source.left + source.width as i64 {
-                let cover = line[(x - source.left) as usize];
-                alpha[row * width + column] = if keep_inside || cover == u8::MAX {
-                    cover
-                } else {
-                    0
-                };
+        let line = &line[(from - source.left) as usize..(to - source.left) as usize];
+        let out = &mut alpha[row * width + (from - left) as usize..][..line.len()];
+        if keep_inside {
+            out.copy_from_slice(line);
+        } else {
+            for (out, &cover) in out.iter_mut().zip(line) {
+                *out = if cover == u8::MAX { cover } else { 0 };
             }
         }
     }
@@ -380,6 +383,19 @@ impl Shade {
 
 /// The largest shadow mask drawn the way Chrome blurs; larger ones take the float blur.
 const BYTE_SHADOW_PIXELS: usize = 16 << 20;
+
+/// The bytes of blurred nine patches a thread keeps at most; a patch larger than a quarter of
+/// that is blurred for its shadow alone.
+const KEPT_PATCH_BYTES: usize = 256 << 10;
+
+thread_local! {
+    /// The blurred nine patches last used, by corner radii and sigma, the least recently used
+    /// first: the patch's rect sits at the origin, so every shadow of the same corners and blur
+    /// blurs the same bytes.
+    static PATCHES: std::cell::RefCell<Vec<PatchKey>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+type PatchKey = (([[u32; 2]; 4], u64), Arc<ByteMask>);
 
 /// The middle Skia leaves between a nine patch's corners, to stretch.
 const NINE_STRETCH: f32 = 3.0;
@@ -415,20 +431,44 @@ fn nine_patch(shape: &Rounded, sigma: f64, keep: [i64; 4]) -> Option<ByteMask> {
         [0.0, 0.0, small_width, small_height],
         SkiaRadii(rounded.radii()),
     );
-    let (width, height) = (small_width.ceil() as usize, small_height.ceil() as usize);
-    let mut drawn = ByteMask {
-        left: 0,
-        top: 0,
-        width,
-        height,
-        alpha: vec![0; width * height],
-    };
-    let clip = IntRect::new(0, 0, width as i32, height as i32);
-    SkiaRasterizer::draw_rrect(&small, SkiaMatrix::IDENTITY, clip, &mut |span: Span| {
-        let start = span.y as usize * width + span.x as usize;
-        drawn.alpha[start..start + span.len as usize].fill(span.coverage);
+    let key = (
+        rounded
+            .radii()
+            .map(|radius| [radius.x.to_bits(), radius.y.to_bits()]),
+        sigma.to_bits(),
+    );
+    let patch = PATCHES.with(|patches| {
+        let mut patches = patches.borrow_mut();
+        if let Some(at) = patches.iter().position(|(kept, _)| *kept == key) {
+            let entry = patches.remove(at);
+            let patch = Arc::clone(&entry.1);
+            patches.push(entry);
+            return patch;
+        }
+        let (width, height) = (small_width.ceil() as usize, small_height.ceil() as usize);
+        let mut drawn = ByteMask {
+            left: 0,
+            top: 0,
+            width,
+            height,
+            alpha: vec![0; width * height],
+        };
+        let clip = IntRect::new(0, 0, width as i32, height as i32);
+        SkiaRasterizer::draw_rrect(&small, SkiaMatrix::IDENTITY, clip, &mut |span: Span| {
+            let start = span.y as usize * width + span.x as usize;
+            drawn.alpha[start..start + span.len as usize].fill(span.coverage);
+        });
+        let patch = Arc::new(shadow::blur(&drawn, sigma));
+        let size = patch.alpha.len();
+        if size <= KEPT_PATCH_BYTES / 4 {
+            let mut kept: usize = patches.iter().map(|(_, patch)| patch.alpha.len()).sum();
+            while kept + size > KEPT_PATCH_BYTES && !patches.is_empty() {
+                kept -= patches.remove(0).1.alpha.len();
+            }
+            patches.push((key, Arc::clone(&patch)));
+        }
+        patch
     });
-    let patch = shadow::blur(&drawn, sigma);
     let margin = margin as i64;
     let outer = [
         f64::from(left).floor() as i64 - margin,
@@ -460,19 +500,17 @@ fn nine_patch(shape: &Rounded, sigma: f64, keep: [i64; 4]) -> Option<ByteMask> {
             None
         }
     };
+    let columns: Vec<Option<i64>> = (region[0]..region[2])
+        .map(|x| place(x, outer[0], outer[2], center_x, patch_width))
+        .collect();
     let mut alpha = Vec::with_capacity((span_x * span_y) as usize);
     for y in region[1]..region[3] {
         let row = place(y, outer[1], outer[3], center_y, patch_height);
-        for x in region[0]..region[2] {
-            let column = place(x, outer[0], outer[2], center_x, patch_width);
-            alpha.push(match (column, row) {
-                (None, None) => u8::MAX,
-                (column, row) => {
-                    let (column, row) = (column.unwrap_or(center_x), row.unwrap_or(center_y));
-                    patch.alpha[(row * patch_width + column) as usize]
-                }
-            });
-        }
+        let line = &patch.alpha[(row.unwrap_or(center_y) * patch_width) as usize..];
+        alpha.extend(columns.iter().map(|&column| match (column, row) {
+            (None, None) => u8::MAX,
+            (column, _) => line[column.unwrap_or(center_x) as usize],
+        }));
     }
     Some(ByteMask {
         left: region[0],
@@ -579,4 +617,47 @@ fn byte_shadow(
         shift,
         coverage,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kept_bytes() -> usize {
+        PATCHES.with(|patches| {
+            patches
+                .borrow()
+                .iter()
+                .map(|(_, patch)| patch.alpha.len())
+                .sum()
+        })
+    }
+
+    #[test]
+    fn nine_patches_kept_stay_within_a_few_hundred_kib() {
+        let card = |radius: f64, side: f64| {
+            Rounded::new(
+                Area {
+                    left: 0.0,
+                    top: 0.0,
+                    right: side,
+                    bottom: side,
+                },
+                [(radius, radius); 4],
+            )
+        };
+        let keep = [0, 0, 16, 16];
+        assert!(nine_patch(&card(12.0, 300.0), 4.0, keep).is_some());
+        let small = kept_bytes();
+        assert!(
+            small > 0,
+            "a small patch is kept for the next shadow like it"
+        );
+        assert!(nine_patch(&card(600.0, 2400.0), 40.0, keep).is_some());
+        assert!(kept_bytes() <= 256 << 10, "{} bytes kept", kept_bytes());
+        for radius in 1..64 {
+            nine_patch(&card(f64::from(radius), 400.0), 4.0, keep);
+        }
+        assert!(kept_bytes() <= 256 << 10, "{} bytes kept", kept_bytes());
+    }
 }

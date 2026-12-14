@@ -233,6 +233,25 @@ impl Cpu {
 
 fn gradient(canvas: &mut Canvas, tile: &GradientTile) {
     let windows = (tile.tile, tile.window);
+    let window = tile.window;
+    let whole = [window.left, window.top, window.right, window.bottom]
+        .into_iter()
+        .all(|side| side.fract() == 0.0 && side >= 0.0);
+    if tile.ramp.is_opaque() && whole {
+        let paint = (tile.dither, None);
+        let Some(pixels) = gradient_premultiplied(&tile.ramp, windows, tile.scale, paint) else {
+            return;
+        };
+        if pixels
+            .iter()
+            .all(|pixel| pixel[3] == 0 || pixel[3] == u8::MAX)
+        {
+            canvas.push_clip(tile.tile);
+            canvas.put_opaque(&pixels, window);
+            canvas.pop_clip();
+            return;
+        }
+    }
     let backdrop = if tile.ramp.is_opaque() {
         None
     } else {
@@ -372,6 +391,103 @@ mod tests {
             right,
             bottom,
         }
+    }
+
+    /// The bytes `tile` leaves over a backdrop through [`gradient`], and through the route an
+    /// opaque gradient took before: its straight pixels laid by `draw_smooth`.
+    fn gradient_routes(tile: &GradientTile) -> (Pixmap, Pixmap) {
+        let backdrop = |canvas: &mut Canvas| {
+            canvas.fill(area(0.0, 0.0, 40.0, 30.0), Rgba::opaque(200, 40, 90));
+        };
+        let mut new = Canvas::new(40, 30);
+        backdrop(&mut new);
+        gradient(&mut new, tile);
+        let mut old = Canvas::new(40, 30);
+        backdrop(&mut old);
+        let windows = (tile.tile, tile.window);
+        if let Some(pixels) = gradient_window(&tile.ramp, windows, tile.scale, (tile.dither, None))
+        {
+            old.push_clip(tile.tile);
+            old.draw_smooth(&pixels, tile.window);
+            old.pop_clip();
+        }
+        (new.finish(), old.finish())
+    }
+
+    #[test]
+    fn opaque_gradients_that_paint_nothing_leave_the_backdrop_as_before() {
+        use crate::render::web::draw::gradient::{Ramp, Shading};
+        use crate::render::web::vector::{Dither, Spread};
+        let stops = vec![
+            (0.0, Rgba::opaque(10, 20, 30)),
+            (1.0, Rgba::opaque(240, 200, 10)),
+        ];
+        let ramp = |shading, stops: &Vec<(f64, Rgba)>| Ramp {
+            shading,
+            stops: stops.clone(),
+            spread: Spread::Pad,
+        };
+        let linear = Shading::Linear {
+            start: (0.0, 0.0),
+            end: (30.0, 0.0),
+        };
+        let cases = [
+            ("no stops", ramp(linear, &Vec::new()), 1.0),
+            (
+                "start at end",
+                ramp(
+                    Shading::Linear {
+                        start: (5.0, 5.0),
+                        end: (5.0, 5.0),
+                    },
+                    &stops,
+                ),
+                1.0,
+            ),
+            (
+                "inner circle the whole circle",
+                ramp(
+                    Shading::Radial {
+                        center: (15.0, 12.0),
+                        radii: (10.0, 10.0),
+                        inner: 1.0,
+                    },
+                    &stops,
+                ),
+                1.0,
+            ),
+            ("scale zero", ramp(linear, &stops), 0.0),
+            (
+                "radial inside its window",
+                ramp(
+                    Shading::Radial {
+                        center: (15.0, 12.0),
+                        radii: (10.0, 10.0),
+                        inner: 0.0,
+                    },
+                    &stops,
+                ),
+                1.0,
+            ),
+        ];
+        let mut differing = Vec::new();
+        for (name, ramp, scale) in cases {
+            let tile = GradientTile {
+                ramp: Arc::new(ramp),
+                tile: area(2.0, 3.0, 34.0, 27.0),
+                window: area(2.0, 3.0, 34.0, 27.0),
+                scale,
+                dither: Some(Dither::at((0, 0))),
+            };
+            let (new, old) = gradient_routes(&tile);
+            if new != old {
+                differing.push(name);
+            }
+        }
+        assert!(
+            differing.is_empty(),
+            "bytes differ from the old route: {differing:?}"
+        );
     }
 
     fn drawn(surface: Surface, commands: Vec<Command>) -> Pixmap {

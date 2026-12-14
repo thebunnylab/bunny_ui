@@ -345,18 +345,29 @@ struct ShadowBlit<'a> {
 impl ShadowRows for ShadowBlit<'_> {
     fn row(&mut self, y: u32, first: u32, coverage: &[u8]) {
         let (color, alpha) = self.paint;
-        for (x, &coverage) in (first..).zip(coverage) {
+        let (right, bottom) = self.frame.end();
+        if y < self.frame.top || y >= bottom {
+            return;
+        }
+        let count = u32::try_from(coverage.len()).unwrap_or(u32::MAX);
+        let (from, to) = (
+            first.max(self.frame.left),
+            first.saturating_add(count).min(right),
+        );
+        if from >= to {
+            return;
+        }
+        let coverage = &coverage[(from - first) as usize..(to - first) as usize];
+        for (pixel, &coverage) in self.frame.row_mut(y, from, to).iter_mut().zip(coverage) {
             if coverage == 0 {
                 continue;
             }
-            if let Some(pixel) = self.frame.pixel_mut(x, y) {
-                let mixed = match self.last {
-                    Some((was, below, mixed)) if was == coverage && below == *pixel => mixed,
-                    _ => blit_shadow(color, alpha, coverage, *pixel),
-                };
-                self.last = Some((coverage, *pixel, mixed));
-                *pixel = mixed;
-            }
+            let mixed = match self.last {
+                Some((was, below, mixed)) if was == coverage && below == *pixel => mixed,
+                _ => blit_shadow(color, alpha, coverage, *pixel),
+            };
+            self.last = Some((coverage, *pixel, mixed));
+            *pixel = mixed;
         }
     }
 }
@@ -414,6 +425,7 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
         )
     });
     let mut merged = vec![0; count];
+    let mut clips = Vec::new();
     let lines = mask
         .alpha
         .chunks_exact(mask.width.max(1))
@@ -437,13 +449,20 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
         merged.fill(0);
         if inner && vertical >= 1.0 {
             if i64::from(y) >= i64::from(frame.top) && i64::from(y) < i64::from(frame.bottom) {
-                for (column, &coverage) in line.iter().enumerate() {
-                    merged[column] =
-                        cut_by(coverage, cuts.map(|(cover, keep)| (cover[column], keep)));
+                match cuts {
+                    None => merged.copy_from_slice(line),
+                    Some((cover, keep)) => {
+                        for ((out, &coverage), &cover) in merged.iter_mut().zip(line).zip(cover) {
+                            *out = cut_by(coverage, Some((cover, keep)));
+                        }
+                    }
                 }
                 rows.row(y, first as u32, &merged);
             }
             continue;
+        }
+        if shaped {
+            place.clip_row(y, first as u32, count, &mut clips);
         }
         for (column, &coverage) in line.iter().enumerate() {
             let coverage = cut_by(coverage, cuts.map(|(cover, keep)| (cover[column], keep)));
@@ -462,7 +481,7 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
                 continue;
             }
             if shaped {
-                factor *= place.clip_coverage(x, y);
+                factor *= clips[column];
             }
             merged[column] = clipped(coverage, factor);
         }
@@ -736,6 +755,24 @@ impl Canvas {
         Some(bytes)
     }
 
+    /// The columns of row `y` a picture over `target` covers whole when `vertical` is its
+    /// overlap with the row, inside the canvas pixels: empty unless the row is covered whole.
+    #[allow(
+        clippy::cast_sign_loss,
+        clippy::float_cmp,
+        reason = "frames lie inside the canvas; a whole row overlaps by exactly one"
+    )]
+    fn solid_run(&self, target: Area, y: u32, vertical: f64) -> (u32, u32) {
+        let frame = self.bitmap.rect();
+        let inside = i64::from(y) >= i64::from(frame.top) && i64::from(y) < i64::from(frame.bottom);
+        if vertical != 1.0 || !inside || frame.left < 0 {
+            return (0, 0);
+        }
+        let low = pixel(target.left.ceil()).max(frame.left as u32);
+        let high = pixel(target.right.floor()).min(frame.right.max(0) as u32);
+        (low, high.max(low))
+    }
+
     /// Puts premultiplied `pixels`, laid over the canvas's own already, back over the
     /// whole-pixel `window`: where the clip covers a pixel whole they replace it, elsewhere they
     /// are laid over it at the clip's coverage.
@@ -745,6 +782,22 @@ impl Canvas {
         reason = "the window is whole pixels inside the canvas"
     )]
     pub(crate) fn put_back(&mut self, pixels: &[[u8; 4]], window: Area) {
+        self.put(pixels, window, false);
+    }
+
+    /// Lays premultiplied `pixels` that are each opaque or clear over the whole-pixel `window`
+    /// as [`Canvas::put_back`] does, leaving the canvas alone under the clear ones, as an
+    /// opaque picture drawn whole leaves it.
+    pub(crate) fn put_opaque(&mut self, pixels: &[[u8; 4]], window: Area) {
+        self.put(pixels, window, true);
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the window is whole pixels inside the canvas"
+    )]
+    fn put(&mut self, pixels: &[[u8; 4]], window: Area, keep_under_clear: bool) {
         let target = window.intersect(self.clip());
         if target.is_empty() {
             return;
@@ -752,17 +805,52 @@ impl Canvas {
         let width = (window.right - window.left) as usize;
         let shaped = self.place.shaped();
         let (left, top) = (window.left as u32, window.top as u32);
+        let (first, last) = (pixel(target.left.floor()), pixel(target.right.ceil()));
+        let mut clips = Vec::new();
         for y in pixel(target.top.floor())..pixel(target.bottom.ceil()) {
             let vertical = overlap(target.top, target.bottom, y);
-            for x in pixel(target.left.floor())..pixel(target.right.ceil()) {
+            if shaped {
+                let count = usize::try_from(last.saturating_sub(first)).unwrap_or(0);
+                self.place.clip_row(y, first, count, &mut clips);
+            }
+            let (low, high) = self.solid_run(target, y, vertical);
+            let start = (y - top) as usize * width;
+            let (low, high) = if low < high
+                && low >= left
+                && (high - left) as usize <= width
+                && start + width <= pixels.len()
+            {
+                (low, high)
+            } else {
+                (0, 0)
+            };
+            if low < high {
+                let line = &pixels[start + (low - left) as usize..start + (high - left) as usize];
+                let skip = (low - first) as usize;
+                let row = self.bitmap.row_mut(y, low, high);
+                for (index, (pixel, &texel)) in row.iter_mut().zip(line).enumerate() {
+                    if (!shaped || clips[skip + index] == 1.0)
+                        && !(keep_under_clear && texel[3] == 0)
+                    {
+                        *pixel = crate::render::web::draw::color::pixel(texel);
+                    }
+                }
+            }
+            for (x, column) in (first..last).zip(0..) {
+                if x >= low && x < high && (!shaped || clips[column] == 1.0) {
+                    continue;
+                }
                 let mut cut = overlap(target.left, target.right, x) * vertical;
                 if shaped {
-                    cut *= self.place.clip_coverage(x, y);
+                    cut *= clips[column];
                 }
                 let at = (y - top) as usize * width + (x - left) as usize;
                 let (Some(&texel), cut) = (pixels.get(at), coverage_byte(cut)) else {
                     continue;
                 };
+                if keep_under_clear && texel[3] == 0 {
+                    continue;
+                }
                 if cut == 255 {
                     if let Some(pixel) = self.bitmap.pixel_mut(x, y) {
                         *pixel = crate::render::web::draw::color::pixel(texel);
@@ -1258,11 +1346,20 @@ impl Canvas {
         }
         let (x_low, x_high) = bounds(clip.left, clip.right, left, mask.width);
         let (y_low, y_high) = bounds(clip.top, clip.bottom, top, mask.height);
+        let shaped = self.place.shaped();
+        let mut clips = Vec::new();
         for y in y_low..y_high {
             let (Ok(row), Ok(device_y)) = (usize::try_from(y - top), u32::try_from(y)) else {
                 continue;
             };
             let vertical = overlap(clip.top, clip.bottom, device_y);
+            let rows = shaped
+                .then(|| u32::try_from(x_low).ok())
+                .flatten()
+                .inspect(|&first| {
+                    let count = usize::try_from(x_high - x_low).unwrap_or(0);
+                    self.place.clip_row(device_y, first, count, &mut clips);
+                });
             for x in x_low..x_high {
                 let (Ok(column), Ok(device_x)) = (usize::try_from(x - left), u32::try_from(x))
                 else {
@@ -1273,8 +1370,11 @@ impl Canvas {
                     continue;
                 }
                 let mut factor = overlap(clip.left, clip.right, device_x) * vertical;
-                if self.place.shaped() {
-                    factor *= self.place.clip_coverage(device_x, device_y);
+                if shaped {
+                    factor *= match rows {
+                        Some(first) => clips[(device_x - first) as usize],
+                        None => self.place.clip_coverage(device_x, device_y),
+                    };
                 }
                 let alpha = clipped(alpha, factor);
                 if alpha == 0 {
@@ -1488,12 +1588,44 @@ impl Canvas {
         }
         let shaped = self.place.shaped();
         let (left, top) = (area.left as i64, area.top as i64);
+        let (first, last) = (pixel(target.left.floor()), pixel(target.right.ceil()));
+        let mut clips = Vec::new();
         for y in pixel(target.top.floor())..pixel(target.bottom.ceil()) {
             let vertical = overlap(target.top, target.bottom, y);
-            for x in pixel(target.left.floor())..pixel(target.right.ceil()) {
+            if shaped {
+                let count = usize::try_from(last.saturating_sub(first)).unwrap_or(0);
+                self.place.clip_row(y, first, count, &mut clips);
+            }
+            let (low, high) = self.solid_run(target, y, vertical);
+            let row_at = i64::from(y) - top;
+            let (low, high) = if low < high
+                && i64::from(low) >= left
+                && i64::from(high) - left <= i64::from(image.width)
+                && (0..i64::from(image.height)).contains(&row_at)
+            {
+                (low, high)
+            } else {
+                (0, 0)
+            };
+            if low < high {
+                let start = row_at as usize * image.width as usize;
+                let line = &image.pixels[start + (i64::from(low) - left) as usize
+                    ..start + (i64::from(high) - left) as usize];
+                let skip = (low - first) as usize;
+                let row = self.bitmap.row_mut(y, low, high);
+                for (index, (pixel, &color)) in row.iter_mut().zip(line).enumerate() {
+                    if color.a != 0 && (!shaped || clips[skip + index] == 1.0) {
+                        *pixel = write_full(*pixel, color);
+                    }
+                }
+            }
+            for (x, column) in (first..last).zip(0..) {
+                if x >= low && x < high && (!shaped || clips[column] == 1.0) {
+                    continue;
+                }
                 let mut cut = overlap(target.left, target.right, x) * vertical;
                 if shaped {
-                    cut *= self.place.clip_coverage(x, y);
+                    cut *= clips[column];
                 }
                 let source = (i64::from(x) - left, i64::from(y) - top);
                 let Some(color) = u32::try_from(source.0)

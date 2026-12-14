@@ -202,8 +202,10 @@ impl Gradient {
                 if close {
                     return None;
                 }
+                let pieces = pieces(&self.stops, self.premultiplied);
                 let ramp = Ramp {
                     stops: &self.stops,
+                    pieces: &pieces,
                     spread: Spread::Pad,
                     premultiplied: self.premultiplied,
                     table: None,
@@ -235,8 +237,10 @@ impl Gradient {
         let Some(inverse) = transform.invert() else {
             return visitor.visit(&transparent);
         };
+        let pieces = pieces(&self.stops, self.premultiplied);
         let ramp = Ramp {
             stops: &self.stops,
+            pieces: &pieces,
             spread: self.spread,
             premultiplied: self.premultiplied,
             table: self.table(),
@@ -289,6 +293,8 @@ impl Gradient {
 #[derive(Debug, Clone, Copy)]
 struct Ramp<'a> {
     stops: &'a [Stop],
+    /// Each stop's components, and the color between it and the next as `t * factor + bias`.
+    pieces: &'a [Piece],
     spread: Spread,
     premultiplied: bool,
     table: Option<&'a [Premultiplied; TABLE]>,
@@ -302,37 +308,28 @@ impl Ramp<'_> {
     /// The premultiplied color at `t`, as Skia's gradient stages work it out in single
     /// precision: each interval's color as `t * factor + bias`, then premultiplied; or, mixed
     /// premultiplied, from colors premultiplied first.
+    #[inline]
     fn at(self, t: f64) -> Rgba {
-        let components = |color: Color| {
-            let [red, green, blue, alpha] = color.components();
-            if self.premultiplied {
-                [red * alpha, green * alpha, blue * alpha, alpha]
-            } else {
-                [red, green, blue, alpha]
-            }
-        };
         let t = if t.is_finite() {
             self.spread.fold(t)
         } else {
             t
         };
-        let after = self.stops.partition_point(|stop| stop.offset <= t);
-        let color = match (
-            after.checked_sub(1).and_then(|index| self.stops.get(index)),
-            self.stops.get(after),
-        ) {
-            (Some(before), Some(next)) => {
-                let span = (next.offset - before.offset) as f32;
-                let (low, high) = (components(before.color), components(next.color));
+        self.at_in(self.stops.partition_point(|stop| stop.offset <= t), t)
+    }
+
+    /// [`Ramp::at`] of a folded `t` whose first stop past it is `after`.
+    #[inline]
+    fn at_in(self, after: usize, t: f64) -> Rgba {
+        let color = match (after.checked_sub(1), after < self.pieces.len()) {
+            (Some(before), true) => {
+                let Piece { factor, bias, .. } = self.pieces[before];
                 let t = t as f32;
-                std::array::from_fn(|channel| {
-                    let factor = (high[channel] - low[channel]) / span;
-                    let bias = factor.mul_add(-(before.offset as f32), low[channel]);
-                    t.mul_add(factor, bias)
-                })
+                std::array::from_fn(|channel| t.mul_add(factor[channel], bias[channel]))
             }
-            (Some(only), None) | (None, Some(only)) => components(only.color),
-            (None, None) => [0.0; 4],
+            (Some(only), false) => self.pieces[only].components,
+            (None, true) => self.pieces[0].components,
+            (None, false) => [0.0; 4],
         };
         if self.premultiplied {
             return color;
@@ -405,6 +402,56 @@ impl Ramp<'_> {
     }
 }
 
+/// A stop's components, premultiplied when the ramp mixes them so, and the line through them
+/// and the next stop's.
+#[derive(Debug, Clone, Copy)]
+struct Piece {
+    components: Rgba,
+    factor: Rgba,
+    bias: Rgba,
+}
+
+/// The pieces of `stops`, as Skia's gradient stages work them out in single precision.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "interpolation weights only need f32 precision"
+)]
+fn pieces(stops: &[Stop], premultiplied: bool) -> Vec<Piece> {
+    let components = |color: Color| {
+        let [red, green, blue, alpha] = color.components();
+        if premultiplied {
+            [red * alpha, green * alpha, blue * alpha, alpha]
+        } else {
+            [red, green, blue, alpha]
+        }
+    };
+    stops
+        .iter()
+        .enumerate()
+        .map(|(index, before)| {
+            let low = components(before.color);
+            let Some(next) = stops.get(index + 1) else {
+                return Piece {
+                    components: low,
+                    factor: [0.0; 4],
+                    bias: low,
+                };
+            };
+            let span = (next.offset - before.offset) as f32;
+            let high = components(next.color);
+            let factor: Rgba = std::array::from_fn(|channel| (high[channel] - low[channel]) / span);
+            let bias = std::array::from_fn(|channel| {
+                factor[channel].mul_add(-(before.offset as f32), low[channel])
+            });
+            Piece {
+                components: low,
+                factor,
+                bias,
+            }
+        })
+        .collect()
+}
+
 /// Mixes two pixels' lanes, `weight` out of 256 towards `to`, rounded.
 const fn lerp(from: u64, to: u64, weight: u64) -> u64 {
     ((from * (256 - weight) + to * weight + 0x0080_0080_0080_0080) >> 8) & 0x00ff_00ff_00ff_00ff
@@ -452,9 +499,26 @@ impl Shader for Linear<'_> {
             .dot(self.axis) as f32;
         let shift = (origin - self.start).dot(self.axis) as f32;
         let row = (y as f32 + 0.5).mul_add(down, shift);
+        let at = |index: usize| ((x as f32 + index as f32) + 0.5).mul_add(across, row);
+        let (first, last) = (f64::from(at(0)), f64::from(at(out.len().saturating_sub(1))));
+        let after = |t: f64| self.ramp.stops.partition_point(|stop| stop.offset <= t);
+        if self.ramp.spread == Spread::Pad
+            && first.is_finite()
+            && last.is_finite()
+            && after(first) == after(last)
+        {
+            let after = after(first);
+            if across == 0.0 {
+                out.fill(self.ramp.at_in(after, first));
+                return;
+            }
+            for (index, color) in out.iter_mut().enumerate() {
+                *color = self.ramp.at_in(after, f64::from(at(index)));
+            }
+            return;
+        }
         for (index, color) in out.iter_mut().enumerate() {
-            let column = (x as f32 + index as f32) + 0.5;
-            *color = self.ramp.at(f64::from(column.mul_add(across, row)));
+            *color = self.ramp.at(f64::from(at(index)));
         }
     }
 

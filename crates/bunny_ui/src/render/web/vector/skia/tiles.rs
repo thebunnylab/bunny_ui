@@ -62,6 +62,14 @@ impl ChromeTiles {
         v - self.index(v) * self.inner()
     }
 
+    /// The first layer pixel past the ones the tile that owns `v` owns, or the largest pixel
+    /// when the tile runs past it.
+    pub const fn end(self, v: i32) -> i32 {
+        (self.index(v) + 1)
+            .saturating_mul(self.inner())
+            .saturating_add(self.border)
+    }
+
     /// Where the tile that owns layer pixel `v` starts: what it is drawn from.
     pub const fn origin(self, v: i32) -> i32 {
         v - self.local(v)
@@ -174,5 +182,20 @@ impl ChromeTiles {
             ),
             owned,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_tile_ends_at_the_largest_pixel() {
+        let tiles = ChromeTiles::SOFTWARE;
+        assert_eq!(tiles.end(0), 255);
+        assert_eq!(tiles.end(255), 509);
+        assert_eq!(tiles.end(i32::MAX - 10), i32::MAX - 6);
+        assert_eq!(tiles.end(i32::MAX - 6), i32::MAX);
+        assert_eq!(tiles.end(i32::MAX), i32::MAX);
     }
 }
