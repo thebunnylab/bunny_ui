@@ -119,8 +119,9 @@ impl Shared {
 /// Buffers past this many bytes are let go after their draw.
 const KEPT_BYTES: usize = 8 << 20;
 
-/// Draws that ended in another status than completed, one after the other; at
-/// `GIVE_UP` of them no stream is offered to the GPU again.
+/// Draws of the process that ended in another status than completed, whatever succeeded in
+/// between, so that a GPU failing only some draws is found out as well; at `GIVE_UP` of them
+/// no stream is offered to the GPU again.
 static FAILURES: AtomicUsize = AtomicUsize::new(0);
 const GIVE_UP: usize = 3;
 
@@ -304,10 +305,13 @@ impl Renderer {
             msg_void(command.as_ptr(), sel("commit"));
             msg_void(command.as_ptr(), sel("waitUntilCompleted"));
             if msg_u64(command.as_ptr(), sel("status")) != 4 {
-                FAILURES.fetch_add(1, Ordering::Relaxed);
+                if FAILURES.fetch_add(1, Ordering::Relaxed) + 1 == GIVE_UP {
+                    eprintln!(
+                        "bunny-web: {GIVE_UP} Metal draws failed; web pages draw on the CPU from now on"
+                    );
+                }
                 return None;
             }
-            FAILURES.store(0, Ordering::Relaxed);
             let source = NonNull::new(msg_id(output, sel("contents")).cast::<u32>())?;
             Some(std::slice::from_raw_parts(source.as_ptr(), length))
         }
