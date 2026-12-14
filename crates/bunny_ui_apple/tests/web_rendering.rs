@@ -454,3 +454,50 @@ fn metal_streams_that_turn_to_the_cpu_midway_match_cpu_in_and_out_of_layers() {
         assert_eq!(AUDIT.mismatched(), 0, "depth {depth}");
     }
 }
+
+#[test]
+fn metal_pictures_kept_for_later_draws_match_cpu_after_the_arena_empties() {
+    use bunny_ui::render::web::{Pixmap, Sampling, Tiling};
+    use std::sync::Arc;
+    let mut gpu = bunny_ui_apple::metal::web::Renderer::new().expect("Metal device");
+    let pictures: Vec<Arc<Pixmap>> = (0..6_u8)
+        .map(|seed| {
+            let mut bitmap = Pixmap::new(2048, 1024);
+            for (i, p) in bitmap.pixels.iter_mut().enumerate() {
+                let [a, b, ..] = i.to_le_bytes();
+                *p = Rgba::new(a ^ seed, b.wrapping_mul(seed | 1), seed * 40, a | seed);
+            }
+            Arc::new(bitmap)
+        })
+        .collect();
+    for index in [0, 1, 2, 3, 4, 5, 0, 5, 5] {
+        let mut recording = Recorder::new(Surface::Window {
+            window: IntRect::new(700, 300, 764, 348),
+            layer: IntRect::new(0, 0, 2048, 1024),
+        });
+        recording.push(Command::Fill {
+            area: Area {
+                left: 0.,
+                top: 0.,
+                right: 64.,
+                bottom: 48.,
+            },
+            color: Rgba::new(250, 250, 240, 255),
+        });
+        recording.push(Command::Image {
+            image: pictures[index].clone(),
+            area: Area {
+                left: -700.,
+                top: -300.,
+                right: 1348.,
+                bottom: 724.,
+            },
+            sampling: Sampling::Mipmap(Tiling::PAGE),
+        });
+        let stream = recording.finish();
+        let lowered = lower(&stream).expect("integer drawing");
+        assert!(lowered.work() > 0);
+        let actual = gpu.draw(&lowered).expect("GPU execution");
+        assert_eq!(Cpu::alone().execute(&stream), actual, "picture {index}");
+    }
+}

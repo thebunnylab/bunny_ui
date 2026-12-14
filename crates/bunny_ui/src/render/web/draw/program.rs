@@ -1,7 +1,8 @@
 use super::canvas::shadow_paint;
 use super::lowered::surface_frame;
-use super::{Lowered, Op, Rgba};
+use super::{Lowered, Op, Pixmap, Rgba};
 use crate::render::web::vector::SkiaBlit;
+use std::sync::Arc;
 
 // Must match the pixel stack in web.metal. Deeper groups become separate passes.
 pub(super) const STACK_DEPTH: usize = 16;
@@ -11,11 +12,16 @@ const MAX_PAYLOAD: usize = 64 * 1024 * 1024;
 const MAX_PAINTS: usize = 1_048_576;
 const MAX_REFERENCES: usize = 8_388_608;
 
+/// The most words a picture sampled from an arena may take: a 32 MB arena.
+pub const PICTURE_WORDS: usize = 8 << 20;
+
 /// Bounded integer work for a web GPU. Unsupported operations retain CPU semantics.
 pub struct Program {
     words: Vec<u32>,
     width: u32,
     height: u32,
+    pictures: Vec<Arc<Pixmap>>,
+    slots: Vec<(usize, usize)>,
 }
 
 impl Program {
@@ -28,6 +34,8 @@ impl Program {
         let mut builder = Builder {
             paints: Vec::new(),
             data: Vec::new(),
+            pictures: Vec::new(),
+            slots: Vec::new(),
             clip: [0, 0, width, height],
             width,
             height,
@@ -217,11 +225,18 @@ impl Program {
                 words.push(u32::try_from(commands).ok()? + index * 7);
             }
         }
+        let base = words.len();
         words.extend(builder.data);
         Some(Self {
             words,
             width,
             height,
+            pictures: builder.pictures,
+            slots: builder
+                .slots
+                .into_iter()
+                .map(|(at, picture)| (base + at, picture))
+                .collect(),
         })
     }
 
@@ -231,11 +246,31 @@ impl Program {
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }
+
+    /// The pictures sampled ops read from an arena, each once.
+    pub fn pictures(&self) -> &[Arc<Pixmap>] {
+        &self.pictures
+    }
+
+    /// Where the words hold a picture's place in the arena, and which picture: the
+    /// executor writes there the word its premultiplied pixels start at.
+    pub fn slots(&self) -> &[(usize, usize)] {
+        &self.slots
+    }
+
+    /// A picture's words as the arena holds them: premultiplied, a row after another.
+    pub fn picture_words(picture: &Pixmap, into: &mut [u32]) {
+        for (word, pixel) in into.iter_mut().zip(&picture.pixels) {
+            *word = u32::from_le_bytes(pixel.premultiplied());
+        }
+    }
 }
 
 struct Builder {
     clip: [u32; 4],
     data: Vec<u32>,
+    pictures: Vec<Arc<Pixmap>>,
+    slots: Vec<(usize, usize)>,
     paints: Vec<[u32; 7]>,
     width: u32,
     height: u32,
@@ -357,16 +392,26 @@ impl Builder {
         let dx = u32::try_from(shift.0 + i64::from(paint[0])).ok()? - left;
         let dy = u32::try_from(shift.1 + i64::from(paint[1])).ok()? - top;
         if level.pixels.len() != level.width as usize * level.height as usize
-            || self.data.len()
-                + 5
-                + 3 * ((right - left) as usize + (bottom - top) as usize)
-                + level.pixels.len()
+            || level.pixels.len() > PICTURE_WORDS
+            || self.data.len() + 6 + 3 * ((right - left) as usize + (bottom - top) as usize)
                 > MAX_PAYLOAD
         {
             return None;
         }
+        let picture = match self
+            .pictures
+            .iter()
+            .position(|kept| Arc::ptr_eq(kept, level))
+        {
+            Some(index) => index,
+            None => {
+                self.pictures.push(Arc::clone(level));
+                self.pictures.len() - 1
+            }
+        };
+        self.slots.push((self.data.len() + 5, picture));
         self.data
-            .extend([level.width, right - left, dx, dy, bottom - top]);
+            .extend([level.width, right - left, dx, dy, bottom - top, 0]);
         let mut axes = |pos, size| {
             let t = super::resample::tap(pos, i64::from(size) - 1);
             self.data.extend([t.near, t.far, t.sixteenths]);
@@ -386,12 +431,6 @@ impl Builder {
         for &row in samples.rows.iter() {
             axes(row, level.height);
         }
-        self.data.extend(
-            level
-                .pixels
-                .iter()
-                .map(|p| u32::from_le_bytes(p.premultiplied())),
-        );
         Some(())
     }
 

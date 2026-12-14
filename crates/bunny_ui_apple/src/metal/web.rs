@@ -2,10 +2,10 @@
 
 use std::cell::RefCell;
 use std::ptr::NonNull;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
-use bunny_ui::render::web::{Lowered, Pixmap, Program, Rgba};
+use bunny_ui::render::web::{Lowered, PICTURE_WORDS, Pixmap, Program, Rgba};
 
 use super::*;
 
@@ -124,11 +124,72 @@ const KEPT_BYTES: usize = 8 << 20;
 static FAILURES: AtomicUsize = AtomicUsize::new(0);
 const GIVE_UP: usize = 3;
 
-/// A thread's way to the shared kernel, with the work and output buffers it keeps.
+/// Pictures written once and sampled by later draws, emptied when full.
+#[derive(Default)]
+struct Arena {
+    buffer: Option<(Owned, usize)>,
+    used: usize,
+    held: Vec<(Arc<Pixmap>, usize)>,
+}
+
+impl Arena {
+    fn offset(&self, picture: &Arc<Pixmap>) -> Option<usize> {
+        self.held
+            .iter()
+            .find(|(kept, _)| Arc::ptr_eq(kept, picture))
+            .map(|(_, offset)| *offset)
+    }
+
+    /// Where each of `pictures` starts in the arena, those it lacks written first.
+    fn place(&mut self, shared: &Shared, pictures: &[Arc<Pixmap>]) -> Option<Vec<u32>> {
+        if pictures.is_empty() {
+            return Some(Vec::new());
+        }
+        let missing = |arena: &Self| -> usize {
+            pictures
+                .iter()
+                .filter(|picture| arena.offset(picture).is_none())
+                .map(|picture| picture.pixels.len())
+                .sum()
+        };
+        if self.used + missing(self) > PICTURE_WORDS {
+            (self.used, self.held) = (0, Vec::new());
+            if missing(self) > PICTURE_WORDS {
+                return None;
+            }
+        }
+        let buffer = shared.buffer(&mut self.buffer, PICTURE_WORDS * 4)?.id();
+        // SAFETY: the buffer holds PICTURE_WORDS words, and no draw reads it now: each is
+        // waited for before the next is encoded.
+        let words = unsafe {
+            let start = NonNull::new(msg_id(buffer, sel("contents")).cast::<u32>())?;
+            std::slice::from_raw_parts_mut(start.as_ptr(), PICTURE_WORDS)
+        };
+        pictures
+            .iter()
+            .map(|picture| {
+                let offset = match self.offset(picture) {
+                    Some(offset) => offset,
+                    None => {
+                        let (offset, length) = (self.used, picture.pixels.len());
+                        Program::picture_words(picture, &mut words[offset..offset + length]);
+                        self.held.push((Arc::clone(picture), offset));
+                        self.used += length;
+                        offset
+                    }
+                };
+                u32::try_from(offset).ok()
+            })
+            .collect()
+    }
+}
+
+/// A thread's way to the shared kernel, with the work, output and picture buffers it keeps.
 pub struct Renderer {
     shared: &'static Shared,
     work: Option<(Owned, usize)>,
     output: Option<(Owned, usize)>,
+    arena: Arena,
 }
 
 impl Renderer {
@@ -137,6 +198,7 @@ impl Renderer {
             shared: Shared::get()?,
             work: None,
             output: None,
+            arena: Arena::default(),
         })
     }
 
@@ -158,7 +220,7 @@ impl Renderer {
                 .collect()
         });
         if pixels.is_none() {
-            (self.work, self.output) = (None, None);
+            (self.work, self.output, self.arena) = (None, None, Arena::default());
         }
         for kept in [&mut self.work, &mut self.output] {
             if kept.as_ref().is_some_and(|(_, held)| *held > KEPT_BYTES) {
@@ -176,6 +238,7 @@ impl Renderer {
     /// Runs `program` into the output buffer and waits for it: the output's pixels.
     fn encode(&mut self, program: &Program, length: usize) -> Option<&[u32]> {
         let shared = self.shared;
+        let offsets = self.arena.place(shared, program.pictures())?;
         unsafe {
             let work = shared
                 .buffer(&mut self.work, std::mem::size_of_val(program.words()))?
@@ -187,6 +250,14 @@ impl Renderer {
                 destination.as_ptr(),
                 program.words().len(),
             );
+            for &(at, picture) in program.slots() {
+                *destination.as_ptr().add(at) = *offsets.get(picture)?;
+            }
+            let arena = self
+                .arena
+                .buffer
+                .as_ref()
+                .map_or(work, |(buffer, _)| buffer.id());
             let command = NonNull::new(msg_id(shared.queue.id(), sel("commandBuffer")))?;
             let encoder = NonNull::new(msg_id(command.as_ptr(), sel("computeCommandEncoder")))?;
             msg_void_id(
@@ -207,6 +278,13 @@ impl Renderer {
                 output,
                 0,
                 1,
+            );
+            msg_void_id_u64_u64(
+                encoder.as_ptr(),
+                sel("setBuffer:offset:atIndex:"),
+                arena,
+                0,
+                2,
             );
             msg_void_dispatch(
                 encoder.as_ptr(),
