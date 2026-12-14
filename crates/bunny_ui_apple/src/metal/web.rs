@@ -2,6 +2,8 @@
 
 use std::cell::RefCell;
 use std::ptr::NonNull;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bunny_ui::render::web::{Lowered, Pixmap, Program, Rgba};
 
@@ -42,14 +44,25 @@ impl Drop for Pool {
     }
 }
 
-pub struct Renderer {
+/// The device, queue and compiled kernel every thread draws with, made once a process.
+struct Shared {
     device: Owned,
     queue: Owned,
     pipeline: Owned,
 }
 
-impl Renderer {
-    pub fn new() -> Result<Self, String> {
+// SAFETY: Metal devices, command queues and pipeline states may be used from any thread.
+unsafe impl Send for Shared {}
+// SAFETY: as above; command buffers are made from the queue by each thread on its own.
+unsafe impl Sync for Shared {}
+
+impl Shared {
+    fn get() -> Result<&'static Self, String> {
+        static SHARED: OnceLock<Result<Shared, String>> = OnceLock::new();
+        SHARED.get_or_init(Self::new).as_ref().map_err(Clone::clone)
+    }
+
+    fn new() -> Result<Self, String> {
         let _pool = Pool::new();
         unsafe {
             let device = Owned::new(MTLCreateSystemDefaultDevice()).ok_or("No Metal device")?;
@@ -85,48 +98,113 @@ impl Renderer {
         }
     }
 
+    /// A buffer of at least `length` bytes: `kept`, or a new one put there.
+    fn buffer<'a>(&self, kept: &'a mut Option<(Owned, usize)>, length: usize) -> Option<&'a Owned> {
+        if kept.as_ref().is_none_or(|(_, held)| *held < length) {
+            *kept = None;
+            let buffer = unsafe {
+                Owned::new(msg_id_u64_u64(
+                    self.device.id(),
+                    sel("newBufferWithLength:options:"),
+                    length.max(4) as u64,
+                    0,
+                ))?
+            };
+            *kept = Some((buffer, length));
+        }
+        kept.as_ref().map(|(buffer, _)| buffer)
+    }
+}
+
+/// Buffers past this many bytes are let go after their draw.
+const KEPT_BYTES: usize = 8 << 20;
+
+/// Draws that ended in another status than completed, one after the other; at
+/// `GIVE_UP` of them no stream is offered to the GPU again.
+static FAILURES: AtomicUsize = AtomicUsize::new(0);
+const GIVE_UP: usize = 3;
+
+/// A thread's way to the shared kernel, with the work and output buffers it keeps.
+pub struct Renderer {
+    shared: &'static Shared,
+    work: Option<(Owned, usize)>,
+    output: Option<(Owned, usize)>,
+}
+
+impl Renderer {
+    pub fn new() -> Result<Self, String> {
+        Ok(Self {
+            shared: Shared::get()?,
+            work: None,
+            output: None,
+        })
+    }
+
     pub fn draw(&mut self, drawing: &Lowered) -> Option<Pixmap> {
         let program = Program::new(drawing)?;
         let (width, height) = program.size();
         let length = usize::try_from(u64::from(width) * u64::from(height)).ok()?;
+        if FAILURES.load(Ordering::Relaxed) >= GIVE_UP {
+            return None;
+        }
         let _pool = Pool::new();
+        let pixels: Option<Vec<Rgba>> = self.encode(&program, length).map(|drawn| {
+            drawn
+                .iter()
+                .map(|pixel| {
+                    let [r, g, b, a] = pixel.to_le_bytes();
+                    Rgba::new(r, g, b, a)
+                })
+                .collect()
+        });
+        if pixels.is_none() {
+            (self.work, self.output) = (None, None);
+        }
+        for kept in [&mut self.work, &mut self.output] {
+            if kept.as_ref().is_some_and(|(_, held)| *held > KEPT_BYTES) {
+                *kept = None;
+            }
+        }
+        let pixels = pixels?;
+        Some(Pixmap {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    /// Runs `program` into the output buffer and waits for it: the output's pixels.
+    fn encode(&mut self, program: &Program, length: usize) -> Option<&[u32]> {
+        let shared = self.shared;
         unsafe {
-            let work = Owned::new(msg_id_u64_u64(
-                self.device.id(),
-                sel("newBufferWithLength:options:"),
-                std::mem::size_of_val(program.words()) as u64,
-                0,
-            ))?;
-            let output = Owned::new(msg_id_u64_u64(
-                self.device.id(),
-                sel("newBufferWithLength:options:"),
-                length as u64 * 4,
-                0,
-            ))?;
-            let destination = NonNull::new(msg_id(work.id(), sel("contents")).cast::<u32>())?;
+            let work = shared
+                .buffer(&mut self.work, std::mem::size_of_val(program.words()))?
+                .id();
+            let output = shared.buffer(&mut self.output, length * 4)?.id();
+            let destination = NonNull::new(msg_id(work, sel("contents")).cast::<u32>())?;
             std::ptr::copy_nonoverlapping(
                 program.words().as_ptr(),
                 destination.as_ptr(),
                 program.words().len(),
             );
-            let command = NonNull::new(msg_id(self.queue.id(), sel("commandBuffer")))?;
+            let command = NonNull::new(msg_id(shared.queue.id(), sel("commandBuffer")))?;
             let encoder = NonNull::new(msg_id(command.as_ptr(), sel("computeCommandEncoder")))?;
             msg_void_id(
                 encoder.as_ptr(),
                 sel("setComputePipelineState:"),
-                self.pipeline.id(),
+                shared.pipeline.id(),
             );
             msg_void_id_u64_u64(
                 encoder.as_ptr(),
                 sel("setBuffer:offset:atIndex:"),
-                work.id(),
+                work,
                 0,
                 0,
             );
             msg_void_id_u64_u64(
                 encoder.as_ptr(),
                 sel("setBuffer:offset:atIndex:"),
-                output.id(),
+                output,
                 0,
                 1,
             );
@@ -148,21 +226,12 @@ impl Renderer {
             msg_void(command.as_ptr(), sel("commit"));
             msg_void(command.as_ptr(), sel("waitUntilCompleted"));
             if msg_u64(command.as_ptr(), sel("status")) != 4 {
+                FAILURES.fetch_add(1, Ordering::Relaxed);
                 return None;
             }
-            let source = NonNull::new(msg_id(output.id(), sel("contents")).cast::<u32>())?;
-            let pixels = std::slice::from_raw_parts(source.as_ptr(), length)
-                .iter()
-                .map(|pixel| {
-                    let [r, g, b, a] = pixel.to_le_bytes();
-                    Rgba::new(r, g, b, a)
-                })
-                .collect();
-            Some(Pixmap {
-                width,
-                height,
-                pixels,
-            })
+            FAILURES.store(0, Ordering::Relaxed);
+            let source = NonNull::new(msg_id(output, sel("contents")).cast::<u32>())?;
+            Some(std::slice::from_raw_parts(source.as_ptr(), length))
         }
     }
 }
