@@ -308,13 +308,19 @@ impl Ramp<'_> {
     /// The premultiplied color at `t`, as Skia's gradient stages work it out in single
     /// precision: each interval's color as `t * factor + bias`, then premultiplied; or, mixed
     /// premultiplied, from colors premultiplied first.
+    #[inline]
     fn at(self, t: f64) -> Rgba {
         let t = if t.is_finite() {
             self.spread.fold(t)
         } else {
             t
         };
-        let after = self.stops.partition_point(|stop| stop.offset <= t);
+        self.at_in(self.stops.partition_point(|stop| stop.offset <= t), t)
+    }
+
+    /// [`Ramp::at`] of a folded `t` whose first stop past it is `after`.
+    #[inline]
+    fn at_in(self, after: usize, t: f64) -> Rgba {
         let color = match (after.checked_sub(1), after < self.pieces.len()) {
             (Some(before), true) => {
                 let Piece { factor, bias, .. } = self.pieces[before];
@@ -493,9 +499,26 @@ impl Shader for Linear<'_> {
             .dot(self.axis) as f32;
         let shift = (origin - self.start).dot(self.axis) as f32;
         let row = (y as f32 + 0.5).mul_add(down, shift);
+        let at = |index: usize| ((x as f32 + index as f32) + 0.5).mul_add(across, row);
+        let (first, last) = (f64::from(at(0)), f64::from(at(out.len().saturating_sub(1))));
+        let after = |t: f64| self.ramp.stops.partition_point(|stop| stop.offset <= t);
+        if self.ramp.spread == Spread::Pad
+            && first.is_finite()
+            && last.is_finite()
+            && after(first) == after(last)
+        {
+            let after = after(first);
+            if across == 0.0 {
+                out.fill(self.ramp.at_in(after, first));
+                return;
+            }
+            for (index, color) in out.iter_mut().enumerate() {
+                *color = self.ramp.at_in(after, f64::from(at(index)));
+            }
+            return;
+        }
         for (index, color) in out.iter_mut().enumerate() {
-            let column = (x as f32 + index as f32) + 0.5;
-            *color = self.ramp.at(f64::from(column.mul_add(across, row)));
+            *color = self.ramp.at(f64::from(at(index)));
         }
     }
 
