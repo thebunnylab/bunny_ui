@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
-use crate::render::web::vector::{IntRect, SkiaMatrix};
+use crate::render::web::vector::{IntRect, SkiaBlit, SkiaMatrix};
 
 use crate::render::web::draw::area::Area;
-use crate::render::web::draw::color::Rgba;
+use crate::render::web::draw::color::{Rgba, mul_div_255_round};
 use crate::render::web::draw::coverage::Coverage;
 use crate::render::web::draw::shapes::{Polygon, Rounded};
 use crate::render::web::draw::skia::{self, Grid, Run, Runs, Shape};
@@ -112,10 +112,109 @@ impl RoundedMask {
         f64::from(self.byte(x, y)) / 255.0
     }
 
+    /// The first row of the clip cut to `area` when it is a rect of whole pixels once its empty
+    /// rows and columns are trimmed: the pixels it covers at all form one rect, each fully
+    /// covered. `SkAAClip::isRect` asks more: it compares the last row, which it keeps counted
+    /// from the clip's top, with the bottom counted from the device's, so it finds a rect only
+    /// where the clip starts on the device's first row.
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "rows and columns lie inside the bounds"
+    )]
+    fn rect_top_in(&self, area: IntRect) -> Option<i32> {
+        let area = area.intersect(self.bounds);
+        if area.is_empty() {
+            return None;
+        }
+        let width = (self.bounds.right - self.bounds.left) as usize;
+        let (column, count) = (
+            (area.left - self.bounds.left) as usize,
+            area.width() as usize,
+        );
+        let (mut span, mut first, mut ended) = (None, None, false);
+        for y in area.top..area.bottom {
+            let start = (y - self.bounds.top) as usize * width + column;
+            let row = &self.bytes[start..start + count];
+            let Some(left) = row.iter().position(|&byte| byte != 0) else {
+                ended |= span.is_some();
+                continue;
+            };
+            let right = row.iter().rposition(|&byte| byte != 0).unwrap_or(left);
+            let solid = row[left..=right].iter().all(|&byte| byte == u8::MAX);
+            if ended || !solid || span.is_some_and(|seen| seen != (left, right)) {
+                return None;
+            }
+            span = Some((left, right));
+            first = first.or(Some(y));
+        }
+        first
+    }
+
     /// [`RoundedMask::coverage`] of `count` pixels of row `y` from column `first` on, into
     /// `out`.
     fn row(&self, y: i64, first: i64, count: usize, out: &mut Vec<f64>) {
         out.extend((first..).take(count).map(|x| self.coverage(x, y)));
+    }
+}
+
+/// A blitter behind `SkAAClipBlitter` in the tiles where the rounded clip stays anti-aliased:
+/// each run's coverage merged with the clip's under it (`SkMulDiv255Round`), and pairs of
+/// pixels blitted as runs, as the wrapper has no `blitAntiH2` of its own. A mask stays a mask,
+/// merged the same way. Where the clip, cut to a tile, is a rect of whole pixels, Skia makes it
+/// a plain clip (`SkRasterClip` converts an `SkAAClip` that `isRect` to black and white), and
+/// the runs pass as they are.
+struct AaClipped<'a, T> {
+    target: &'a mut T,
+    mask: &'a RoundedMask,
+    /// Where the target's first pixel lies on the canvas.
+    offset: (i32, i32),
+    /// Whether the tile drawn now keeps the clip anti-aliased.
+    soft: bool,
+}
+
+impl<T: Runs> Runs for AaClipped<'_, T> {
+    fn force_rle(&self) -> bool {
+        self.soft
+    }
+
+    fn enter_tile(&mut self, clip: IntRect, top: i32) {
+        let (dx, dy) = self.offset;
+        let clip = IntRect::new(
+            clip.left + dx,
+            clip.top + dy,
+            clip.right + dx,
+            clip.bottom + dy,
+        );
+        self.soft = self.mask.rect_top_in(clip) != Some(top + dy);
+    }
+
+    fn run(&mut self, y: u32, (start, end): (u32, u32), coverage: u8, blit: SkiaBlit) {
+        if !self.soft {
+            self.target.run(y, (start, end), coverage, blit);
+            return;
+        }
+        let blit = match blit {
+            SkiaBlit::Mask => SkiaBlit::Mask,
+            SkiaBlit::Run | SkiaBlit::Pair => SkiaBlit::Run,
+        };
+        let (dx, dy) = (i64::from(self.offset.0), i64::from(self.offset.1));
+        let merged = |x: u32| {
+            let clip = self.mask.byte(i64::from(x) + dx, i64::from(y) + dy);
+            mul_div_255_round(u32::from(coverage), u32::from(clip))
+        };
+        let mut x = start;
+        while x < end {
+            let alpha = merged(x);
+            let next = (x + 1..end).find(|&at| merged(at) != alpha).unwrap_or(end);
+            if alpha > 0 {
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "a product over 255 of bytes"
+                )]
+                self.target.run(y, (x, next), alpha as u8, blit);
+            }
+            x = next;
+        }
     }
 }
 
@@ -325,7 +424,9 @@ impl Place {
     }
 
     /// Draws `shape` (device coordinates) through Skia into `target`, which holds the canvas
-    /// pixels `frame`, when the clip allows; false otherwise.
+    /// pixels `frame`, when the clip allows; false otherwise. Under one rounded clip it draws
+    /// only `under_aa_clip`, through the blitter `SkAAClip` wraps around Skia's, for a target
+    /// that blends each run where it lands.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "bounds are clamped to the clip"
@@ -333,13 +434,10 @@ impl Place {
     pub(crate) fn skia<T: Runs>(
         &self,
         (target, frame): (&mut T, IntRect),
-        shape: &Shape<'_>,
-        area: Area,
+        (shape, area): (&Shape<'_>, Area),
         color: Rgba,
+        under_aa_clip: bool,
     ) -> bool {
-        let Some(clip) = self.pixel_clip() else {
-            return false;
-        };
         let reach = |v: f64| v.clamp(-1.0e9, 1.0e9) as i32;
         let bounds = IntRect::new(
             reach(area.left.floor()) - 1,
@@ -347,7 +445,30 @@ impl Place {
             reach(area.right.ceil()) + 1,
             reach(area.bottom.ceil()) + 1,
         );
-        let held = ((target, frame), self.extent());
+        let extent = self.extent();
+        if let Some(clip) = self.pixel_clip() {
+            let held = ((target, frame), extent);
+            skia::fill(
+                held,
+                self.grid,
+                clip,
+                bounds,
+                SkiaMatrix::IDENTITY,
+                shape,
+                color,
+            );
+            return true;
+        }
+        let Some((clip, mask)) = self.rounded_clip().filter(|_| under_aa_clip) else {
+            return false;
+        };
+        let mut clipped = AaClipped {
+            target,
+            mask,
+            offset: (frame.left, frame.top),
+            soft: true,
+        };
+        let held = ((&mut clipped, frame), extent);
         skia::fill(
             held,
             self.grid,
@@ -358,6 +479,45 @@ impl Place {
             color,
         );
         true
+    }
+
+    /// The device clip as `SkAAClip` holds it when one rounded clip cuts what draws now inside
+    /// plain whole-pixel clips: the bounds Skia scan converts in, and the clip's coverage.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "checked to be whole and in range"
+    )]
+    fn rounded_clip(&self) -> Option<(IntRect, &RoundedMask)> {
+        let mut masks = self
+            .active()
+            .iter()
+            .filter_map(|entry| entry.shape.as_ref());
+        let (Some(ClipShape::Rounded(mask)), None) = (masks.next(), masks.next()) else {
+            return None;
+        };
+        let whole = |area: Area| {
+            [area.left, area.top, area.right, area.bottom]
+                .iter()
+                .all(|side| (side - side.round()).abs() < 1.0e-6 && side.abs() < 1.0e9)
+        };
+        let plain = self
+            .active()
+            .iter()
+            .filter(|entry| entry.shape.is_none())
+            .all(|entry| whole(entry.bounds));
+        if !plain {
+            return None;
+        }
+        let clip = self.clip();
+        let side = |value: f64, out: fn(f64) -> f64| out(value) as i32;
+        let clip = IntRect::new(
+            side(clip.left, f64::floor),
+            side(clip.top, f64::floor),
+            side(clip.right, f64::ceil),
+            side(clip.bottom, f64::ceil),
+        )
+        .intersect(mask.bounds);
+        Some((clip, mask))
     }
 
     /// The canvas rows `[left, top, right, bottom]` (maybe none) an opaque rect on whole pixels

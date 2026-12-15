@@ -403,7 +403,7 @@ impl Lowerer {
         let mut runs = Vec::new();
         if !self
             .place
-            .skia((&mut runs, self.frame()), shape, area, color)
+            .skia((&mut runs, self.frame()), (shape, area), color, false)
         {
             return false;
         }

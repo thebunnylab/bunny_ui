@@ -128,7 +128,8 @@ impl SkiaRasterizer {
         let area = IntRect::new(ir.left - 1, ir.top - 1, ir.right + 1, ir.bottom + 1);
         let contained = contains(clip, ir);
         let canvas = Canvas::new(area, clip).clipped(clip.left > ir.left || clip.right < ir.right);
-        let canvas = if can_use_mask(ir) && !force_rle {
+        let rle = force_rle || sink.force_rle();
+        let canvas = if can_use_mask(ir) && !rle {
             match path.rect.map(|rect| fat_rect(rect, clip)) {
                 Some(FatRect::Empty) => canvas,
                 Some(FatRect::Fat(rect, bounds)) => {
@@ -138,13 +139,13 @@ impl SkiaRasterizer {
                 }
                 Some(FatRect::Thin) | None => {
                     let mut blitter = Blitter::mask(canvas, ir);
-                    fill(path, bounds, clip, &mut blitter, ir, contained);
+                    fill(path, bounds, clip, &mut blitter, ir, (contained, rle));
                     blitter.finish()
                 }
             }
         } else {
             let mut blitter = Blitter::rows(canvas, ir, !path.convex);
-            fill(path, bounds, clip, &mut blitter, ir, contained);
+            fill(path, bounds, clip, &mut blitter, ir, (contained, rle));
             blitter.finish()
         };
         canvas.emit(sink);
@@ -384,7 +385,7 @@ fn fill(
     clip: IntRect,
     blitter: &mut Blitter,
     ir: IntRect,
-    contained: bool,
+    (contained, force_rle): (bool, bool),
 ) {
     let clip_rect = (!contained).then_some(ClipRect {
         left: clip.left as f32,
@@ -424,7 +425,7 @@ fn fill(
             stop_y,
             left_bound,
             right_bound,
-            skip_intersect,
+            (skip_intersect, force_rle),
         );
     }
     blitter.flush();

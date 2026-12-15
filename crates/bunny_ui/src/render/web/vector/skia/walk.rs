@@ -716,7 +716,7 @@ pub(crate) fn walk_edges(
     stop_y: i32,
     left_clip: Fixed,
     right_clip: Fixed,
-    skip_intersect: bool,
+    (skip_intersect, force_rle): (bool, bool),
 ) {
     edges[HEAD].x = left_clip;
     edges[HEAD].upper_x = left_clip;
@@ -755,6 +755,9 @@ pub(crate) fn walk_edges(
             y_shift = 1;
         }
         let full_alpha = fixed_to_alpha(next_y - y);
+        // Under `SkAAClip` every alpha goes through the additive blitter, scaled by the row's
+        // full alpha, even a full row's.
+        let no_real = force_rle;
 
         while edges[curr_e].upper_y <= y {
             w += i32::from(edges[curr_e].winding);
@@ -769,9 +772,10 @@ pub(crate) fn walk_edges(
                 let next_left = left_clip.max(edges[left_e].x);
                 let rite = right_clip.min(rite);
                 let next_rite = right_clip.min(edges[curr_e].x);
-                let close = full_alpha == 0xFF
-                    && (rite_too_close(prev_rite, left, edges[left_e].x)
-                        || edges_too_close(edges, curr_e, edges[curr_e].next, next_y));
+                let close = no_real
+                    || (full_alpha == 0xFF
+                        && (rite_too_close(prev_rite, left, edges[left_e].x)
+                            || edges_too_close(edges, curr_e, edges[curr_e].next, next_y)));
                 blit_trapezoid_row(
                     blitter,
                     y >> 16,
@@ -831,8 +835,9 @@ pub(crate) fn walk_edges(
         }
 
         if in_interval {
-            let close =
-                full_alpha == 0xFF && edges_too_close(edges, edges[left_e].prev, left_e, next_y);
+            let close = no_real
+                || (full_alpha == 0xFF
+                    && edges_too_close(edges, edges[left_e].prev, left_e, next_y));
             blit_trapezoid_row(
                 blitter,
                 y >> 16,
@@ -845,6 +850,10 @@ pub(crate) fn walk_edges(
                 full_alpha,
                 close,
             );
+        }
+
+        if force_rle {
+            blitter.flush_if_y_changed(y, next_y);
         }
 
         y = next_y;

@@ -916,7 +916,8 @@ impl Canvas {
     fn skia(&mut self, shape: &Shape<'_>, area: Area, color: Rgba) -> bool {
         let frame = self.bitmap.rect();
         let mut paint = Paint::new(&mut self.bitmap.pixels, color);
-        self.place.skia((&mut paint, frame), shape, area, color)
+        self.place
+            .skia((&mut paint, frame), (shape, area), color, true)
     }
 
     pub(crate) fn clip(&self) -> Area {
@@ -2413,6 +2414,53 @@ mod tests {
         for ((x, y), (r, g, b)) in chrome {
             let pixel = bitmap.pixel(x, y).map(|p| (p.r, p.g, p.b));
             assert_eq!(pixel, Some((r, g, b)), "pixel {x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_path_under_a_rounded_clip_blends_as_skia_does_in_each_tile() {
+        use crate::render::web::vector::{FillRule, SkiaPath, SkiaPoint, SkiaVerb};
+        let icon = |top: f32| {
+            let point = |x: f32, y: f32| SkiaPoint::new(x + 33.0, y + top);
+            let mut path = SkiaPath::new(FillRule::NonZero);
+            for verb in [
+                SkiaVerb::Move(point(2.0, 2.0)),
+                SkiaVerb::Cubic(point(2.0, 1.0), point(3.0, 0.0), point(4.0, 0.0)),
+                SkiaVerb::Line(point(14.0, 0.0)),
+                SkiaVerb::Line(point(14.0, 16.0)),
+                SkiaVerb::Line(point(2.0, 16.0)),
+                SkiaVerb::Close,
+                SkiaVerb::Move(point(3.5, 2.0)),
+                SkiaVerb::Line(point(3.5, 14.0)),
+                SkiaVerb::Line(point(12.5, 14.0)),
+                SkiaVerb::Line(point(12.5, 2.0)),
+                SkiaVerb::Close,
+            ] {
+                path.push(verb);
+            }
+            path.resolve_convexity();
+            SkiaFigure::Path(path)
+        };
+        let mut canvas = Canvas::page(992, 900);
+        canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
+        canvas.push_rounded_clip(Rounded::new(
+            area(16.0, 347.0, 712.0, 839.0),
+            [(0.0, 0.0), (0.0, 0.0), (6.0, 6.0), (6.0, 6.0)],
+        ));
+        // the clip starts inside the second row of tiles and stays anti-aliased there; the
+        // third row of tiles it covers from their first row, as a plain clip
+        for top in [359.0, 607.0] {
+            canvas.draw_figure(&icon(top), Rgba::opaque(89, 99, 110));
+        }
+        canvas.pop_clip();
+        let bitmap = canvas.finish();
+        for (rows, chrome) in [(361..373, (172, 177, 183)), (609..621, (171, 176, 182))] {
+            for y in rows {
+                for x in [36, 45] {
+                    let pixel = bitmap.pixel(x, y).map(|p| (p.r, p.g, p.b));
+                    assert_eq!(pixel, Some(chrome), "pixel {x}, {y}");
+                }
+            }
         }
     }
 
