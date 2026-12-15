@@ -291,13 +291,41 @@ pub(crate) fn skia_coverage([left, top, right, bottom]: Region, shape: &Rounded)
     }
 }
 
+/// The eight-bit coverage of `shape` over `[left, top, right, bottom]` as `SkAAClip` lays it
+/// when a canvas clips the shape out.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "mask regions are clamped to the pixel budget, inside i32"
+)]
+fn clip_coverage([left, top, right, bottom]: Region, shape: &Rounded) -> ByteMask {
+    let side = |length: i64| usize::try_from(length).unwrap_or(0);
+    let (width, height) = (side(right - left), side(bottom - top));
+    let mut alpha = vec![0; width * height];
+    let pixel = |value: i64| i32::try_from(value).unwrap_or(0);
+    let clip = IntRect::new(pixel(left), pixel(top), pixel(right), pixel(bottom));
+    SkiaRasterizer::clip_path(&shape.skia().to_path(), clip, &mut |span: Span| {
+        let start =
+            (i64::from(span.y) - top) as usize * width + (i64::from(span.x) - left) as usize;
+        alpha[start..start + span.len as usize].fill(span.coverage);
+    });
+    ByteMask {
+        left,
+        top,
+        width,
+        height,
+        alpha,
+    }
+}
+
 /// The most pixels of an element drawn whole for the clip that cuts its shadow; a larger one is
 /// drawn over the part the canvas shows.
 const WHOLE_CUT_PIXELS: i64 = 1 << 22;
 
 /// What the element `shape` leaves of its shadow over `region`, a byte per pixel: its exact
-/// coverage for an inset shadow; for an outer one, whole pixels only where Skia covers the
-/// element whole, as Chrome leaves the shadow under the element's edge. The
+/// coverage for an inset shadow; for an outer one round at a corner, its coverage as an
+/// anti-aliased clip lays it, as Blink clips the element out of its shadow; for a square one,
+/// whole pixels only where Skia covers the element whole. The
 /// element is drawn whole when small enough, so that every window of a canvas sees the same
 /// bytes.
 #[allow(
@@ -330,7 +358,12 @@ pub(crate) fn cut_coverage(shape: &Rounded, region: Region, keep_inside: bool) -
     } else {
         region
     };
-    let source = skia_coverage(drawn, shape);
+    let round = !shape.is_plain();
+    let source = if round {
+        clip_coverage(drawn, shape)
+    } else {
+        skia_coverage(drawn, shape)
+    };
     let [left, top, right, bottom] = region;
     let (width, height) = (
         (right - left).max(0) as usize,
@@ -348,7 +381,7 @@ pub(crate) fn cut_coverage(shape: &Rounded, region: Region, keep_inside: bool) -
         let line = &source.alpha[(y - source.top) as usize * source.width..][..source.width];
         let line = &line[(from - source.left) as usize..(to - source.left) as usize];
         let out = &mut alpha[row * width + (from - left) as usize..][..line.len()];
-        if keep_inside {
+        if keep_inside || round {
             out.copy_from_slice(line);
         } else {
             for (out, &cover) in out.iter_mut().zip(line) {

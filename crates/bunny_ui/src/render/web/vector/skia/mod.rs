@@ -103,6 +103,21 @@ impl SkiaRasterizer {
     /// `SkScan::AntiFillPath` inside `clip`, which must be the whole device clip: Skia only
     /// treats a path as unclipped when the clip holds all of it.
     pub fn fill_path<S: SpanSink>(path: &SkiaPath, clip: IntRect, sink: &mut S) -> SkiaReport {
+        Self::anti_fill(path, clip, sink, false)
+    }
+
+    /// `SkAAClip::setPath`: [`SkiaRasterizer::fill_path`] with `forceRLE`, so the coverage
+    /// always gathers in runs, never in the small mask a fill of the same path may take.
+    pub fn clip_path<S: SpanSink>(path: &SkiaPath, clip: IntRect, sink: &mut S) -> SkiaReport {
+        Self::anti_fill(path, clip, sink, true)
+    }
+
+    fn anti_fill<S: SpanSink>(
+        path: &SkiaPath,
+        clip: IntRect,
+        sink: &mut S,
+        force_rle: bool,
+    ) -> SkiaReport {
         let Some(bounds) = path.bounds() else {
             return SkiaReport::default();
         };
@@ -113,7 +128,7 @@ impl SkiaRasterizer {
         let area = IntRect::new(ir.left - 1, ir.top - 1, ir.right + 1, ir.bottom + 1);
         let contained = contains(clip, ir);
         let canvas = Canvas::new(area, clip).clipped(clip.left > ir.left || clip.right < ir.right);
-        let canvas = if can_use_mask(ir) {
+        let canvas = if can_use_mask(ir) && !force_rle {
             match path.rect.map(|rect| fat_rect(rect, clip)) {
                 Some(FatRect::Empty) => canvas,
                 Some(FatRect::Fat(rect, bounds)) => {

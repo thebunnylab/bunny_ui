@@ -2,8 +2,8 @@ use std::cmp::Ordering;
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::{
-    Rgba, blit_shadow, blit_solid, bytes, clipped, coverage_byte, lay_pixel, mul_div_255_round,
-    pipeline_over, premultiplied, straight, write_full,
+    Rgba, bitmap_over, blit_shadow, blit_solid, bytes, clipped, coverage_byte, lay_pixel,
+    mul_div_255_round, pipeline_over, premultiplied, straight, write_full,
 };
 use crate::render::web::draw::coverage::Coverage as GlyphMask;
 use crate::render::web::draw::lowered::{Op, layer_frame};
@@ -531,6 +531,14 @@ impl Frame {
         self.pixels.pixels.get_mut(index)
     }
 
+    /// Blends a bitmap's premultiplied texel over the pixel at `x`, `y` at a partial `coverage`.
+    fn bitmap_texel(&mut self, x: u32, y: u32, texel: [u8; 4], coverage: u8) {
+        if let Some(pixel) = self.pixel_mut(x, y) {
+            *pixel =
+                crate::render::web::draw::color::pixel(bitmap_over(texel, bytes(*pixel), coverage));
+        }
+    }
+
     /// Blits a solid `color` over the pixel at `x`, `y` at `coverage`.
     fn blend(&mut self, x: u32, y: u32, color: Rgba, coverage: u8) {
         if let Some(pixel) = self.pixel_mut(x, y) {
@@ -904,16 +912,20 @@ impl Canvas {
         coverage_byte(coverage)
     }
 
-    /// Blends a premultiplied sample of a raster image as Skia's raster pipeline does.
+    /// Blends a premultiplied sample of a raster image as Skia's bitmap shader blitter does: a
+    /// whole pixel as the raster pipeline lays it, a pixel the image or a clip covers in part
+    /// as the blitter blends a span at that coverage.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "premultiplied samples are bytes"
     )]
     fn blend_premultiplied(&mut self, x: u32, y: u32, color: [u32; 4], coverage: f64) {
         let coverage = self.coverage(x, y, coverage);
-        if coverage > 0 {
-            self.bitmap
-                .texel(x, y, color.map(|channel| channel.min(255) as u8), coverage);
+        let texel = color.map(|channel| channel.min(255) as u8);
+        match coverage {
+            0 => {}
+            255 => self.bitmap.texel(x, y, texel, coverage),
+            _ => self.bitmap.bitmap_texel(x, y, texel, coverage),
         }
     }
 
@@ -2193,6 +2205,69 @@ mod tests {
         assert_eq!(bitmap.pixel(1, 0), Some(Rgba::new(255, 0, 0, 191)));
         assert_eq!(bitmap.pixel(3, 0), Some(Rgba::TRANSPARENT));
         assert_eq!(bitmap.pixel(0, 1), Some(Rgba::TRANSPARENT));
+    }
+
+    fn round(left: f64, top: f64, side: f64) -> Rounded {
+        let radius = side / 2.0;
+        Rounded::new(
+            area(left, top, left + side, top + side),
+            [(radius, radius); 4],
+        )
+    }
+
+    fn grey(bitmap: &Pixmap, x: u32, y: u32) -> u8 {
+        bitmap.pixel(x, y).map_or(0, |pixel| pixel.r)
+    }
+
+    #[test]
+    fn a_picture_cut_round_blends_its_edge_as_chrome_blends_a_bitmap() {
+        let black = Pixmap {
+            width: 32,
+            height: 32,
+            pixels: vec![Rgba::BLACK; 32 * 32],
+        };
+        let mut canvas = Canvas::new(40, 40);
+        canvas.fill(area(0.0, 0.0, 40.0, 40.0), Rgba::WHITE);
+        canvas.push_rounded_clip(round(4.0, 4.0, 32.0));
+        canvas.draw_image(&Arc::new(black), area(4.0, 4.0, 36.0, 36.0), Tiling::PAGE);
+        canvas.pop_clip();
+        let bitmap = canvas.finish();
+        let edge = [(12, 5, 237), (13, 5, 115), (10, 6, 248), (11, 6, 140), (9, 7, 240)];
+        for (x, y, chrome) in edge {
+            assert_eq!(grey(&bitmap, x, y), chrome, "pixel {x}, {y}");
+        }
+        assert_eq!(grey(&bitmap, 20, 20), 0);
+    }
+
+    #[test]
+    fn a_round_element_is_clipped_out_of_its_flat_shadow_with_soft_edges() {
+        let mut canvas = Canvas::new(40, 40);
+        canvas.fill(area(0.0, 0.0, 40.0, 40.0), Rgba::WHITE);
+        let shadow = crate::render::web::draw::shade::BoxShadow {
+            element: round(4.0, 4.0, 32.0),
+            cast: crate::render::web::draw::shade::Cast::Outer {
+                shape: round(3.0, 3.0, 34.0),
+                square: false,
+            },
+            sigma: 0.0,
+            color: Rgba::new(31, 35, 40, 38),
+        };
+        crate::render::web::draw::shade::draw(
+            &mut canvas,
+            &shadow,
+            crate::render::web::draw::shade::Keeping::Alone,
+        );
+        let bitmap = canvas.finish();
+        let chrome = [
+            (17, 3, 229),
+            (20, 3, 223),
+            (16, 4, 243),
+            (19, 4, 254),
+            (20, 5, 255),
+        ];
+        for (x, y, grey_chrome) in chrome {
+            assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");
+        }
     }
 
     #[test]
