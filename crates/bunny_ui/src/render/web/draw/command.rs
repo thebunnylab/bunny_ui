@@ -38,6 +38,9 @@ pub enum Command {
     PushClip(Area),
     PushRoundedClip(Rounded),
     PushPolygonClip(Polygon),
+    /// A rect clip as Skia's `clipRect(rect, doAA = true)` holds it: whole pixels when every
+    /// side lies within an eighth of a pixel of one, the rect's coverage otherwise.
+    PushAntialiasedClip(Area),
     PopClip,
     PushLayer,
     /// Starts a layer that nothing draws in past the canvas pixels `IntRect`.
@@ -137,6 +140,7 @@ impl Command {
             Self::PushClip(_) => "PushClip",
             Self::PushRoundedClip(_) => "PushRoundedClip",
             Self::PushPolygonClip(_) => "PushPolygonClip",
+            Self::PushAntialiasedClip(_) => "PushAntialiasedClip",
             Self::PopClip => "PopClip",
             Self::PushLayer => "PushLayer",
             Self::PushBoundedLayer(_) => "PushBoundedLayer",
@@ -347,6 +351,7 @@ impl Recorder {
             Command::PushClip(area) => self.open_clip(*area),
             Command::PushRoundedClip(shape) => self.open_clip(shape.area),
             Command::PushPolygonClip(shape) => self.open_clip(shape.area()),
+            Command::PushAntialiasedClip(area) => self.open_clip(*area),
             Command::PopClip => {
                 if self.clips.pop().is_none() {
                     return;

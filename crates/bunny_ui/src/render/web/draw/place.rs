@@ -411,6 +411,46 @@ impl Place {
         });
     }
 
+    /// Clips to `area` as `SkRasterClip` does a rect clipped with anti-aliasing under a black
+    /// and white clip: to its rounded sides when each lies within an eighth of a pixel of a
+    /// whole one, else to the coverage `SkAAClip` gives the rect's path (`SkPath::Rect`).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Skia maps the rect to device space in single precision"
+    )]
+    pub(crate) fn push_antialiased_clip(&mut self, area: Area) {
+        let sides = [area.left, area.top, area.right, area.bottom].map(|side| side as f32);
+        let nearly_integral = |side: f32| {
+            let shifted = side + 0.125;
+            shifted - shifted.floor() < 0.25
+        };
+        if sides.iter().all(|&side| nearly_integral(side)) {
+            let [left, top, right, bottom] = sides.map(|side| f64::from((side + 0.5).floor()));
+            self.push_clip(Area {
+                left,
+                top,
+                right,
+                bottom,
+            });
+            return;
+        }
+        let bounds = self.clip().intersect(area);
+        let reach = |v: f64| v.clamp(-1.0e9, 1.0e9) as i32;
+        let pixels = IntRect::new(
+            reach(bounds.left.floor()),
+            reach(bounds.top.floor()),
+            reach(bounds.right.ceil()),
+            reach(bounds.bottom.ceil()),
+        );
+        let [left, top, right, bottom] = sides;
+        let path = SkiaPath::rect(left, top, right, bottom, 0);
+        let mask = RoundedMask::of_shape(&Shape::ClipPath(&path), pixels, self.extent(), self.grid);
+        self.clips.push(ClipEntry {
+            bounds,
+            shape: Some(ClipShape::Rounded(mask)),
+        });
+    }
+
     pub(crate) fn pop_clip(&mut self) {
         self.clips.pop();
     }

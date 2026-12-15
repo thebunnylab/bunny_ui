@@ -14,6 +14,12 @@ pub enum SkiaRecorded {
         pixels: Pixmap,
         opacity: u8,
     },
+    /// Draws Skia makes under `clipRect(rect, doAA = true)`, the rect in device pixels: what
+    /// an SVG viewport (a nested `svg`, a `symbol` a `use` shows) holds, cut at its edges.
+    Clipped {
+        rect: [f32; 4],
+        draws: Vec<SkiaRecorded>,
+    },
 }
 
 /// What a drawing (an inline SVG) draws, in order, over a picture `width` by `height`: what

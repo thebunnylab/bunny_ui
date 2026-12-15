@@ -1002,6 +1002,10 @@ impl Canvas {
         self.place.push_polygon_clip(shape);
     }
 
+    pub(crate) fn push_antialiased_clip(&mut self, area: Area) {
+        self.place.push_antialiased_clip(area);
+    }
+
     pub(crate) fn pop_clip(&mut self) {
         self.place.pop_clip();
     }

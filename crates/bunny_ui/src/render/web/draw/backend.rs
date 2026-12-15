@@ -67,6 +67,7 @@ impl Cpu {
             Command::PushClip(area) => canvas.push_clip(*area),
             Command::PushRoundedClip(shape) => canvas.push_rounded_clip(*shape),
             Command::PushPolygonClip(shape) => canvas.push_polygon_clip(shape.clone()),
+            Command::PushAntialiasedClip(area) => canvas.push_antialiased_clip(*area),
             Command::PopClip => canvas.pop_clip(),
             Command::PushLayer => canvas.push_layer(None),
             Command::PushBoundedLayer(bound) => canvas.push_layer(Some(*bound)),
@@ -538,6 +539,61 @@ mod tests {
         assert_eq!(difference(&drawn(page, vec![figured]), &expected), Ok(()));
         let mut recorder = Recorder::new(page);
         recorder.push(Command::Figure { figure, color: INK });
+        let mut lowered = Lowering::new(Cpu::alone());
+        assert_eq!(
+            compare(&mut Cpu::alone(), &mut lowered, &[recorder.finish()]),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn an_anti_aliased_rect_clip_cuts_figures_as_skia_clips_a_rect_with_anti_aliasing() {
+        let page = Surface::Page {
+            width: 600,
+            height: 300,
+        };
+        let square = SkiaPath::rect(10.3, 10.6, 30.7, 30.2, 0);
+        let figure = Arc::new(SkiaFigure::Path(square));
+        let clipped = |clip: Command| {
+            vec![
+                clip,
+                Command::Figure {
+                    figure: Arc::clone(&figure),
+                    color: INK,
+                },
+                Command::PopClip,
+            ]
+        };
+        // Sides within an eighth of a pixel of whole ones clip as their rounded pixels do.
+        let nearly = drawn(
+            page,
+            clipped(Command::PushAntialiasedClip(area(12.1, 13.9, 27.05, 25.0))),
+        );
+        let whole = drawn(
+            page,
+            clipped(Command::PushClip(area(12.0, 14.0, 27.0, 25.0))),
+        );
+        assert_eq!(difference(&whole, &nearly), Ok(()));
+        // Other sides cover their edge pixels in part, the inside in full.
+        let soft = drawn(
+            page,
+            clipped(Command::PushAntialiasedClip(area(12.5, 13.25, 27.0, 25.0))),
+        );
+        let covered = |x: u32, y: u32| soft.pixel(x, y).map(|pixel| pixel.r);
+        let inked = whole
+            .pixel(20, 20)
+            .map(|pixel| pixel.r)
+            .expect("inside the page");
+        assert_eq!(covered(20, 20), Some(inked));
+        assert_eq!(covered(11, 20), Some(255));
+        let edge = covered(12, 20).expect("inside the page");
+        assert!(edge > inked && edge < 255, "{edge}");
+        let top = covered(20, 13).expect("inside the page");
+        assert!(top > inked && top < 255, "{top}");
+        let mut recorder = Recorder::new(page);
+        for command in clipped(Command::PushAntialiasedClip(area(12.5, 13.25, 27.0, 25.0))) {
+            recorder.push(command);
+        }
         let mut lowered = Lowering::new(Cpu::alone());
         assert_eq!(
             compare(&mut Cpu::alone(), &mut lowered, &[recorder.finish()]),
