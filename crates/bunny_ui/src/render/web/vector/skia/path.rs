@@ -281,7 +281,8 @@ impl SkiaPath {
         })
     }
 
-    pub(crate) fn bounds(&self) -> Option<[f32; 4]> {
+    /// The bounds of the path's points, left, top, right, bottom; `None` for a path with none.
+    pub fn bounds(&self) -> Option<[f32; 4]> {
         let mut points = self.points();
         let first = points.next()?;
         let mut bounds = [first.x, first.y, first.x, first.y];

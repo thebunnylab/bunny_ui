@@ -50,7 +50,7 @@ pub use color::{SkiaBlit, SkiaColor};
 pub use figure::SkiaFigure;
 pub use geometry::SkiaPoint;
 pub use path::{SkiaMatrix, SkiaPath, SkiaRRect, SkiaRadii, SkiaVerb};
-pub use recording::{SkiaRecorded, SkiaRecording};
+pub use recording::{SkiaClip, SkiaRecorded, SkiaRecording};
 pub use shape::SkiaShape;
 pub use stroke::SkiaStroke;
 pub use tiles::{ChromeTile, ChromeTiles, LayerTiles};

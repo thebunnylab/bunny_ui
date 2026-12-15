@@ -4,8 +4,8 @@
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::{Rgba, bytes, pixel};
 use crate::render::web::vector::{
-    IntRect, LayerTiles, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath, SkiaRRect,
-    SkiaRasterizer, Span, SpanSink,
+    IntRect, LayerTiles, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint,
+    SkiaRRect, SkiaRasterizer, Span, SpanSink,
 };
 
 use crate::render::web::draw::pixmap::Pixmap;
@@ -225,6 +225,42 @@ impl Shape<'_> {
             }
         }
     }
+}
+
+/// The device area a path's points span, empty for a path with none.
+pub(crate) fn path_area(path: &SkiaPath) -> Area {
+    path.bounds().map_or(
+        Area {
+            left: 0.0,
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0,
+        },
+        |[left, top, right, bottom]| Area {
+            left: f64::from(left),
+            top: f64::from(top),
+            right: f64::from(right),
+            bottom: f64::from(bottom),
+        },
+    )
+}
+
+/// The device area a polygon's corners span.
+pub(crate) fn points_area(points: &[SkiaPoint]) -> Area {
+    points.iter().fold(
+        Area {
+            left: f64::INFINITY,
+            top: f64::INFINITY,
+            right: f64::NEG_INFINITY,
+            bottom: f64::NEG_INFINITY,
+        },
+        |area, point| Area {
+            left: area.left.min(f64::from(point.x)),
+            top: area.top.min(f64::from(point.y)),
+            right: area.right.max(f64::from(point.x)),
+            bottom: area.bottom.max(f64::from(point.y)),
+        },
+    )
 }
 
 /// The device pixels a recorded draw call can touch.

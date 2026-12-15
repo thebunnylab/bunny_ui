@@ -68,6 +68,8 @@ impl Cpu {
             Command::PushRoundedClip(shape) => canvas.push_rounded_clip(*shape),
             Command::PushPolygonClip(shape) => canvas.push_polygon_clip(shape.clone()),
             Command::PushAntialiasedClip(area) => canvas.push_antialiased_clip(*area),
+            Command::PushPathClip(path) => canvas.push_path_clip(path),
+            Command::PushAliasedClip(points) => canvas.push_aliased_clip(points),
             Command::PopClip => canvas.pop_clip(),
             Command::PushLayer => canvas.push_layer(None),
             Command::PushBoundedLayer(bound) => canvas.push_layer(Some(*bound)),
@@ -592,6 +594,72 @@ mod tests {
         assert!(top > inked && top < 255, "{top}");
         let mut recorder = Recorder::new(page);
         for command in clipped(Command::PushAntialiasedClip(area(12.5, 13.25, 27.0, 25.0))) {
+            recorder.push(command);
+        }
+        let mut lowered = Lowering::new(Cpu::alone());
+        assert_eq!(
+            compare(&mut Cpu::alone(), &mut lowered, &[recorder.finish()]),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_path_clip_cuts_figures_to_the_coverage_skia_gives_the_path() {
+        let page = Surface::Page {
+            width: 600,
+            height: 300,
+        };
+        let square = SkiaPath::rect(10.3, 10.6, 30.7, 30.2, 0);
+        let figure = Arc::new(SkiaFigure::Path(square));
+        let clipped = |clip: Command| {
+            vec![
+                clip,
+                Command::Figure {
+                    figure: Arc::clone(&figure),
+                    color: INK,
+                },
+                Command::PopClip,
+            ]
+        };
+        // A rect's path clips as the anti-aliased rect clip does.
+        let rect = SkiaPath::rect(12.5, 13.25, 27.0, 25.0, 0);
+        let by_path = drawn(page, clipped(Command::PushPathClip(Arc::new(rect))));
+        let by_rect = drawn(
+            page,
+            clipped(Command::PushAntialiasedClip(area(12.5, 13.25, 27.0, 25.0))),
+        );
+        assert_eq!(difference(&by_rect, &by_path), Ok(()));
+        // An oval keeps the inside and drops the corners.
+        let oval = Arc::new(SkiaPath::oval(11.2, 11.7, 29.4, 28.9, 1));
+        let round = drawn(page, clipped(Command::PushPathClip(Arc::clone(&oval))));
+        let red = |x: u32, y: u32| round.pixel(x, y).map(|pixel| pixel.r);
+        let inked = by_rect
+            .pixel(20, 20)
+            .map(|pixel| pixel.r)
+            .expect("inside the page");
+        assert_eq!(red(20, 20), Some(inked));
+        assert_eq!(red(12, 12), Some(255));
+        let edge = red(11, 20).expect("inside the page");
+        assert!(edge > inked && edge < 255, "{edge}");
+        // A polygon clipped without anti-aliasing keeps each pixel whole or drops it.
+        let diamond: Arc<[SkiaPoint]> = Arc::from([
+            SkiaPoint::new(20.3, 10.8),
+            SkiaPoint::new(29.6, 20.1),
+            SkiaPoint::new(20.3, 29.4),
+            SkiaPoint::new(11.0, 20.1),
+        ]);
+        let hard = drawn(page, clipped(Command::PushAliasedClip(diamond)));
+        let reds: Vec<u8> = (8..34)
+            .flat_map(|y| (8..34).map(move |x| (x, y)))
+            .filter_map(|(x, y)| hard.pixel(x, y).map(|pixel| pixel.r))
+            .collect();
+        assert!(
+            reds.iter().all(|&red| red == inked || red == 255),
+            "{reds:?}"
+        );
+        assert!(reds.contains(&inked) && reds.contains(&255));
+        let mut recorder = Recorder::new(page);
+        for command in clipped(Command::PushPathClip(oval)) {
             recorder.push(command);
         }
         let mut lowered = Lowering::new(Cpu::alone());

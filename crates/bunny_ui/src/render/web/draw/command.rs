@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::render::web::vector::{Dither, IntRect, SkiaFigure};
+use crate::render::web::vector::{Dither, IntRect, SkiaFigure, SkiaPath, SkiaPoint};
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::Rgba;
@@ -14,7 +14,7 @@ use crate::render::web::draw::pixmap::Pixmap;
 use crate::render::web::draw::resample::Tiling;
 use crate::render::web::draw::shade::BoxShadow;
 use crate::render::web::draw::shapes::{Polygon, Rounded};
-use crate::render::web::draw::skia::Grid;
+use crate::render::web::draw::skia::{Grid, path_area, points_area};
 use crate::render::web::draw::warp::{Homography, Matrix};
 
 /// How an image's texels reach device pixels.
@@ -41,6 +41,12 @@ pub enum Command {
     /// A rect clip as Skia's `clipRect(rect, doAA = true)` holds it: whole pixels when every
     /// side lies within an eighth of a pixel of one, the rect's coverage otherwise.
     PushAntialiasedClip(Area),
+    /// A device path clip as Skia's raster clip holds an anti-aliased `clipPath`: the coverage
+    /// `SkAAClip` gives the path inside the clip so far.
+    PushPathClip(Arc<SkiaPath>),
+    /// A device polygon clip as Skia's raster clip holds a `clipPath` that is not anti-aliased:
+    /// the pixels `SkRegion::setPath` keeps, whole.
+    PushAliasedClip(Arc<[SkiaPoint]>),
     PopClip,
     PushLayer,
     /// Starts a layer that nothing draws in past the canvas pixels `IntRect`.
@@ -141,6 +147,8 @@ impl Command {
             Self::PushRoundedClip(_) => "PushRoundedClip",
             Self::PushPolygonClip(_) => "PushPolygonClip",
             Self::PushAntialiasedClip(_) => "PushAntialiasedClip",
+            Self::PushPathClip(_) => "PushPathClip",
+            Self::PushAliasedClip(_) => "PushAliasedClip",
             Self::PopClip => "PopClip",
             Self::PushLayer => "PushLayer",
             Self::PushBoundedLayer(_) => "PushBoundedLayer",
@@ -352,6 +360,8 @@ impl Recorder {
             Command::PushRoundedClip(shape) => self.open_clip(shape.area),
             Command::PushPolygonClip(shape) => self.open_clip(shape.area()),
             Command::PushAntialiasedClip(area) => self.open_clip(*area),
+            Command::PushPathClip(path) => self.open_clip(path_area(path)),
+            Command::PushAliasedClip(points) => self.open_clip(points_area(points)),
             Command::PopClip => {
                 if self.clips.pop().is_none() {
                     return;

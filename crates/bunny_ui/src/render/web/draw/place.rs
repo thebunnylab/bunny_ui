@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use crate::render::web::vector::{IntRect, SkiaBlit, SkiaMatrix, SkiaPath};
+use crate::render::web::vector::{
+    IntRect, SkiaBlit, SkiaMatrix, SkiaPath, SkiaPoint, SkiaRasterizer,
+};
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::{Rgba, mul_div_255_round};
@@ -40,6 +42,10 @@ impl ClipShape {
 pub(crate) struct RoundedMask {
     bounds: IntRect,
     bytes: Arc<[u8]>,
+    /// Whether the clip is a region of whole pixels, as `SkRegion::setPath` makes of a path
+    /// clipped without anti-aliasing: Skia blits through `SkRgnClipBlitter` then, which does
+    /// not force the runs `SkAAClip` asks for.
+    aliased: bool,
 }
 
 impl RoundedMask {
@@ -60,6 +66,7 @@ impl RoundedMask {
             return Self {
                 bounds,
                 bytes: Arc::from([]),
+                aliased: false,
             };
         }
         let mut runs: Vec<Run> = Vec::new();
@@ -90,6 +97,7 @@ impl RoundedMask {
         Self {
             bounds,
             bytes: Arc::from(bytes),
+            aliased: false,
         }
     }
 
@@ -168,7 +176,8 @@ impl RoundedMask {
 /// pixels blitted as runs, as the wrapper has no `blitAntiH2` of its own. A mask stays a mask,
 /// merged the same way. Where the clip, cut to a tile, is a rect of whole pixels, Skia makes it
 /// a plain clip (`SkRasterClip` converts an `SkAAClip` that `isRect` to black and white), and
-/// the runs pass as they are.
+/// the runs pass as they are. A region clip (`SkRgnClipBlitter`) cuts the runs the same way,
+/// but does not force Skia to gather them in runs.
 struct AaClipped<'a, T> {
     target: &'a mut T,
     mask: &'a RoundedMask,
@@ -180,7 +189,7 @@ struct AaClipped<'a, T> {
 
 impl<T: Runs> Runs for AaClipped<'_, T> {
     fn force_rle(&self) -> bool {
-        self.soft
+        self.soft && !self.mask.aliased
     }
 
     fn enter_tile(&mut self, clip: IntRect, top: i32) {
@@ -445,6 +454,66 @@ impl Place {
         let [left, top, right, bottom] = sides;
         let path = SkiaPath::rect(left, top, right, bottom, 0);
         let mask = RoundedMask::of_shape(&Shape::ClipPath(&path), pixels, self.extent(), self.grid);
+        self.clips.push(ClipEntry {
+            bounds,
+            shape: Some(ClipShape::Rounded(mask)),
+        });
+    }
+
+    /// Clips to the device path `path` as `SkRasterClip` clips to an anti-aliased path: to the
+    /// coverage `SkAAClip` gives the path inside the clip so far.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "bounds are clamped before narrowing"
+    )]
+    pub(crate) fn push_path_clip(&mut self, path: &SkiaPath) {
+        let bounds = self.clip().intersect(skia::path_area(path));
+        let reach = |v: f64| v.clamp(-1.0e9, 1.0e9) as i32;
+        let pixels = IntRect::new(
+            reach(bounds.left.floor()),
+            reach(bounds.top.floor()),
+            reach(bounds.right.ceil()),
+            reach(bounds.bottom.ceil()),
+        );
+        let mask = RoundedMask::of_shape(&Shape::ClipPath(path), pixels, self.extent(), self.grid);
+        self.clips.push(ClipEntry {
+            bounds,
+            shape: Some(ClipShape::Rounded(mask)),
+        });
+    }
+
+    /// Clips to the device polygon `points` as `SkRasterClip` clips to a path that is not
+    /// anti-aliased: to the pixels `SkRegion::setPath` keeps, whole, inside the clip so far.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "bounds are clamped before narrowing, and runs lie inside them"
+    )]
+    pub(crate) fn push_aliased_clip(&mut self, points: &[SkiaPoint]) {
+        let bounds = self.clip().intersect(skia::points_area(points));
+        let reach = |v: f64| v.clamp(-1.0e9, 1.0e9) as i32;
+        let pixels = IntRect::new(
+            reach(bounds.left.floor()),
+            reach(bounds.top.floor()),
+            reach(bounds.right.ceil()),
+            reach(bounds.bottom.ceil()),
+        )
+        .intersect(self.extent());
+        let width = (pixels.right - pixels.left).max(0) as usize;
+        let height = (pixels.bottom - pixels.top).max(0) as usize;
+        let mut bytes = vec![0_u8; width * height];
+        if !pixels.is_empty() {
+            for (y, left, right) in SkiaRasterizer::aliased_polygon(points, pixels) {
+                let row = (y - pixels.top) as usize * width;
+                bytes[row + (left - pixels.left) as usize..row + (right - pixels.left) as usize]
+                    .fill(255);
+            }
+        }
+        let mask = RoundedMask {
+            bounds: pixels,
+            bytes: Arc::from(bytes),
+            aliased: true,
+        };
         self.clips.push(ClipEntry {
             bounds,
             shape: Some(ClipShape::Rounded(mask)),
