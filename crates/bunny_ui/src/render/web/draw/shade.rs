@@ -74,7 +74,7 @@ pub(crate) fn shadowing(
     let keep = (bounds, shift, keeping);
     let (mask, cut) = match cast {
         Cast::Outer { shape, square } => {
-            if let Some(shade) = byte_shadow((shape, *square), sigma, keep) {
+            if let Some(shade) = byte_shadow((shape, *square, !element.is_plain()), sigma, keep) {
                 return Shadowing::Bytes {
                     shade,
                     cut: (element, false),
@@ -265,19 +265,73 @@ fn coverage_bytes(
 }
 
 /// The eight-bit coverage of `shape` over `[left, top, right, bottom]` as Skia's `DrawToMask`
-/// draws the path of a rounded rect into a shadow's mask.
+/// draws the path of a rounded rect into a shadow's mask. Skia scans the whole `mask` (the
+/// path's bounds grown by half a pixel and rounded out, as `compute_mask_bounds` lays them)
+/// with the path's points moved so that the mask's corner is zero, which decides how the scan
+/// converter rounds them and leaves the path unclipped; without a mask the region is scanned
+/// where it lies.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "mask regions are clamped to the pixel budget, inside i32"
 )]
-pub(crate) fn skia_coverage([left, top, right, bottom]: Region, shape: &Rounded) -> ByteMask {
+pub(crate) fn skia_coverage(
+    [left, top, right, bottom]: Region,
+    shape: &Rounded,
+    mask: Option<Region>,
+) -> ByteMask {
+    let side = |length: i64| usize::try_from(length).unwrap_or(0);
+    let (width, height) = (side(right - left), side(bottom - top));
+    let mut alpha = vec![0; width * height];
+    let pixel = |value: i64| i32::try_from(value).unwrap_or(0);
+    let [scan_left, scan_top, scan_right, scan_bottom] = mask.unwrap_or([left, top, right, bottom]);
+    let (origin_x, origin_y) = if mask.is_some() {
+        (scan_left, scan_top)
+    } else {
+        (0, 0)
+    };
+    let clip = IntRect::new(
+        pixel(scan_left - origin_x),
+        pixel(scan_top - origin_y),
+        pixel(scan_right - origin_x),
+        pixel(scan_bottom - origin_y),
+    );
+    let at = SkiaMatrix::translate(-(origin_x as f32), -(origin_y as f32));
+    let path = shape.skia().to_drawn_path().transformed(at);
+    SkiaRasterizer::fill_path(&path, clip, &mut |span: Span| {
+        let y = i64::from(span.y) + origin_y;
+        let from = (i64::from(span.x) + origin_x).max(left);
+        let to = (i64::from(span.x) + i64::from(span.len) + origin_x).min(right);
+        if y < top || y >= bottom || from >= to {
+            return;
+        }
+        let start = (y - top) as usize * width + (from - left) as usize;
+        alpha[start..start + (to - from) as usize].fill(span.coverage);
+    });
+    ByteMask {
+        left,
+        top,
+        width,
+        height,
+        alpha,
+    }
+}
+
+/// The eight-bit coverage of `shape` over `[left, top, right, bottom]` as Skia fills its path
+/// under an anti-aliased clip: `SkScan::AntiFillPath` then always takes the run-based blitter,
+/// as it does when an unblurred shadow is drawn around a round element clipped out of it.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "mask regions are clamped to the pixel budget, inside i32"
+)]
+fn forced_rle_coverage([left, top, right, bottom]: Region, shape: &Rounded) -> ByteMask {
     let side = |length: i64| usize::try_from(length).unwrap_or(0);
     let (width, height) = (side(right - left), side(bottom - top));
     let mut alpha = vec![0; width * height];
     let pixel = |value: i64| i32::try_from(value).unwrap_or(0);
     let clip = IntRect::new(pixel(left), pixel(top), pixel(right), pixel(bottom));
-    SkiaRasterizer::fill_path(&shape.skia().to_path(), clip, &mut |span: Span| {
+    SkiaRasterizer::clip_path(&shape.skia().to_drawn_path(), clip, &mut |span: Span| {
         let start =
             (i64::from(span.y) - top) as usize * width + (i64::from(span.x) - left) as usize;
         alpha[start..start + span.len as usize].fill(span.coverage);
@@ -362,7 +416,7 @@ pub(crate) fn cut_coverage(shape: &Rounded, region: Region, keep_inside: bool) -
     let source = if round {
         clip_coverage(drawn, shape)
     } else {
-        skia_coverage(drawn, shape)
+        skia_coverage(drawn, shape, None)
     };
     let [left, top, right, bottom] = region;
     let (width, height) = (
@@ -563,7 +617,7 @@ fn nine_patch(shape: &Rounded, sigma: f64, keep: [i64; 4]) -> Option<ByteMask> {
     reason = "device pixel bounds of a shadow, checked against the pixel budget"
 )]
 fn byte_shadow(
-    (shape, rect): (&Rounded, bool),
+    (shape, rect, cut_round): (&Rounded, bool, bool),
     sigma: f64,
     (clip, shift, keeping): (Area, (i64, i64), Keeping),
 ) -> Option<Shade> {
@@ -593,7 +647,12 @@ fn byte_shadow(
         if (width as usize) * (height as usize) > BYTE_SHADOW_PIXELS {
             return None;
         }
-        return Some(Shade::Drawn(skia_coverage(region, shape)));
+        let coverage = if cut_round {
+            forced_rle_coverage(region, shape)
+        } else {
+            skia_coverage(region, shape, None)
+        };
+        return Some(Shade::Drawn(coverage));
     }
     if rect {
         let (width, height) = (
@@ -627,7 +686,13 @@ fn byte_shadow(
     let top = area.top.floor().max(keep[1] - grown);
     let right = area.right.ceil().min(keep[2] + grown).max(left);
     let bottom = area.bottom.ceil().min(keep[3] + grown).max(top);
-    let coverage = |part: Region| skia_coverage(part, shape);
+    let mask = [
+        (area.left - 0.5).floor() as i64,
+        (area.top - 0.5).floor() as i64,
+        (area.right + 0.5).ceil() as i64,
+        (area.bottom + 0.5).ceil() as i64,
+    ];
+    let coverage = |part: Region| skia_coverage(part, shape, Some(mask));
     let region = [left, top, right, bottom].map(|side| side as i64);
     if region[2] <= region[0] || region[3] <= region[1] {
         return Some(Shade::Drawn(shadow::blur(&coverage(region), sigma)));

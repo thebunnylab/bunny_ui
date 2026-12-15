@@ -107,6 +107,17 @@ impl SkiaRRect {
         self.shape == Shape::Oval
     }
 
+    /// The path `SkCanvas::drawRRect` fills when it cannot draw the shape directly: an oval
+    /// goes through `drawOval`, whose `SkPath::Oval` starts at index 1, not at the 3 that
+    /// [`Self::to_path`] gives it.
+    pub fn to_drawn_path(&self) -> SkiaPath {
+        let [left, top, right, bottom] = self.rect;
+        match self.shape {
+            Shape::Oval => SkiaPath::oval(left, top, right, bottom, 1),
+            Shape::Rect | Shape::Other => self.to_path(),
+        }
+    }
+
     /// `SkPath::RRect(rrect)` and `SkPathBuilder::addRRect`: clockwise from index 6.
     pub fn to_path(&self) -> SkiaPath {
         let [left, top, right, bottom] = self.rect;

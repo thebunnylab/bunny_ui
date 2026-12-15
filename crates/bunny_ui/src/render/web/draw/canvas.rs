@@ -2232,7 +2232,13 @@ mod tests {
         canvas.draw_image(&Arc::new(black), area(4.0, 4.0, 36.0, 36.0), Tiling::PAGE);
         canvas.pop_clip();
         let bitmap = canvas.finish();
-        let edge = [(12, 5, 237), (13, 5, 115), (10, 6, 248), (11, 6, 140), (9, 7, 240)];
+        let edge = [
+            (12, 5, 237),
+            (13, 5, 115),
+            (10, 6, 248),
+            (11, 6, 140),
+            (9, 7, 240),
+        ];
         for (x, y, chrome) in edge {
             assert_eq!(grey(&bitmap, x, y), chrome, "pixel {x}, {y}");
         }
@@ -2264,6 +2270,61 @@ mod tests {
             (16, 4, 243),
             (19, 4, 254),
             (20, 5, 255),
+        ];
+        for (x, y, grey_chrome) in chrome {
+            assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");
+        }
+    }
+
+    fn shadow_of_circle(left: f64, top: f64, drop: f64, sigma: f64) -> Pixmap {
+        use crate::render::web::draw::shade::{self, BoxShadow, Cast, Keeping};
+        let mut canvas = Canvas::new(60, 100);
+        canvas.fill(area(0.0, 0.0, 60.0, 100.0), Rgba::WHITE);
+        let shadow = BoxShadow {
+            element: round(left, top, 32.0),
+            cast: Cast::Outer {
+                shape: round(left, top + drop, 32.0),
+                square: false,
+            },
+            sigma,
+            color: Rgba::new(0, 0, 0, 128),
+        };
+        shade::draw(&mut canvas, &shadow, Keeping::Alone);
+        canvas.finish()
+    }
+
+    #[test]
+    fn a_blurred_circle_is_drawn_into_its_mask_from_the_corner_skia_lays_the_mask_at() {
+        let bitmap = shadow_of_circle(8.0, 4.0, 50.0, 2.0);
+        let chrome = [
+            (33, 77, 132),
+            (37, 78, 194),
+            (38, 79, 223),
+            (35, 80, 186),
+            (40, 80, 249),
+            (36, 81, 217),
+            (40, 82, 253),
+            (14, 77, 132),
+            (10, 80, 219),
+        ];
+        for (x, y, grey_chrome) in chrome {
+            assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");
+        }
+    }
+
+    #[test]
+    fn an_unblurred_shadow_of_a_round_element_takes_the_run_based_blitter() {
+        let bitmap = shadow_of_circle(8.0, 4.0, 50.0, 0.0);
+        let chrome = [
+            (18, 54, 255),
+            (19, 54, 216),
+            (23, 54, 132),
+            (28, 54, 216),
+            (29, 54, 255),
+            (16, 55, 246),
+            (17, 55, 185),
+            (18, 55, 133),
+            (29, 55, 135),
         ];
         for (x, y, grey_chrome) in chrome {
             assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");
