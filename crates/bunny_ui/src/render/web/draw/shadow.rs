@@ -285,15 +285,15 @@ fn transpose(source: &[u8], width: usize) -> Vec<u8> {
 const SMALL_SIGMA: f64 = 2.0;
 
 /// `SkGaussFilter`: the discrete Gaussian kernel of a sigma below 2 (Lindeberg's, from modified
-/// Bessel functions), cut once a factor reaches 0.01, normalized and kept in 16.16 fixed point;
-/// the center factor first.
+/// Bessel functions), cut once a factor reaches 0.01 and normalized as Skia normalizes it, the
+/// rounding slop given to the center; then kept in 0.16 fixed point, the center factor first.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::while_float,
     reason = "factors below one; the series runs as Skia's does, until its terms are tiny"
 )]
-fn gauss_factors(sigma: f64) -> Vec<u64> {
+fn gauss_factors(sigma: f64) -> Vec<u32> {
     let var = sigma * sigma;
     let quarter = var * var / 4.0;
     let series = |mut factor: f64, step: fn(f64) -> f64| {
@@ -317,16 +317,25 @@ fn gauss_factors(sigma: f64) -> Vec<u64> {
         n += 1;
     }
     gauss.truncate(n);
-    let total = gauss[0] + 2.0 * gauss[1..].iter().sum::<f64>();
+    let sides = |gauss: &[f64]| gauss[1..].iter().rev().fold(0.0, |sum, g| sum + 2.0 * g);
+    let total = sides(&gauss) + gauss[0];
+    gauss.iter_mut().for_each(|factor| *factor /= total);
+    gauss[0] = 1.0 - sides(&gauss);
     gauss
         .iter()
-        .map(|factor| (factor / total * 65536.0).round() as u64)
+        .map(|factor| u32::from((factor * 65536.0).round() as u16))
         .collect()
 }
 
+/// One tap of Skia's small blur: an 8.8 coverage times a 0.16 factor, the low half dropped.
+fn tap(factor: u32, value: u8) -> u32 {
+    ((u32::from(value) << 8) * factor) >> 16
+}
+
 /// Every column of `source` (rows `width` long) blurred down by `factors` at once, grown by the
-/// kernel's radius above and below.
-fn small_columns(factors: &[u64], source: &[u8], width: usize, out: &mut Vec<u8>) {
+/// kernel's radius above and below. Each tap is cut to 8.8 fixed point on its own and the sum
+/// rounded by a half, as `SkMaskBlurFilter`'s eight-wide passes do.
+fn small_columns(factors: &[u32], source: &[u8], width: usize, out: &mut Vec<u8>) {
     let height = source.len().checked_div(width).unwrap_or(0);
     let radius = factors.len() - 1;
     out.clear();
@@ -334,22 +343,22 @@ fn small_columns(factors: &[u64], source: &[u8], width: usize, out: &mut Vec<u8>
     if width == 0 {
         return;
     }
-    let mut sums = vec![0_u64; width];
+    let mut sums = vec![0_u32; width];
     let line = |row: Option<usize>| row.filter(|&row| row < height).map(|row| row * width);
     for (at, written) in out.chunks_exact_mut(width).enumerate() {
-        sums.fill(0);
+        sums.fill(0x80);
         for (distance, &factor) in factors.iter().enumerate() {
             let after = line((at + distance).checked_sub(radius));
             let before = line(at.checked_sub(distance + radius)).filter(|_| distance > 0);
             for start in [after, before].into_iter().flatten() {
                 let taps = &source[start..start + width];
                 for (sum, &value) in sums.iter_mut().zip(taps) {
-                    *sum += factor * u64::from(value);
+                    *sum += tap(factor, value);
                 }
             }
         }
         for (value, &sum) in written.iter_mut().zip(&sums) {
-            *value = u8::try_from(((sum + (1 << 15)) >> 16).min(255)).unwrap_or(u8::MAX);
+            *value = u8::try_from((sum >> 8).min(255)).unwrap_or(u8::MAX);
         }
     }
 }
@@ -364,23 +373,22 @@ pub(crate) fn border(sigma: f64) -> usize {
 }
 
 /// `mask` blurred by `sigma`, grown by the blur's reach on every side: `SkMaskBlurFilter`'s
-/// discrete Gaussian below a sigma of 2, its three box passes from 2 on; across, then down.
+/// discrete Gaussian below a sigma of 2, down then across; its three box passes from 2 on,
+/// across then down.
 pub(crate) fn blur(mask: &ByteMask, sigma: f64) -> ByteMask {
     let (width, height) = (mask.width, mask.height);
-    let turned = transpose(&mask.alpha[..width * height], width);
     let (mut across, mut alpha) = (Vec::new(), Vec::new());
     let border = if sigma < SMALL_SIGMA {
         let factors = gauss_factors(sigma);
         let radius = factors.len() - 1;
-        small_columns(&factors, &turned, height, &mut across);
-        small_columns(
-            &factors,
-            &transpose(&across, height),
-            width + 2 * radius,
-            &mut alpha,
-        );
+        let mut down = Vec::new();
+        small_columns(&factors, &mask.alpha[..width * height], width, &mut down);
+        let tall = height + 2 * radius;
+        small_columns(&factors, &transpose(&down, width), tall, &mut across);
+        alpha = transpose(&across, tall);
         radius
     } else {
+        let turned = transpose(&mask.alpha[..width * height], width);
         let plan = Plan::new(sigma);
         plan.blur_columns(&turned, height, &mut across);
         plan.blur_columns(
@@ -465,20 +473,21 @@ mod tests {
             if sigma < SMALL_SIGMA {
                 let factors = gauss_factors(sigma);
                 let radius = factors.len() - 1;
-                let source = |index: usize| -> u64 {
+                let source = |index: usize| -> u8 {
                     index
                         .checked_sub(radius)
                         .and_then(|i| values.get(i))
-                        .map_or(0, |&v| v.into())
+                        .copied()
+                        .unwrap_or(0)
                 };
                 return (0..values.len() + 2 * radius)
                     .map(|at| {
-                        let mut sum = factors[0] * source(at);
+                        let mut sum = 0x80 + tap(factors[0], source(at));
                         for (distance, &factor) in factors.iter().enumerate().skip(1) {
                             let before = at.checked_sub(distance).map_or(0, source);
-                            sum += factor * (before + source(at + distance));
+                            sum += tap(factor, before) + tap(factor, source(at + distance));
                         }
-                        u8::try_from((sum + (1 << 15)) >> 16).unwrap_or(u8::MAX)
+                        u8::try_from(sum >> 8).unwrap_or(u8::MAX)
                     })
                     .collect();
             }
@@ -504,10 +513,40 @@ mod tests {
             }
             out
         };
-        let rows: Vec<Vec<u8>> = mask.alpha.chunks_exact(mask.width).map(line).collect();
+        let rows: Vec<Vec<u8>> = if sigma < SMALL_SIGMA {
+            let down: Vec<Vec<u8>> = (0..mask.width)
+                .map(|x| {
+                    line(
+                        &mask
+                            .alpha
+                            .chunks_exact(mask.width)
+                            .map(|row| row[x])
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect();
+            let tall = down.first().map_or(0, Vec::len);
+            (0..tall)
+                .map(|y| down.iter().map(|column| column[y]).collect())
+                .collect()
+        } else {
+            mask.alpha.chunks_exact(mask.width).map(line).collect()
+        };
+        let rows: Vec<Vec<u8>> = if sigma < SMALL_SIGMA {
+            rows.iter().map(|row| line(row)).collect()
+        } else {
+            rows
+        };
         let width = rows.first().map_or(0, Vec::len);
         let columns: Vec<Vec<u8>> = (0..width)
-            .map(|x| line(&rows.iter().map(|row| row[x]).collect::<Vec<_>>()))
+            .map(|x| {
+                let column = rows.iter().map(|row| row[x]).collect::<Vec<_>>();
+                if sigma < SMALL_SIGMA {
+                    column
+                } else {
+                    line(&column)
+                }
+            })
             .collect();
         let height = columns.first().map_or(0, Vec::len);
         let border = i64::try_from((width - mask.width) / 2).unwrap_or(0);

@@ -13,6 +13,7 @@ mod filters;
 mod gauss;
 mod gradient;
 mod lowered;
+mod miter;
 mod pixmap;
 mod place;
 mod plane;

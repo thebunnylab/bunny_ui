@@ -42,9 +42,9 @@ pub use raster::{FillRule, IntRect, Rasterizer, Span, SpanSink};
 pub use shadow::Shadow;
 pub use size::{MAX_PIXELS, MAX_SIDE, SizeError};
 pub use skia::{
-    ChromeTile, ChromeTiles, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint,
-    SkiaRRect, SkiaRadii, SkiaRasterizer, SkiaRecorded, SkiaRecording, SkiaReport, SkiaShape,
-    SkiaStroke, SkiaVerb,
+    ChromeTile, ChromeTiles, LayerTiles, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath,
+    SkiaPoint, SkiaRRect, SkiaRadii, SkiaRasterizer, SkiaRecorded, SkiaRecording, SkiaReport,
+    SkiaShape, SkiaStroke, SkiaVerb,
 };
 pub use stroke::{Dash, DashError, LineCap, LineJoin, Stroke, ZeroLength};
 pub use transform::Transform;

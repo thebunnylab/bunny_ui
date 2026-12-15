@@ -1,4 +1,4 @@
-use super::{SkiaMatrix, SkiaPath, SkiaRasterizer, round_out};
+use super::{SkiaMatrix, SkiaPath, SkiaPoint, SkiaRasterizer, round_out};
 use crate::render::web::vector::raster::{IntRect, SpanSink};
 use crate::render::web::vector::stroke::LineCap;
 
@@ -18,6 +18,22 @@ pub enum SkiaShape<'a> {
     Hair(&'a SkiaPath, LineCap),
     /// `drawRect` stroked `width` wide with miter joins; a matrix that keeps rects as rects.
     Frame([f32; 4], f32, SkiaMatrix),
+    /// A [`SkiaShape::Path`] drawn `by` device pixels further, its points moved once, when drawn.
+    MovedPath(&'a SkiaPath, SkiaPoint),
+    /// A [`SkiaShape::Hair`] drawn `by` device pixels further, its points moved once, when drawn.
+    MovedHair(&'a SkiaPath, LineCap, SkiaPoint),
+}
+
+/// `path` mapped through the translation `by`, as `SkDraw::drawPath` maps it through the matrix.
+fn moved(path: &SkiaPath, by: SkiaPoint) -> SkiaPath {
+    path.transformed(SkiaMatrix::translate(by.x, by.y))
+}
+
+/// The bounds of `path` moved by `by`: adding a constant keeps the order of floats, so these
+/// are the bounds of the moved points.
+fn moved_bounds(path: &SkiaPath, by: SkiaPoint) -> Option<[f32; 4]> {
+    let [l, t, r, b] = path.bounds()?;
+    Some([l + by.x, t + by.y, r + by.x, b + by.y])
 }
 
 impl SkiaShape<'_> {
@@ -38,6 +54,8 @@ impl SkiaShape<'_> {
         match *self {
             Self::Path(path) => grown(path.bounds()?, 1.0),
             Self::Hair(path, _) => grown(path.bounds()?, 3.0),
+            Self::MovedPath(path, by) => grown(moved_bounds(path, by)?, 1.0),
+            Self::MovedHair(path, _, by) => grown(moved_bounds(path, by)?, 3.0),
             Self::Rect(rect, matrix) | Self::Oval(rect, matrix) | Self::Crisp(rect, matrix) => {
                 grown(mapped_bounds(rect, matrix), 1.0)
             }
@@ -63,6 +81,12 @@ impl SkiaShape<'_> {
             Self::Crisp(rect, matrix) => crisp_rect(rect, matrix, clip, sink),
             Self::Hair(path, cap) => {
                 SkiaRasterizer::capped_hair_path(path, cap, clip, sink);
+            }
+            Self::MovedPath(path, by) => {
+                SkiaRasterizer::fill_path(&moved(path, by), clip, sink);
+            }
+            Self::MovedHair(path, cap, by) => {
+                SkiaRasterizer::capped_hair_path(&moved(path, by), cap, clip, sink);
             }
             Self::Frame(rect, width, matrix) => {
                 if SkiaRasterizer::stroke_rect(rect, width, matrix, clip, sink).is_none() {

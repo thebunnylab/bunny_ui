@@ -4,7 +4,7 @@
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::{Rgba, bytes, pixel};
 use crate::render::web::vector::{
-    ChromeTiles, IntRect, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath, SkiaRRect,
+    IntRect, LayerTiles, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath, SkiaRRect,
     SkiaRasterizer, Span, SpanSink,
 };
 
@@ -42,6 +42,17 @@ pub(crate) fn hairline_color(color: Rgba, width: f32) -> Rgba {
 /// Where Skia's blits of one shape go: runs of pixels of a row of the pixmap that holds the
 /// canvas, each at one coverage through one blitter entry point.
 pub(crate) trait Runs {
+    /// Whether the runs pass through `SkAAClipBlitter`: see [`SpanSink::force_rle`].
+    fn force_rle(&self) -> bool {
+        false
+    }
+
+    /// The tile drawn next: its clip, what Skia's device clips to, and where its device's
+    /// first row lies, both in the target's pixels.
+    fn enter_tile(&mut self, clip: IntRect, top: i32) {
+        let _ = (clip, top);
+    }
+
     fn run(&mut self, y: u32, span: (u32, u32), coverage: u8, blit: SkiaBlit);
 }
 
@@ -122,6 +133,10 @@ struct Owned<'a, T> {
 impl<T: Runs> SpanSink for Owned<'_, T> {
     const BLENDS: bool = true;
 
+    fn force_rle(&self) -> bool {
+        self.target.force_rle()
+    }
+
     fn span(&mut self, span: Span) {
         self.blit(span, SkiaBlit::Run);
     }
@@ -156,6 +171,8 @@ pub(crate) enum Shape<'a> {
     /// A rounded rect as `SkAAClip` lays it when a canvas clips to it: `SkPath::addRRect`
     /// filled with its coverage in runs.
     ClipRRect(&'a SkiaRRect),
+    /// A path as `SkAAClip` lays it when a canvas clips to it: filled with its coverage in runs.
+    ClipPath(&'a SkiaPath),
     /// A draw call recorded elsewhere, in the canvas's device pixels.
     Figure(&'a SkiaFigure),
 }
@@ -183,6 +200,9 @@ impl Shape<'_> {
             }
             Self::ClipRRect(rrect) => {
                 SkiaRasterizer::clip_path(&rrect.to_path().transformed(matrix), clip, sink);
+            }
+            Self::ClipPath(path) => {
+                SkiaRasterizer::clip_path(&path.transformed(matrix), clip, sink);
             }
             Self::Figure(figure) if matrix == SkiaMatrix::IDENTITY => {
                 figure.shape().draw(clip, sink);
@@ -268,6 +288,7 @@ pub(crate) fn fill<T: Runs>(
     let held = (-frame.left, -frame.top);
     let Some(Grid { offset, layer }) = grid else {
         let owned = moved(clip.intersect(frame), held);
+        target.enter_tile(moved(clip, held), held.1);
         let mut sink = Owned {
             target,
             pixels: owned,
@@ -278,7 +299,7 @@ pub(crate) fn fill<T: Runs>(
     };
     let back = (-offset.0, -offset.1);
     let clip = moved(clip, offset).intersect(layer);
-    for tile in ChromeTiles::SOFTWARE.covering(moved(bounds, offset), layer) {
+    for tile in LayerTiles::of(layer).covering(moved(bounds, offset)) {
         let (ox, oy) = tile.origin;
         let tile_clip = tile.clip.intersect(moved(clip, (-ox, -oy)));
         if tile_clip.is_empty() {
@@ -295,6 +316,7 @@ pub(crate) fn fill<T: Runs>(
             held,
         );
         let offset = (shift.0 + held.0, shift.1 + held.1);
+        target.enter_tile(moved(tile_clip, offset), offset.1);
         let mut sink = Owned {
             target: &mut *target,
             pixels: owned,

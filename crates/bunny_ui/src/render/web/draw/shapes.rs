@@ -16,6 +16,42 @@ impl Rounded {
         Self { area, corners }
     }
 
+    /// Its corner radii, horizontal then vertical, upper left first and clockwise.
+    pub(crate) const fn radii(&self) -> [(f64, f64); 4] {
+        self.corners
+    }
+
+    /// Whether a ring of `widths` (top, right, bottom, left) inside this rect draws at the
+    /// device pixel whose centre is `(x, y)`, as Blink draws a border's sides: each shown side
+    /// over the whole strip of its width along its edge, and within a rounded corner, either
+    /// side that meets there.
+    pub(crate) fn draws_side_at(&self, widths: [f64; 4], x: f64, y: f64) -> bool {
+        let Area {
+            left,
+            top,
+            right,
+            bottom,
+        } = self.area;
+        let [top_left, top_right, bottom_right, bottom_left] = self.corners;
+        let shown = |side: usize| widths[side] > 0.0;
+        if x < left + top_left.0 && y < top + top_left.1 {
+            return shown(0) || shown(3);
+        }
+        if x > right - top_right.0 && y < top + top_right.1 {
+            return shown(0) || shown(1);
+        }
+        if x > right - bottom_right.0 && y > bottom - bottom_right.1 {
+            return shown(1) || shown(2);
+        }
+        if x < left + bottom_left.0 && y > bottom - bottom_left.1 {
+            return shown(2) || shown(3);
+        }
+        y < top + widths[0]
+            || x > right - widths[1]
+            || y > bottom - widths[2]
+            || x < left + widths[3]
+    }
+
     /// The same rounded rect as Skia keeps it, in single precision.
     #[allow(
         clippy::cast_possible_truncation,
@@ -78,6 +114,20 @@ impl Rounded {
 
     pub fn contains(&self, x: f64, y: f64) -> bool {
         self.contains_around(&self.centres(), x, y)
+    }
+
+    /// Whether the whole of `area` lies inside this shape: its four corners do, the shape
+    /// being convex.
+    pub(crate) fn holds(&self, area: Area) -> bool {
+        let centres = self.centres();
+        [
+            (area.left, area.top),
+            (area.right, area.top),
+            (area.right, area.bottom),
+            (area.left, area.bottom),
+        ]
+        .into_iter()
+        .all(|(x, y)| self.contains_around(&centres, x, y))
     }
 
     /// The centre of each corner's ellipse.

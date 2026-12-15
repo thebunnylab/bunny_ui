@@ -12,12 +12,14 @@ use crate::render::web::draw::place::Place;
 use crate::render::web::draw::plane::Plane;
 use std::sync::Arc;
 
+use crate::render::web::draw::miter;
+use crate::render::web::draw::place::RoundedMask;
 use crate::render::web::draw::resample::{Sampled, Tiling};
 use crate::render::web::draw::shadow::{ByteMask, mul_div_255};
 use crate::render::web::draw::shapes::{Mask, Polygon, Rounded, box_pass, box_radii};
 use crate::render::web::draw::skia::{self, Grid, Paint, Runs, Shape};
 use crate::render::web::vector::{
-    FillRule, IntRect, SkiaFigure, SkiaPath, SkiaPoint, SkiaVerb, Span,
+    FillRule, IntRect, SkiaFigure, SkiaPath, SkiaPoint, SkiaRasterizer, SkiaVerb, Span,
 };
 
 #[allow(
@@ -231,6 +233,34 @@ fn lay(
     last
 }
 
+/// Lays premultiplied `pixels` over `targets` at `opacity` through a clip's `coverage` of
+/// each, as Skia draws a saved layer back through an anti-aliased clip: whole pixels as
+/// [`lay`] does, those the clip covers in part as the bitmap shader blitter blends a span.
+fn lay_clipped(targets: &mut [Rgba], pixels: &[Rgba], opacity: u8, coverage: &[f64]) {
+    let scale = u32::from(opacity) + 1;
+    for ((target, pixel), &covered) in targets.iter_mut().zip(pixels).zip(coverage) {
+        let covered = coverage_byte(covered);
+        if pixel.a == 0 || covered == 0 {
+            continue;
+        }
+        if covered == u8::MAX {
+            *target = lay_pixel(*target, *pixel, opacity);
+            continue;
+        }
+        let texel = bytes(*pixel);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a byte scaled by at most 256, shifted back to a byte"
+        )]
+        let texel = if opacity == u8::MAX {
+            texel
+        } else {
+            texel.map(|channel| ((u32::from(channel) * scale) >> 8) as u8)
+        };
+        *target = super::color::pixel(bitmap_over(texel, bytes(*target), covered));
+    }
+}
+
 /// A picture's `area` snapped to whole pixels, and where it shows inside `clip`; `None` when
 /// it shows nowhere.
 pub(crate) fn image_target(image: &Pixmap, area: Area, clip: Area) -> Option<(Area, Area)> {
@@ -419,7 +449,7 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
             crate::render::web::draw::shade::cut_coverage(
                 shape,
                 [first, above, last, below],
-                keep_inside,
+                (keep_inside, place.grid),
             ),
             keep_inside,
         )
@@ -502,6 +532,60 @@ fn cut_by(coverage: u8, cut: Option<(u8, bool)>) -> u8 {
         Some((cover, keep_inside)) => {
             let alpha = if keep_inside { cover } else { 255 - cover };
             mul_div_255_round(u32::from(coverage), u32::from(alpha)) as u8
+        }
+    }
+}
+
+/// One clip a border side is painted through, as the raster clip keeps it: the coverage
+/// `SkAAClip` lays for an anti-aliased polygon, the region `SkRegion::setPath` fills for one
+/// that is not, its pixels whole.
+enum SideMask {
+    Soft(RoundedMask),
+    Hard { bounds: IntRect, bytes: Vec<u8> },
+}
+
+impl SideMask {
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "runs lie inside the bounds, which are checked non-empty"
+    )]
+    fn of(place: &Place, clip: &miter::SideClip, bounds: IntRect) -> Self {
+        if clip.anti_aliased {
+            let mut path = SkiaPath::new(FillRule::NonZero);
+            let [first, rest @ ..] = clip.points;
+            path.push(SkiaVerb::Move(first));
+            for point in rest {
+                path.push(SkiaVerb::Line(point));
+            }
+            path.push(SkiaVerb::Close);
+            return Self::Soft(place.path_mask(&path, bounds));
+        }
+        let width = (bounds.right - bounds.left).max(0) as usize;
+        let height = (bounds.bottom - bounds.top).max(0) as usize;
+        let mut bytes = vec![0; width * height];
+        for (y, left, right) in SkiaRasterizer::aliased_polygon(&clip.points, bounds) {
+            let row = (y - bounds.top) as usize * width;
+            bytes[row + (left - bounds.left) as usize..row + (right - bounds.left) as usize]
+                .fill(255);
+        }
+        Self::Hard { bounds, bytes }
+    }
+
+    #[allow(clippy::cast_sign_loss, reason = "checked to lie inside the bounds")]
+    fn byte(&self, x: i64, y: i64) -> u8 {
+        match self {
+            Self::Soft(mask) => mask.byte(x, y),
+            Self::Hard { bounds, bytes } => {
+                if x < i64::from(bounds.left)
+                    || x >= i64::from(bounds.right)
+                    || y < i64::from(bounds.top)
+                    || y >= i64::from(bounds.bottom)
+                {
+                    return 0;
+                }
+                let width = i64::from(bounds.right - bounds.left);
+                bytes[((y - i64::from(bounds.top)) * width + x - i64::from(bounds.left)) as usize]
+            }
         }
     }
 }
@@ -657,6 +741,8 @@ pub(crate) struct Canvas {
     bitmap: Frame,
     place: Place,
     layers: Vec<Frame>,
+    /// For each open layer, the clip floor to give back to the place when it closes.
+    floors: Vec<usize>,
 }
 
 impl Canvas {
@@ -669,6 +755,7 @@ impl Canvas {
             },
             place,
             layers: Vec::new(),
+            floors: Vec::new(),
         }
     }
     pub(super) fn into_raw(self) -> Pixmap {
@@ -695,6 +782,11 @@ impl Canvas {
         Self::cropped(IntRect::from_size(width, height))
     }
 
+    /// Where the canvas lies in the layer Chrome would tile, when it is part of one.
+    pub(crate) const fn grid(&self) -> Option<crate::render::web::draw::skia::Grid> {
+        self.place.grid
+    }
+
     /// A canvas of a surface that holds only its pixels `window`, whose sides are not
     /// negative: what draws past them is lost, and what draws inside lands as it would on the
     /// whole surface.
@@ -715,6 +807,7 @@ impl Canvas {
             },
             place: Place::new(base, None),
             layers: Vec::new(),
+            floors: Vec::new(),
         }
     }
 
@@ -879,11 +972,22 @@ impl Canvas {
     fn skia(&mut self, shape: &Shape<'_>, area: Area, color: Rgba) -> bool {
         let frame = self.bitmap.rect();
         let mut paint = Paint::new(&mut self.bitmap.pixels, color);
-        self.place.skia((&mut paint, frame), shape, area, color)
+        self.place
+            .skia((&mut paint, frame), (shape, area), color, true)
     }
 
     pub(crate) fn clip(&self) -> Area {
         self.place.clip()
+    }
+
+    /// Draws from now on in the tiles of the composited layer whose pixels are `layer`.
+    pub(crate) fn enter_tiles(&mut self, layer: IntRect) {
+        self.place.enter_tiles(layer);
+    }
+
+    /// Draws again in the tiles it drew in before the last [`Canvas::enter_tiles`].
+    pub(crate) fn leave_tiles(&mut self) {
+        self.place.leave_tiles();
     }
 
     pub(crate) fn push_clip(&mut self, area: Area) {
@@ -949,15 +1053,32 @@ impl Canvas {
     /// drawing past it.
     pub(crate) fn push_layer(&mut self, bound: Option<IntRect>) {
         let fresh = self.bitmap.spare(bound);
+        self.open_layer(fresh);
+    }
+
+    /// Draws into `fresh` from here on, the clips pushed so far bounding what draws but
+    /// cutting the layer only when it is laid down, as Skia keeps them on the device under
+    /// a saved layer.
+    fn open_layer(&mut self, fresh: Frame) {
         self.layers.push(std::mem::replace(&mut self.bitmap, fresh));
+        self.floors.push(self.place.open_layer());
+    }
+
+    /// Takes the innermost layer off the canvas, its clips cutting again: the layer, when one
+    /// is open.
+    fn close_layer(&mut self) -> Option<Frame> {
+        let below = self.layers.pop()?;
+        if let Some(floor) = self.floors.pop() {
+            self.place.close_layer(floor);
+        }
+        Some(std::mem::replace(&mut self.bitmap, below))
     }
 
     /// Ends a layer, laid on what is under it at `opacity`, nothing of it at none.
     pub(crate) fn pop_layer(&mut self, opacity: u8) {
-        let Some(below) = self.layers.pop() else {
+        let Some(layer) = self.close_layer() else {
             return;
         };
-        let layer = std::mem::replace(&mut self.bitmap, below);
         if opacity == 0 {
             keep_layer(layer.pixels);
             return;
@@ -967,19 +1088,26 @@ impl Canvas {
         let (right, bottom) = layer.end();
         let width = layer.pixels.width.max(1) as usize;
         let rows = layer.pixels.pixels.chunks_exact(width);
+        let shaped = self.place.shaped();
+        let mut clips = Vec::new();
         for (y, pixels) in (top..bottom).zip(rows) {
-            let targets = self.bitmap.row_mut(y, left, right);
-            last = lay(targets, pixels, opacity, last);
+            if shaped {
+                self.place.clip_row(y, left, pixels.len(), &mut clips);
+                let targets = self.bitmap.row_mut(y, left, right);
+                lay_clipped(targets, pixels, opacity, &clips);
+            } else {
+                let targets = self.bitmap.row_mut(y, left, right);
+                last = lay(targets, pixels, opacity, last);
+            }
         }
         keep_layer(layer.pixels);
     }
 
     /// Ends a layer, keeping it only as far as `plane` covers.
     pub(crate) fn pop_layer_masked(&mut self, plane: &Plane) {
-        let Some(below) = self.layers.pop() else {
+        let Some(layer) = self.close_layer() else {
             return;
         };
-        let layer = std::mem::replace(&mut self.bitmap, below);
         for row in 0..plane.height {
             for column in 0..plane.width {
                 let alpha = plane.alpha[(row * plane.width + column) as usize];
@@ -1082,7 +1210,18 @@ impl Canvas {
             return;
         }
         let uniform = colors.iter().all(|color| *color == colors[0]);
+        let every_side = widths.iter().all(|width| *width > 0.0);
+        if uniform && !every_side && !colors[0].is_transparent() && !outer.is_plain() {
+            self.fill_clipped_ring((outer, inner), area, colors[0], widths);
+            return;
+        }
         if uniform && !colors[0].is_transparent() {
+            if let Some(bounds) = self.place.inverse_outer(&outer) {
+                let shape = Shape::DRRect(&bounds.skia(), &inner.skia());
+                if self.skia(&shape, bounds.area, colors[0]) {
+                    return;
+                }
+            }
             let (skia_outer, skia_inner) = (outer.skia(), inner.skia());
             #[allow(
                 clippy::cast_possible_truncation,
@@ -1119,6 +1258,84 @@ impl Canvas {
                 outer.row_coverage(i64::from(y), i64::from(start), part.len(), &mut outside);
                 inner.row_coverage(i64::from(y), i64::from(start), part.len(), &mut hole);
                 self.ring_part(y, (start, &outside, &hole), (outer, area), (colors, widths));
+            }
+        }
+    }
+
+    /// A rounded ring of one color that not every side shows, as Blink's complex border path
+    /// paints it: the sides it shows fill their parts of it through a clip to `outer` with
+    /// `inner` clipped out, so each of their pixels takes the coverage `SkAAClip` gives the
+    /// difference of the two clips, then the solid-color blitter's blend. A corner between
+    /// two sides it does not show stays bare.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "ring pixels lie inside the canvas, whose sides fit in u32"
+    )]
+    fn fill_clipped_ring(
+        &mut self,
+        (outer, inner): (Rounded, Rounded),
+        area: Area,
+        color: Rgba,
+        widths: [f64; 4],
+    ) {
+        let side = |value: f64| value.clamp(-1.0e9, 1.0e9) as i32;
+        let pixels = IntRect::new(
+            side(area.left.floor()),
+            side(area.top.floor()),
+            side(area.right.ceil()),
+            side(area.bottom.ceil()),
+        );
+        let (outside, hole) = (
+            self.place.clip_mask(&outer, pixels),
+            self.place.clip_mask(&inner, pixels),
+        );
+        if let Some(sides) = miter::side_clips(&outer, &inner, widths) {
+            let drawn = IntRect::new(
+                side(outer.area.left.round()),
+                side(outer.area.top.round()),
+                side(outer.area.right.round()),
+                side(outer.area.bottom.round()),
+            )
+            .intersect(pixels);
+            for clips in sides {
+                let masks: Vec<SideMask> = clips
+                    .iter()
+                    .map(|clip| SideMask::of(&self.place, clip, pixels))
+                    .collect();
+                for y in drawn.top.max(0)..drawn.bottom {
+                    for x in drawn.left.max(0)..drawn.right {
+                        let (x, y) = (i64::from(x), i64::from(y));
+                        let kept = 255 - u32::from(hole.byte(x, y));
+                        let coverage = masks.iter().fold(
+                            mul_div_255_round(u32::from(outside.byte(x, y)), kept),
+                            |coverage, mask| {
+                                mul_div_255_round(coverage, u32::from(mask.byte(x, y)))
+                            },
+                        );
+                        if coverage > 0 {
+                            self.blend(x as u32, y as u32, color, f64::from(coverage) / 255.0);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        for y in pixels.top.max(0)..pixels.bottom {
+            for x in pixels.left.max(0)..pixels.right {
+                let (x, y) = (i64::from(x), i64::from(y));
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "device pixels are far within f64"
+                )]
+                if !outer.draws_side_at(widths, x as f64 + 0.5, y as f64 + 0.5) {
+                    continue;
+                }
+                let kept = 255 - u32::from(hole.byte(x, y));
+                let coverage = mul_div_255_round(u32::from(outside.byte(x, y)), kept);
+                if coverage > 0 {
+                    self.blend(x as u32, y as u32, color, f64::from(coverage) / 255.0);
+                }
             }
         }
     }
@@ -1785,10 +2002,7 @@ impl Canvas {
                     };
                 }
             }
-            Op::PushLayer(frame) => {
-                let fresh = Frame::clear(*frame);
-                self.layers.push(std::mem::replace(&mut self.bitmap, fresh));
-            }
+            Op::PushLayer(frame) => self.open_layer(Frame::clear(*frame)),
             Op::PopLayer(opacity) => self.pop_layer(*opacity),
             Op::Solid {
                 rows: [left, top, right, bottom],
@@ -2232,11 +2446,295 @@ mod tests {
         canvas.draw_image(&Arc::new(black), area(4.0, 4.0, 36.0, 36.0), Tiling::PAGE);
         canvas.pop_clip();
         let bitmap = canvas.finish();
-        let edge = [(12, 5, 237), (13, 5, 115), (10, 6, 248), (11, 6, 140), (9, 7, 240)];
+        let edge = [
+            (12, 5, 237),
+            (13, 5, 115),
+            (10, 6, 248),
+            (11, 6, 140),
+            (9, 7, 240),
+        ];
         for (x, y, chrome) in edge {
             assert_eq!(grey(&bitmap, x, y), chrome, "pixel {x}, {y}");
         }
         assert_eq!(grey(&bitmap, 20, 20), 0);
+    }
+
+    fn clipped_layer(fills: &[Rgba]) -> Pixmap {
+        let mut canvas = Canvas::new(40, 40);
+        canvas.fill(area(0.0, 0.0, 40.0, 40.0), Rgba::WHITE);
+        canvas.push_rounded_clip(round(4.0, 4.0, 32.0));
+        canvas.push_layer(None);
+        for color in fills {
+            canvas.fill(area(0.0, 0.0, 40.0, 40.0), *color);
+        }
+        canvas.pop_layer(255);
+        canvas.pop_clip();
+        canvas.finish()
+    }
+
+    #[test]
+    fn a_layer_opened_in_a_rounded_clip_is_cut_once_as_it_is_laid_down() {
+        let covered = clipped_layer(&[Rgba::new(255, 0, 0, 255), Rgba::new(0, 0, 255, 255)]);
+        assert_eq!(covered, clipped_layer(&[Rgba::new(0, 0, 255, 255)]));
+        let edge = covered.pixel(13, 5).map(|pixel| pixel.b);
+        assert!(edge.is_some_and(|blue| blue == 255), "{edge:?}");
+        assert!(
+            covered
+                .pixel(13, 5)
+                .is_some_and(|pixel| pixel.r > 0 && pixel.r < 255)
+        );
+    }
+
+    #[test]
+    fn a_border_covering_all_its_clip_leaves_is_filled_as_the_outside_of_its_inner_curve() {
+        let mut canvas = Canvas::new(250, 44);
+        canvas.fill(area(0.0, 0.0, 250.0, 44.0), Rgba::WHITE);
+        canvas.push_rounded_clip(Rounded::new(area(123.0, 5.0, 231.0, 37.0), [(6.0, 6.0); 4]));
+        canvas.push_layer(None);
+        canvas.fill(area(123.0, 5.0, 231.0, 37.0), Rgba::opaque(31, 136, 61));
+        canvas.fill_ring(
+            Rounded::new(area(119.0, 1.0, 235.0, 41.0), [(10.0, 10.0); 4]),
+            Rounded::new(area(124.0, 6.0, 230.0, 36.0), [(5.0, 5.0); 4]),
+            [Rgba::new(31, 35, 40, 38); 4],
+            [5.0; 4],
+        );
+        canvas.pop_layer(255);
+        canvas.pop_clip();
+        let bitmap = canvas.finish();
+        let chrome = [
+            ((124, 8), (31, 124, 58)),
+            ((229, 8), (31, 124, 58)),
+            ((124, 10), (31, 135, 60)),
+            ((124, 33), (31, 124, 58)),
+            ((229, 33), (31, 124, 58)),
+        ];
+        for ((x, y), (r, g, b)) in chrome {
+            let pixel = bitmap.pixel(x, y).map(|p| (p.r, p.g, p.b));
+            assert_eq!(pixel, Some((r, g, b)), "pixel {x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_path_under_a_rounded_clip_blends_as_skia_does_in_each_tile() {
+        use crate::render::web::vector::{FillRule, SkiaPath, SkiaPoint, SkiaVerb};
+        let icon = |top: f32| {
+            let point = |x: f32, y: f32| SkiaPoint::new(x + 33.0, y + top);
+            let mut path = SkiaPath::new(FillRule::NonZero);
+            for verb in [
+                SkiaVerb::Move(point(2.0, 2.0)),
+                SkiaVerb::Cubic(point(2.0, 1.0), point(3.0, 0.0), point(4.0, 0.0)),
+                SkiaVerb::Line(point(14.0, 0.0)),
+                SkiaVerb::Line(point(14.0, 16.0)),
+                SkiaVerb::Line(point(2.0, 16.0)),
+                SkiaVerb::Close,
+                SkiaVerb::Move(point(3.5, 2.0)),
+                SkiaVerb::Line(point(3.5, 14.0)),
+                SkiaVerb::Line(point(12.5, 14.0)),
+                SkiaVerb::Line(point(12.5, 2.0)),
+                SkiaVerb::Close,
+            ] {
+                path.push(verb);
+            }
+            path.resolve_convexity();
+            SkiaFigure::Path(path)
+        };
+        let mut canvas = Canvas::page(992, 900);
+        canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
+        canvas.push_rounded_clip(Rounded::new(
+            area(16.0, 347.0, 712.0, 839.0),
+            [(0.0, 0.0), (0.0, 0.0), (6.0, 6.0), (6.0, 6.0)],
+        ));
+        // the clip starts inside the second row of tiles and stays anti-aliased there; the
+        // third row of tiles it covers from their first row, as a plain clip
+        for top in [359.0, 607.0] {
+            canvas.draw_figure(&icon(top), Rgba::opaque(89, 99, 110));
+        }
+        canvas.pop_clip();
+        let bitmap = canvas.finish();
+        for (rows, chrome) in [(361..373, (172, 177, 183)), (609..621, (171, 176, 182))] {
+            for y in rows {
+                for x in [36, 45] {
+                    let pixel = bitmap.pixel(x, y).map(|p| (p.r, p.g, p.b));
+                    assert_eq!(pixel, Some(chrome), "pixel {x}, {y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_sides_of_a_ring_missing_its_top_overlap_where_their_miters_round_alike() {
+        let mut canvas = Canvas::page(992, 900);
+        canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
+        let outer = Rounded::new(
+            area(16.0, 347.0, 712.0, 839.0),
+            [(0.0, 0.0), (0.0, 0.0), (6.0, 6.0), (6.0, 6.0)],
+        );
+        let inner = Rounded::new(
+            area(17.0, 347.0, 711.0, 838.0),
+            [(0.0, 0.0), (0.0, 0.0), (5.0, 5.0), (5.0, 5.0)],
+        );
+        let color = Rgba::new(209, 217, 224, 255);
+        canvas.fill_ring(outer, inner, [color; 4], [0.0, 1.0, 1.0, 1.0]);
+        let page = canvas.finish();
+        let chrome = [
+            (709, 836, 220),
+            (710, 837, 245),
+            (708, 837, 216),
+            (711, 834, 222),
+            (18, 836, 233),
+            (19, 837, 216),
+            (17, 837, 248),
+        ];
+        for (x, y, grey_chrome) in chrome {
+            assert_eq!(grey(&page, x, y), grey_chrome, "pixel {x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_rounded_ring_missing_a_side_is_cut_from_two_clips() {
+        let mut canvas = Canvas::new(60, 40);
+        canvas.fill(area(0.0, 0.0, 60.0, 40.0), Rgba::WHITE);
+        let outer = Rounded::new(
+            area(6.0, 0.0, 56.0, 30.0),
+            [(0.0, 0.0), (0.0, 0.0), (6.0, 6.0), (6.0, 6.0)],
+        );
+        let inner = Rounded::new(
+            area(7.0, 0.0, 55.0, 29.0),
+            [(0.0, 0.0), (0.0, 0.0), (5.0, 5.0), (5.0, 5.0)],
+        );
+        let color = Rgba::new(209, 217, 224, 255);
+        canvas.fill_ring(outer, inner, [color; 4], [0.0, 1.0, 1.0, 1.0]);
+        let bitmap = canvas.finish();
+        let chrome = [
+            (6, 23, 209),
+            (6, 24, 213),
+            (6, 25, 222),
+            (6, 26, 241),
+            (7, 24, 251),
+            (7, 26, 221),
+            (7, 27, 222),
+            (7, 28, 248),
+            (8, 28, 210),
+            (9, 28, 216),
+            (10, 28, 237),
+            (11, 28, 250),
+            (9, 29, 238),
+            (10, 29, 224),
+            (11, 29, 213),
+        ];
+        for (x, y, grey_chrome) in chrome {
+            assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_ring_shows_no_corner_between_two_sides_it_does_not_show() {
+        let mut canvas = Canvas::new(240, 40);
+        canvas.fill(area(0.0, 0.0, 240.0, 40.0), Rgba::WHITE);
+        let round = [(6.0, 6.0), (6.0, 6.0), (0.0, 0.0), (0.0, 0.0)];
+        let outer = Rounded::new(area(17.0, 6.0, 217.0, 37.0), round);
+        let inner = Rounded::new(area(17.0, 6.0, 217.0, 36.0), round);
+        let color = Rgba::new(209, 217, 224, 255);
+        canvas.fill_ring(outer, inner, [color; 4], [0.0, 0.0, 1.0, 0.0]);
+        let bitmap = canvas.finish();
+        for (x, y) in [(17, 9), (18, 7), (20, 6), (213, 6), (216, 9)] {
+            assert_eq!(grey(&bitmap, x, y), 255, "pixel {x}, {y}");
+        }
+        for x in [17, 100, 216] {
+            assert_eq!(grey(&bitmap, x, 36), 209, "pixel {x}, 36");
+        }
+    }
+
+    fn page_shadow_of_circle(window: IntRect) -> Pixmap {
+        use crate::render::web::draw::shade::{self, BoxShadow, Cast, Keeping};
+        let mut canvas = Canvas::page_window(window, IntRect::from_size(992, 900));
+        canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
+        let (left, top) = (f64::from(744 - window.left), f64::from(718 - window.top));
+        let shadow = BoxShadow {
+            element: round(left, top, 32.0),
+            cast: Cast::Outer {
+                shape: round(left - 1.0, top - 1.0, 34.0),
+                square: false,
+            },
+            sigma: 0.0,
+            color: Rgba::new(31, 35, 40, 38),
+        };
+        shade::draw(&mut canvas, &shadow, Keeping::Alone);
+        canvas.finish()
+    }
+
+    #[test]
+    fn an_unblurred_shadow_around_a_round_element_is_drawn_tile_by_tile_as_chrome_draws_it() {
+        let page = page_shadow_of_circle(IntRect::from_size(992, 900));
+        let chrome = [
+            (754, 252),
+            (755, 241),
+            (756, 232),
+            (757, 228),
+            (758, 226),
+            (759, 223),
+            (760, 224),
+            (761, 228),
+            (762, 232),
+            (763, 233),
+            (764, 241),
+            (765, 252),
+        ];
+        for (x, grey_chrome) in chrome {
+            assert_eq!(grey(&page, x, 717), grey_chrome, "pixel {x}, 717");
+        }
+        let window = IntRect::new(700, 700, 800, 760);
+        let part = page_shadow_of_circle(window);
+        for x in 700..800 {
+            for y in 700..760 {
+                assert_eq!(
+                    part.pixel((x - 700) as u32, (y - 700) as u32),
+                    page.pixel(x as u32, y as u32),
+                    "pixel {x}, {y}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_unblurred_shadow_is_scanned_inside_a_clip_on_whole_pixels() {
+        use crate::render::web::draw::shade::{self, BoxShadow, Cast, Keeping};
+        let mut canvas = Canvas::page(992, 900);
+        canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
+        canvas.push_clip(area(744.0, 665.0, 968.0, 766.0));
+        let shadow = BoxShadow {
+            element: round(744.0, 718.0, 32.0),
+            cast: Cast::Outer {
+                shape: round(743.0, 717.0, 34.0),
+                square: false,
+            },
+            sigma: 0.0,
+            color: Rgba::new(31, 35, 40, 38),
+        };
+        shade::draw(&mut canvas, &shadow, Keeping::Alone);
+        canvas.pop_clip();
+        let page = canvas.finish();
+        let chrome = [
+            (726, 248),
+            (727, 233),
+            (728, 226),
+            (729, 232),
+            (730, 242),
+            (731, 248),
+            (732, 251),
+            (733, 254),
+            (734, 254),
+            (735, 251),
+            (736, 248),
+            (737, 242),
+            (738, 232),
+            (739, 224),
+            (740, 231),
+            (741, 249),
+        ];
+        for (y, grey_chrome) in chrome {
+            assert_eq!(grey(&page, 744, y), grey_chrome, "pixel 744, {y}");
+        }
     }
 
     #[test]
@@ -2264,6 +2762,61 @@ mod tests {
             (16, 4, 243),
             (19, 4, 254),
             (20, 5, 255),
+        ];
+        for (x, y, grey_chrome) in chrome {
+            assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");
+        }
+    }
+
+    fn shadow_of_circle(left: f64, top: f64, drop: f64, sigma: f64) -> Pixmap {
+        use crate::render::web::draw::shade::{self, BoxShadow, Cast, Keeping};
+        let mut canvas = Canvas::new(60, 100);
+        canvas.fill(area(0.0, 0.0, 60.0, 100.0), Rgba::WHITE);
+        let shadow = BoxShadow {
+            element: round(left, top, 32.0),
+            cast: Cast::Outer {
+                shape: round(left, top + drop, 32.0),
+                square: false,
+            },
+            sigma,
+            color: Rgba::new(0, 0, 0, 128),
+        };
+        shade::draw(&mut canvas, &shadow, Keeping::Alone);
+        canvas.finish()
+    }
+
+    #[test]
+    fn a_blurred_circle_is_drawn_into_its_mask_from_the_corner_skia_lays_the_mask_at() {
+        let bitmap = shadow_of_circle(8.0, 4.0, 50.0, 2.0);
+        let chrome = [
+            (33, 77, 132),
+            (37, 78, 194),
+            (38, 79, 223),
+            (35, 80, 186),
+            (40, 80, 249),
+            (36, 81, 217),
+            (40, 82, 253),
+            (14, 77, 132),
+            (10, 80, 219),
+        ];
+        for (x, y, grey_chrome) in chrome {
+            assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");
+        }
+    }
+
+    #[test]
+    fn an_unblurred_shadow_of_a_round_element_takes_the_run_based_blitter() {
+        let bitmap = shadow_of_circle(8.0, 4.0, 50.0, 0.0);
+        let chrome = [
+            (18, 54, 255),
+            (19, 54, 216),
+            (23, 54, 132),
+            (28, 54, 216),
+            (29, 54, 255),
+            (16, 55, 246),
+            (17, 55, 185),
+            (18, 55, 133),
+            (29, 55, 135),
         ];
         for (x, y, grey_chrome) in chrome {
             assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");

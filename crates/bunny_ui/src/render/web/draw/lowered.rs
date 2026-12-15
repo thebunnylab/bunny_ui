@@ -403,7 +403,7 @@ impl Lowerer {
         let mut runs = Vec::new();
         if !self
             .place
-            .skia((&mut runs, self.frame()), shape, area, color)
+            .skia((&mut runs, self.frame()), (shape, area), color, false)
         {
             return false;
         }
@@ -449,6 +449,8 @@ impl Lowerer {
             Command::PopClip => self.place.pop_clip(),
             Command::PushLayer => self.push_layer(None),
             Command::PushBoundedLayer(bound) => self.push_layer(Some(*bound)),
+            Command::EnterTiles(layer) => self.place.enter_tiles(*layer),
+            Command::LeaveTiles => self.place.leave_tiles(),
             Command::PopLayer(opacity) => {
                 if self.frames.len() > 1 {
                     self.frames.pop();
@@ -534,6 +536,10 @@ impl Lowerer {
         let uniform = colors.iter().all(|color| *color == colors[0]);
         if !uniform || colors[0].is_transparent() {
             return false;
+        }
+        if let Some(bounds) = self.place.inverse_outer(outer) {
+            let shape = Shape::DRRect(&bounds.skia(), &inner.skia());
+            return self.skia(&shape, bounds.area, colors[0]);
         }
         let (skia_outer, skia_inner) = (outer.skia(), inner.skia());
         let Some(width) = outer.stroke_width(inner).map(|width| width as f32) else {
@@ -655,7 +661,7 @@ impl Lowerer {
         let bounds = self.place.clip();
         let shift = self.place.layer_pixel(0.0, 0.0);
         let shift = shift.map_or((0, 0), |(x, y)| (i64::from(x), i64::from(y)));
-        match shadowing(shadow, (bounds, shift), Keeping::Shared) {
+        match shadowing(shadow, (bounds, shift, self.place.grid), Keeping::Shared) {
             Shadowing::Nothing => true,
             Shadowing::Floats { .. } => false,
             Shadowing::Bytes { shade, cut } => {

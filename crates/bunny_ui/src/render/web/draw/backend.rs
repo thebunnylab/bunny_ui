@@ -70,6 +70,8 @@ impl Cpu {
             Command::PopClip => canvas.pop_clip(),
             Command::PushLayer => canvas.push_layer(None),
             Command::PushBoundedLayer(bound) => canvas.push_layer(Some(*bound)),
+            Command::EnterTiles(layer) => canvas.enter_tiles(*layer),
+            Command::LeaveTiles => canvas.leave_tiles(),
             Command::PopLayer(opacity) => canvas.pop_layer(opacity_byte(*opacity)),
             Command::PopMasked(masks) => self.pop_masked(canvas, masks),
             Command::Fill { area, color } => canvas.fill(*area, *color),
@@ -541,6 +543,72 @@ mod tests {
             compare(&mut Cpu::alone(), &mut lowered, &[recorder.finish()]),
             Ok(())
         );
+    }
+
+    #[test]
+    fn a_figure_in_a_composited_layer_is_drawn_in_the_layer_tiles() {
+        let mut path = SkiaPath::new(FillRule::NonZero);
+        for (index, (x, y)) in [
+            (240.3, 610.2),
+            (271.7, 618.9),
+            (262.1, 641.6),
+            (236.4, 633.3),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let point = SkiaPoint::new(x, y);
+            path.push(if index == 0 {
+                SkiaVerb::Move(point)
+            } else {
+                SkiaVerb::Line(point)
+            });
+        }
+        path.push(SkiaVerb::Close);
+        path.resolve_convexity();
+        let figure = SkiaFigure::Path(path);
+        let layer = crate::render::web::vector::IntRect::new(230, 600, 924, 648);
+        let in_page = |tiles: bool| {
+            let mut commands = vec![Command::Fill {
+                area: area(0.0, 0.0, 992.0, 900.0),
+                color: Rgba::WHITE,
+            }];
+            if tiles {
+                commands.push(Command::EnterTiles(layer));
+            }
+            commands.push(Command::Figure {
+                figure: Arc::new(figure.clone()),
+                color: INK,
+            });
+            drawn(
+                Surface::Page {
+                    width: 992,
+                    height: 900,
+                },
+                commands,
+            )
+        };
+        let alone = drawn(
+            Surface::Page {
+                width: 694,
+                height: 48,
+            },
+            vec![
+                Command::Fill {
+                    area: area(0.0, 0.0, 694.0, 48.0),
+                    color: Rgba::WHITE,
+                },
+                Command::Figure {
+                    figure: Arc::new(figure.moved(-230.0, -600.0)),
+                    color: INK,
+                },
+            ],
+        );
+        let same = |page: &Pixmap| {
+            (0..48).all(|y| (0..694).all(|x| page.pixel(x + 230, y + 600) == alone.pixel(x, y)))
+        };
+        assert!(same(&in_page(true)));
+        assert!(!same(&in_page(false)));
     }
 
     #[test]

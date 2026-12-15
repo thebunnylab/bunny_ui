@@ -153,6 +153,12 @@ pub trait SpanSink {
     /// with every write in order instead of one merged coverage per pixel.
     const BLENDS: bool = false;
 
+    /// Whether the sink sits behind `SkAAClipBlitter`, for which Skia fills every path with its
+    /// coverage in runs (`forceRLE`), never in the small mask a fill alone may take.
+    fn force_rle(&self) -> bool {
+        false
+    }
+
     fn span(&mut self, span: Span);
 
     fn blit(&mut self, span: Span, blit: SkiaBlit) {
