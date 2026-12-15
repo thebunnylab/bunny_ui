@@ -655,7 +655,7 @@ impl Lowerer {
         let bounds = self.place.clip();
         let shift = self.place.layer_pixel(0.0, 0.0);
         let shift = shift.map_or((0, 0), |(x, y)| (i64::from(x), i64::from(y)));
-        match shadowing(shadow, (bounds, shift), Keeping::Shared) {
+        match shadowing(shadow, (bounds, shift, self.place.grid), Keeping::Shared) {
             Shadowing::Nothing => true,
             Shadowing::Floats { .. } => false,
             Shadowing::Bytes { shade, cut } => {

@@ -447,7 +447,7 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
             crate::render::web::draw::shade::cut_coverage(
                 shape,
                 [first, above, last, below],
-                keep_inside,
+                (keep_inside, place.grid),
             ),
             keep_inside,
         )
@@ -724,6 +724,11 @@ impl Canvas {
 
     pub(crate) fn new(width: u32, height: u32) -> Self {
         Self::cropped(IntRect::from_size(width, height))
+    }
+
+    /// Where the canvas lies in the layer Chrome would tile, when it is part of one.
+    pub(crate) const fn grid(&self) -> Option<crate::render::web::draw::skia::Grid> {
+        self.place.grid
     }
 
     /// A canvas of a surface that holds only its pixels `window`, whose sides are not
@@ -1140,7 +1145,7 @@ impl Canvas {
         let uniform = colors.iter().all(|color| *color == colors[0]);
         let every_side = widths.iter().all(|width| *width > 0.0);
         if uniform && !every_side && !colors[0].is_transparent() && !outer.is_plain() {
-            self.fill_clipped_ring((outer, inner), area, colors[0]);
+            self.fill_clipped_ring((outer, inner), area, colors[0], widths);
             return;
         }
         if uniform && !colors[0].is_transparent() {
@@ -1185,15 +1190,22 @@ impl Canvas {
     }
 
     /// A rounded ring of one color that not every side shows, as Blink's complex border path
-    /// paints it: the sides fill all of it through a clip to `outer` with `inner` clipped
-    /// out, so each pixel takes the coverage `SkAAClip` gives the difference of the two
-    /// clips, then the solid-color blitter's blend.
+    /// paints it: the sides it shows fill their parts of it through a clip to `outer` with
+    /// `inner` clipped out, so each of their pixels takes the coverage `SkAAClip` gives the
+    /// difference of the two clips, then the solid-color blitter's blend. A corner between
+    /// two sides it does not show stays bare.
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "ring pixels lie inside the canvas, whose sides fit in u32"
     )]
-    fn fill_clipped_ring(&mut self, (outer, inner): (Rounded, Rounded), area: Area, color: Rgba) {
+    fn fill_clipped_ring(
+        &mut self,
+        (outer, inner): (Rounded, Rounded),
+        area: Area,
+        color: Rgba,
+        widths: [f64; 4],
+    ) {
         let side = |value: f64| value.clamp(-1.0e9, 1.0e9) as i32;
         let pixels = IntRect::new(
             side(area.left.floor()),
@@ -1208,6 +1220,13 @@ impl Canvas {
         for y in pixels.top.max(0)..pixels.bottom {
             for x in pixels.left.max(0)..pixels.right {
                 let (x, y) = (i64::from(x), i64::from(y));
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "device pixels are far within f64"
+                )]
+                if !outer.draws_side_at(widths, x as f64 + 0.5, y as f64 + 0.5) {
+                    continue;
+                }
                 let kept = 255 - u32::from(hole.byte(x, y));
                 let coverage = mul_div_255_round(u32::from(outside.byte(x, y)), kept);
                 if coverage > 0 {
@@ -2396,6 +2415,75 @@ mod tests {
         ];
         for (x, y, grey_chrome) in chrome {
             assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_ring_shows_no_corner_between_two_sides_it_does_not_show() {
+        let mut canvas = Canvas::new(240, 40);
+        canvas.fill(area(0.0, 0.0, 240.0, 40.0), Rgba::WHITE);
+        let round = [(6.0, 6.0), (6.0, 6.0), (0.0, 0.0), (0.0, 0.0)];
+        let outer = Rounded::new(area(17.0, 6.0, 217.0, 37.0), round);
+        let inner = Rounded::new(area(17.0, 6.0, 217.0, 36.0), round);
+        let color = Rgba::new(209, 217, 224, 255);
+        canvas.fill_ring(outer, inner, [color; 4], [0.0, 0.0, 1.0, 0.0]);
+        let bitmap = canvas.finish();
+        for (x, y) in [(17, 9), (18, 7), (20, 6), (213, 6), (216, 9)] {
+            assert_eq!(grey(&bitmap, x, y), 255, "pixel {x}, {y}");
+        }
+        for x in [17, 100, 216] {
+            assert_eq!(grey(&bitmap, x, 36), 209, "pixel {x}, 36");
+        }
+    }
+
+    fn page_shadow_of_circle(window: IntRect) -> Pixmap {
+        use crate::render::web::draw::shade::{self, BoxShadow, Cast, Keeping};
+        let mut canvas = Canvas::page_window(window, IntRect::from_size(992, 900));
+        canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
+        let (left, top) = (f64::from(744 - window.left), f64::from(718 - window.top));
+        let shadow = BoxShadow {
+            element: round(left, top, 32.0),
+            cast: Cast::Outer {
+                shape: round(left - 1.0, top - 1.0, 34.0),
+                square: false,
+            },
+            sigma: 0.0,
+            color: Rgba::new(31, 35, 40, 38),
+        };
+        shade::draw(&mut canvas, &shadow, Keeping::Alone);
+        canvas.finish()
+    }
+
+    #[test]
+    fn an_unblurred_shadow_around_a_round_element_is_drawn_tile_by_tile_as_chrome_draws_it() {
+        let page = page_shadow_of_circle(IntRect::from_size(992, 900));
+        let chrome = [
+            (754, 252),
+            (755, 241),
+            (756, 232),
+            (757, 228),
+            (758, 226),
+            (759, 223),
+            (760, 224),
+            (761, 228),
+            (762, 232),
+            (763, 233),
+            (764, 241),
+            (765, 252),
+        ];
+        for (x, grey_chrome) in chrome {
+            assert_eq!(grey(&page, x, 717), grey_chrome, "pixel {x}, 717");
+        }
+        let window = IntRect::new(700, 700, 800, 760);
+        let part = page_shadow_of_circle(window);
+        for x in 700..800 {
+            for y in 700..760 {
+                assert_eq!(
+                    part.pixel((x - 700) as u32, (y - 700) as u32),
+                    page.pixel(x as u32, y as u32),
+                    "pixel {x}, {y}"
+                );
+            }
         }
     }
 
