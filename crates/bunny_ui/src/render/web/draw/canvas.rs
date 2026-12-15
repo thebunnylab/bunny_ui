@@ -231,6 +231,34 @@ fn lay(
     last
 }
 
+/// Lays premultiplied `pixels` over `targets` at `opacity` through a clip's `coverage` of
+/// each, as Skia draws a saved layer back through an anti-aliased clip: whole pixels as
+/// [`lay`] does, those the clip covers in part as the bitmap shader blitter blends a span.
+fn lay_clipped(targets: &mut [Rgba], pixels: &[Rgba], opacity: u8, coverage: &[f64]) {
+    let scale = u32::from(opacity) + 1;
+    for ((target, pixel), &covered) in targets.iter_mut().zip(pixels).zip(coverage) {
+        let covered = coverage_byte(covered);
+        if pixel.a == 0 || covered == 0 {
+            continue;
+        }
+        if covered == u8::MAX {
+            *target = lay_pixel(*target, *pixel, opacity);
+            continue;
+        }
+        let texel = bytes(*pixel);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a byte scaled by at most 256, shifted back to a byte"
+        )]
+        let texel = if opacity == u8::MAX {
+            texel
+        } else {
+            texel.map(|channel| ((u32::from(channel) * scale) >> 8) as u8)
+        };
+        *target = super::color::pixel(bitmap_over(texel, bytes(*target), covered));
+    }
+}
+
 /// A picture's `area` snapped to whole pixels, and where it shows inside `clip`; `None` when
 /// it shows nowhere.
 pub(crate) fn image_target(image: &Pixmap, area: Area, clip: Area) -> Option<(Area, Area)> {
@@ -657,6 +685,8 @@ pub(crate) struct Canvas {
     bitmap: Frame,
     place: Place,
     layers: Vec<Frame>,
+    /// For each open layer, the clip floor to give back to the place when it closes.
+    floors: Vec<usize>,
 }
 
 impl Canvas {
@@ -669,6 +699,7 @@ impl Canvas {
             },
             place,
             layers: Vec::new(),
+            floors: Vec::new(),
         }
     }
     pub(super) fn into_raw(self) -> Pixmap {
@@ -715,6 +746,7 @@ impl Canvas {
             },
             place: Place::new(base, None),
             layers: Vec::new(),
+            floors: Vec::new(),
         }
     }
 
@@ -949,15 +981,32 @@ impl Canvas {
     /// drawing past it.
     pub(crate) fn push_layer(&mut self, bound: Option<IntRect>) {
         let fresh = self.bitmap.spare(bound);
+        self.open_layer(fresh);
+    }
+
+    /// Draws into `fresh` from here on, the clips pushed so far bounding what draws but
+    /// cutting the layer only when it is laid down, as Skia keeps them on the device under
+    /// a saved layer.
+    fn open_layer(&mut self, fresh: Frame) {
         self.layers.push(std::mem::replace(&mut self.bitmap, fresh));
+        self.floors.push(self.place.open_layer());
+    }
+
+    /// Takes the innermost layer off the canvas, its clips cutting again: the layer, when one
+    /// is open.
+    fn close_layer(&mut self) -> Option<Frame> {
+        let below = self.layers.pop()?;
+        if let Some(floor) = self.floors.pop() {
+            self.place.close_layer(floor);
+        }
+        Some(std::mem::replace(&mut self.bitmap, below))
     }
 
     /// Ends a layer, laid on what is under it at `opacity`, nothing of it at none.
     pub(crate) fn pop_layer(&mut self, opacity: u8) {
-        let Some(below) = self.layers.pop() else {
+        let Some(layer) = self.close_layer() else {
             return;
         };
-        let layer = std::mem::replace(&mut self.bitmap, below);
         if opacity == 0 {
             keep_layer(layer.pixels);
             return;
@@ -967,19 +1016,26 @@ impl Canvas {
         let (right, bottom) = layer.end();
         let width = layer.pixels.width.max(1) as usize;
         let rows = layer.pixels.pixels.chunks_exact(width);
+        let shaped = self.place.shaped();
+        let mut clips = Vec::new();
         for (y, pixels) in (top..bottom).zip(rows) {
-            let targets = self.bitmap.row_mut(y, left, right);
-            last = lay(targets, pixels, opacity, last);
+            if shaped {
+                self.place.clip_row(y, left, pixels.len(), &mut clips);
+                let targets = self.bitmap.row_mut(y, left, right);
+                lay_clipped(targets, pixels, opacity, &clips);
+            } else {
+                let targets = self.bitmap.row_mut(y, left, right);
+                last = lay(targets, pixels, opacity, last);
+            }
         }
         keep_layer(layer.pixels);
     }
 
     /// Ends a layer, keeping it only as far as `plane` covers.
     pub(crate) fn pop_layer_masked(&mut self, plane: &Plane) {
-        let Some(below) = self.layers.pop() else {
+        let Some(layer) = self.close_layer() else {
             return;
         };
-        let layer = std::mem::replace(&mut self.bitmap, below);
         for row in 0..plane.height {
             for column in 0..plane.width {
                 let alpha = plane.alpha[(row * plane.width + column) as usize];
@@ -1082,6 +1138,11 @@ impl Canvas {
             return;
         }
         let uniform = colors.iter().all(|color| *color == colors[0]);
+        let every_side = widths.iter().all(|width| *width > 0.0);
+        if uniform && !every_side && !colors[0].is_transparent() && !outer.is_plain() {
+            self.fill_clipped_ring((outer, inner), area, colors[0]);
+            return;
+        }
         if uniform && !colors[0].is_transparent() {
             let (skia_outer, skia_inner) = (outer.skia(), inner.skia());
             #[allow(
@@ -1119,6 +1180,39 @@ impl Canvas {
                 outer.row_coverage(i64::from(y), i64::from(start), part.len(), &mut outside);
                 inner.row_coverage(i64::from(y), i64::from(start), part.len(), &mut hole);
                 self.ring_part(y, (start, &outside, &hole), (outer, area), (colors, widths));
+            }
+        }
+    }
+
+    /// A rounded ring of one color that not every side shows, as Blink's complex border path
+    /// paints it: the sides fill all of it through a clip to `outer` with `inner` clipped
+    /// out, so each pixel takes the coverage `SkAAClip` gives the difference of the two
+    /// clips, then the solid-color blitter's blend.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "ring pixels lie inside the canvas, whose sides fit in u32"
+    )]
+    fn fill_clipped_ring(&mut self, (outer, inner): (Rounded, Rounded), area: Area, color: Rgba) {
+        let side = |value: f64| value.clamp(-1.0e9, 1.0e9) as i32;
+        let pixels = IntRect::new(
+            side(area.left.floor()),
+            side(area.top.floor()),
+            side(area.right.ceil()),
+            side(area.bottom.ceil()),
+        );
+        let (outside, hole) = (
+            self.place.clip_mask(&outer, pixels),
+            self.place.clip_mask(&inner, pixels),
+        );
+        for y in pixels.top.max(0)..pixels.bottom {
+            for x in pixels.left.max(0)..pixels.right {
+                let (x, y) = (i64::from(x), i64::from(y));
+                let kept = 255 - u32::from(hole.byte(x, y));
+                let coverage = mul_div_255_round(u32::from(outside.byte(x, y)), kept);
+                if coverage > 0 {
+                    self.blend(x as u32, y as u32, color, f64::from(coverage) / 255.0);
+                }
             }
         }
     }
@@ -1785,10 +1879,7 @@ impl Canvas {
                     };
                 }
             }
-            Op::PushLayer(frame) => {
-                let fresh = Frame::clear(*frame);
-                self.layers.push(std::mem::replace(&mut self.bitmap, fresh));
-            }
+            Op::PushLayer(frame) => self.open_layer(Frame::clear(*frame)),
             Op::PopLayer(opacity) => self.pop_layer(*opacity),
             Op::Solid {
                 rows: [left, top, right, bottom],
@@ -2243,6 +2334,69 @@ mod tests {
             assert_eq!(grey(&bitmap, x, y), chrome, "pixel {x}, {y}");
         }
         assert_eq!(grey(&bitmap, 20, 20), 0);
+    }
+
+    fn clipped_layer(fills: &[Rgba]) -> Pixmap {
+        let mut canvas = Canvas::new(40, 40);
+        canvas.fill(area(0.0, 0.0, 40.0, 40.0), Rgba::WHITE);
+        canvas.push_rounded_clip(round(4.0, 4.0, 32.0));
+        canvas.push_layer(None);
+        for color in fills {
+            canvas.fill(area(0.0, 0.0, 40.0, 40.0), *color);
+        }
+        canvas.pop_layer(255);
+        canvas.pop_clip();
+        canvas.finish()
+    }
+
+    #[test]
+    fn a_layer_opened_in_a_rounded_clip_is_cut_once_as_it_is_laid_down() {
+        let covered = clipped_layer(&[Rgba::new(255, 0, 0, 255), Rgba::new(0, 0, 255, 255)]);
+        assert_eq!(covered, clipped_layer(&[Rgba::new(0, 0, 255, 255)]));
+        let edge = covered.pixel(13, 5).map(|pixel| pixel.b);
+        assert!(edge.is_some_and(|blue| blue == 255), "{edge:?}");
+        assert!(
+            covered
+                .pixel(13, 5)
+                .is_some_and(|pixel| pixel.r > 0 && pixel.r < 255)
+        );
+    }
+
+    #[test]
+    fn a_rounded_ring_missing_a_side_is_cut_from_two_clips() {
+        let mut canvas = Canvas::new(60, 40);
+        canvas.fill(area(0.0, 0.0, 60.0, 40.0), Rgba::WHITE);
+        let outer = Rounded::new(
+            area(6.0, 0.0, 56.0, 30.0),
+            [(0.0, 0.0), (0.0, 0.0), (6.0, 6.0), (6.0, 6.0)],
+        );
+        let inner = Rounded::new(
+            area(7.0, 0.0, 55.0, 29.0),
+            [(0.0, 0.0), (0.0, 0.0), (5.0, 5.0), (5.0, 5.0)],
+        );
+        let color = Rgba::new(209, 217, 224, 255);
+        canvas.fill_ring(outer, inner, [color; 4], [0.0, 1.0, 1.0, 1.0]);
+        let bitmap = canvas.finish();
+        let chrome = [
+            (6, 23, 209),
+            (6, 24, 213),
+            (6, 25, 222),
+            (6, 26, 241),
+            (7, 24, 251),
+            (7, 26, 221),
+            (7, 27, 222),
+            (7, 28, 248),
+            (8, 28, 210),
+            (9, 28, 216),
+            (10, 28, 237),
+            (11, 28, 250),
+            (9, 29, 238),
+            (10, 29, 224),
+            (11, 29, 213),
+        ];
+        for (x, y, grey_chrome) in chrome {
+            assert_eq!(grey(&bitmap, x, y), grey_chrome, "pixel {x}, {y}");
+        }
     }
 
     #[test]

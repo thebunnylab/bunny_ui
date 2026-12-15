@@ -37,7 +37,7 @@ impl ClipShape {
 /// scan converter fills the rounded rect's path with its coverage in runs, which may round an
 /// edge pixel a step apart from a fill of the same corners.
 #[derive(Debug, Clone, PartialEq)]
-struct RoundedMask {
+pub(crate) struct RoundedMask {
     bounds: IntRect,
     bytes: Arc<[u8]>,
 }
@@ -88,7 +88,7 @@ impl RoundedMask {
     }
 
     #[allow(clippy::cast_sign_loss, reason = "checked to lie inside the bounds")]
-    fn byte(&self, x: i64, y: i64) -> u8 {
+    pub(crate) fn byte(&self, x: i64, y: i64) -> u8 {
         let IntRect {
             left,
             top,
@@ -126,6 +126,10 @@ const MOST_FILLED: f64 = 16_384.0;
 pub(crate) struct Place {
     pub(crate) base: Area,
     clips: Vec<ClipEntry>,
+    /// How many clips of the stack were pushed before the innermost open layer: as Skia keeps
+    /// them on the device under the layer, they bound what draws into it but cut it only when
+    /// it is laid down.
+    floor: usize,
     pub(crate) grid: Option<Grid>,
 }
 
@@ -143,6 +147,7 @@ impl Place {
         Self {
             base,
             clips: Vec::new(),
+            floor: 0,
             grid,
         }
     }
@@ -152,7 +157,23 @@ impl Place {
     }
 
     pub(crate) fn shaped(&self) -> bool {
-        self.clips.iter().any(|entry| entry.shape.is_some())
+        self.active().iter().any(|entry| entry.shape.is_some())
+    }
+
+    /// The clips that cut what draws now: those pushed since the innermost open layer.
+    fn active(&self) -> &[ClipEntry] {
+        &self.clips[self.floor.min(self.clips.len())..]
+    }
+
+    /// Opens a layer over the clips pushed so far, which then only bound what draws into it:
+    /// the floor to give back to [`Place::close_layer`].
+    pub(crate) fn open_layer(&mut self) -> usize {
+        std::mem::replace(&mut self.floor, self.clips.len())
+    }
+
+    /// Closes the innermost layer, whose clips cut again from here on.
+    pub(crate) fn close_layer(&mut self, floor: usize) {
+        self.floor = floor;
     }
 
     /// The layer pixel the canvas pixel at `x`, `y` shows, for a canvas of a page Chrome tiles.
@@ -226,6 +247,11 @@ impl Place {
         self.clips.push(ClipEntry { bounds, shape });
     }
 
+    /// The coverage `shape` would clip each pixel of `bounds` to, as `SkAAClip` lays it.
+    pub(crate) fn clip_mask(&self, shape: &Rounded, bounds: IntRect) -> RoundedMask {
+        RoundedMask::of(shape, bounds, self.extent(), self.grid)
+    }
+
     pub(crate) fn push_polygon_clip(&mut self, shape: Polygon) {
         let bounds = self.clip().intersect(shape.area());
         self.clips.push(ClipEntry {
@@ -239,7 +265,7 @@ impl Place {
     }
 
     pub(crate) fn clip_coverage(&self, x: u32, y: u32) -> f64 {
-        self.clips
+        self.active()
             .iter()
             .filter_map(|entry| entry.shape.as_ref())
             .map(|shape| shape.coverage(x, y))
@@ -249,14 +275,21 @@ impl Place {
     /// [`Place::clip_coverage`] of `count` pixels of row `y` from column `first` on.
     pub(crate) fn clip_row(&self, y: u32, first: u32, count: usize, out: &mut Vec<f64>) {
         out.clear();
-        let mut shapes = self.clips.iter().filter_map(|entry| entry.shape.as_ref());
+        let mut shapes = self
+            .active()
+            .iter()
+            .filter_map(|entry| entry.shape.as_ref());
         if let (Some(ClipShape::Rounded(mask)), None) = (shapes.next(), shapes.next()) {
             mask.row(i64::from(y), i64::from(first), count, out);
             return;
         }
         out.resize(count, 1.0);
         let mut row = Vec::with_capacity(count);
-        for shape in self.clips.iter().filter_map(|entry| entry.shape.as_ref()) {
+        for shape in self
+            .active()
+            .iter()
+            .filter_map(|entry| entry.shape.as_ref())
+        {
             row.clear();
             match shape {
                 ClipShape::Rounded(mask) => {
