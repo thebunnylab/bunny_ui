@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use crate::render::web::vector::{IntRect, SkiaBlit, SkiaMatrix};
+use crate::render::web::vector::{IntRect, SkiaBlit, SkiaMatrix, SkiaPath};
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::{Rgba, mul_div_255_round};
@@ -44,11 +44,17 @@ pub(crate) struct RoundedMask {
 
 impl RoundedMask {
     /// `shape` filled inside `bounds`, in a canvas of `extent` pixels drawn in `grid`'s tiles.
+    fn of(shape: &Rounded, bounds: IntRect, extent: IntRect, grid: Option<Grid>) -> Self {
+        Self::of_shape(&Shape::ClipRRect(&shape.skia()), bounds, extent, grid)
+    }
+
+    /// `shape`, a clip `SkAAClip` lays, filled inside `bounds` as [`RoundedMask::of`] fills
+    /// a rounded rect.
     #[allow(
         clippy::cast_sign_loss,
         reason = "runs lie inside the bounds, which are checked non-empty"
     )]
-    fn of(shape: &Rounded, bounds: IntRect, extent: IntRect, grid: Option<Grid>) -> Self {
+    fn of_shape(shape: &Shape<'_>, bounds: IntRect, extent: IntRect, grid: Option<Grid>) -> Self {
         let bounds = bounds.intersect(extent);
         if bounds.is_empty() {
             return Self {
@@ -63,7 +69,7 @@ impl RoundedMask {
             bounds,
             bounds,
             SkiaMatrix::IDENTITY,
-            &Shape::ClipRRect(&shape.skia()),
+            shape,
             Rgba::BLACK,
         );
         let width = (bounds.right - bounds.left) as usize;
@@ -368,6 +374,12 @@ impl Place {
     /// The coverage `shape` would clip each pixel of `bounds` to, as `SkAAClip` lays it.
     pub(crate) fn clip_mask(&self, shape: &Rounded, bounds: IntRect) -> RoundedMask {
         RoundedMask::of(shape, bounds, self.extent(), self.grid)
+    }
+
+    /// The coverage the device path `path` would clip each pixel of `bounds` to, as
+    /// `SkAAClip` lays it.
+    pub(crate) fn path_mask(&self, path: &SkiaPath, bounds: IntRect) -> RoundedMask {
+        RoundedMask::of_shape(&Shape::ClipPath(path), bounds, self.extent(), self.grid)
     }
 
     pub(crate) fn push_polygon_clip(&mut self, shape: Polygon) {

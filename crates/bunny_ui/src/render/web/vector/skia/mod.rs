@@ -18,6 +18,7 @@
               wrap exactly where Skia does"
 )]
 
+mod aliased;
 mod blit;
 mod clip;
 mod color;
@@ -52,7 +53,7 @@ pub use path::{SkiaMatrix, SkiaPath, SkiaRRect, SkiaRadii, SkiaVerb};
 pub use recording::{SkiaRecorded, SkiaRecording};
 pub use shape::SkiaShape;
 pub use stroke::SkiaStroke;
-pub use tiles::{ChromeTile, ChromeTiles};
+pub use tiles::{ChromeTile, ChromeTiles, LayerTiles};
 
 const CONIC_TOLERANCE: f32 = 0.25;
 const MASK_MAX_WIDTH: i32 = 32;
@@ -104,6 +105,12 @@ impl SkiaRasterizer {
     /// treats a path as unclipped when the clip holds all of it.
     pub fn fill_path<S: SpanSink>(path: &SkiaPath, clip: IntRect, sink: &mut S) -> SkiaReport {
         Self::anti_fill(path, clip, sink, false)
+    }
+
+    /// `SkScan::FillPath` without anti-aliasing of the closed polygon `points` inside `clip`,
+    /// as `SkRegion::setPath` lays a clip path: its pixel runs `(y, left, right)`.
+    pub fn aliased_polygon(points: &[SkiaPoint], clip: IntRect) -> Vec<(i32, i32, i32)> {
+        aliased::aliased_runs(points, clip)
     }
 
     /// `SkAAClip::setPath`: [`SkiaRasterizer::fill_path`] with `forceRLE`, so the coverage

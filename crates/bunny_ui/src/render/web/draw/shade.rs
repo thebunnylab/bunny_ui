@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use crate::render::web::vector::{
-    ChromeTiles, IntRect, SkiaMatrix, SkiaRRect, SkiaRadii, SkiaRasterizer, Span,
+    IntRect, LayerTiles, SkiaMatrix, SkiaRRect, SkiaRadii, SkiaRasterizer, Span,
 };
 
 use crate::render::web::draw::area::Area;
@@ -406,7 +406,7 @@ fn tiled(
         pixel(right + dx),
         pixel(bottom + dy),
     );
-    for tile in ChromeTiles::SOFTWARE.covering(bounds, layer) {
+    for tile in LayerTiles::of(layer).covering(bounds) {
         let owned = tile.owned.intersect(bounds);
         let (ox, oy) = tile.origin;
         let scanned = IntRect::new(
@@ -720,11 +720,22 @@ fn byte_shadow(
         side(clip.bottom.ceil()) + 1,
     ];
     if sigma == 0.0 {
+        // Skia scans the shadow inside the device clip, its edges held to the clip's sides,
+        // so a clip on whole pixels bounds the scan exactly; a fractional one stays a pixel wider
+        // for its own coverage to cut.
+        let whole = |value: f64| (value - value.round()).abs() < 1.0e-6;
+        let bound = |value: f64, wider: i64| {
+            if whole(value) {
+                side(value.round())
+            } else {
+                wider
+            }
+        };
         let region = [
-            side(area.left.floor()).max(keep[0]),
-            side(area.top.floor()).max(keep[1]),
-            side(area.right.ceil()).min(keep[2]),
-            side(area.bottom.ceil()).min(keep[3]),
+            side(area.left.floor()).max(bound(clip.left, keep[0])),
+            side(area.top.floor()).max(bound(clip.top, keep[1])),
+            side(area.right.ceil()).min(bound(clip.right, keep[2])),
+            side(area.bottom.ceil()).min(bound(clip.bottom, keep[3])),
         ];
         let (width, height) = (
             (region[2] - region[0]).max(0),

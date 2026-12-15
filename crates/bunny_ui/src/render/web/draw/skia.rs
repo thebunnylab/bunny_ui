@@ -4,7 +4,7 @@
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::{Rgba, bytes, pixel};
 use crate::render::web::vector::{
-    ChromeTiles, IntRect, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath, SkiaRRect,
+    IntRect, LayerTiles, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath, SkiaRRect,
     SkiaRasterizer, Span, SpanSink,
 };
 
@@ -171,6 +171,8 @@ pub(crate) enum Shape<'a> {
     /// A rounded rect as `SkAAClip` lays it when a canvas clips to it: `SkPath::addRRect`
     /// filled with its coverage in runs.
     ClipRRect(&'a SkiaRRect),
+    /// A path as `SkAAClip` lays it when a canvas clips to it: filled with its coverage in runs.
+    ClipPath(&'a SkiaPath),
     /// A draw call recorded elsewhere, in the canvas's device pixels.
     Figure(&'a SkiaFigure),
 }
@@ -198,6 +200,9 @@ impl Shape<'_> {
             }
             Self::ClipRRect(rrect) => {
                 SkiaRasterizer::clip_path(&rrect.to_path().transformed(matrix), clip, sink);
+            }
+            Self::ClipPath(path) => {
+                SkiaRasterizer::clip_path(&path.transformed(matrix), clip, sink);
             }
             Self::Figure(figure) if matrix == SkiaMatrix::IDENTITY => {
                 figure.shape().draw(clip, sink);
@@ -294,7 +299,7 @@ pub(crate) fn fill<T: Runs>(
     };
     let back = (-offset.0, -offset.1);
     let clip = moved(clip, offset).intersect(layer);
-    for tile in ChromeTiles::SOFTWARE.covering(moved(bounds, offset), layer) {
+    for tile in LayerTiles::of(layer).covering(moved(bounds, offset)) {
         let (ox, oy) = tile.origin;
         let tile_clip = tile.clip.intersect(moved(clip, (-ox, -oy)));
         if tile_clip.is_empty() {

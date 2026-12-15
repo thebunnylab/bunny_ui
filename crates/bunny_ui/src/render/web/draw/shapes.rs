@@ -16,6 +16,11 @@ impl Rounded {
         Self { area, corners }
     }
 
+    /// Its corner radii, horizontal then vertical, upper left first and clockwise.
+    pub(crate) const fn radii(&self) -> [(f64, f64); 4] {
+        self.corners
+    }
+
     /// Whether a ring of `widths` (top, right, bottom, left) inside this rect draws at the
     /// device pixel whose centre is `(x, y)`, as Blink draws a border's sides: each shown side
     /// over the whole strip of its width along its edge, and within a rounded corner, either

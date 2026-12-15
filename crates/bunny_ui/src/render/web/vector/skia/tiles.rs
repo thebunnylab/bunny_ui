@@ -117,16 +117,12 @@ impl ChromeTiles {
 
     /// The tiles of a layer `layer` big that `bounds` (layer pixels) touches, top to bottom.
     pub fn covering(self, bounds: IntRect, layer: IntRect) -> impl Iterator<Item = ChromeTile> {
-        let bounds = bounds.intersect(layer);
-        let (columns, rows) = if bounds.is_empty() {
-            (1..1, 1..1)
-        } else {
-            (
-                self.index(bounds.left)..self.index(bounds.right - 1) + 1,
-                self.index(bounds.top)..self.index(bounds.bottom - 1) + 1,
-            )
-        };
-        rows.flat_map(move |j| columns.clone().map(move |i| self.tile(i, j, layer)))
+        LayerTiles {
+            layer,
+            columns: self,
+            rows: self,
+        }
+        .covering(bounds)
     }
 
     /// The layer pixels the tiles `bounds` touches draw, borders and all: a canvas this large
@@ -153,25 +149,67 @@ impl ChromeTiles {
                 }
             })
     }
+}
 
-    fn tile(self, i: i32, j: i32, layer: IntRect) -> ChromeTile {
-        let inner = self.inner();
-        let origin = (i * inner, j * inner);
+/// The tiles `cc` rasters one layer in: its columns and rows cut as [`ChromeTiles::in_layer`]
+/// fits them to the layer's size, so a small layer is drawn in one tile and a narrow one in
+/// tiles as wide as it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayerTiles {
+    layer: IntRect,
+    columns: ChromeTiles,
+    rows: ChromeTiles,
+}
+
+impl LayerTiles {
+    /// The tiles of the layer `layer`, whose pixels start at its corner.
+    #[must_use]
+    pub fn of(layer: IntRect) -> Self {
+        let (columns, rows) = ChromeTiles::in_layer(
+            f64::from(layer.right - layer.left),
+            f64::from(layer.bottom - layer.top),
+        );
+        Self {
+            layer,
+            columns,
+            rows,
+        }
+    }
+
+    /// The tiles that `bounds` (layer pixels) touches, top to bottom.
+    pub fn covering(self, bounds: IntRect) -> impl Iterator<Item = ChromeTile> {
+        let bounds = bounds.intersect(self.layer);
+        let (columns, rows) = if bounds.is_empty() {
+            (1..1, 1..1)
+        } else {
+            (
+                self.columns.index(bounds.left)..self.columns.index(bounds.right - 1) + 1,
+                self.rows.index(bounds.top)..self.rows.index(bounds.bottom - 1) + 1,
+            )
+        };
+        rows.flat_map(move |j| columns.clone().map(move |i| self.tile(i, j)))
+    }
+
+    fn tile(self, i: i32, j: i32) -> ChromeTile {
+        let (across, down) = (self.columns, self.rows);
+        let origin = (i * across.inner(), j * down.inner());
         let extent = IntRect::new(
             origin.0,
             origin.1,
-            origin.0 + self.size,
-            origin.1 + self.size,
+            origin.0 + across.size,
+            origin.1 + down.size,
         );
-        let clip = extent.intersect(layer);
-        let start = |index: i32, at: i32| if index == 0 { at } else { at + self.border };
+        let clip = extent.intersect(self.layer);
+        let start = |tiles: ChromeTiles, index: i32, at: i32| {
+            if index == 0 { at } else { at + tiles.border }
+        };
         let owned = IntRect::new(
-            start(i, origin.0),
-            start(j, origin.1),
-            origin.0 + self.border + inner,
-            origin.1 + self.border + inner,
+            start(across, i, origin.0),
+            start(down, j, origin.1),
+            origin.0 + across.border + across.inner(),
+            origin.1 + down.border + down.inner(),
         )
-        .intersect(layer);
+        .intersect(self.layer);
         ChromeTile {
             origin,
             clip: IntRect::new(
