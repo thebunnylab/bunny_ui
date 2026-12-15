@@ -449,6 +449,8 @@ impl Lowerer {
             Command::PopClip => self.place.pop_clip(),
             Command::PushLayer => self.push_layer(None),
             Command::PushBoundedLayer(bound) => self.push_layer(Some(*bound)),
+            Command::EnterTiles(layer) => self.place.enter_tiles(*layer),
+            Command::LeaveTiles => self.place.leave_tiles(),
             Command::PopLayer(opacity) => {
                 if self.frames.len() > 1 {
                     self.frames.pop();

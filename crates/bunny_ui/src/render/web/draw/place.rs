@@ -236,6 +236,8 @@ pub(crate) struct Place {
     /// it is laid down.
     floor: usize,
     pub(crate) grid: Option<Grid>,
+    /// The grids of the layers [`Place::enter_tiles`] stepped out of, innermost last.
+    outer_grids: Vec<Option<Grid>>,
 }
 
 #[allow(
@@ -254,6 +256,25 @@ impl Place {
             clips: Vec::new(),
             floor: 0,
             grid,
+            outer_grids: Vec::new(),
+        }
+    }
+
+    /// Draws from now on in the tiles of a composited layer whose pixels are the canvas pixels
+    /// `layer`, as `cc` rasters what such a layer holds, until [`Place::leave_tiles`].
+    pub(crate) fn enter_tiles(&mut self, layer: IntRect) {
+        self.outer_grids.push(self.grid);
+        let size = |from: i32, to: i32| u32::try_from(to - from).unwrap_or(0);
+        self.grid = Some(Grid {
+            offset: (-layer.left, -layer.top),
+            layer: IntRect::from_size(size(layer.left, layer.right), size(layer.top, layer.bottom)),
+        });
+    }
+
+    /// Draws again in the tiles it drew in before the last [`Place::enter_tiles`].
+    pub(crate) fn leave_tiles(&mut self) {
+        if let Some(grid) = self.outer_grids.pop() {
+            self.grid = grid;
         }
     }
 

@@ -42,6 +42,11 @@ pub enum Command {
     PushLayer,
     /// Starts a layer that nothing draws in past the canvas pixels `IntRect`.
     PushBoundedLayer(IntRect),
+    /// Draws what follows in the raster tiles of a composited layer whose pixels are the
+    /// canvas pixels `IntRect`, as `cc` tiles such a layer, until [`Command::LeaveTiles`].
+    EnterTiles(IntRect),
+    /// Draws again in the tiles of what holds the layer [`Command::EnterTiles`] entered.
+    LeaveTiles,
     /// Ends a layer, laid on what is under it at this opacity.
     PopLayer(f64),
     /// Ends a layer, kept only as far as the masks cover.
@@ -135,6 +140,8 @@ impl Command {
             Self::PopClip => "PopClip",
             Self::PushLayer => "PushLayer",
             Self::PushBoundedLayer(_) => "PushBoundedLayer",
+            Self::EnterTiles(_) => "EnterTiles",
+            Self::LeaveTiles => "LeaveTiles",
             Self::PopLayer(_) => "PopLayer",
             Self::PopMasked(_) => "PopMasked",
             Self::Fill { .. } => "Fill",
@@ -286,6 +293,7 @@ pub struct Recorder {
     base: Area,
     clips: Vec<Clip>,
     layers: usize,
+    tiles: usize,
     commands: Vec<Command>,
 }
 
@@ -297,6 +305,7 @@ impl Recorder {
             base,
             clips: Vec::new(),
             layers: 0,
+            tiles: 0,
             commands: Vec::new(),
         }
     }
@@ -344,6 +353,13 @@ impl Recorder {
                 }
             }
             Command::PushLayer | Command::PushBoundedLayer(_) => self.layers += 1,
+            Command::EnterTiles(_) => self.tiles += 1,
+            Command::LeaveTiles => {
+                if self.tiles == 0 {
+                    return;
+                }
+                self.tiles -= 1;
+            }
             Command::PopLayer(_) | Command::PopMasked(_) => {
                 if self.layers == 0 {
                     return;
@@ -362,6 +378,9 @@ impl Recorder {
 
     /// Seals the stream, closing what is still open.
     pub fn finish(mut self) -> Stream {
+        while self.tiles > 0 {
+            self.push(Command::LeaveTiles);
+        }
         while self.layers > 0 {
             self.push(Command::PopLayer(1.0));
         }

@@ -980,6 +980,16 @@ impl Canvas {
         self.place.clip()
     }
 
+    /// Draws from now on in the tiles of the composited layer whose pixels are `layer`.
+    pub(crate) fn enter_tiles(&mut self, layer: IntRect) {
+        self.place.enter_tiles(layer);
+    }
+
+    /// Draws again in the tiles it drew in before the last [`Canvas::enter_tiles`].
+    pub(crate) fn leave_tiles(&mut self) {
+        self.place.leave_tiles();
+    }
+
     pub(crate) fn push_clip(&mut self, area: Area) {
         self.place.push_clip(area);
     }
