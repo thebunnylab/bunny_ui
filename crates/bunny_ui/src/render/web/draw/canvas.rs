@@ -1149,6 +1149,12 @@ impl Canvas {
             return;
         }
         if uniform && !colors[0].is_transparent() {
+            if let Some(bounds) = self.place.inverse_outer(&outer) {
+                let shape = Shape::DRRect(&bounds.skia(), &inner.skia());
+                if self.skia(&shape, bounds.area, colors[0]) {
+                    return;
+                }
+            }
             let (skia_outer, skia_inner) = (outer.skia(), inner.skia());
             #[allow(
                 clippy::cast_possible_truncation,
@@ -2379,6 +2385,35 @@ mod tests {
                 .pixel(13, 5)
                 .is_some_and(|pixel| pixel.r > 0 && pixel.r < 255)
         );
+    }
+
+    #[test]
+    fn a_border_covering_all_its_clip_leaves_is_filled_as_the_outside_of_its_inner_curve() {
+        let mut canvas = Canvas::new(250, 44);
+        canvas.fill(area(0.0, 0.0, 250.0, 44.0), Rgba::WHITE);
+        canvas.push_rounded_clip(Rounded::new(area(123.0, 5.0, 231.0, 37.0), [(6.0, 6.0); 4]));
+        canvas.push_layer(None);
+        canvas.fill(area(123.0, 5.0, 231.0, 37.0), Rgba::opaque(31, 136, 61));
+        canvas.fill_ring(
+            Rounded::new(area(119.0, 1.0, 235.0, 41.0), [(10.0, 10.0); 4]),
+            Rounded::new(area(124.0, 6.0, 230.0, 36.0), [(5.0, 5.0); 4]),
+            [Rgba::new(31, 35, 40, 38); 4],
+            [5.0; 4],
+        );
+        canvas.pop_layer(255);
+        canvas.pop_clip();
+        let bitmap = canvas.finish();
+        let chrome = [
+            ((124, 8), (31, 124, 58)),
+            ((229, 8), (31, 124, 58)),
+            ((124, 10), (31, 135, 60)),
+            ((124, 33), (31, 124, 58)),
+            ((229, 33), (31, 124, 58)),
+        ];
+        for ((x, y), (r, g, b)) in chrome {
+            let pixel = bitmap.pixel(x, y).map(|p| (p.r, p.g, p.b));
+            assert_eq!(pixel, Some((r, g, b)), "pixel {x}, {y}");
+        }
     }
 
     #[test]

@@ -535,6 +535,10 @@ impl Lowerer {
         if !uniform || colors[0].is_transparent() {
             return false;
         }
+        if let Some(bounds) = self.place.inverse_outer(outer) {
+            let shape = Shape::DRRect(&bounds.skia(), &inner.skia());
+            return self.skia(&shape, bounds.area, colors[0]);
+        }
         let (skia_outer, skia_inner) = (outer.skia(), inner.skia());
         let Some(width) = outer.stroke_width(inner).map(|width| width as f32) else {
             return self.skia(

@@ -209,6 +209,25 @@ impl Place {
         })
     }
 
+    /// The outer edge Skia fills a ring along when the ring covers everything the clip leaves
+    /// outside its inner curve: the clip's whole-pixel bounds. Blink fills such a border as
+    /// the inverse of its inner rounded rect (`DrawBleedAdjustedDRRect`), and Skia fills an
+    /// inverse path over the clip's bounds, so the clip never cuts the path and the scan
+    /// converter blits its runs unwrapped, pairs of pixels and all. `None` when the ring's
+    /// outer edge lies inside the clip.
+    pub(crate) fn inverse_outer(&self, outer: &Rounded) -> Option<Rounded> {
+        let clip = self.pixel_clip()?;
+        let bounds = Area {
+            left: f64::from(clip.left),
+            top: f64::from(clip.top),
+            right: f64::from(clip.right),
+            bottom: f64::from(clip.bottom),
+        };
+        outer
+            .holds(bounds)
+            .then(|| Rounded::new(bounds, [(0.0, 0.0); 4]))
+    }
+
     /// The canvas's pixels, whatever its layer holds of them.
     #[allow(
         clippy::cast_possible_truncation,

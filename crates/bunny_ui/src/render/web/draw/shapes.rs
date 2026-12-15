@@ -111,6 +111,20 @@ impl Rounded {
         self.contains_around(&self.centres(), x, y)
     }
 
+    /// Whether the whole of `area` lies inside this shape: its four corners do, the shape
+    /// being convex.
+    pub(crate) fn holds(&self, area: Area) -> bool {
+        let centres = self.centres();
+        [
+            (area.left, area.top),
+            (area.right, area.top),
+            (area.right, area.bottom),
+            (area.left, area.bottom),
+        ]
+        .into_iter()
+        .all(|(x, y)| self.contains_around(&centres, x, y))
+    }
+
     /// The centre of each corner's ellipse.
     fn centres(&self) -> [(f64, f64); 4] {
         let Area {
