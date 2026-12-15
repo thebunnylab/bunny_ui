@@ -153,6 +153,9 @@ pub(crate) enum Shape<'a> {
     Frame([f32; 4], f32),
     /// A path filled with anti-aliased edges, as Skia fills a clip path.
     Path(&'a SkiaPath),
+    /// A rounded rect as `SkAAClip` lays it when a canvas clips to it: `SkPath::addRRect`
+    /// filled with its coverage in runs.
+    ClipRRect(&'a SkiaRRect),
     /// A draw call recorded elsewhere, in the canvas's device pixels.
     Figure(&'a SkiaFigure),
 }
@@ -177,6 +180,9 @@ impl Shape<'_> {
             }
             Self::Path(path) => {
                 SkiaRasterizer::fill_path(&path.transformed(matrix), clip, sink);
+            }
+            Self::ClipRRect(rrect) => {
+                SkiaRasterizer::clip_path(&rrect.to_path().transformed(matrix), clip, sink);
             }
             Self::Figure(figure) if matrix == SkiaMatrix::IDENTITY => {
                 figure.shape().draw(clip, sink);

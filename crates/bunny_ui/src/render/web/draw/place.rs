@@ -2,13 +2,15 @@
 //! the tiles Chrome would draw them in. The CPU canvas and the lowering hold the same, so that
 //! both decide alike how a primitive draws.
 
+use std::sync::Arc;
+
 use crate::render::web::vector::{IntRect, SkiaMatrix};
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::Rgba;
 use crate::render::web::draw::coverage::Coverage;
 use crate::render::web::draw::shapes::{Polygon, Rounded};
-use crate::render::web::draw::skia::{self, Grid, Runs, Shape};
+use crate::render::web::draw::skia::{self, Grid, Run, Runs, Shape};
 
 #[derive(Debug, Clone, PartialEq)]
 struct ClipEntry {
@@ -18,16 +20,102 @@ struct ClipEntry {
 
 #[derive(Debug, Clone, PartialEq)]
 enum ClipShape {
-    Rounded(Rounded),
+    Rounded(RoundedMask),
     Polygon(Polygon),
 }
 
 impl ClipShape {
     fn coverage(&self, x: u32, y: u32) -> f64 {
         match self {
-            Self::Rounded(shape) => shape.coverage(x, y),
+            Self::Rounded(mask) => mask.coverage(i64::from(x), i64::from(y)),
             Self::Polygon(shape) => shape.coverage(x, y),
         }
+    }
+}
+
+/// The coverage of a rounded clip on each pixel of its bounds, as `SkAAClip` lays it: Skia's
+/// scan converter fills the rounded rect's path with its coverage in runs, which may round an
+/// edge pixel a step apart from a fill of the same corners.
+#[derive(Debug, Clone, PartialEq)]
+struct RoundedMask {
+    bounds: IntRect,
+    bytes: Arc<[u8]>,
+}
+
+impl RoundedMask {
+    /// `shape` filled inside `bounds`, in a canvas of `extent` pixels drawn in `grid`'s tiles.
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "runs lie inside the bounds, which are checked non-empty"
+    )]
+    fn of(shape: &Rounded, bounds: IntRect, extent: IntRect, grid: Option<Grid>) -> Self {
+        let bounds = bounds.intersect(extent);
+        if bounds.is_empty() {
+            return Self {
+                bounds,
+                bytes: Arc::from([]),
+            };
+        }
+        let mut runs: Vec<Run> = Vec::new();
+        skia::fill(
+            ((&mut runs, extent), extent),
+            grid,
+            bounds,
+            bounds,
+            SkiaMatrix::IDENTITY,
+            &Shape::ClipRRect(&shape.skia()),
+            Rgba::BLACK,
+        );
+        let width = (bounds.right - bounds.left) as usize;
+        let height = (bounds.bottom - bounds.top) as usize;
+        let mut bytes = vec![0_u8; width * height];
+        for run in runs {
+            let y = i64::from(run.y) - i64::from(bounds.top);
+            let x = i64::from(run.x) - i64::from(bounds.left);
+            let (Ok(y), Ok(x)) = (usize::try_from(y), usize::try_from(x)) else {
+                continue;
+            };
+            if y >= height || x >= width {
+                continue;
+            }
+            let end = (x + run.len as usize).min(width);
+            bytes[y * width + x..y * width + end].fill(run.coverage);
+        }
+        Self {
+            bounds,
+            bytes: Arc::from(bytes),
+        }
+    }
+
+    #[allow(clippy::cast_sign_loss, reason = "checked to lie inside the bounds")]
+    fn byte(&self, x: i64, y: i64) -> u8 {
+        let IntRect {
+            left,
+            top,
+            right,
+            bottom,
+        } = self.bounds;
+        let (left, top, right, bottom) = (
+            i64::from(left),
+            i64::from(top),
+            i64::from(right),
+            i64::from(bottom),
+        );
+        if x < left || x >= right || y < top || y >= bottom {
+            return 0;
+        }
+        let width = (right - left) as usize;
+        self.bytes[(y - top) as usize * width + (x - left) as usize]
+    }
+
+    fn coverage(&self, x: i64, y: i64) -> f64 {
+        f64::from(self.byte(x, y)) / 255.0
+    }
+
+    /// [`RoundedMask::coverage`] of `count` pixels of row `y` from column `first` on, into
+    /// `out`.
+    fn row(&self, y: i64, first: i64, count: usize, out: &mut Vec<f64>) {
+        out.extend((first..).take(count).map(|x| self.coverage(x, y)));
     }
 }
 
@@ -125,7 +213,16 @@ impl Place {
 
     pub(crate) fn push_rounded_clip(&mut self, shape: Rounded) {
         let bounds = self.clip().intersect(shape.area);
-        let shape = (!shape.is_plain()).then_some(ClipShape::Rounded(shape));
+        let shape = (!shape.is_plain()).then(|| {
+            let reach = |v: f64| v.clamp(-1.0e9, 1.0e9) as i32;
+            let pixels = IntRect::new(
+                reach(bounds.left.floor()),
+                reach(bounds.top.floor()),
+                reach(bounds.right.ceil()),
+                reach(bounds.bottom.ceil()),
+            );
+            ClipShape::Rounded(RoundedMask::of(&shape, pixels, self.extent(), self.grid))
+        });
         self.clips.push(ClipEntry { bounds, shape });
     }
 
@@ -153,8 +250,8 @@ impl Place {
     pub(crate) fn clip_row(&self, y: u32, first: u32, count: usize, out: &mut Vec<f64>) {
         out.clear();
         let mut shapes = self.clips.iter().filter_map(|entry| entry.shape.as_ref());
-        if let (Some(ClipShape::Rounded(shape)), None) = (shapes.next(), shapes.next()) {
-            shape.row_coverage(i64::from(y), i64::from(first), count, out);
+        if let (Some(ClipShape::Rounded(mask)), None) = (shapes.next(), shapes.next()) {
+            mask.row(i64::from(y), i64::from(first), count, out);
             return;
         }
         out.resize(count, 1.0);
@@ -162,8 +259,8 @@ impl Place {
         for shape in self.clips.iter().filter_map(|entry| entry.shape.as_ref()) {
             row.clear();
             match shape {
-                ClipShape::Rounded(shape) => {
-                    shape.row_coverage(i64::from(y), i64::from(first), count, &mut row);
+                ClipShape::Rounded(mask) => {
+                    mask.row(i64::from(y), i64::from(first), count, &mut row);
                 }
                 ClipShape::Polygon(shape) => {
                     row.extend((first..).take(count).map(|x| shape.coverage(x, y)));

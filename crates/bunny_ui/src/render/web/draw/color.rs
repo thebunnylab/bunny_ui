@@ -133,6 +133,22 @@ pub(crate) fn pipeline_over(source: [u8; 4], under: [u8; 4], coverage: u8) -> [u
     each(|i| (u32::from(scaled[i]) + mul_div_255_round(u32::from(under[i]), rest)).min(255))
 }
 
+/// A premultiplied bitmap `texel` over the premultiplied `under` at a partial `coverage`, as
+/// Skia's bitmap shader blitter blends a span (`blit_row_s32a_blend`, which an opaque texel
+/// meets as `blit_row_s32_blend`): the texel scaled by the coverage in 256ths and the pixel
+/// by what the scaled texel leaves, the sum floored, rather than the raster pipeline's
+/// rounded division by 255.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a sum of bytes scaled in 256ths over 256"
+)]
+pub(crate) fn bitmap_over(texel: [u8; 4], under: [u8; 4], coverage: u8) -> [u8; 4] {
+    let scale = u32::from(coverage) + 1;
+    let rest = 0xFFFF - u32::from(texel[3]) * scale;
+    let kept = (rest + (rest >> 8)) >> 8;
+    each(|i| ((u32::from(texel[i]) * scale + u32::from(under[i]) * kept) >> 8).min(255))
+}
+
 /// A straight `color` blitted over the premultiplied `under` at `coverage` as
 /// `SkARGB32_Blitter::blitAntiH` blits a solid color.
 pub(crate) fn blit_solid(under: Rgba, color: Rgba, coverage: u8) -> Rgba {

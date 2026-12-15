@@ -423,7 +423,6 @@ unsupported operations return to the CPU reference. No external dependency is ad
 
 Hop retains DOM, CSS, layout and the adapter that records these commands. Its historical
 `hop_draw` and `hop_vector` names forward this toolkit API, without owning rasterizers.
-[Skia notices](crates/bunny_ui/src/render/web/THIRD_PARTY.md) accompany this profile.
 
 `Chrome::SceneToolbar(lights)` opts a macOS scene into the system unified-toolbar frame,
 including its system-managed window corners. Existing window styles retain their defaults.
