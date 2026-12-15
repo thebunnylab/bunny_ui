@@ -2632,6 +2632,34 @@ mod tests {
     }
 
     #[test]
+    fn a_ring_missing_sides_draws_alike_on_a_canvas_cropped_off_the_corner() {
+        let ring = |canvas: &mut Canvas| {
+            let outer = Rounded::new(area(10.0, 10.0, 30.0, 30.0), [(3.0, 3.0); 4]);
+            let inner = Rounded::new(
+                area(13.0, 10.0, 30.0, 27.0),
+                [(0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)],
+            );
+            canvas.fill_ring(outer, inner, [Rgba::WHITE; 4], [0.0, 0.0, 3.0, 3.0]);
+        };
+        let mut whole = Canvas::new(40, 40);
+        ring(&mut whole);
+        let whole = whole.finish();
+        let mut cropped = Canvas::cropped(IntRect::new(6, 6, 34, 34));
+        ring(&mut cropped);
+        let cropped = cropped.finish();
+        assert_eq!(whole.pixel(11, 20), Some(Rgba::WHITE));
+        for y in 6..34 {
+            for x in 6..34 {
+                assert_eq!(
+                    cropped.pixel(x - 6, y - 6),
+                    whole.pixel(x, y),
+                    "pixel {x}, {y}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_ring_shows_no_corner_between_two_sides_it_does_not_show() {
         let mut canvas = Canvas::new(240, 40);
         canvas.fill(area(0.0, 0.0, 240.0, 40.0), Rgba::WHITE);

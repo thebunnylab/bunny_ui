@@ -75,9 +75,10 @@ impl RoundedMask {
         let width = (bounds.right - bounds.left) as usize;
         let height = (bounds.bottom - bounds.top) as usize;
         let mut bytes = vec![0_u8; width * height];
+        // The runs come in the pixels of the canvas, which start at its extent's corner.
         for run in runs {
-            let y = i64::from(run.y) - i64::from(bounds.top);
-            let x = i64::from(run.x) - i64::from(bounds.left);
+            let y = i64::from(run.y) + i64::from(extent.top) - i64::from(bounds.top);
+            let x = i64::from(run.x) + i64::from(extent.left) - i64::from(bounds.left);
             let (Ok(y), Ok(x)) = (usize::try_from(y), usize::try_from(x)) else {
                 continue;
             };
