@@ -1,4 +1,4 @@
-use super::SkiaFigure;
+use super::{SkiaFigure, SkiaPath, SkiaPoint};
 use crate::render::web::vector::pixmap::Pixmap;
 
 /// One recorded draw, in the device pixels of the picture it was recorded over.
@@ -14,12 +14,26 @@ pub enum SkiaRecorded {
         pixels: Pixmap,
         opacity: u8,
     },
-    /// Draws Skia makes under `clipRect(rect, doAA = true)`, the rect in device pixels: what
-    /// an SVG viewport (a nested `svg`, a `symbol` a `use` shows) holds, cut at its edges.
+    /// Draws Skia makes under an anti-aliased clip, in device pixels: what an SVG viewport (a
+    /// nested `svg`, a `symbol` a `use` shows, a `marker`) holds, cut at its edges, or what a
+    /// `clipPath` of one shape cuts.
     Clipped {
-        rect: [f32; 4],
+        clip: SkiaClip,
         draws: Vec<SkiaRecorded>,
     },
+}
+
+/// An anti-aliased clip as Skia's raster clip takes it, in device pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SkiaClip {
+    /// `clipRect` under a matrix of scale and translation: left, top, right, bottom.
+    Rect([f32; 4]),
+    /// `clipPath`, and `clipRect` or `clipRRect` under any other matrix: the path mapped to
+    /// device space, filled by its own rule.
+    Path(SkiaPath),
+    /// `clipRect` without anti-aliasing under a matrix that turns rects: the rect's corners
+    /// in device space, whose pixels `SkRegion::setPath` keeps whole or drops.
+    Aliased(Vec<SkiaPoint>),
 }
 
 /// What a drawing (an inline SVG) draws, in order, over a picture `width` by `height`: what

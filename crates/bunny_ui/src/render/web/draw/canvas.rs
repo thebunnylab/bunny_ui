@@ -1006,6 +1006,14 @@ impl Canvas {
         self.place.push_antialiased_clip(area);
     }
 
+    pub(crate) fn push_path_clip(&mut self, path: &SkiaPath) {
+        self.place.push_path_clip(path);
+    }
+
+    pub(crate) fn push_aliased_clip(&mut self, points: &[SkiaPoint]) {
+        self.place.push_aliased_clip(points);
+    }
+
     pub(crate) fn pop_clip(&mut self) {
         self.place.pop_clip();
     }

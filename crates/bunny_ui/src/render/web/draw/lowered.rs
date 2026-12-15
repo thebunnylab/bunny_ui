@@ -447,6 +447,8 @@ impl Lowerer {
             Command::PushRoundedClip(shape) => self.place.push_rounded_clip(*shape),
             Command::PushPolygonClip(shape) => self.place.push_polygon_clip(shape.clone()),
             Command::PushAntialiasedClip(area) => self.place.push_antialiased_clip(*area),
+            Command::PushPathClip(path) => self.place.push_path_clip(path),
+            Command::PushAliasedClip(points) => self.place.push_aliased_clip(points),
             Command::PopClip => self.place.pop_clip(),
             Command::PushLayer => self.push_layer(None),
             Command::PushBoundedLayer(bound) => self.push_layer(Some(*bound)),
