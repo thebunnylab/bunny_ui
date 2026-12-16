@@ -87,6 +87,13 @@ impl Cpu {
             } => {
                 canvas.fill_ring(*outer, *inner, *colors, *widths);
             }
+            Command::FillRingThrough {
+                outer,
+                inner,
+                color,
+                widths,
+                matrix,
+            } => canvas.fill_ring_through((*outer, *inner), *color, *widths, *matrix),
             Command::FillPolygon { points, color } => canvas.fill_polygon(points, *color),
             Command::Figure { figure, color } => canvas.draw_figure(figure, *color),
             Command::Lay {

@@ -21,14 +21,38 @@ pub(crate) struct SideClip {
 /// bottom, right, left), each shown side with the clips it is painted through; `None` where
 /// Blink would not paint the ring this way: a side that does not arc around an inner corner,
 /// or an inner shape whose radii do not fit it.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "Blink lays borders out in single precision"
-)]
 pub(crate) fn side_clips(
     outer: &Rounded,
     inner: &Rounded,
     widths: [f64; 4],
+) -> Option<Vec<Vec<SideClip>>> {
+    sides(outer, inner, widths, |radius| {
+        radius.x == 0.0 || radius.y == 0.0
+    })
+}
+
+/// [`side_clips`] as Blink decides it under a transform: a side's inner edge arcs unless both
+/// its inner corners are of no size at all (`gfx::SizeF::IsZero`), so a corner whose radius
+/// the border's width eats on one axis only still clips its sides by their polygons.
+pub(crate) fn transformed_side_clips(
+    outer: &Rounded,
+    inner: &Rounded,
+    widths: [f64; 4],
+) -> Option<Vec<Vec<SideClip>>> {
+    sides(outer, inner, widths, |radius| {
+        radius.x == 0.0 && radius.y == 0.0
+    })
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Blink lays borders out in single precision"
+)]
+fn sides(
+    outer: &Rounded,
+    inner: &Rounded,
+    widths: [f64; 4],
+    zero: impl Fn(SkiaPoint) -> bool,
 ) -> Option<Vec<Vec<SideClip>>> {
     let point = |x: f64, y: f64| SkiaPoint {
         x: x as f32,
@@ -48,7 +72,6 @@ pub(crate) fn side_clips(
     if !renderable(inner, inner_radii) {
         return None;
     }
-    let zero = |radius: SkiaPoint| radius.x == 0.0 || radius.y == 0.0;
     // The inner corners each side runs between: top, right, bottom, left.
     let ends = [[0, 1], [1, 2], [2, 3], [3, 0]];
     let shown = |side: usize| widths[side] > 0.0;
