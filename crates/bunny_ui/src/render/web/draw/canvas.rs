@@ -1530,9 +1530,15 @@ impl Canvas {
         let shown: Vec<usize> = (0..4).filter(|&side| widths[side] > 0.0).collect();
         let meet = shown.iter().any(|side| shown.contains(&((side + 1) % 4)));
         let layered = color.a < u8::MAX && meet;
-        // A layer starts unclipped: the ring cuts it only as it is laid back.
+        // A layer starts clipped to the ring's bounds alone: the ring's coverage cuts it as
+        // it is laid back.
         let base = if layered {
-            vec![u8::MAX; ring.len()]
+            let bounds = trimmed(pixels, |x, y| at(&ring, x, y));
+            per_pixel(pixels, |x, y| {
+                let inside = (i64::from(bounds.left)..i64::from(bounds.right)).contains(&x)
+                    && (i64::from(bounds.top)..i64::from(bounds.bottom)).contains(&y);
+                if inside { u8::MAX } else { 0 }
+            })
         } else {
             ring.clone()
         };
