@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::render::web::vector::{Dither, IntRect, SkiaFigure, SkiaPath, SkiaPoint};
+use crate::render::web::vector::{Dither, IntRect, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint};
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::Rgba;
@@ -74,6 +74,16 @@ pub enum Command {
         inner: Rounded,
         colors: [Rgba; 4],
         widths: [f64; 4],
+    },
+    /// A ring of one color that not every side shows, laid out in device pixels and drawn
+    /// through `matrix`, which scales or turns it: what a border with rounded corners and a
+    /// side missing paints under a transform.
+    FillRingThrough {
+        outer: Rounded,
+        inner: Rounded,
+        color: Rgba,
+        widths: [f64; 4],
+        matrix: SkiaMatrix,
     },
     FillPolygon {
         points: Arc<[(f64, f64)]>,
@@ -159,6 +169,7 @@ impl Command {
             Self::Fill { .. } => "Fill",
             Self::FillRounded { .. } => "FillRounded",
             Self::FillRing { .. } => "FillRing",
+            Self::FillRingThrough { .. } => "FillRingThrough",
             Self::FillPolygon { .. } => "FillPolygon",
             Self::Figure { .. } => "Figure",
             Self::Frame { .. } => "Frame",
