@@ -483,6 +483,26 @@ impl Place {
         });
     }
 
+    /// Clips to the coverage `bytes` gives each pixel of `pixels`, row by row: a clip
+    /// `SkAAClip` has merged from several, which cuts what draws as one.
+    pub(crate) fn push_coverage_clip(&mut self, pixels: IntRect, bytes: Vec<u8>) {
+        let area = Area {
+            left: f64::from(pixels.left),
+            top: f64::from(pixels.top),
+            right: f64::from(pixels.right),
+            bottom: f64::from(pixels.bottom),
+        };
+        let mask = RoundedMask {
+            bounds: pixels,
+            bytes: Arc::from(bytes),
+            aliased: false,
+        };
+        self.clips.push(ClipEntry {
+            bounds: self.clip().intersect(area),
+            shape: Some(ClipShape::Rounded(mask)),
+        });
+    }
+
     /// Clips to the device polygon `points` as `SkRasterClip` clips to a path that is not
     /// anti-aliased: to the pixels `SkRegion::setPath` keeps, whole, inside the clip so far.
     #[allow(

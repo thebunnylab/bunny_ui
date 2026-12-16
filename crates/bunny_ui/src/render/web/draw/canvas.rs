@@ -19,7 +19,7 @@ use crate::render::web::draw::shadow::{ByteMask, mul_div_255};
 use crate::render::web::draw::shapes::{Mask, Polygon, Rounded, box_pass, box_radii};
 use crate::render::web::draw::skia::{self, Grid, Paint, Runs, Shape};
 use crate::render::web::vector::{
-    FillRule, IntRect, SkiaFigure, SkiaPath, SkiaPoint, SkiaRasterizer, SkiaVerb, Span,
+    FillRule, IntRect, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint, SkiaRasterizer, SkiaVerb, Span,
 };
 
 #[allow(
@@ -234,8 +234,10 @@ fn lay(
 }
 
 /// Lays premultiplied `pixels` over `targets` at `opacity` through a clip's `coverage` of
-/// each, as Skia draws a saved layer back through an anti-aliased clip: whole pixels as
-/// [`lay`] does, those the clip covers in part as the bitmap shader blitter blends a span.
+/// each, as Skia draws a saved layer back through an anti-aliased clip: whole pixels of an
+/// opaque layer as [`lay`] does, of a translucent one faded and laid source-over in the raster
+/// pipeline's 8-bit lanes, and those the clip covers in part as the bitmap shader blitter
+/// blends a span.
 fn lay_clipped(targets: &mut [Rgba], pixels: &[Rgba], opacity: u8, coverage: &[f64]) {
     let scale = u32::from(opacity) + 1;
     for ((target, pixel), &covered) in targets.iter_mut().zip(pixels).zip(coverage) {
@@ -243,8 +245,18 @@ fn lay_clipped(targets: &mut [Rgba], pixels: &[Rgba], opacity: u8, coverage: &[f
         if pixel.a == 0 || covered == 0 {
             continue;
         }
-        if covered == u8::MAX {
+        if covered == u8::MAX && opacity == u8::MAX {
             *target = lay_pixel(*target, *pixel, opacity);
+            continue;
+        }
+        if covered == u8::MAX {
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "a byte times a byte over 255"
+            )]
+            let faded = bytes(*pixel)
+                .map(|channel| mul_div_255_round(u32::from(channel), u32::from(opacity)) as u8);
+            *target = super::color::pixel(pipeline_over(faded, bytes(*target), u8::MAX));
             continue;
         }
         let texel = bytes(*pixel);
@@ -588,6 +600,76 @@ impl SideMask {
             }
         }
     }
+}
+
+/// The pixels of `pixels` that `coverage` covers at all, as `SkAAClip` trims its bounds.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "pixels of a canvas fit i32"
+)]
+fn trimmed(pixels: IntRect, coverage: impl Fn(i64, i64) -> u8) -> IntRect {
+    let (mut left, mut top, mut right, mut bottom) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for y in pixels.top..pixels.bottom {
+        for x in pixels.left..pixels.right {
+            if coverage(i64::from(x), i64::from(y)) > 0 {
+                (left, top) = (left.min(x), top.min(y));
+                (right, bottom) = (right.max(x + 1), bottom.max(y + 1));
+            }
+        }
+    }
+    if left > right {
+        return IntRect::new(pixels.left, pixels.top, pixels.left, pixels.top);
+    }
+    IntRect::new(left, top, right, bottom)
+}
+
+/// `at` of each pixel of `pixels`, row by row.
+fn per_pixel(pixels: IntRect, mut at: impl FnMut(i64, i64) -> u8) -> Vec<u8> {
+    (pixels.top..pixels.bottom)
+        .flat_map(|y| (pixels.left..pixels.right).map(move |x| (x, y)))
+        .map(|(x, y)| at(i64::from(x), i64::from(y)))
+        .collect()
+}
+
+/// Which pixels of `pixels` a ring inside `outer` that shows the sides of `widths` draws,
+/// drawn through `matrix`: those whose centre maps back inside `outer`, where
+/// [`Rounded::draws_side_at`] draws, whole, as a fill that is not anti-aliased keeps them.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Skia maps points in single precision"
+)]
+fn shown_sides(outer: &Rounded, widths: [f64; 4], matrix: SkiaMatrix, pixels: IntRect) -> Vec<u8> {
+    let SkiaMatrix {
+        sx,
+        kx,
+        tx,
+        ky,
+        sy,
+        ty,
+    } = matrix;
+    let [sx, kx, tx, ky, sy, ty] = [sx, kx, tx, ky, sy, ty].map(f64::from);
+    let det = sx.mul_add(sy, -(kx * ky));
+    let mut bytes = Vec::new();
+    for y in pixels.top..pixels.bottom {
+        for x in pixels.left..pixels.right {
+            let (dx, dy) = (f64::from(x) + 0.5 - tx, f64::from(y) + 0.5 - ty);
+            let (u, v) = (
+                sy.mul_add(dx, -(kx * dy)) / det,
+                sx.mul_add(dy, -(ky * dx)) / det,
+            );
+            let area = outer.area;
+            let inside =
+                (area.left..area.right).contains(&u) && (area.top..area.bottom).contains(&v);
+            bytes.push(
+                if det != 0.0 && inside && outer.draws_side_at(widths, u, v) {
+                    255
+                } else {
+                    0
+                },
+            );
+        }
+    }
+    bytes
 }
 
 /// The pixels a canvas holds, premultiplied as Skia's N32 pixels are: the window of its
@@ -1210,6 +1292,22 @@ impl Canvas {
         }
     }
 
+    /// An inset shadow without blur as Blink paints it: clipped to the element's rounded
+    /// shape, anti-aliased, it fills `outer` but `hole` (`FillRectWithRoundedHole`). `false`,
+    /// drawing nothing, when the clip already holds a shape Skia could not scan convert with.
+    pub(crate) fn fill_hole_clipped(
+        &mut self,
+        (element, hole): (&Rounded, &Rounded),
+        outer: Area,
+        color: Rgba,
+    ) -> bool {
+        self.place.push_rounded_clip(*element);
+        let square = Rounded::new(outer, [(0.0, 0.0); 4]);
+        let drawn = self.skia(&Shape::DRRect(&square.skia(), &hole.skia()), outer, color);
+        self.place.pop_clip();
+        drawn
+    }
+
     pub(crate) fn fill_ring(
         &mut self,
         outer: Rounded,
@@ -1349,6 +1447,142 @@ impl Canvas {
                     self.blend(x as u32, y as u32, color, f64::from(coverage) / 255.0);
                 }
             }
+        }
+    }
+
+    /// [`Canvas::fill_clipped_ring`] drawn through `matrix`, as Blink's border painter paints
+    /// such a ring under a transform that scales or turns it. Skia takes every clip through
+    /// the matrix and merges it into one `SkAAClip`, byte by byte: the clip to `outer`, the
+    /// clip out of `inner`, then for each side, top, bottom, right and left, the clips around
+    /// it; through those it fills the ring's whole rect, anti-aliased. Sides of a translucent
+    /// color that meet are filled opaque in a layer laid at the color's alpha: the layer
+    /// starts unclipped, so only the sides' own clips cut inside it, and the ring's clip cuts
+    /// it as it is laid back.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Skia draws in single precision, and pixels are clamped to the canvas first"
+    )]
+    pub(crate) fn fill_ring_through(
+        &mut self,
+        (outer, inner): (Rounded, Rounded),
+        color: Rgba,
+        widths: [f64; 4],
+        matrix: SkiaMatrix,
+    ) {
+        if color.is_transparent() {
+            return;
+        }
+        let Area {
+            left,
+            top,
+            right,
+            bottom,
+        } = outer.area;
+        let rect = [left as f32, top as f32, right as f32, bottom as f32];
+        let figure = SkiaFigure::Rect(rect, matrix);
+        let Some(area) = skia::figure_area(&figure) else {
+            return;
+        };
+        let area = area.intersect(self.clip());
+        let side = |value: f64| value.clamp(-1.0e9, 1.0e9) as i32;
+        let pixels = IntRect::new(
+            side(area.left.floor()),
+            side(area.top.floor()),
+            side(area.right.ceil()),
+            side(area.bottom.ceil()),
+        )
+        .intersect(self.bitmap.rect());
+        if area.is_empty() || pixels.is_empty() {
+            return;
+        }
+        let through = |shape: &Rounded| shape.skia().to_path().transformed(matrix);
+        // Each clip scan converts its path inside the bounds `SkAAClip` trimmed the clip so
+        // far to, which may cut the path short of its own bounds.
+        let outside = self.place.path_mask(&through(&outer), pixels);
+        let hole = self
+            .place
+            .path_mask(&through(&inner), trimmed(pixels, |x, y| outside.byte(x, y)));
+        let ring = per_pixel(pixels, |x, y| {
+            let kept = 255 - u32::from(hole.byte(x, y));
+            mul_div_255_round(u32::from(outside.byte(x, y)), kept) as u8
+        });
+        let width = (pixels.right - pixels.left) as usize;
+        let at = |bytes: &[u8], x: i64, y: i64| {
+            bytes[(y - i64::from(pixels.top)) as usize * width
+                + (x - i64::from(pixels.left)) as usize]
+        };
+        let Some(sides) = miter::transformed_side_clips(&outer, &inner, widths) else {
+            let shown = shown_sides(&outer, widths, matrix, pixels);
+            // Sides that do not arc fill as polygons without anti-aliasing: a pixel takes
+            // the clip's coverage where its centre falls on a side, and nothing elsewhere.
+            for (at, (y, x)) in (pixels.top..pixels.bottom)
+                .flat_map(|y| (pixels.left..pixels.right).map(move |x| (y, x)))
+                .enumerate()
+            {
+                let coverage = mul_div_255_round(u32::from(ring[at]), u32::from(shown[at]));
+                if coverage > 0 && x >= 0 && y >= 0 {
+                    self.blend(x as u32, y as u32, color, f64::from(coverage) / 255.0);
+                }
+            }
+            return;
+        };
+        let shown: Vec<usize> = (0..4).filter(|&side| widths[side] > 0.0).collect();
+        let meet = shown.iter().any(|side| shown.contains(&((side + 1) % 4)));
+        let layered = color.a < u8::MAX && meet;
+        // A layer starts unclipped: the ring cuts it only as it is laid back.
+        let base = if layered {
+            vec![u8::MAX; ring.len()]
+        } else {
+            ring.clone()
+        };
+        let clips: Vec<(IntRect, Vec<u8>)> = sides
+            .iter()
+            .map(|clips| {
+                clips.iter().fold(
+                    (trimmed(pixels, |x, y| at(&base, x, y)), base.clone()),
+                    |(bounds, so_far), clip| {
+                        let moved = miter::SideClip {
+                            points: clip.points.map(|point| matrix.map(point)),
+                            anti_aliased: clip.anti_aliased,
+                        };
+                        let mask = SideMask::of(&self.place, &moved, bounds);
+                        let merged = per_pixel(pixels, |x, y| {
+                            mul_div_255_round(
+                                u32::from(at(&so_far, x, y)),
+                                u32::from(mask.byte(x, y)),
+                            ) as u8
+                        });
+                        (trimmed(pixels, |x, y| at(&merged, x, y)), merged)
+                    },
+                )
+            })
+            .collect();
+        let paint = if layered {
+            self.place.push_coverage_clip(pixels, ring);
+            self.push_layer(Some(pixels));
+            Rgba {
+                a: u8::MAX,
+                ..color
+            }
+        } else {
+            color
+        };
+        for (bounds, bytes) in clips {
+            self.place.push_coverage_clip(pixels, bytes);
+            self.place.push_clip(Area {
+                left: f64::from(bounds.left),
+                top: f64::from(bounds.top),
+                right: f64::from(bounds.right),
+                bottom: f64::from(bounds.bottom),
+            });
+            self.draw_figure(&figure, paint);
+            self.place.pop_clip();
+            self.place.pop_clip();
+        }
+        if layered {
+            self.pop_layer(color.a);
+            self.place.pop_clip();
         }
     }
 
@@ -2204,6 +2438,23 @@ mod tests {
             right,
             bottom,
         }
+    }
+
+    #[test]
+    fn a_translucent_layer_lays_its_whole_pixels_through_a_rounded_clip_as_the_pipeline_does() {
+        let mut canvas = Canvas::new(40, 40);
+        let under = Rgba::opaque(58, 90, 122);
+        canvas.fill(area(0.0, 0.0, 40.0, 40.0), under);
+        canvas.push_rounded_clip(Rounded::new(area(4.0, 4.0, 36.0, 36.0), [(8.0, 8.0); 4]));
+        canvas.push_layer(None);
+        canvas.fill(area(0.0, 0.0, 40.0, 40.0), Rgba::WHITE);
+        canvas.pop_layer(204);
+        canvas.pop_clip();
+        // Chrome's: 204 + 58 * 51 / 255 rounded, where the sprite blend floors to 215
+        assert_eq!(
+            canvas.bitmap.pixel(20, 20),
+            Some(Rgba::opaque(216, 222, 228))
+        );
     }
 
     fn painted(bitmap: &Pixmap) -> Vec<(u32, u32)> {

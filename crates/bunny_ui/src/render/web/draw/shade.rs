@@ -110,6 +110,16 @@ pub(crate) fn shadowing(
 }
 
 pub(crate) fn draw(canvas: &mut Canvas, shadow: &BoxShadow, keeping: Keeping) {
+    if let (Cast::Inset { hole, offset }, 0.0) = (&shadow.cast, shadow.sigma)
+        && !shadow.color.is_transparent()
+        && canvas.fill_hole_clipped(
+            (&shadow.element, hole),
+            casting_area(shadow.element.area, *offset),
+            shadow.color,
+        )
+    {
+        return;
+    }
     let bounds = canvas.clip();
     let shift = canvas
         .layer_pixel(0.0, 0.0)
@@ -120,6 +130,17 @@ pub(crate) fn draw(canvas: &mut Canvas, shadow: &BoxShadow, keeping: Keeping) {
             canvas.draw_coverage(shade.mask(), shadow.color, Some(cut));
         }
         Shadowing::Floats { mask, cut } => canvas.draw_alpha(&mask, shadow.color, Some(cut)),
+    }
+}
+
+/// Blink's `AreaCastingShadowInHole` for a shadow without blur: the element's enclosing pixels
+/// joined with themselves moved against the shadow's offset.
+fn casting_area(area: Area, (dx, dy): (f64, f64)) -> Area {
+    Area {
+        left: area.left.floor() - dx.max(0.0).ceil(),
+        top: area.top.floor() - dy.max(0.0).ceil(),
+        right: area.right.ceil() - dx.min(0.0).floor(),
+        bottom: area.bottom.ceil() - dy.min(0.0).floor(),
     }
 }
 
