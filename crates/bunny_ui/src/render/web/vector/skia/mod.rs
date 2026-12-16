@@ -42,6 +42,7 @@ use blit::{Blitter, Canvas};
 use clip::{ClipRect, Clipped};
 use edge::{Edge, Kind};
 use fixed::int_to_fixed;
+use path::rect_contour;
 use walk::{HEAD, TAIL};
 
 use crate::render::web::vector::raster::{FillRule, IntRect, SpanSink};
@@ -139,7 +140,8 @@ impl SkiaRasterizer {
         let canvas = Canvas::new(area, clip).clipped(clip.left > ir.left || clip.right < ir.right);
         let rle = force_rle || sink.force_rle();
         let canvas = if can_use_mask(ir) && !rle {
-            match path.rect.map(|rect| fat_rect(rect, clip)) {
+            let rect = path.rect.or_else(|| rect_contour(&path.verbs).map(|contour| contour.rect));
+            match rect.map(|rect| fat_rect(rect, clip)) {
                 Some(FatRect::Empty) => canvas,
                 Some(FatRect::Fat(rect, bounds)) => {
                     let mut canvas = canvas;
