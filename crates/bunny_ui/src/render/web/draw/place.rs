@@ -18,6 +18,9 @@ use crate::render::web::draw::skia::{self, Grid, Run, Runs, Shape};
 struct ClipEntry {
     bounds: Area,
     shape: Option<ClipShape>,
+    /// The `SkAAClip` every shaped clip active from the floor up to this one makes together,
+    /// when all of them are anti-aliased masks.
+    merged: Option<RoundedMask>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,6 +98,27 @@ impl RoundedMask {
             let end = (x + run.len as usize).min(width);
             bytes[y * width + x..y * width + end].fill(run.coverage);
         }
+        Self {
+            bounds,
+            bytes: Arc::from(bytes),
+            aliased: false,
+        }
+    }
+
+    /// The clip this one and `other` make together, as `SkAAClip` intersects two: each
+    /// pixel's coverages multiplied, over the pixels both hold.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a byte times a byte over 255 is a byte"
+    )]
+    fn intersect(&self, other: &Self) -> Self {
+        let bounds = self.bounds.intersect(other.bounds);
+        let bytes: Vec<u8> = (bounds.top..bounds.bottom)
+            .flat_map(|y| (bounds.left..bounds.right).map(move |x| (i64::from(x), i64::from(y))))
+            .map(|(x, y)| {
+                mul_div_255_round(u32::from(self.byte(x, y)), u32::from(other.byte(x, y))) as u8
+            })
+            .collect();
         Self {
             bounds,
             bytes: Arc::from(bytes),
@@ -379,12 +403,30 @@ impl Place {
         IntRect::new(left as i32, top as i32, right as i32, bottom as i32)
     }
 
-    pub(crate) fn push_clip(&mut self, area: Area) {
-        let bounds = self.clip().intersect(area);
+    /// Pushes a clip, merging an anti-aliased mask into the `SkAAClip` the shaped clips
+    /// active so far make, as Skia intersects each anti-aliased clip into one.
+    fn push_entry(&mut self, bounds: Area, shape: Option<ClipShape>) {
+        let below = self.active().iter().rev().find(|entry| entry.shape.is_some());
+        let merged = match (&shape, below) {
+            (Some(ClipShape::Rounded(mask)), None) => Some(mask.clone()),
+            (Some(ClipShape::Rounded(mask)), Some(below)) => below
+                .merged
+                .as_ref()
+                .filter(|so_far| !so_far.aliased && !mask.aliased)
+                .map(|so_far| so_far.intersect(mask)),
+            (Some(ClipShape::Polygon(_)), _) => None,
+            (None, below) => below.and_then(|below| below.merged.clone()),
+        };
         self.clips.push(ClipEntry {
             bounds,
-            shape: None,
+            shape,
+            merged,
         });
+    }
+
+    pub(crate) fn push_clip(&mut self, area: Area) {
+        let bounds = self.clip().intersect(area);
+        self.push_entry(bounds, None);
     }
 
     pub(crate) fn push_rounded_clip(&mut self, shape: Rounded) {
@@ -399,7 +441,7 @@ impl Place {
             );
             ClipShape::Rounded(RoundedMask::of(&shape, pixels, self.extent(), self.grid))
         });
-        self.clips.push(ClipEntry { bounds, shape });
+        self.push_entry(bounds, shape);
     }
 
     /// The coverage `shape` would clip each pixel of `bounds` to, as `SkAAClip` lays it.
@@ -415,10 +457,7 @@ impl Place {
 
     pub(crate) fn push_polygon_clip(&mut self, shape: Polygon) {
         let bounds = self.clip().intersect(shape.area());
-        self.clips.push(ClipEntry {
-            bounds,
-            shape: Some(ClipShape::Polygon(shape)),
-        });
+        self.push_entry(bounds, Some(ClipShape::Polygon(shape)));
     }
 
     /// Clips to `area` as `SkRasterClip` does a rect clipped with anti-aliasing under a black
@@ -455,10 +494,7 @@ impl Place {
         let [left, top, right, bottom] = sides;
         let path = SkiaPath::rect(left, top, right, bottom, 0);
         let mask = RoundedMask::of_shape(&Shape::ClipPath(&path), pixels, self.extent(), self.grid);
-        self.clips.push(ClipEntry {
-            bounds,
-            shape: Some(ClipShape::Rounded(mask)),
-        });
+        self.push_entry(bounds, Some(ClipShape::Rounded(mask)));
     }
 
     /// Clips to the device path `path` as `SkRasterClip` clips to an anti-aliased path: to the
@@ -477,10 +513,7 @@ impl Place {
             reach(bounds.bottom.ceil()),
         );
         let mask = RoundedMask::of_shape(&Shape::ClipPath(path), pixels, self.extent(), self.grid);
-        self.clips.push(ClipEntry {
-            bounds,
-            shape: Some(ClipShape::Rounded(mask)),
-        });
+        self.push_entry(bounds, Some(ClipShape::Rounded(mask)));
     }
 
     /// Clips to the coverage `bytes` gives each pixel of `pixels`, row by row: a clip
@@ -497,10 +530,7 @@ impl Place {
             bytes: Arc::from(bytes),
             aliased: false,
         };
-        self.clips.push(ClipEntry {
-            bounds: self.clip().intersect(area),
-            shape: Some(ClipShape::Rounded(mask)),
-        });
+        self.push_entry(self.clip().intersect(area), Some(ClipShape::Rounded(mask)));
     }
 
     /// Clips to the device polygon `points` as `SkRasterClip` clips to a path that is not
@@ -535,10 +565,7 @@ impl Place {
             bytes: Arc::from(bytes),
             aliased: true,
         };
-        self.clips.push(ClipEntry {
-            bounds,
-            shape: Some(ClipShape::Rounded(mask)),
-        });
+        self.push_entry(bounds, Some(ClipShape::Rounded(mask)));
     }
 
     pub(crate) fn pop_clip(&mut self) {
@@ -651,13 +678,8 @@ impl Place {
         reason = "checked to be whole and in range"
     )]
     fn rounded_clip(&self) -> Option<(IntRect, &RoundedMask)> {
-        let mut masks = self
-            .active()
-            .iter()
-            .filter_map(|entry| entry.shape.as_ref());
-        let (Some(ClipShape::Rounded(mask)), None) = (masks.next(), masks.next()) else {
-            return None;
-        };
+        let shaped = self.active().iter().rev().find(|entry| entry.shape.is_some())?;
+        let mask = shaped.merged.as_ref()?;
         let whole = |area: Area| {
             [area.left, area.top, area.right, area.bottom]
                 .iter()

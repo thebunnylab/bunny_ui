@@ -2441,6 +2441,30 @@ mod tests {
     }
 
     #[test]
+    fn a_circle_under_two_rounded_clips_fills_through_their_intersection_as_one_aa_clip() {
+        let outer = Rounded::new(area(0.0, 0.0, 60.0, 50.0), [(6.0, 6.0); 4]);
+        let inner = Rounded::new(area(0.0, 0.0, 60.0, 50.0), [(8.0, 8.0); 4]);
+        let circle = Rounded::new(area(10.0, 8.0, 42.0, 40.0), [(16.0, 16.0); 4]);
+        let ink = Rgba::opaque(209, 209, 209);
+        let mut nested = Canvas::new(60, 50);
+        nested.push_rounded_clip(outer);
+        nested.push_rounded_clip(inner);
+        nested.fill_rounded(circle, ink);
+        let pixels = IntRect::new(0, 0, 60, 50);
+        let (first, second) = (
+            nested.place.clip_mask(&outer, pixels),
+            nested.place.clip_mask(&inner, pixels),
+        );
+        let merged = per_pixel(pixels, |x, y| {
+            mul_div_255_round(u32::from(first.byte(x, y)), u32::from(second.byte(x, y))) as u8
+        });
+        let mut once = Canvas::new(60, 50);
+        once.place.push_coverage_clip(pixels, merged);
+        once.fill_rounded(circle, ink);
+        assert_eq!(nested.bitmap.pixels, once.bitmap.pixels);
+    }
+
+    #[test]
     fn a_translucent_layer_lays_its_whole_pixels_through_a_rounded_clip_as_the_pipeline_does() {
         let mut canvas = Canvas::new(40, 40);
         let under = Rgba::opaque(58, 90, 122);
