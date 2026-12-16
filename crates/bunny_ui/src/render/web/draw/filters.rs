@@ -32,15 +32,21 @@ pub struct Chain {
 /// Pixels a canvas holds, and the surface pixel the first of them shows.
 pub(crate) type Held<'a> = (&'a Pixmap, (u32, u32));
 
-/// Applies a color matrix to one straight color.
+/// One eighth-bit step, as Skia's raster pipeline reads a byte: times the reciprocal of 255,
+/// which rounds otherwise than dividing by it.
+const STEP: f32 = 1.0 / 255.0;
+
+/// Applies a color matrix to one straight color, as Skia's `matrix_4x5` stage chains its fused
+/// multiply-adds from the offset out.
 fn apply_matrix(matrix: &[f32; 20], color: [f32; 4]) -> [f32; 4] {
     std::array::from_fn(|row| {
         let m = &matrix[row * 5..row * 5 + 5];
-        let sum = m[0].mul_add(
-            color[0],
-            m[1].mul_add(color[1], m[2].mul_add(color[2], m[3] * color[3])),
-        );
-        (sum + m[4]).clamp(0.0, 1.0)
+        color[0]
+            .mul_add(
+                m[0],
+                color[1].mul_add(m[1], color[2].mul_add(m[2], color[3].mul_add(m[3], m[4]))),
+            )
+            .clamp(0.0, 1.0)
     })
 }
 
@@ -123,7 +129,7 @@ impl Planes {
                     .iter_mut()
                     .zip(crate::render::web::draw::color::bytes(color))
                 {
-                    channel[at] = f32::from(value) / 255.0;
+                    channel[at] = f32::from(value) * STEP;
                 }
             }
         }
@@ -178,7 +184,8 @@ impl Planes {
             if alpha <= 0.0 && keeps_transparent {
                 continue;
             }
-            let straight = |value: f32| if alpha > 0.0 { value / alpha } else { 0.0 };
+            let reciprocal = if alpha > 0.0 { alpha.recip() } else { 0.0 };
+            let straight = |value: f32| value * reciprocal;
             let color = [
                 straight(self.channels[0][at]),
                 straight(self.channels[1][at]),
@@ -275,7 +282,8 @@ impl Planes {
     reason = "clamped to 0..=255"
 )]
 fn byte(value: f32) -> u8 {
-    (value * 255.0).round().clamp(0.0, 255.0) as u8
+    // Skia stores to eight bits rounding halves to even, as the arm64 conversion does
+    (value * 255.0).round_ties_even().clamp(0.0, 255.0) as u8
 }
 
 /// Runs `filters` over what a layer painted inside `clip`: the bounds of its painted pixels,
@@ -336,7 +344,7 @@ pub(super) fn blur_backdrop(
     }
     for (i, p) in output.pixels.into_iter().enumerate() {
         for (channel, v) in planes.channels.iter_mut().zip(super::color::bytes(p)) {
-            channel[i] = f32::from(v) / 255.0;
+            channel[i] = f32::from(v) * STEP;
         }
     }
     planes.write((bitmap, origin), area);
@@ -487,6 +495,17 @@ mod tests {
             &chain(&[diagonal(0.0, 0.5)], 1),
         );
         assert_eq!(bitmap.pixel(4, 4), Some(Rgba::opaque(128, 128, 128)));
+    }
+
+    #[test]
+    fn a_color_matrix_rounds_as_skia_reads_and_stores_bytes() {
+        // 5 / 255 * 0.9 * 255 is 4.5 to the last bit when the byte is read times the
+        // reciprocal of 255: Skia stores that half to the even 4, where 25 stores 22.5 as 22
+        for (byte, dimmed) in [(5, 4), (25, 22), (200, 180), (255, 230)] {
+            let mut bitmap = square(4, Rgba::opaque(byte, byte, byte), 0);
+            filter_layer((&mut bitmap, (0, 0)), whole(4), &chain(&[diagonal(0.9, 0.0)], 1));
+            assert_eq!(bitmap.pixel(1, 1), Some(Rgba::opaque(dimmed, dimmed, dimmed)), "{byte}");
+        }
     }
 
     #[test]
