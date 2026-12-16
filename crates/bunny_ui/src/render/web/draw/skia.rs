@@ -334,7 +334,7 @@ pub(crate) fn fill<T: Runs>(
         return;
     };
     let back = (-offset.0, -offset.1);
-    let clip = moved(clip, offset).intersect(layer);
+    let clip = moved(clip, offset);
     for tile in LayerTiles::of(layer).covering(moved(bounds, offset)) {
         let (ox, oy) = tile.origin;
         let tile_clip = tile.clip.intersect(moved(clip, (-ox, -oy)));

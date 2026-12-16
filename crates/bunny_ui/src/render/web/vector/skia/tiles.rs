@@ -154,6 +154,11 @@ impl ChromeTiles {
 /// The tiles `cc` rasters one layer in: its columns and rows cut as [`ChromeTiles::in_layer`]
 /// fits them to the layer's size, so a small layer is drawn in one tile and a narrow one in
 /// tiles as wide as it.
+///
+/// Each tile rasters whole, past the layer's far sides too, as `cc` gives every tile the full
+/// tile size: what the layer holds is clipped only where a tile ends. The grid goes on past the
+/// layer, where `cc` has no tiles as nothing is recorded there, so that what draws beyond a
+/// layer bounded short still shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayerTiles {
     layer: IntRect,
@@ -178,7 +183,6 @@ impl LayerTiles {
 
     /// The tiles that `bounds` (layer pixels) touches, top to bottom.
     pub fn covering(self, bounds: IntRect) -> impl Iterator<Item = ChromeTile> {
-        let bounds = bounds.intersect(self.layer);
         let (columns, rows) = if bounds.is_empty() {
             (1..1, 1..1)
         } else {
@@ -199,7 +203,6 @@ impl LayerTiles {
             origin.0 + across.size,
             origin.1 + down.size,
         );
-        let clip = extent.intersect(self.layer);
         let start = |tiles: ChromeTiles, index: i32, at: i32| {
             if index == 0 { at } else { at + tiles.border }
         };
@@ -208,16 +211,10 @@ impl LayerTiles {
             start(down, j, origin.1),
             origin.0 + across.border + across.inner(),
             origin.1 + down.border + down.inner(),
-        )
-        .intersect(self.layer);
+        );
         ChromeTile {
             origin,
-            clip: IntRect::new(
-                clip.left - origin.0,
-                clip.top - origin.1,
-                clip.right - origin.0,
-                clip.bottom - origin.1,
-            ),
+            clip: IntRect::new(0, 0, extent.right - origin.0, extent.bottom - origin.1),
             owned,
         }
     }
@@ -235,5 +232,20 @@ mod tests {
         assert_eq!(tiles.end(i32::MAX - 10), i32::MAX - 6);
         assert_eq!(tiles.end(i32::MAX - 6), i32::MAX);
         assert_eq!(tiles.end(i32::MAX), i32::MAX);
+    }
+
+    #[test]
+    fn a_tile_rasters_whole_past_the_layer_and_the_grid_goes_on_beyond_it() {
+        let tiles = LayerTiles::of(IntRect::new(0, 0, 487, 528));
+        let corner: Vec<_> = tiles.covering(IntRect::new(470, 520, 480, 528)).collect();
+        assert_eq!(corner.len(), 1);
+        assert_eq!(corner[0].origin, (254, 508));
+        assert_eq!(corner[0].clip, IntRect::new(0, 0, 256, 256));
+        assert_eq!(corner[0].owned, IntRect::new(255, 509, 509, 763));
+        let beyond: Vec<_> = tiles.covering(IntRect::new(600, 10, 601, 11)).collect();
+        assert_eq!(
+            beyond.iter().map(|tile| tile.origin).collect::<Vec<_>>(),
+            [(508, 0)]
+        );
     }
 }
