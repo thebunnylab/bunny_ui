@@ -120,11 +120,18 @@ impl SkiaRRect {
 
     /// `SkPath::RRect(rrect)` and `SkPathBuilder::addRRect`: clockwise from index 6.
     pub fn to_path(&self) -> SkiaPath {
+        self.to_path_from(6)
+    }
+
+    /// `SkPathBuilder::addRRect(rrect, kCW, start)`: clockwise from point `start` of the eight
+    /// where its edges meet its corners, 0 being the top edge's left end, as Blink's
+    /// `Path::AddRoundedRect` starts an SVG rect there.
+    pub fn to_path_from(&self, start: usize) -> SkiaPath {
         let [left, top, right, bottom] = self.rect;
         match self.shape {
-            Shape::Rect => SkiaPath::rect(left, top, right, bottom, 3),
-            Shape::Oval => SkiaPath::oval(left, top, right, bottom, 3),
-            Shape::Other => rrect_path(left, top, right, bottom, &self.radii),
+            Shape::Rect => SkiaPath::rect(left, top, right, bottom, start.div_ceil(2)),
+            Shape::Oval => SkiaPath::oval(left, top, right, bottom, start / 2),
+            Shape::Other => rrect_path(left, top, right, bottom, &self.radii, start % 8),
         }
     }
 }
@@ -442,7 +449,14 @@ fn rrect_radii(
     (Shape::Other, r)
 }
 
-fn rrect_path(left: f32, top: f32, right: f32, bottom: f32, r: &[SkiaPoint; 4]) -> SkiaPath {
+fn rrect_path(
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    r: &[SkiaPoint; 4],
+    start: usize,
+) -> SkiaPath {
     let points = [
         SkiaPoint::new(left + r[0].x, top),
         SkiaPoint::new(right - r[1].x, top),
@@ -454,18 +468,15 @@ fn rrect_path(left: f32, top: f32, right: f32, bottom: f32, r: &[SkiaPoint; 4]) 
         SkiaPoint::new(left, top + r[0].y),
     ];
     let corners = rect_corners(left, top, right, bottom);
-    let start = 6;
     let mut path = SkiaPath::new(FillRule::NonZero);
-    let mut index = start;
-    let mut corner = start / 2;
-    path.verbs.push(SkiaVerb::Move(points[index]));
-    for _ in 0..4 {
-        index = (index + 1) % 8;
-        path.verbs.push(SkiaVerb::Line(points[index]));
-        corner = (corner + 1) % 4;
-        index = (index + 1) % 8;
-        path.verbs
-            .push(SkiaVerb::Conic(corners[corner], points[index], ROOT2_OVER2));
+    path.verbs.push(SkiaVerb::Move(points[start]));
+    // an even point ends a corner, so its edge comes next; an odd one ends an edge
+    for index in (start + 1..=start + 8).map(|index| index % 8) {
+        path.verbs.push(if index % 2 == 1 {
+            SkiaVerb::Line(points[index])
+        } else {
+            SkiaVerb::Conic(corners[index / 2], points[index], ROOT2_OVER2)
+        });
     }
     path.verbs.push(SkiaVerb::Close);
     path.convex = true;
@@ -796,6 +807,43 @@ impl SkiaPath {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rounded_rect_path_starts_at_the_point_asked_and_runs_clockwise() {
+        let radii = SkiaRadii([SkiaPoint::new(8.0, 8.0); 4]);
+        let rrect = SkiaRRect::new([5.0, 5.0, 65.0, 45.0], radii);
+        let from_top = rrect.to_path_from(0);
+        assert_eq!(
+            from_top.verbs()[..3],
+            [
+                SkiaVerb::Move(SkiaPoint::new(13.0, 5.0)),
+                SkiaVerb::Line(SkiaPoint::new(57.0, 5.0)),
+                SkiaVerb::Conic(
+                    SkiaPoint::new(65.0, 5.0),
+                    SkiaPoint::new(65.0, 13.0),
+                    ROOT2_OVER2
+                ),
+            ]
+        );
+        assert_eq!(from_top.verbs().len(), 10);
+        let default = rrect.to_path();
+        assert_eq!(
+            default.verbs()[0],
+            SkiaVerb::Move(SkiaPoint::new(5.0, 37.0))
+        );
+        assert_eq!(
+            default.verbs()[1],
+            SkiaVerb::Line(SkiaPoint::new(5.0, 13.0))
+        );
+        assert_eq!(
+            default.verbs()[8],
+            SkiaVerb::Conic(
+                SkiaPoint::new(5.0, 45.0),
+                SkiaPoint::new(5.0, 37.0),
+                ROOT2_OVER2
+            )
+        );
+    }
 
     #[test]
     fn a_half_circle_arc_is_two_quarter_conics_on_whole_pixels() {

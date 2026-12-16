@@ -24,6 +24,7 @@ mod clip;
 mod color;
 mod convexity;
 mod curve;
+mod dash;
 mod edge;
 mod figure;
 mod fixed;
@@ -47,6 +48,7 @@ use crate::render::web::vector::raster::{FillRule, IntRect, SpanSink};
 use crate::render::web::vector::stroke::{LineCap, LineJoin};
 
 pub use color::{SkiaBlit, SkiaColor};
+pub use dash::SkiaDash;
 pub use figure::SkiaFigure;
 pub use geometry::SkiaPoint;
 pub use path::{SkiaMatrix, SkiaPath, SkiaRRect, SkiaRadii, SkiaVerb};

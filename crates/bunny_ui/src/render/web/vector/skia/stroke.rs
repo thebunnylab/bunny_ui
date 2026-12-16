@@ -7,6 +7,7 @@ use super::curve::{
     cubic_inflections, cubic_max_curvature, cubic_point, cubic_tangent, nearly_equal,
     quad_max_curvature, quad_point, quad_tangent, unit_arc,
 };
+use super::dash::SkiaDash;
 use super::geometry::{SkiaPoint, unit_quad_roots};
 use super::path::{SkiaMatrix, SkiaPath, SkiaRRect, SkiaRadii, SkiaVerb, rect_contour};
 use crate::render::web::vector::raster::FillRule;
@@ -46,6 +47,15 @@ impl SkiaStroke {
         let mut out = out.transformed(matrix);
         out.rect = rect_contour(&out.verbs).map(|contour| contour.rect);
         out
+    }
+
+    /// [`SkiaStroke::outline`] of `path` cut by `dash` first, as `SkDashPathEffect` filters a
+    /// path before Skia strokes it; undashed past Skia's limit on dashes.
+    pub fn outline_dashed(&self, path: &SkiaPath, dash: &SkiaDash, matrix: SkiaMatrix) -> SkiaPath {
+        match dash.apply(path, res_scale(matrix)) {
+            Some(dashed) => self.outline(&dashed, matrix),
+            None => self.outline(path, matrix),
+        }
     }
 
     fn stroke_path(&self, verbs: &[SkiaVerb], res_scale: f32) -> Builder {
