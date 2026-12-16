@@ -60,6 +60,10 @@ pub enum Rendering {
     /// As Chrome draws unhinted text: CoreText's plain antialiasing, neither dilated nor
     /// blended through a table.
     Antialiased,
+    /// As Chrome draws a glyph a mask filter blurs, a `text-shadow`'s: CoreText's smoothing,
+    /// its coverage made linear, through no tone's table, which Skia's scaler context leaves
+    /// out when it filters the mask.
+    Filtered,
 }
 
 impl Rendering {
@@ -77,7 +81,7 @@ impl Rendering {
     /// How far CoreText dilates the outline at `size` pixels.
     pub fn dilation(self, size: f32) -> f32 {
         match self {
-            Self::Smoothed(_) => dilation(size),
+            Self::Smoothed(_) | Self::Filtered => dilation(size),
             Self::Exact | Self::Antialiased => 0.0,
         }
     }
@@ -85,8 +89,10 @@ impl Rendering {
     /// The mask alpha for each coverage CoreText leaves.
     fn table(self) -> &'static [u8; 256] {
         static PLAIN: OnceLock<[u8; 256]> = OnceLock::new();
+        static LINEAR: OnceLock<[u8; 256]> = OnceLock::new();
         match self {
             Self::Smoothed(tone) => tone.table(),
+            Self::Filtered => LINEAR.get_or_init(|| std::array::from_fn(linear_coverage)),
             Self::Exact | Self::Antialiased => {
                 PLAIN.get_or_init(|| std::array::from_fn(|i| u8::try_from(i).unwrap_or(u8::MAX)))
             }
@@ -294,6 +300,14 @@ mod tests {
         assert_eq!(linear_coverage(128), 192);
         assert_eq!(table[128], 119);
         assert!(table.windows(2).all(|pair| pair[0] <= pair[1]));
+    }
+
+    #[test]
+    fn a_filtered_glyph_takes_coverage_made_linear_and_no_tone() {
+        let table = Rendering::Filtered.table();
+        assert_eq!((table[0], table[128], table[255]), (0, 192, 255));
+        assert!(table[128] > Rendering::Smoothed(Tone(0)).table()[128]);
+        assert_eq!(Rendering::Filtered.dilation(24.0), dilation(24.0));
     }
 
     #[test]
