@@ -1473,6 +1473,10 @@ pub fn build_frame(
                 if color.a == 0 => {}
             // and a pane faded out lands nothing over the scene it reads
             DrawCommand::Backdrop { glass, .. } if glass.opacity <= 0.0 => {}
+            // a page's backdrop reaches a GPU tier as the picture its
+            // presenter made of it (`render::web::backdrop::resolve`);
+            // one that comes this far draws nothing
+            DrawCommand::WebBackdrop(_) => {}
             DrawCommand::Knockout { rect, corner_radius, opacity } => {
                 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to a byte")]
                 let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;

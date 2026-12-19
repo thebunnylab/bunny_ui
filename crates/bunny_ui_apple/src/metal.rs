@@ -68,6 +68,8 @@ mod upload_tests;
 mod uploads;
 #[cfg(feature = "web-renderer")]
 pub mod web;
+#[cfg(all(test, feature = "web-renderer"))]
+mod web_backdrop_tests;
 use uploads::{LiveUpload, poll_uploads};
 #[cfg(target_os = "macos")]
 pub use window::WindowPresenter;
@@ -4284,9 +4286,24 @@ pub struct OffscreenGpu {
     /// The target stands for a translucent window: it clears to the
     /// premultiplied canvas, and what it reads back is premultiplied.
     translucent: bool,
+    /// What the page backdrops of the last frame read and laid.
+    #[cfg(feature = "web-renderer")]
+    web: bunny_ui::render::web::backdrop::Resolved,
 }
 
 impl OffscreenGpu {
+    /// A GPU that draws boxes of a target of `width`×`height` device pixels
+    /// ([`OffscreenGpu::patch_rgba`]) without holding the target itself:
+    /// how a window reads what lies under a page's backdrop.
+    #[cfg(feature = "web-renderer")]
+    pub(crate) fn reader(width: usize, height: usize, translucent: bool) -> Option<OffscreenGpu> {
+        let mut gpu = OffscreenGpu::new(1, 1)?;
+        gpu.width = width;
+        gpu.height = height;
+        gpu.translucent = translucent;
+        Some(gpu)
+    }
+
     /// Makes a target of `width`×`height` device pixels. `None` when
     /// there is no Metal device or the shaders do not compile.
     pub fn new(width: usize, height: usize) -> Option<OffscreenGpu> {
@@ -4316,6 +4333,8 @@ impl OffscreenGpu {
                 atlas: RunAtlas::new(),
                 batches: FrameBatches::default(),
                 translucent: false,
+                #[cfg(feature = "web-renderer")]
+                web: bunny_ui::render::web::backdrop::Resolved::default(),
             })
         }
     }
@@ -4393,6 +4412,28 @@ impl OffscreenGpu {
         images: &dyn ImageEngine,
         wait: bool,
     ) {
+        // a page's backdrops become the pictures they lay, read from this
+        // GPU's own drawing of what lies under them
+        #[cfg(feature = "web-renderer")]
+        let resolved = {
+            let mut kept = std::mem::take(&mut self.web);
+            let size = (self.width, self.height);
+            let resolved = bunny_ui::render::web::backdrop::resolve(
+                display,
+                scale,
+                size,
+                &mut kept,
+                |list, window| {
+                    let (x0, y0, x1, y1) = window;
+                    let rect = (x0 as usize, y0 as usize, x1 as usize, y1 as usize);
+                    self.patch_rgba(list, scale, canvas, text, images, rect)
+                },
+            );
+            self.web = kept;
+            resolved
+        };
+        #[cfg(feature = "web-renderer")]
+        let display = resolved.as_ref().unwrap_or(display);
         unsafe {
             let pool = objc_autoreleasePoolPush();
             // the slot first, as the window does: the feeds stage into it

@@ -582,6 +582,37 @@ impl Bitmap {
     /// The only paint that samples its own target, which is why the
     /// pyramid is built from a copy of the neighbourhood: the write of
     /// one pixel must never move the blur of the next.
+    /// A page's backdrop ([`DrawCommand::WebBackdrop`]): the web profile's
+    /// steps over this bitmap's own pixels in its box, laid back through the
+    /// clip as a premultiplied picture is laid.
+    #[cfg(feature = "web-renderer")]
+    fn web_backdrop(&mut self, backdrop: &crate::layout::WebBackdrop, scale: f64) {
+        use crate::render::web::backdrop::{filtered, window};
+        let Some((x0, y0, x1, y1)) = window(backdrop, scale, (self.width, self.height)) else {
+            return;
+        };
+        let mut under = Vec::with_capacity(((x1 - x0) * (y1 - y0) * 4) as usize);
+        for y in y0..y1 {
+            let row = y as usize * self.width;
+            for x in x0..x1 {
+                under.extend_from_slice(&self.pixels[row + x as usize].to_be_bytes());
+            }
+        }
+        let out = filtered(backdrop, scale, (x0, y0, x1, y1), &under);
+        let mut words = out.as_chunks::<4>().0.iter().map(|p| u32::from_be_bytes(*p));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if let Some(word) = words.next() {
+                    self.set_premultiplied(x, y, word);
+                }
+            }
+        }
+    }
+
+    /// Without the web profile a page's backdrop draws nothing.
+    #[cfg(not(feature = "web-renderer"))]
+    fn web_backdrop(&mut self, _: &crate::layout::WebBackdrop, _: f64) {}
+
     fn glass_pane(&mut self, rect: Rect, glass: GlassPaint, corner_radius: Corners) {
         let (x0, y0, x1, y1) = Self::snap(rect);
         if x1 <= x0 || y1 <= y0 || glass.opacity <= 0.0 {
@@ -1565,6 +1596,12 @@ pub fn list_bounds(
                 rect.origin.x + rect.size.width,
                 rect.origin.y + rect.size.height,
             ),
+            DrawCommand::WebBackdrop(web) => fold(
+                web.rect.origin.x,
+                web.rect.origin.y,
+                web.rect.origin.x + web.rect.size.width,
+                web.rect.origin.y + web.rect.size.height,
+            ),
             DrawCommand::Sprite {
                 rect, transform, ..
             } => {
@@ -1660,6 +1697,12 @@ pub fn range_covers(
                 rect.origin.x + rect.size.width,
                 rect.origin.y + rect.size.height,
             ),
+            DrawCommand::WebBackdrop(web) => hits(
+                web.rect.origin.x,
+                web.rect.origin.y,
+                web.rect.origin.x + web.rect.size.width,
+                web.rect.origin.y + web.rect.size.height,
+            ),
             DrawCommand::StrokeRect { rect, width, .. } => {
                 let reach = (width / 2.0).max(1.0);
                 hits(
@@ -1725,6 +1768,12 @@ pub fn carve_covering(
             rect.origin.y,
             rect.origin.x + rect.size.width,
             rect.origin.y + rect.size.height,
+        ),
+        DrawCommand::WebBackdrop(web) => hits(
+            web.rect.origin.x,
+            web.rect.origin.y,
+            web.rect.origin.x + web.rect.size.width,
+            web.rect.origin.y + web.rect.size.height,
         ),
         DrawCommand::StrokeRect { rect, width, .. } => {
             let reach = (width / 2.0).max(1.0);
@@ -1883,6 +1932,7 @@ fn paint(
                 glass.scaled(factor),
                 corner_radius * factor,
             ),
+            DrawCommand::WebBackdrop(web) => bitmap.web_backdrop(web, factor),
             DrawCommand::StrokeRect { rect, color, width, corner_radius } => bitmap
                 .stroke_rect(
                     scale_rect(*rect, factor),
@@ -2004,6 +2054,16 @@ fn command_box(
         | DrawCommand::StrokeRect { rect, .. }
         | DrawCommand::Backdrop { rect, .. }
         | DrawCommand::Gradient { rect, .. } => Bitmap::snap(scale_rect(*rect, factor)),
+        // every whole pixel it reads and lays back
+        DrawCommand::WebBackdrop(web) => {
+            let rect = scale_rect(web.rect, factor);
+            (
+                (rect.origin.x).floor() as i64,
+                (rect.origin.y).floor() as i64,
+                (rect.origin.x + rect.size.width).ceil() as i64,
+                (rect.origin.y + rect.size.height).ceil() as i64,
+            )
+        }
         DrawCommand::Shadow { rect, radius, .. } => {
             let (x0, y0, x1, y1) = Bitmap::snap(scale_rect(*rect, factor));
             let reach = (radius * factor).max(1.0).round() as i64;
@@ -2138,7 +2198,9 @@ pub fn list_damage(
     if (old.len() - prefix - suffix) + (new.len() - prefix - suffix) > limit {
         return ListDamage::Whole;
     }
-    if new.iter().any(|command| matches!(command, DrawCommand::Backdrop { .. })) {
+    if new.iter().any(|command| {
+        matches!(command, DrawCommand::Backdrop { .. } | DrawCommand::WebBackdrop(_))
+    }) {
         return ListDamage::Whole;
     }
     let factor = scale as f64;
@@ -2326,6 +2388,20 @@ impl Surface {
                     grew = true;
                 }
             }
+            // a page's backdrop reads its own box and nothing past it
+            for (index, command) in new.iter().enumerate() {
+                let DrawCommand::WebBackdrop(_) = command else {
+                    continue;
+                };
+                let (Some(bounds), false) = (new_bounds[index], panes.contains(&index)) else {
+                    continue;
+                };
+                if candidates.iter().any(|rect| touches(bounds, *rect)) {
+                    candidates.push(bounds);
+                    panes.push(index);
+                    grew = true;
+                }
+            }
             if !grew {
                 break;
             }
@@ -2415,6 +2491,7 @@ impl Surface {
                             corner_radius * factor,
                         )
                     }
+                    DrawCommand::WebBackdrop(web) => self.bitmap.web_backdrop(web, factor),
                     DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
                         self.bitmap.stroke_rect(
                             scale_rect(*rect, factor),

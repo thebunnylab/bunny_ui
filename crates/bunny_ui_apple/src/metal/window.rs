@@ -735,6 +735,9 @@ pub struct WindowPresenter {
     strategy: Strategy,
     /// Whether the last native present changed what the window shows.
     changed: bool,
+    /// What reads under a page's backdrops, made at the first one.
+    #[cfg(feature = "web-renderer")]
+    web: Option<(super::OffscreenGpu, bunny_ui::render::web::backdrop::Resolved)>,
 }
 
 impl WindowPresenter {
@@ -804,6 +807,8 @@ impl WindowPresenter {
                 state: NativeState::Choosing,
             })),
             changed: false,
+            #[cfg(feature = "web-renderer")]
+            web: None,
         })
     }
 
@@ -835,6 +840,12 @@ impl WindowPresenter {
         live: bool,
     ) {
         let pool = unsafe { objc_autoreleasePoolPush() };
+        // a page's backdrops become the pictures they lay, read from a GPU of
+        // the window's own that draws what lies under them
+        #[cfg(feature = "web-renderer")]
+        let resolved = self.resolve_web(display, size, scale, canvas, text, images);
+        #[cfg(feature = "web-renderer")]
+        let display = resolved.as_ref().unwrap_or(display);
         self.present_inner(display, size, scale, canvas, text, images, live);
         if self.observation_visible
             && matches!(self.strategy, Strategy::Native(_))
@@ -845,6 +856,41 @@ impl WindowPresenter {
             ));
         }
         unsafe { objc_autoreleasePoolPop(pool) };
+    }
+
+    /// `display` with its page backdrops put as the pictures they lay;
+    /// `None` when it holds none.
+    #[cfg(feature = "web-renderer")]
+    fn resolve_web(
+        &mut self,
+        display: &DisplayList,
+        size: Size,
+        scale: usize,
+        canvas: Color,
+        text: &dyn TextEngine,
+        images: &dyn ImageEngine,
+    ) -> Option<DisplayList> {
+        if !display
+            .iter()
+            .any(|command| matches!(command, bunny_ui::layout::DrawCommand::WebBackdrop(_)))
+        {
+            return None;
+        }
+        let physical = (
+            (size.width.round().max(0.0) as usize).saturating_mul(scale),
+            (size.height.round().max(0.0) as usize).saturating_mul(scale),
+        );
+        let fits = |gpu: &super::OffscreenGpu| (gpu.width, gpu.height) == physical;
+        if !self.web.as_ref().is_some_and(|(gpu, _)| fits(gpu)) {
+            let gpu = super::OffscreenGpu::reader(physical.0, physical.1, self.translucent)?;
+            self.web = Some((gpu, bunny_ui::render::web::backdrop::Resolved::default()));
+        }
+        let (gpu, kept) = self.web.as_mut()?;
+        bunny_ui::render::web::backdrop::resolve(display, scale, physical, kept, |list, window| {
+            let (x0, y0, x1, y1) = window;
+            let rect = (x0 as usize, y0 as usize, x1 as usize, y1 as usize);
+            gpu.patch_rgba(list, scale, canvas, text, images, rect)
+        })
     }
 
     #[allow(

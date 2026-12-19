@@ -3239,6 +3239,52 @@ pub enum DrawCommand {
         transform: Affine,
         opacity: f64,
     },
+    /// A web page's `backdrop-filter`: what the commands before it left
+    /// inside `rect` is read, run through `filters` in order as Chrome
+    /// runs them (a blur sees the box's own pixels mirrored past its
+    /// edges), cut to `clip` and laid back. Only a web engine draws it;
+    /// a native scene never does, and nothing native reads or changes
+    /// on its account. Without the `web-renderer` feature it draws
+    /// nothing.
+    WebBackdrop(Arc<WebBackdrop>),
+}
+
+/// What a [`DrawCommand::WebBackdrop`] reads, filters and keeps, in logical
+/// px like every command.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WebBackdrop {
+    /// The box whose pixels the filters read and replace.
+    pub rect: Rect,
+    /// The rounded box the result is cut to, snapped to the device grid
+    /// as a rect is snapped there, with each corner's horizontal and
+    /// vertical radius, clockwise from the top left. `None` keeps the
+    /// whole of `rect`.
+    pub clip: Option<(Rect, [(f64, f64); 4])>,
+    pub filters: Vec<WebFilter>,
+}
+
+impl WebBackdrop {
+    /// The same backdrop `dx`, `dy` further on.
+    pub fn moved(&self, dx: Px, dy: Px) -> WebBackdrop {
+        let shift = |rect: Rect| Rect {
+            origin: Point { x: rect.origin.x + dx, y: rect.origin.y + dy },
+            size: rect.size,
+        };
+        WebBackdrop {
+            rect: shift(self.rect),
+            clip: self.clip.map(|(rect, radii)| (shift(rect), radii)),
+            filters: self.filters.clone(),
+        }
+    }
+}
+
+/// One step of a [`WebBackdrop`]'s chain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WebFilter {
+    /// A Gaussian blur of this standard deviation, in logical px.
+    Blur(f64),
+    /// A color matrix over straight channels in 0..=1, rows of five.
+    Matrix([f32; 20]),
 }
 
 /// Two commands are equal when they paint alike. Every kind compares
@@ -3292,6 +3338,8 @@ impl PartialEq for DrawCommand {
             } => matches!(other,
                 Sprite { rect: r, source: s, transform: t, opacity: o }
                     if rect == r && source == s && transform == t && opacity == o),
+            WebBackdrop(backdrop) => matches!(other,
+                WebBackdrop(b) if Arc::ptr_eq(backdrop, b) || backdrop == b),
         }
     }
 }
@@ -3474,6 +3522,7 @@ impl DrawCommand {
             | DrawCommand::Gradient { rect, .. }
             | DrawCommand::Backdrop { rect, .. }
             | DrawCommand::Image { rect, .. } => around(rect, 0.0),
+            DrawCommand::WebBackdrop(web) => around(&web.rect, 0.0),
             DrawCommand::StrokeRect { rect, width, .. } => around(rect, (width / 2.0).max(1.0)),
             DrawCommand::Shadow { rect, radius, .. } => around(rect, radius.max(1.0)),
             DrawCommand::TextLine { origin, font, .. } => {
@@ -3573,6 +3622,9 @@ impl DrawCommand {
                 transform: Affine::translation(by.x, by.y).then(transform),
                 opacity: *opacity,
             },
+            DrawCommand::WebBackdrop(web) => {
+                DrawCommand::WebBackdrop(Arc::new(web.moved(by.x, by.y)))
+            }
             DrawCommand::Gradient { .. } | DrawCommand::Backdrop { .. } => return None,
         })
     }
@@ -3798,6 +3850,8 @@ impl DisplayList {
                 // the scene. Fading its tint and lights alone left the
                 // blurred scene at full strength, an empty box at 0
                 DrawCommand::Backdrop { glass, .. } => glass.opacity *= opacity,
+                // a web engine lays its backdrops at full strength only
+                DrawCommand::WebBackdrop(_) => {}
                 // it has no colour to fade: what fades is how much of the
                 // scene under it is taken away, so a view at zero leaves
                 // that scene whole
@@ -3904,6 +3958,13 @@ impl DisplayList {
                     glass,
                     corner_radius: corners(corner_radius),
                 },
+                // its boxes turn; a web engine never turns one, so its radii,
+                // which are a page's, stay the corners they were
+                DrawCommand::WebBackdrop(web) => DrawCommand::WebBackdrop(Arc::new(WebBackdrop {
+                    rect: rect(web.rect),
+                    clip: web.clip.map(|(clip, radii)| (rect(clip), radii)),
+                    filters: web.filters.clone(),
+                })),
                 DrawCommand::Gradient { rect: r, paint, corner_radius } => DrawCommand::Gradient {
                     rect: rect(r),
                     paint: match paint {
@@ -4021,6 +4082,9 @@ impl DisplayList {
                     glass: glass.shifted(dx, dy),
                     corner_radius,
                 },
+                DrawCommand::WebBackdrop(web) => {
+                    DrawCommand::WebBackdrop(Arc::new(web.moved(dx, dy)))
+                }
                 DrawCommand::Gradient { rect, paint, corner_radius } => DrawCommand::Gradient {
                     rect: shift_rect(rect),
                     paint: paint.shifted(dx, dy),
@@ -6097,6 +6161,7 @@ fn painted_reach(command: &DrawCommand, env: &LayoutEnv<'_>) -> Option<Rect> {
         | DrawCommand::Gradient { rect, .. }
         | DrawCommand::Backdrop { rect, .. }
         | DrawCommand::Image { rect, .. } => Some(*rect),
+        DrawCommand::WebBackdrop(web) => Some(web.rect),
         // a stroke straddles its edge and a shadow spreads; the point
         // of anti-aliasing is the floor of both, as the damage diff keeps it
         DrawCommand::StrokeRect { rect, width, .. } => Some(around(rect, (width / 2.0).max(1.0))),

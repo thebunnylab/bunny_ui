@@ -721,6 +721,12 @@ impl<'a> Painter<'a> {
                     glass.spot_center = self.at(glass.spot_center);
                     DrawCommand::Backdrop { rect: self.shift(rect), glass, corner_radius }
                 }
+                DrawCommand::WebBackdrop(web) => {
+                    let to = self.shift(web.rect);
+                    let (dx, dy) =
+                        (to.origin.x - web.rect.origin.x, to.origin.y - web.rect.origin.y);
+                    DrawCommand::WebBackdrop(std::sync::Arc::new(web.moved(dx, dy)))
+                }
                 DrawCommand::Shadow { rect, radius, color, corner_radius } => {
                     DrawCommand::Shadow { rect: self.shift(rect), radius, color, corner_radius }
                 }

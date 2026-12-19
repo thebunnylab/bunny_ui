@@ -207,6 +207,7 @@ impl Scene {
                 }
                 DrawCommand::Gradient { .. }
                 | DrawCommand::Backdrop { .. }
+                | DrawCommand::WebBackdrop(_)
                 | DrawCommand::Shadow { .. }
                 | DrawCommand::Image { .. }
                 | DrawCommand::Sprite { .. } => return None,
@@ -534,6 +535,7 @@ pub(super) fn patch_coordinates(
                 DrawCommand::PopClip => {}
                 DrawCommand::Gradient { .. }
                 | DrawCommand::Backdrop { .. }
+                | DrawCommand::WebBackdrop(_)
                 | DrawCommand::Shadow { .. }
                 | DrawCommand::Image { .. }
                 | DrawCommand::Sprite { .. } => return None,

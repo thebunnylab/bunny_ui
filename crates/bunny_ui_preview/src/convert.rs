@@ -883,6 +883,13 @@ pub fn lower(display: &DisplayList, strings: &mut Strings) -> (Vec<Draw>, Vec<Im
             DrawCommand::Backdrop { rect, glass, corner_radius } => {
                 Draw::Backdrop { rect: (*rect).into(), glass: (*glass).into(), corners: (*corner_radius).into() }
             }
+            // the wire carries no page backdrop: a preview shows its box as
+            // nothing, one draw still standing for one command
+            DrawCommand::WebBackdrop(web) => Draw::FillRect {
+                rect: web.rect.into(),
+                color: layout::Color { r: 0, g: 0, b: 0, a: 0 }.into(),
+                corners: layout::Corners::ZERO.into(),
+            },
             DrawCommand::Shadow { rect, radius, color, corner_radius } => Draw::Shadow {
                 rect: (*rect).into(),
                 radius: *radius,
