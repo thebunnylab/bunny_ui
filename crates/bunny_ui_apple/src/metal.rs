@@ -4151,6 +4151,13 @@ impl MetalPresenter {
             let scale = scale.round().max(1.0);
             msg_void_id(layer, sel("setDevice:"), stack.device);
             msg_void_u64(layer, sel("setPixelFormat:"), PIXEL_FORMAT_BGRA8);
+            if crate::layers::window_colors() == crate::layers::WindowColors::Display {
+                let space = crate::ffi::CGDisplayCopyColorSpace(crate::ffi::CGMainDisplayID());
+                if !space.is_null() {
+                    msg_void_id(layer, sel("setColorspace:"), space);
+                    crate::ffi::CFRelease(space);
+                }
+            }
             msg_void_bool(layer, sel("setOpaque:"), i8::from(!translucent));
             msg_void_bool(layer, sel("setFramebufferOnly:"), 1);
             msg_void_u64(layer, sel("setMaximumDrawableCount:"), 3);

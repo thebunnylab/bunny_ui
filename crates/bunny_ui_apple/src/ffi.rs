@@ -143,6 +143,12 @@ unsafe extern "C" {
     ) -> Id;
 }
 
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    pub fn CGMainDisplayID() -> u32;
+    pub fn CGDisplayCopyColorSpace(display: u32) -> Id;
+}
+
 /// `kCGImageAlphaPremultipliedLast` — the RGBA layout a layer's
 /// contents and a drawing context agree on.
 pub const ALPHA_PREMULTIPLIED_LAST: u32 = 1;

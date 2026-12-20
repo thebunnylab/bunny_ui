@@ -37,7 +37,9 @@ unsafe extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGColorSpaceCreateDeviceRGB() -> Id;
+    fn CGColorSpaceCreateWithName(name: Id) -> Id;
     fn CGColorSpaceCopyPropertyList(space: Id) -> Id;
+    static kCGColorSpaceSRGB: Id;
 }
 
 #[allow(clashing_extern_declarations)]
@@ -73,6 +75,9 @@ pub enum Tag {
     /// No colour space: CA shows the bytes as the window's own, as an
     /// uncolormatched Metal layer shows its drawable.
     None,
+    /// sRGB: CA converts the bytes to the display's colours, as it does a
+    /// Metal layer's drawable (with its own arithmetic, within a level).
+    Srgb,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -133,10 +138,14 @@ impl Surface {
             if raw.is_null() {
                 return None;
             }
-            if tag == Tag::Device {
+            if tag != Tag::None {
                 // Match the uncolormatched Metal layer. An untagged IOSurface
                 // takes CA's default profile and visibly lightens the patch.
-                let space = CGColorSpaceCreateDeviceRGB();
+                let space = if tag == Tag::Device {
+                    CGColorSpaceCreateDeviceRGB()
+                } else {
+                    CGColorSpaceCreateWithName(kCGColorSpaceSRGB)
+                };
                 if space.is_null() {
                     CFRelease(raw);
                     return None;
@@ -340,6 +349,43 @@ impl Drop for Transaction {
     fn drop(&mut self) {
         unsafe { msg_void(class("CATransaction"), sel("commit")) };
     }
+}
+
+/// How a window's Metal drawing is matched to the display it shows on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowColors {
+    /// As sRGB, converted to the display's colors: what every window does unless its app asks.
+    Srgb,
+    /// As the display's own colors, shown as drawn, as layers of untagged surfaces are.
+    Display,
+}
+
+static WINDOW_COLORS: AtomicU64 = AtomicU64::new(0);
+
+/// Sets how the windows this process opens from now on match their Metal drawing to the display.
+pub fn set_window_colors(colors: WindowColors) {
+    WINDOW_COLORS.store(u64::from(colors == WindowColors::Display), Ordering::Relaxed);
+}
+
+pub(crate) fn window_colors() -> WindowColors {
+    if WINDOW_COLORS.load(Ordering::Relaxed) == 0 {
+        WindowColors::Srgb
+    } else {
+        WindowColors::Display
+    }
+}
+
+static CPU_AROUND: AtomicU64 = AtomicU64::new(0);
+
+/// Lets a window draw what lies around its app's hosted layers with the CPU
+/// backend: such a window lets go of its Metal once it has shown hosted
+/// layers for a while.
+pub fn set_cpu_around_hosted(cpu: bool) {
+    CPU_AROUND.store(u64::from(cpu), Ordering::Relaxed);
+}
+
+pub(crate) fn cpu_around_hosted() -> bool {
+    CPU_AROUND.load(Ordering::Relaxed) != 0
 }
 
 static BLENDS: AtomicU64 = AtomicU64::new(0);

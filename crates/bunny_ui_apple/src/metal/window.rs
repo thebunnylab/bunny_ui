@@ -547,6 +547,21 @@ struct Native {
 }
 
 impl Native {
+    fn with_base(base: BaseLayer) -> Self {
+        Self {
+            base,
+            ink: None,
+            bands: scroll_bands::Presenter::default(),
+            outside_checked: false,
+            boxes: MeasureCache::default(),
+            state: NativeState::Choosing,
+        }
+    }
+
+    unsafe fn new(root: Id, translucent: bool) -> Option<Self> {
+        Some(Self::with_base(unsafe { BaseLayer::new(root, translucent)? }))
+    }
+
     fn paint_sparse(
         &mut self,
         scene: SparseScene,
@@ -580,6 +595,10 @@ impl Native {
         true
     }
 }
+
+/// Hosted frames a window's Metal shows before a window that may draw around hosted layers
+/// with the CPU backend lets go of it: a page that hosts for a moment keeps its Metal.
+const HOSTED_ON_METAL: u32 = 30;
 
 enum Strategy {
     Native(Box<Native>),
@@ -737,6 +756,9 @@ pub struct WindowPresenter {
     strategy: Strategy,
     /// The app's layers hung over the window's Metal at a hosted box.
     hung: Option<Box<super::hosting::Hosting>>,
+    /// Hosted frames in a row the window's Metal has shown, for a window that may draw around
+    /// hosted layers with the CPU backend: past [`HOSTED_ON_METAL`] it lets go of its Metal.
+    hosted_frames: u32,
     /// Whether the last native present changed what the window shows.
     changed: bool,
     /// What reads under a page's backdrops, made at the first one.
@@ -802,15 +824,9 @@ impl WindowPresenter {
             observation_visible: true,
             layer,
             translucent,
-            strategy: Strategy::Native(Box::new(Native {
-                base,
-                ink: None,
-                bands: scroll_bands::Presenter::default(),
-                outside_checked: false,
-                boxes: MeasureCache::default(),
-                state: NativeState::Choosing,
-            })),
+            strategy: Strategy::Native(Box::new(Native::with_base(base))),
             hung: None,
+            hosted_frames: 0,
             changed: false,
             #[cfg(feature = "web-renderer")]
             web: None,
@@ -924,6 +940,7 @@ impl WindowPresenter {
             return;
         }
         self.hung = None;
+        self.hosted_frames = 0;
         if let Strategy::Native(native) = &mut self.strategy
             && matches!(native.state, NativeState::Hosting(_))
         {
@@ -1158,6 +1175,16 @@ impl WindowPresenter {
         if scale == 0 || physical.0 == 0 || physical.1 == 0 {
             return false;
         }
+        if matches!(self.strategy, Strategy::Metal(_)) && crate::layers::cpu_around_hosted() {
+            self.hosted_frames = self.hosted_frames.saturating_add(1);
+            if self.hosted_frames > HOSTED_ON_METAL
+                && let Some(native) = unsafe { Native::new(self.layer, self.translucent) }
+            {
+                self.hung = None;
+                self.hosted_frames = 0;
+                self.strategy = Strategy::Native(Box::new(native));
+            }
+        }
         if let Strategy::Metal(metal) = &mut self.strategy {
             if metal.layer.is_none() {
                 return false;
@@ -1171,7 +1198,16 @@ impl WindowPresenter {
                 self.hung = super::hosting::Hosting::new(self.layer).map(Box::new);
             }
             if let Some(hung) = &mut self.hung
-                && !hung.present(display, index, physical, scale, canvas, text, images, false)
+                && !hung.present(
+                    display,
+                    index,
+                    physical,
+                    scale,
+                    canvas,
+                    text,
+                    images,
+                    false,
+                )
             {
                 self.hung = None;
             }
