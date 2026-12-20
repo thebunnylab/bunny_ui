@@ -470,20 +470,23 @@ impl Sampled {
             clippy::suboptimal_flops,
             reason = "Skia maps a source rect onto its destination in floats"
         )]
-        let axis = |(start, extent): (f64, f64), (from, to, corner): (f32, f32, f32), side| {
+        // the map is built where the page records the draw, its layer's corner the origin, and
+        // moved to the raster tile from there
+        let axis = |(start, extent, base): (f64, f64, i32), (from, to, corner), side| {
+            let base = f64::from(base);
             let scale = extent as f32 / (to - from);
-            let moved = scale * corner + (start as f32 - from * scale);
+            let moved = scale * corner + ((start - base) as f32 - from * scale);
             let texels = if reduction == 0 {
                 to - from
             } else {
                 (to - from) * side
             };
-            Axis::new(f64::from(moved), extent, texels)
+            Axis::new(base + f64::from(moved), extent, texels)
         };
-        let across = (left, right, corner.0);
-        let down = (top, bottom, corner.1);
-        let across = axis((area.left, shown.0), across, ratio(level.width, subset.width));
-        let down = axis((area.top, shown.1), down, ratio(level.height, subset.height));
+        let (across, down) = ((left, right, corner.0), (top, bottom, corner.1));
+        let origin = tiling.origin;
+        let across = axis((area.left, shown.0, origin.0), across, ratio(level.width, subset.width));
+        let down = axis((area.top, shown.1, origin.1), down, ratio(level.height, subset.height));
         Self::stepped(level, (across, down), area, target, (tiling, edge))
     }
 
