@@ -2856,6 +2856,18 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
             if let Some(display) = bunny_ui::vsync::last() {
                 handler_pacer.refresh(display.target, display.interval);
             }
+            // a refresh's listeners ran just before this beat (`vsync::deliver`), and
+            // the work they woke lands before the beat decides: a video picture due
+            // at this refresh reaches this refresh's frame, not the next one
+            if !handler_resizing() {
+                runtime.advance_tasks_to_now();
+                if runtime.poll_tasks() {
+                    let need = runtime.frame_need();
+                    if need.any() {
+                        let _ = handler_pacer.ask(trace::Origin::Wake.index(), Urgency::Soon, false);
+                    }
+                }
+            }
             let beat = if beat_paced {
                 handler_pacer.beat(handler_resizing())
             } else {
