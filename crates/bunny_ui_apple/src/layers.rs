@@ -388,6 +388,22 @@ pub(crate) fn cpu_around_hosted() -> bool {
     CPU_AROUND.load(Ordering::Relaxed) != 0
 }
 
+/// What the hosted layers of a key show in a box of device pixels, counted from their root's
+/// top left: premultiplied RGBA rows into the buffer, true when they cover all of it opaque.
+pub type Under = fn(u64, (usize, usize, usize, usize), &mut [u8]) -> bool;
+
+static UNDER: std::sync::OnceLock<Under> = std::sync::OnceLock::new();
+
+/// Lets the window ask the app what its hosted layers show, so that what it draws over them is
+/// blended by its raster: an app that never answers has the system blend it.
+pub fn answer_under(under: Under) {
+    let _ = UNDER.set(under);
+}
+
+pub(crate) fn under(key: u64, area: (usize, usize, usize, usize), out: &mut [u8]) -> bool {
+    UNDER.get().is_some_and(|under| under(key, area, out))
+}
+
 static BLENDS: AtomicU64 = AtomicU64::new(0);
 
 /// How many hosted frames so far laid pixels of partial alpha over hosted

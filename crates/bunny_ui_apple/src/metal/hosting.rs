@@ -9,7 +9,7 @@
 use super::software_patch::patch_coordinates;
 use super::*;
 use crate::layers::{Layer, Surface, Tag, Transaction, root_of};
-use bunny_ui::layout::{DrawCommand, Hosted};
+use bunny_ui::layout::{DrawCommand, Hosted, ImagePlacement, Point, Rect};
 use bunny_ui::raster::{Bitmap, list_bounds, rasterize_translucent, rasterize_with};
 
 /// A box of device pixels: left, top, right, bottom.
@@ -38,6 +38,8 @@ pub(super) struct Hosting {
     /// The root hung, retained while it hangs.
     hung: Option<(u64, Id)>,
     kept: Option<(DisplayList, (usize, usize), usize, Color)>,
+    /// Whether the overlay was laid over the hosted layers' own pixels.
+    under_read: bool,
     boxes: MeasureCache,
 }
 
@@ -52,6 +54,7 @@ impl Hosting {
             overlay: None,
             hung: None,
             kept: None,
+            under_read: false,
             boxes: MeasureCache::default(),
         })
     }
@@ -88,9 +91,15 @@ impl Hosting {
             snap(rect.origin.x + rect.size.width, physical.0),
             snap(rect.origin.y + rect.size.height, physical.1),
         );
+        // an overlay laid over the hosted layers' pixels is redone when they change
         let same = self.kept.as_ref().is_some_and(|(list, p, s, c)| {
-            *p == physical && *s == scale && *c == canvas && same_ignoring_versions(list, display)
+            *p == physical
+                && *s == scale
+                && *c == canvas
+                && same_ignoring_versions(list, display)
+                && (!self.under_read || same_versions(list, display))
         });
+        let mut under_read = self.under_read;
         let points = |pixels: usize| pixels as f64 / factor;
         let frame = |(left, top, right, bottom): Area| {
             (points(left), points(physical.1 - bottom), points(right - left), points(bottom - top))
@@ -152,10 +161,24 @@ impl Hosting {
                         ink |= alpha != 0;
                         partial |= !matches!(alpha, 0 | 255);
                     }
-                    if !ink {
+                    let reads = over.iter().any(|command| {
+                        matches!(command, DrawCommand::Backdrop { .. } | DrawCommand::WebBackdrop(_))
+                    });
+                    let laid = if ink && (partial || reads) {
+                        over_under(&over, (key, host, area), physical, scale, canvas, text, images, cache)
+                    } else {
+                        None
+                    };
+                    under_read = laid.is_some();
+                    if let Some((bitmap, crop)) = laid {
+                        let Some(piece) = piece_of(&bitmap, crop, frame(area), scale, true) else {
+                            return false;
+                        };
+                        Some(Some(piece))
+                    } else if !ink {
                         Some(None)
                     } else {
-                        if partial {
+                        if partial || reads {
                             crate::layers::note_blend();
                         }
                         let Some(piece) = piece_of(&bitmap, crop, frame(area), scale, false) else {
@@ -174,6 +197,7 @@ impl Hosting {
         }
         if let Some(overlay) = overlay {
             self.overlay = overlay;
+            self.under_read = under_read;
         }
         if self.hung.is_none_or(|(k, raw)| k != key || raw != root) {
             self.unhang();
@@ -227,6 +251,51 @@ fn same_ignoring_versions(a: &DisplayList, b: &DisplayList) -> bool {
             (DrawCommand::Hosted(a), DrawCommand::Hosted(b)) => a.rect == b.rect && a.key == b.key,
             (a, b) => a == b,
         })
+}
+
+/// Whether the hosted boxes of two lists like each other carry the same versions.
+fn same_versions(a: &DisplayList, b: &DisplayList) -> bool {
+    a.iter().zip(b.iter()).all(|(a, b)| match (a, b) {
+        (DrawCommand::Hosted(a), DrawCommand::Hosted(b)) => a.version == b.version,
+        _ => true,
+    })
+}
+
+/// `over` drawn over the hosted layers of `key` as they show in `area` of the box `host`, opaque,
+/// when the app can say what they show there: each pixel then blended by the raster, as the
+/// window's own drawing blends it, never by the system.
+#[allow(clippy::too_many_arguments, reason = "the presenter's boundary")]
+fn over_under(
+    over: &DisplayList,
+    (key, host, area): (u64, Area, Area),
+    physical: (usize, usize),
+    scale: usize,
+    canvas: Color,
+    text: &dyn TextEngine,
+    images: &dyn ImageEngine,
+    cache: &MeasureCache,
+) -> Option<(Bitmap, Area)> {
+    let (width, height) = (area.2 - area.0, area.3 - area.1);
+    let mut under = vec![0; width * height * 4];
+    let inside = (area.0 - host.0, area.1 - host.1, area.2 - host.0, area.3 - host.1);
+    if !crate::layers::under(key, inside, &mut under) {
+        return None;
+    }
+    let factor = scale as f64;
+    let rect = Rect {
+        origin: Point { x: area.0 as f64 / factor, y: area.1 as f64 / factor },
+        size: Size { width: width as f64 / factor, height: height as f64 / factor },
+    };
+    // a key of its own each time: nothing keeps a picture that shows once
+    static PICTURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 62);
+    let source = ImageSource::rgba_shared_premultiplied(
+        PICTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        (u32::try_from(width).ok()?, u32::try_from(height).ok()?),
+        under.into(),
+    );
+    let mut list = vec![DrawCommand::Image { rect, source, placement: ImagePlacement::Pixel }];
+    list.extend(over.iter().cloned());
+    raster_area(&list.into(), area, physical, scale, canvas, false, text, images, cache)
 }
 
 /// The window's pixels around `host`, in at most four boxes.
