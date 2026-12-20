@@ -1,0 +1,375 @@
+//! A window whose display list holds a [`DrawCommand::Hosted`] hangs the
+//! layers the app keeps under its key at that box. What is drawn around
+//! the box comes from whoever draws the window: its Metal under the stack,
+//! or, for a window that never took Metal, CPU pieces (the CPU glass and
+//! the GPU glass differ by a few levels, so a Metal window keeps its
+//! Metal). What is drawn after the command over the box comes from one CPU
+//! layer above.
+
+use super::software_patch::patch_coordinates;
+use super::*;
+use crate::layers::{Layer, Surface, Tag, Transaction, root_of};
+use bunny_ui::layout::{DrawCommand, Hosted};
+use bunny_ui::raster::{Bitmap, list_bounds, rasterize_translucent, rasterize_with};
+
+/// A box of device pixels: left, top, right, bottom.
+type Area = (usize, usize, usize, usize);
+
+/// The first hosted command of `display` whose layers exist.
+pub(super) fn hosted_in(display: &DisplayList) -> Option<usize> {
+    if !crate::layers::any_hosted() {
+        return None;
+    }
+    display.iter().position(
+        |command| matches!(command, DrawCommand::Hosted(hosted) if root_of(hosted.key).is_some()),
+    )
+}
+
+struct Piece {
+    layer: Layer,
+    // Keep the pixels while the layer shows them.
+    _surface: Surface,
+}
+
+pub(super) struct Hosting {
+    stack: Layer,
+    pieces: Vec<Piece>,
+    overlay: Option<Piece>,
+    /// The root hung, retained while it hangs.
+    hung: Option<(u64, Id)>,
+    kept: Option<(DisplayList, (usize, usize), usize, Color)>,
+    boxes: MeasureCache,
+}
+
+impl Hosting {
+    /// A stack over everything `root` shows.
+    pub(super) fn new(root: Id) -> Option<Self> {
+        let stack = Layer::new()?;
+        unsafe { msg_void_id(root, sel("addSublayer:"), stack.raw()) };
+        Some(Self {
+            stack,
+            pieces: Vec::new(),
+            overlay: None,
+            hung: None,
+            kept: None,
+            boxes: MeasureCache::default(),
+        })
+    }
+
+    /// Shows `display`, whose command at `index` is hosted, with `base` the
+    /// CPU pieces around the box (else what is under the stack draws them);
+    /// false when it cannot, with nothing shown changed.
+    #[allow(clippy::too_many_arguments, reason = "the presenter's boundary")]
+    pub(super) fn present(
+        &mut self,
+        display: &DisplayList,
+        index: usize,
+        physical: (usize, usize),
+        scale: usize,
+        canvas: Color,
+        text: &dyn TextEngine,
+        images: &dyn ImageEngine,
+        base: bool,
+    ) -> bool {
+        let cache = &self.boxes;
+        cache.begin_frame();
+        let Some(DrawCommand::Hosted(hosted)) = display.as_slice().get(index) else {
+            return false;
+        };
+        let Hosted { rect, key, .. } = **hosted;
+        let Some(root) = root_of(key) else {
+            return false;
+        };
+        let factor = scale as f64;
+        let snap = |value: f64, most: usize| ((value * factor).round().max(0.0) as usize).min(most);
+        let host = (
+            snap(rect.origin.x, physical.0),
+            snap(rect.origin.y, physical.1),
+            snap(rect.origin.x + rect.size.width, physical.0),
+            snap(rect.origin.y + rect.size.height, physical.1),
+        );
+        let same = self.kept.as_ref().is_some_and(|(list, p, s, c)| {
+            *p == physical && *s == scale && *c == canvas && same_ignoring_versions(list, display)
+        });
+        let points = |pixels: usize| pixels as f64 / factor;
+        let frame = |(left, top, right, bottom): Area| {
+            (points(left), points(physical.1 - bottom), points(right - left), points(bottom - top))
+        };
+        if same && self.hung.is_some_and(|(k, raw)| k == key && raw == root) {
+            let _transaction = Transaction::begin();
+            unsafe { msg_void_rect(root, sel("setFrame:"), cg_rect(frame(host))) };
+            return true;
+        }
+        let pieces = if same {
+            None
+        } else if !base {
+            Some(Vec::new())
+        } else {
+            let base: DisplayList = display
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| *at != index)
+                .map(|(_, command)| command.clone())
+                .collect::<Vec<_>>()
+                .into();
+            let outside = outside(host, physical);
+            let Some(bitmaps) = raster_pieces(&base, &outside, physical, scale, canvas, text, images, cache)
+            else {
+                return false;
+            };
+            let mut pieces = Vec::with_capacity(outside.len());
+            for (area, (bitmap, crop)) in outside.iter().zip(&bitmaps) {
+                let Some(piece) = piece_of(bitmap, *crop, frame(*area), scale, true) else {
+                    return false;
+                };
+                pieces.push(piece);
+            }
+            Some(pieces)
+        };
+        let overlay = if same {
+            None
+        } else {
+            let over = over_list(display, index);
+            let reach = list_bounds(&over, text).map(|bounds| {
+                (
+                    ((bounds.origin.x * factor).floor().max(0.0) as usize).max(host.0),
+                    ((bounds.origin.y * factor).floor().max(0.0) as usize).max(host.1),
+                    ((bounds.origin.x + bounds.size.width) * factor).ceil().max(0.0) as usize,
+                    ((bounds.origin.y + bounds.size.height) * factor).ceil().max(0.0) as usize,
+                )
+            });
+            match reach.map(|(l, t, r, b)| (l, t, r.min(host.2), b.min(host.3))) {
+                Some(area) if area.0 < area.2 && area.1 < area.3 => {
+                    let clear = Color { r: 0, g: 0, b: 0, a: 0 };
+                    let Some((bitmap, crop)) =
+                        raster_area(&over, area, physical, scale, clear, true, text, images, cache)
+                    else {
+                        return false;
+                    };
+                    let alphas = cropped(&bitmap, crop).map(|pixel| pixel & 255);
+                    let (mut ink, mut partial) = (false, false);
+                    for alpha in alphas {
+                        ink |= alpha != 0;
+                        partial |= !matches!(alpha, 0 | 255);
+                    }
+                    if !ink {
+                        Some(None)
+                    } else {
+                        if partial {
+                            crate::layers::note_blend();
+                        }
+                        let Some(piece) = piece_of(&bitmap, crop, frame(area), scale, false) else {
+                            return false;
+                        };
+                        Some(Some(piece))
+                    }
+                }
+                _ => Some(None),
+            }
+        };
+        let _transaction = Transaction::begin();
+        self.stack.set_frame((0.0, 0.0, points(physical.0), points(physical.1)));
+        if let Some(pieces) = pieces {
+            self.pieces = pieces;
+        }
+        if let Some(overlay) = overlay {
+            self.overlay = overlay;
+        }
+        if self.hung.is_none_or(|(k, raw)| k != key || raw != root) {
+            self.unhang();
+            unsafe { CFRetain(root) };
+            self.hung = Some((key, root));
+        }
+        unsafe { msg_void_rect(root, sel("setFrame:"), cg_rect(frame(host))) };
+        for piece in &self.pieces {
+            piece.layer.detach();
+            self.stack.add(&piece.layer);
+        }
+        unsafe {
+            msg_void(root, sel("removeFromSuperlayer"));
+            msg_void_id(self.stack.raw(), sel("addSublayer:"), root);
+        }
+        if let Some(overlay) = &self.overlay {
+            overlay.layer.detach();
+            self.stack.add(&overlay.layer);
+        }
+        self.kept = Some((display.clone(), physical, scale, canvas));
+        true
+    }
+
+    fn unhang(&mut self) {
+        if let Some((_, raw)) = self.hung.take() {
+            unsafe {
+                msg_void(raw, sel("removeFromSuperlayer"));
+                CFRelease(raw);
+            }
+        }
+    }
+}
+
+impl Drop for Hosting {
+    fn drop(&mut self) {
+        let _transaction = Transaction::begin();
+        self.unhang();
+        self.pieces.clear();
+        self.overlay = None;
+    }
+}
+
+fn cg_rect((x, y, width, height): (f64, f64, f64, f64)) -> CGRect {
+    CGRect { origin: CGPoint { x, y }, size: CGSize { width, height } }
+}
+
+/// Two lists that differ at most in the versions of their hosted boxes.
+fn same_ignoring_versions(a: &DisplayList, b: &DisplayList) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b.iter()).all(|(a, b)| match (a, b) {
+            (DrawCommand::Hosted(a), DrawCommand::Hosted(b)) => a.rect == b.rect && a.key == b.key,
+            (a, b) => a == b,
+        })
+}
+
+/// The window's pixels around `host`, in at most four boxes.
+fn outside(
+    (left, top, right, bottom): Area,
+    (width, height): (usize, usize),
+) -> Vec<Area> {
+    [
+        (0, 0, width, top),
+        (0, bottom, width, height),
+        (0, top, left, bottom),
+        (right, top, width, bottom),
+    ]
+    .into_iter()
+    .filter(|(l, t, r, b)| l < r && t < b)
+    .collect()
+}
+
+/// What comes after `index` in `display`, inside the clips open there.
+fn over_list(display: &DisplayList, index: usize) -> DisplayList {
+    let mut open = Vec::new();
+    for command in &display.as_slice()[..index] {
+        match command {
+            DrawCommand::PushClip { .. } => open.push(command.clone()),
+            DrawCommand::PopClip => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    open.extend(display.as_slice()[index + 1..].iter().cloned());
+    open.into()
+}
+
+fn cropped(
+    bitmap: &Bitmap,
+    (left, top, right, bottom): Area,
+) -> impl Iterator<Item = u32> + '_ {
+    bitmap
+        .pixels()
+        .chunks_exact(bitmap.width().max(1))
+        .skip(top)
+        .take(bottom - top)
+        .flat_map(move |row| row[left..right].iter().copied())
+}
+
+/// Each of `areas` of `display` as the whole window's raster draws it: a
+/// pane's glass samples a pyramid of the whole window's size, so a list
+/// that holds one is drawn whole once and cut.
+#[allow(clippy::too_many_arguments, reason = "the presenter's boundary")]
+fn raster_pieces(
+    display: &DisplayList,
+    areas: &[Area],
+    physical: (usize, usize),
+    scale: usize,
+    canvas: Color,
+    text: &dyn TextEngine,
+    images: &dyn ImageEngine,
+    cache: &MeasureCache,
+) -> Option<Vec<(std::rc::Rc<Bitmap>, Area)>> {
+    let glass = display
+        .iter()
+        .any(|command| matches!(command, DrawCommand::Backdrop { .. } | DrawCommand::WebBackdrop(_)));
+    if glass {
+        let whole = rasterize_with(display, physical.0, physical.1, scale, canvas, text, images);
+        let whole = std::rc::Rc::new(whole);
+        return Some(areas.iter().map(|area| (std::rc::Rc::clone(&whole), *area)).collect());
+    }
+    areas
+        .iter()
+        .map(|area| {
+            raster_area(display, *area, physical, scale, canvas, false, text, images, cache)
+                .map(|(bitmap, crop)| (std::rc::Rc::new(bitmap), crop))
+        })
+        .collect()
+}
+
+/// `area` of `display`, as the whole window's raster draws it there: a
+/// raster of the area alone when the list can be moved there exactly,
+/// else the rows from the window's top down to the area; with the box of
+/// the bitmap that holds the area.
+#[allow(clippy::too_many_arguments, reason = "the presenter's boundary")]
+fn raster_area(
+    display: &DisplayList,
+    (left, top, right, bottom): Area,
+    physical: (usize, usize),
+    scale: usize,
+    canvas: Color,
+    translucent: bool,
+    text: &dyn TextEngine,
+    images: &dyn ImageEngine,
+    cache: &MeasureCache,
+) -> Option<(Bitmap, Area)> {
+    let raster = |list: &DisplayList, width: usize, height: usize| {
+        if translucent {
+            rasterize_translucent(list, width, height, scale, canvas, text, images)
+        } else {
+            rasterize_with(list, width, height, scale, canvas, text, images)
+        }
+    };
+    let (width, height) = (right - left, bottom - top);
+    if left == 0 && top == 0 {
+        return Some((raster(display, width, height), (0, 0, width, height)));
+    }
+    let rect = (left as i64, top as i64, right as i64, bottom as i64);
+    if let Some(moved) = patch_coordinates(display, rect, scale, text, cache) {
+        return Some((raster(&moved, width, height), (0, 0, width, height)));
+    }
+    let tall = raster(display, right.min(physical.0), bottom);
+    Some((tall, (left, top, right, bottom)))
+}
+
+/// `crop` of `bitmap` in a layer of box `frame`.
+fn piece_of(
+    bitmap: &Bitmap,
+    (left, top, right, bottom): Area,
+    frame: (f64, f64, f64, f64),
+    scale: usize,
+    opaque: bool,
+) -> Option<Piece> {
+    let (width, height) = (right - left, bottom - top);
+    if bitmap.width() < right || bitmap.height() < bottom {
+        return None;
+    }
+    let surface = Surface::bgra((width, height), Tag::None)?;
+    let pixels = bitmap.pixels();
+    let written = surface.write_with(|bytes, stride| {
+        for row in 0..height {
+            let at = (top + row) * bitmap.width();
+            let out = &mut bytes[row * stride..row * stride + width * 4];
+            for (rgba, bgra) in pixels[at + left..at + right].iter().zip(out.as_chunks_mut::<4>().0) {
+                *bgra = rgba.rotate_right(8).to_le_bytes();
+            }
+        }
+    });
+    if !written {
+        return None;
+    }
+    let layer = Layer::new()?;
+    layer.set_scale(scale as f64);
+    layer.set_opaque(opaque);
+    layer.set_nearest();
+    layer.set_frame(frame);
+    layer.set_contents(Some(&surface));
+    Some(Piece { layer, _surface: surface })
+}

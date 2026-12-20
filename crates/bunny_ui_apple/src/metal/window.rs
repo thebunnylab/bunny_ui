@@ -533,6 +533,8 @@ enum NativeState {
     Sparse(KeptFrame),
     Patched(Box<NativeUpdates>),
     Software(Option<KeptFrame>),
+    /// The app's own layers hang at a hosted box (`hosting`).
+    Hosting(Box<super::hosting::Hosting>),
 }
 
 struct Native {
@@ -733,6 +735,8 @@ pub struct WindowPresenter {
     /// leaves the software base, not opaque, holding premultiplied pixels.
     translucent: bool,
     strategy: Strategy,
+    /// The app's layers hung over the window's Metal at a hosted box.
+    hung: Option<Box<super::hosting::Hosting>>,
     /// Whether the last native present changed what the window shows.
     changed: bool,
     /// What reads under a page's backdrops, made at the first one.
@@ -806,6 +810,7 @@ impl WindowPresenter {
                 boxes: MeasureCache::default(),
                 state: NativeState::Choosing,
             })),
+            hung: None,
             changed: false,
             #[cfg(feature = "web-renderer")]
             web: None,
@@ -843,7 +848,11 @@ impl WindowPresenter {
         // a page's backdrops become the pictures they lay, read from a GPU of
         // the window's own that draws what lies under them
         #[cfg(feature = "web-renderer")]
-        let resolved = self.resolve_web(display, size, scale, canvas, text, images);
+        let resolved = if super::hosting::hosted_in(display).is_some() {
+            None
+        } else {
+            self.resolve_web(display, size, scale, canvas, text, images)
+        };
         #[cfg(feature = "web-renderer")]
         let display = resolved.as_ref().unwrap_or(display);
         self.present_inner(display, size, scale, canvas, text, images, live);
@@ -908,6 +917,18 @@ impl WindowPresenter {
         live: bool,
     ) {
         self.changed = true;
+        if !self.translucent
+            && let Some(index) = super::hosting::hosted_in(display)
+            && self.present_hosted(display, index, size, scale, canvas, text, images, live)
+        {
+            return;
+        }
+        self.hung = None;
+        if let Strategy::Native(native) = &mut self.strategy
+            && matches!(native.state, NativeState::Hosting(_))
+        {
+            native.state = NativeState::Choosing;
+        }
         if let Strategy::Metal(metal) = &mut self.strategy {
             metal.presenter.observation = self
                 .observation_visible
@@ -943,6 +964,7 @@ impl WindowPresenter {
                     && held.current.0.as_slice() == display.as_slice()
             }
             NativeState::Software(prior) => frame_repeats(prior, display, physical, scale, canvas),
+            NativeState::Hosting(_) => false,
         };
         if repeats {
             self.changed = false;
@@ -1050,7 +1072,7 @@ impl WindowPresenter {
                 }
                 false
             }
-            NativeState::Sparse(_) | NativeState::Patched(_) => false,
+            NativeState::Sparse(_) | NativeState::Patched(_) | NativeState::Hosting(_) => false,
             NativeState::Software(_) => true,
         };
         // the software base of a translucent window holds premultiplied
@@ -1109,6 +1131,72 @@ impl WindowPresenter {
             }
             metal.present(display, size, scale, canvas, text, images, live);
         }
+    }
+
+    /// Shows a frame with a hosted box through the app's layers, its base
+    /// drawn by whoever draws the window today: Metal under the layers, or
+    /// the CPU in pieces around them. False when it cannot.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "same presentation boundary as MetalPresenter"
+    )]
+    fn present_hosted(
+        &mut self,
+        display: &DisplayList,
+        index: usize,
+        size: Size,
+        scale: usize,
+        canvas: Color,
+        text: &dyn TextEngine,
+        images: &dyn ImageEngine,
+        live: bool,
+    ) -> bool {
+        let physical = (
+            (size.width.round().max(0.0) as usize).saturating_mul(scale),
+            (size.height.round().max(0.0) as usize).saturating_mul(scale),
+        );
+        if scale == 0 || physical.0 == 0 || physical.1 == 0 {
+            return false;
+        }
+        if let Strategy::Metal(metal) = &mut self.strategy {
+            if metal.layer.is_none() {
+                return false;
+            }
+            metal.presenter.observation = self
+                .observation_visible
+                .then(|| self.observation.clone())
+                .flatten();
+            metal.present(display, size, scale, canvas, text, images, live);
+            if self.hung.is_none() {
+                self.hung = super::hosting::Hosting::new(self.layer).map(Box::new);
+            }
+            if let Some(hung) = &mut self.hung
+                && !hung.present(display, index, physical, scale, canvas, text, images, false)
+            {
+                self.hung = None;
+            }
+            return true;
+        }
+        let Strategy::Native(native) = &mut self.strategy else {
+            return false;
+        };
+        if let NativeState::Hosting(hosting) = &mut native.state {
+            return hosting.present(display, index, physical, scale, canvas, text, images, true);
+        }
+        let Some(mut hosting) = super::hosting::Hosting::new(self.layer).map(Box::new) else {
+            return false;
+        };
+        if !hosting.present(display, index, physical, scale, canvas, text, images, true) {
+            return false;
+        }
+        native.state = NativeState::Hosting(hosting);
+        native.ink = None;
+        unsafe {
+            native.bands.hide();
+            // the layers cover the window: the base keeps one pixel
+            native.base.paint(Bitmap::new(1, 1, canvas), size, scale);
+        }
+        true
     }
 
     /// Offers idle GPU resources only after the Metal Strategy was needed.

@@ -61,6 +61,8 @@ mod landing;
 mod scroll_bands;
 #[cfg(target_os = "macos")]
 mod window;
+#[cfg(target_os = "macos")]
+mod hosting;
 #[cfg(test)]
 mod premultiplied_tests;
 #[cfg(test)]
