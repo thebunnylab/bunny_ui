@@ -2657,6 +2657,9 @@ fn island_commands(node: &DomNode, ctx: &LowerCtx) -> Vec<DrawCommand> {
             DrawCommand::WebBackdrop(web) => {
                 DrawCommand::WebBackdrop(std::sync::Arc::new(web.moved(dx, dy)))
             }
+            DrawCommand::Hosted(hosted) => {
+                DrawCommand::Hosted(std::sync::Arc::new(hosted.moved(dx, dy)))
+            }
             DrawCommand::TextLine { origin, content, range, color, font } => {
                 DrawCommand::TextLine {
                     origin: Point { x: origin.x + dx, y: origin.y + dy },

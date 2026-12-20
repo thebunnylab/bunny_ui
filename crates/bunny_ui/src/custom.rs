@@ -675,6 +675,19 @@ impl<'a> Painter<'a> {
         self.fill_rounded(rect, color, 0.0);
     }
 
+    /// Shows the layers the app keeps under `key` in `rect`, at this place
+    /// in the paint order ([`DrawCommand::Hosted`]); `version` changes
+    /// whenever the app changed them. Only a window that hosts layers
+    /// shows anything there: an app asks first (on the Mac,
+    /// `layers::available`).
+    pub fn host(&mut self, rect: Rect, key: u64, version: u64) {
+        self.display.push(DrawCommand::Hosted(std::sync::Arc::new(crate::layout::Hosted {
+            rect: self.shift(rect),
+            key,
+            version,
+        })));
+    }
+
     /// A painter that records into `display` at the origin, with this
     /// painter's font and ink: a picture the element keeps and paints
     /// again with [`Painter::draw_list`] while what it shows is the same.
@@ -726,6 +739,12 @@ impl<'a> Painter<'a> {
                     let (dx, dy) =
                         (to.origin.x - web.rect.origin.x, to.origin.y - web.rect.origin.y);
                     DrawCommand::WebBackdrop(std::sync::Arc::new(web.moved(dx, dy)))
+                }
+                DrawCommand::Hosted(hosted) => {
+                    let to = self.shift(hosted.rect);
+                    let (dx, dy) =
+                        (to.origin.x - hosted.rect.origin.x, to.origin.y - hosted.rect.origin.y);
+                    DrawCommand::Hosted(std::sync::Arc::new(hosted.moved(dx, dy)))
                 }
                 DrawCommand::Shadow { rect, radius, color, corner_radius } => {
                     DrawCommand::Shadow { rect: self.shift(rect), radius, color, corner_radius }

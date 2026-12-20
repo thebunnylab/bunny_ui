@@ -71,6 +71,11 @@ pub use entry::{__private, AppConfig};
 #[cfg(all(feature = "updater", any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub use bunny_ui_updater as updater;
 
+/// Layers an app keeps itself, shown where its display list hosts them
+/// (the `layers` feature, on the Mac).
+#[cfg(all(feature = "layers", target_os = "macos"))]
+pub use bunny_ui_apple::layers;
+
 /// The shell of this target, whole.
 #[cfg(all(feature = "shell", target_os = "macos"))]
 pub use bunny_ui_macos as platform;

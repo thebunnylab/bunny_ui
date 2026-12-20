@@ -3247,6 +3247,33 @@ pub enum DrawCommand {
     /// on its account. Without the `web-renderer` feature it draws
     /// nothing.
     WebBackdrop(Arc<WebBackdrop>),
+    /// A box the app shows with layers of its own that the window hangs
+    /// there (see [`Hosted`]). No raster draws it: a window that cannot
+    /// host leaves the box to the commands around it.
+    Hosted(Arc<Hosted>),
+}
+
+/// What a [`DrawCommand::Hosted`] shows: the layers the app keeps under
+/// `key`, in `rect` (logical px), at the place the command takes in the
+/// paint order. `version` changes whenever the app changed those layers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hosted {
+    pub rect: Rect,
+    pub key: u64,
+    pub version: u64,
+}
+
+impl Hosted {
+    /// The same box `dx`, `dy` further on.
+    pub fn moved(&self, dx: Px, dy: Px) -> Hosted {
+        Hosted {
+            rect: Rect {
+                origin: Point { x: self.rect.origin.x + dx, y: self.rect.origin.y + dy },
+                size: self.rect.size,
+            },
+            ..*self
+        }
+    }
 }
 
 /// What a [`DrawCommand::WebBackdrop`] reads, filters and keeps, in logical
@@ -3368,6 +3395,7 @@ impl PartialEq for DrawCommand {
                     if rect == r && source == s && transform == t && opacity == o),
             WebBackdrop(backdrop) => matches!(other,
                 WebBackdrop(b) if Arc::ptr_eq(backdrop, b) || backdrop == b),
+            Hosted(hosted) => matches!(other, Hosted(h) if hosted == h),
         }
     }
 }
@@ -3551,6 +3579,7 @@ impl DrawCommand {
             | DrawCommand::Backdrop { rect, .. }
             | DrawCommand::Image { rect, .. } => around(rect, 0.0),
             DrawCommand::WebBackdrop(web) => around(&web.rect, 0.0),
+            DrawCommand::Hosted(hosted) => around(&hosted.rect, 0.0),
             DrawCommand::StrokeRect { rect, width, .. } => around(rect, (width / 2.0).max(1.0)),
             DrawCommand::Shadow { rect, radius, .. } => around(rect, radius.max(1.0)),
             DrawCommand::TextLine { origin, font, .. } => {
@@ -3653,6 +3682,7 @@ impl DrawCommand {
             DrawCommand::WebBackdrop(web) => {
                 DrawCommand::WebBackdrop(Arc::new(web.moved(by.x, by.y)))
             }
+            DrawCommand::Hosted(hosted) => DrawCommand::Hosted(Arc::new(hosted.moved(by.x, by.y))),
             DrawCommand::Gradient { .. } | DrawCommand::Backdrop { .. } => return None,
         })
     }
@@ -3879,7 +3909,7 @@ impl DisplayList {
                 // blurred scene at full strength, an empty box at 0
                 DrawCommand::Backdrop { glass, .. } => glass.opacity *= opacity,
                 // a web engine lays its backdrops at full strength only
-                DrawCommand::WebBackdrop(_) => {}
+                DrawCommand::WebBackdrop(_) | DrawCommand::Hosted(_) => {}
                 // it has no colour to fade: what fades is how much of the
                 // scene under it is taken away, so a view at zero leaves
                 // that scene whole
@@ -3993,6 +4023,9 @@ impl DisplayList {
                     clip: web.clip.map(|(clip, radii)| (rect(clip), radii)),
                     filters: web.filters.clone(),
                 })),
+                DrawCommand::Hosted(hosted) => {
+                    DrawCommand::Hosted(Arc::new(Hosted { rect: rect(hosted.rect), ..*hosted }))
+                }
                 DrawCommand::Gradient { rect: r, paint, corner_radius } => DrawCommand::Gradient {
                     rect: rect(r),
                     paint: match paint {
@@ -4113,6 +4146,7 @@ impl DisplayList {
                 DrawCommand::WebBackdrop(web) => {
                     DrawCommand::WebBackdrop(Arc::new(web.moved(dx, dy)))
                 }
+                DrawCommand::Hosted(hosted) => DrawCommand::Hosted(Arc::new(hosted.moved(dx, dy))),
                 DrawCommand::Gradient { rect, paint, corner_radius } => DrawCommand::Gradient {
                     rect: shift_rect(rect),
                     paint: paint.shifted(dx, dy),
@@ -6190,6 +6224,7 @@ fn painted_reach(command: &DrawCommand, env: &LayoutEnv<'_>) -> Option<Rect> {
         | DrawCommand::Backdrop { rect, .. }
         | DrawCommand::Image { rect, .. } => Some(*rect),
         DrawCommand::WebBackdrop(web) => Some(web.rect),
+        DrawCommand::Hosted(hosted) => Some(hosted.rect),
         // a stroke straddles its edge and a shadow spreads; the point
         // of anti-aliasing is the floor of both, as the damage diff keeps it
         DrawCommand::StrokeRect { rect, width, .. } => Some(around(rect, (width / 2.0).max(1.0))),

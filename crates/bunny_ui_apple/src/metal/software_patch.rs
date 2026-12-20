@@ -208,6 +208,7 @@ impl Scene {
                 DrawCommand::Gradient { .. }
                 | DrawCommand::Backdrop { .. }
                 | DrawCommand::WebBackdrop(_)
+                | DrawCommand::Hosted(_)
                 | DrawCommand::Shadow { .. }
                 | DrawCommand::Image { .. }
                 | DrawCommand::Sprite { .. } => return None,
@@ -536,6 +537,7 @@ pub(super) fn patch_coordinates(
                 DrawCommand::Gradient { .. }
                 | DrawCommand::Backdrop { .. }
                 | DrawCommand::WebBackdrop(_)
+                | DrawCommand::Hosted(_)
                 | DrawCommand::Shadow { .. }
                 | DrawCommand::Image { .. }
                 | DrawCommand::Sprite { .. } => return None,
@@ -548,50 +550,15 @@ pub(super) fn patch_coordinates(
 
 #[link(name = "IOSurface", kind = "framework")]
 unsafe extern "C" {
-    fn IOSurfaceCreate(properties: Id) -> Id;
-    fn IOSurfaceSetValue(surface: Id, key: Id, value: Id);
-    static kIOSurfaceColorSpace: Id;
-    static kIOSurfaceWidth: Id;
-    static kIOSurfaceHeight: Id;
-    static kIOSurfaceBytesPerElement: Id;
-    static kIOSurfacePixelFormat: Id;
     fn IOSurfaceIsInUse(surface: Id) -> u8;
     fn IOSurfaceLock(surface: Id, options: u32, seed: *mut u32) -> i32;
     fn IOSurfaceUnlock(surface: Id, options: u32, seed: *mut u32) -> i32;
     fn IOSurfaceGetBaseAddress(surface: Id) -> *mut c_void;
     fn IOSurfaceGetBytesPerRow(surface: Id) -> usize;
-    fn IOSurfaceGetAllocSize(surface: Id) -> usize;
 }
 
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGColorSpaceCreateDeviceRGB() -> Id;
-    fn CGColorSpaceCopyPropertyList(space: Id) -> Id;
-}
-
-#[allow(clashing_extern_declarations)]
-#[link(name = "objc", kind = "dylib")]
-unsafe extern "C" {
-    #[link_name = "objc_msgSend"]
-    fn msg_void_id_id(obj: Id, sel: Sel, value: Id, key: Id);
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SurfaceFormat {
-    Bgra8,
-    #[cfg(target_arch = "aarch64")]
-    OpaqueRgb10,
-}
-
-impl SurfaceFormat {
-    fn code(self) -> u32 {
-        match self {
-            Self::Bgra8 => u32::from_be_bytes(*b"BGRA"),
-            #[cfg(target_arch = "aarch64")]
-            Self::OpaqueRgb10 => u32::from_be_bytes(*b"w30r"),
-        }
-    }
-}
+pub(super) use crate::layers::Surface;
+use crate::layers::{SurfaceFormat, Tag};
 
 // BGR10_XR decodes each channel as (code - 384) / 510. Every SDR byte
 // therefore has an exact code, 384 + 2 * byte. The upper two bits are
@@ -662,64 +629,19 @@ impl<'a> PixelRegion<'a> {
     }
 }
 
-pub(super) struct Surface {
-    pub(super) raw: Id,
-    pub(super) size: (usize, usize),
-    format: SurfaceFormat,
-}
-
 impl Surface {
     pub(super) fn new(size: (usize, usize)) -> Option<Self> {
-        Self::with_format(size, SurfaceFormat::Bgra8)
+        Self::with_format(size, SurfaceFormat::Bgra8, Tag::Device)
     }
 
     /// Apple Silicon can share opaque RGB10 pixels directly with CA. Other
     /// Macs and refused allocations retain the existing BGRA backing.
     pub(super) fn new_opaque(size: (usize, usize)) -> Option<Self> {
         #[cfg(target_arch = "aarch64")]
-        if let Some(surface) = Self::with_format(size, SurfaceFormat::OpaqueRgb10) {
+        if let Some(surface) = Self::with_format(size, SurfaceFormat::OpaqueRgb10, Tag::Device) {
             return Some(surface);
         }
         Self::new(size)
-    }
-
-    fn with_format(size: (usize, usize), format: SurfaceFormat) -> Option<Self> {
-        unsafe {
-            let properties = msg_id(class("NSMutableDictionary"), sel("dictionary"));
-            if properties.is_null() {
-                return None;
-            }
-            for (key, value) in [
-                (kIOSurfaceWidth, size.0 as u64),
-                (kIOSurfaceHeight, size.1 as u64),
-                (kIOSurfaceBytesPerElement, 4),
-                (kIOSurfacePixelFormat, u64::from(format.code())),
-            ] {
-                let number =
-                    msg_id_u64(class("NSNumber"), sel("numberWithUnsignedLongLong:"), value);
-                msg_void_id_id(properties, sel("setObject:forKey:"), number, key);
-            }
-            let raw = IOSurfaceCreate(properties);
-            if raw.is_null() {
-                return None;
-            }
-            // Match the uncolormatched Metal layer. An untagged IOSurface
-            // takes CA's default profile and visibly lightens the patch.
-            let space = CGColorSpaceCreateDeviceRGB();
-            if space.is_null() {
-                CFRelease(raw);
-                return None;
-            }
-            let description = CGColorSpaceCopyPropertyList(space);
-            CFRelease(space);
-            if description.is_null() {
-                CFRelease(raw);
-                return None;
-            }
-            IOSurfaceSetValue(raw, kIOSurfaceColorSpace, description);
-            CFRelease(description);
-            Some(Self { raw, size, format })
-        }
     }
 
     /// Build a fresh surface in bounded scratch bands before it is visible.
@@ -740,15 +662,6 @@ impl Surface {
     /// The IOSurface itself: a layer's contents, or a texture's storage.
     pub(super) fn raw(&self) -> Id {
         self.raw
-    }
-
-    /// Its size in pixels.
-    pub(super) fn size(&self) -> (usize, usize) {
-        self.size
-    }
-
-    pub(super) fn allocated_bytes(&self) -> usize {
-        unsafe { IOSurfaceGetAllocSize(self.raw) }
     }
 
     pub(super) fn busy(&self) -> bool {
@@ -840,14 +753,6 @@ impl Surface {
             }
             let unlocked = IOSurfaceUnlock(self.raw, 0, null_mut()) == 0;
             valid && unlocked
-        }
-    }
-}
-
-impl Drop for Surface {
-    fn drop(&mut self) {
-        unsafe {
-            CFRelease(self.raw);
         }
     }
 }

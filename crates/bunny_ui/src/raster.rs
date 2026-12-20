@@ -1602,6 +1602,12 @@ pub fn list_bounds(
                 web.rect.origin.x + web.rect.size.width,
                 web.rect.origin.y + web.rect.size.height,
             ),
+            DrawCommand::Hosted(hosted) => fold(
+                hosted.rect.origin.x,
+                hosted.rect.origin.y,
+                hosted.rect.origin.x + hosted.rect.size.width,
+                hosted.rect.origin.y + hosted.rect.size.height,
+            ),
             DrawCommand::Sprite {
                 rect, transform, ..
             } => {
@@ -1703,6 +1709,12 @@ pub fn range_covers(
                 web.rect.origin.x + web.rect.size.width,
                 web.rect.origin.y + web.rect.size.height,
             ),
+            DrawCommand::Hosted(hosted) => hits(
+                hosted.rect.origin.x,
+                hosted.rect.origin.y,
+                hosted.rect.origin.x + hosted.rect.size.width,
+                hosted.rect.origin.y + hosted.rect.size.height,
+            ),
             DrawCommand::StrokeRect { rect, width, .. } => {
                 let reach = (width / 2.0).max(1.0);
                 hits(
@@ -1774,6 +1786,12 @@ pub fn carve_covering(
             web.rect.origin.y,
             web.rect.origin.x + web.rect.size.width,
             web.rect.origin.y + web.rect.size.height,
+        ),
+        DrawCommand::Hosted(hosted) => hits(
+            hosted.rect.origin.x,
+            hosted.rect.origin.y,
+            hosted.rect.origin.x + hosted.rect.size.width,
+            hosted.rect.origin.y + hosted.rect.size.height,
         ),
         DrawCommand::StrokeRect { rect, width, .. } => {
             let reach = (width / 2.0).max(1.0);
@@ -1933,6 +1951,7 @@ fn paint(
                 corner_radius * factor,
             ),
             DrawCommand::WebBackdrop(web) => bitmap.web_backdrop(web, factor),
+            DrawCommand::Hosted(_) => {}
             DrawCommand::StrokeRect { rect, color, width, corner_radius } => bitmap
                 .stroke_rect(
                     scale_rect(*rect, factor),
@@ -2054,6 +2073,7 @@ fn command_box(
         | DrawCommand::StrokeRect { rect, .. }
         | DrawCommand::Backdrop { rect, .. }
         | DrawCommand::Gradient { rect, .. } => Bitmap::snap(scale_rect(*rect, factor)),
+        DrawCommand::Hosted(hosted) => Bitmap::snap(scale_rect(hosted.rect, factor)),
         // every whole pixel it reads and lays back
         DrawCommand::WebBackdrop(web) => {
             let rect = scale_rect(web.rect, factor);
@@ -2492,6 +2512,7 @@ impl Surface {
                         )
                     }
                     DrawCommand::WebBackdrop(web) => self.bitmap.web_backdrop(web, factor),
+                    DrawCommand::Hosted(_) => {}
                     DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
                         self.bitmap.stroke_rect(
                             scale_rect(*rect, factor),

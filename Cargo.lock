@@ -95,6 +95,7 @@ name = "bunny-ui"
 version = "0.5.0"
 dependencies = [
  "bunny-ui-android",
+ "bunny-ui-apple",
  "bunny-ui-core",
  "bunny-ui-dylib",
  "bunny-ui-hot",

@@ -23,6 +23,9 @@ shell = [
     "dep:bunny-ui-android",
     "dep:bunny-ui-web",
 ]
+# Layers an app keeps itself, shown where its display list hosts them
+# (`DrawCommand::Hosted`): `bunny_ui::layers`, on the Mac.
+layers = ["dep:bunny-ui-apple"]
 # The core's own features, passed through (see bunny-ui-core).
 canvas = ["bunny-ui-core/canvas"]
 web-renderer = ["bunny-ui-core/web-renderer", "bunny-ui-macos?/web-renderer"]
@@ -71,6 +74,7 @@ bunny-ui-preview-macros.workspace = true
 # The target picks the shell; the application never names one.
 [target.'cfg(target_os = "macos")'.dependencies]
 bunny-ui-macos = { workspace = true, optional = true }
+bunny-ui-apple = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 bunny-ui-ios = { workspace = true, optional = true }

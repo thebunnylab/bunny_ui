@@ -1,0 +1,401 @@
+//! Layers an app keeps itself, for the window to hang where its display
+//! list holds a [`bunny_ui::layout::DrawCommand::Hosted`].
+//!
+//! A [`Surface`] is pixels in an `IOSurface`: any thread writes one that
+//! nothing shows yet, and a [`Layer`] on the main thread shows it. The app
+//! keeps a tree of layers under a key ([`host`]); the window's presenter
+//! puts that tree's root at the box the command names, between what the
+//! window draws before it and after it. Every `unsafe` of this border is in
+//! this module.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::ffi::{CFRelease, CGPoint, CGRect, CGSize, Id, Sel, class, kill_layer_actions, sel};
+
+#[link(name = "IOSurface", kind = "framework")]
+unsafe extern "C" {
+    fn IOSurfaceCreate(properties: Id) -> Id;
+    fn IOSurfaceSetValue(surface: Id, key: Id, value: Id);
+    static kIOSurfaceColorSpace: Id;
+    static kIOSurfaceWidth: Id;
+    static kIOSurfaceHeight: Id;
+    static kIOSurfaceBytesPerElement: Id;
+    static kIOSurfacePixelFormat: Id;
+    fn IOSurfaceIsInUse(surface: Id) -> u8;
+    fn IOSurfaceLock(surface: Id, options: u32, seed: *mut u32) -> i32;
+    fn IOSurfaceUnlock(surface: Id, options: u32, seed: *mut u32) -> i32;
+    fn IOSurfaceGetBaseAddress(surface: Id) -> *mut c_void;
+    fn IOSurfaceGetBytesPerRow(surface: Id) -> usize;
+    fn IOSurfaceGetAllocSize(surface: Id) -> usize;
+    fn IOSurfaceSetPurgeable(surface: Id, state: u32, old: *mut u32) -> i32;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGColorSpaceCreateDeviceRGB() -> Id;
+    fn CGColorSpaceCopyPropertyList(space: Id) -> Id;
+}
+
+#[allow(clashing_extern_declarations)]
+#[link(name = "objc", kind = "dylib")]
+unsafe extern "C" {
+    #[link_name = "objc_msgSend"]
+    fn msg_id(obj: Id, sel: Sel) -> Id;
+    #[link_name = "objc_msgSend"]
+    fn msg_void(obj: Id, sel: Sel);
+    #[link_name = "objc_msgSend"]
+    fn msg_void_id(obj: Id, sel: Sel, a: Id);
+    #[link_name = "objc_msgSend"]
+    fn msg_void_bool(obj: Id, sel: Sel, a: i8);
+    #[link_name = "objc_msgSend"]
+    fn msg_void_f64(obj: Id, sel: Sel, a: f64);
+    #[link_name = "objc_msgSend"]
+    fn msg_void_u64(obj: Id, sel: Sel, a: u64);
+    #[link_name = "objc_msgSend"]
+    fn msg_void_rect(obj: Id, sel: Sel, a: CGRect);
+    #[link_name = "objc_msgSend"]
+    fn msg_void_id_u64(obj: Id, sel: Sel, a: Id, b: u64);
+    #[link_name = "objc_msgSend"]
+    fn msg_id_u64(obj: Id, sel: Sel, a: u64) -> Id;
+    #[link_name = "objc_msgSend"]
+    fn msg_void_id_id(obj: Id, sel: Sel, value: Id, key: Id);
+}
+
+/// How CA reads a surface's bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tag {
+    /// Tagged device RGB: what the native patches have always shown.
+    Device,
+    /// No colour space: CA shows the bytes as the window's own, as an
+    /// uncolormatched Metal layer shows its drawable.
+    None,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SurfaceFormat {
+    Bgra8,
+    #[cfg(target_arch = "aarch64")]
+    OpaqueRgb10,
+}
+
+impl SurfaceFormat {
+    fn code(self) -> u32 {
+        match self {
+            Self::Bgra8 => u32::from_be_bytes(*b"BGRA"),
+            #[cfg(target_arch = "aarch64")]
+            Self::OpaqueRgb10 => u32::from_be_bytes(*b"w30r"),
+        }
+    }
+}
+
+/// Pixels in an `IOSurface`, premultiplied BGRA unless made otherwise.
+pub struct Surface {
+    pub(crate) raw: Id,
+    pub(crate) size: (usize, usize),
+    pub(crate) format: SurfaceFormat,
+}
+
+// An IOSurface is a thread-safe kernel object; its bytes are reached only
+// under its lock, by `write` and `read` below.
+unsafe impl Send for Surface {}
+unsafe impl Sync for Surface {}
+
+impl Surface {
+    /// A premultiplied BGRA surface of `size` pixels, read as `tag` says.
+    pub fn bgra(size: (usize, usize), tag: Tag) -> Option<Self> {
+        Self::with_format(size, SurfaceFormat::Bgra8, tag)
+    }
+
+    pub(crate) fn with_format(size: (usize, usize), format: SurfaceFormat, tag: Tag) -> Option<Self> {
+        if size.0 == 0 || size.1 == 0 {
+            return None;
+        }
+        unsafe {
+            let properties = msg_id(class("NSMutableDictionary"), sel("dictionary"));
+            if properties.is_null() {
+                return None;
+            }
+            for (key, value) in [
+                (kIOSurfaceWidth, size.0 as u64),
+                (kIOSurfaceHeight, size.1 as u64),
+                (kIOSurfaceBytesPerElement, 4),
+                (kIOSurfacePixelFormat, u64::from(format.code())),
+            ] {
+                let number =
+                    msg_id_u64(class("NSNumber"), sel("numberWithUnsignedLongLong:"), value);
+                msg_void_id_id(properties, sel("setObject:forKey:"), number, key);
+            }
+            let raw = IOSurfaceCreate(properties);
+            if raw.is_null() {
+                return None;
+            }
+            if tag == Tag::Device {
+                // Match the uncolormatched Metal layer. An untagged IOSurface
+                // takes CA's default profile and visibly lightens the patch.
+                let space = CGColorSpaceCreateDeviceRGB();
+                if space.is_null() {
+                    CFRelease(raw);
+                    return None;
+                }
+                let description = CGColorSpaceCopyPropertyList(space);
+                CFRelease(space);
+                if description.is_null() {
+                    CFRelease(raw);
+                    return None;
+                }
+                IOSurfaceSetValue(raw, kIOSurfaceColorSpace, description);
+                CFRelease(description);
+            }
+            Some(Self { raw, size, format })
+        }
+    }
+
+    /// Its size in pixels.
+    pub fn size(&self) -> (usize, usize) {
+        self.size
+    }
+
+    /// The bytes the system holds for it.
+    pub fn allocated_bytes(&self) -> usize {
+        unsafe { IOSurfaceGetAllocSize(self.raw) }
+    }
+
+    /// Whether the window server still shows it.
+    pub fn in_use(&self) -> bool {
+        unsafe { IOSurfaceIsInUse(self.raw) != 0 }
+    }
+
+    /// Writes its rows under its lock: `fill` gets the bytes, `height`
+    /// rows of `stride` bytes each, `width * 4` of them pixels. Only a
+    /// surface nothing shows yet is written. False when it could not be
+    /// locked.
+    pub fn write_with(&self, fill: impl FnOnce(&mut [u8], usize)) -> bool {
+        unsafe {
+            if IOSurfaceLock(self.raw, 0, null_mut()) != 0 {
+                return false;
+            }
+            let base = IOSurfaceGetBaseAddress(self.raw).cast::<u8>();
+            let stride = IOSurfaceGetBytesPerRow(self.raw);
+            let valid = !base.is_null() && stride >= self.size.0 * 4;
+            if valid {
+                fill(std::slice::from_raw_parts_mut(base, stride * self.size.1), stride);
+            }
+            IOSurfaceUnlock(self.raw, 0, null_mut()) == 0 && valid
+        }
+    }
+
+    /// Reads its rows under a read-only lock, as [`Surface::write_with`] hands
+    /// them. False when it could not be locked.
+    pub fn read_with(&self, look: impl FnOnce(&[u8], usize)) -> bool {
+        const READ_ONLY: u32 = 1;
+        unsafe {
+            if IOSurfaceLock(self.raw, READ_ONLY, null_mut()) != 0 {
+                return false;
+            }
+            let base = IOSurfaceGetBaseAddress(self.raw).cast::<u8>();
+            let stride = IOSurfaceGetBytesPerRow(self.raw);
+            let valid = !base.is_null() && stride >= self.size.0 * 4;
+            if valid {
+                look(std::slice::from_raw_parts(base, stride * self.size.1), stride);
+            }
+            IOSurfaceUnlock(self.raw, READ_ONLY, null_mut()) == 0 && valid
+        }
+    }
+
+    /// Lets the system take its pages when `volatile`, or takes them back;
+    /// on taking back, whether its pixels survived.
+    pub fn set_volatile(&self, volatile: bool) -> bool {
+        const NON_VOLATILE: u32 = 0;
+        const VOLATILE: u32 = 1;
+        const EMPTY: u32 = 2;
+        let mut old = 0;
+        let state = if volatile { VOLATILE } else { NON_VOLATILE };
+        let done = unsafe { IOSurfaceSetPurgeable(self.raw, state, &raw mut old) } == 0;
+        done && old != EMPTY
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        unsafe { CFRelease(self.raw) };
+    }
+}
+
+/// A `CALayer` of the main thread, with no implicit animation.
+pub struct Layer {
+    raw: Id,
+}
+
+impl Layer {
+    /// A layer that shows nothing yet.
+    pub fn new() -> Option<Self> {
+        unsafe {
+            let raw = msg_id(msg_id(class("CALayer"), sel("alloc")), sel("init"));
+            if raw.is_null() {
+                return None;
+            }
+            kill_layer_actions(raw);
+            Some(Self { raw })
+        }
+    }
+
+    pub(crate) fn raw(&self) -> Id {
+        self.raw
+    }
+
+    /// Its box in its parent's points, `(x, y, width, height)`, counted
+    /// from the parent's bottom left.
+    pub fn set_frame(&self, (x, y, width, height): (f64, f64, f64, f64)) {
+        let frame = CGRect {
+            origin: CGPoint { x, y },
+            size: CGSize { width, height },
+        };
+        unsafe { msg_void_rect(self.raw, sel("setFrame:"), frame) };
+    }
+
+    /// Shows `surface` over its box, pixel for pixel when the box is the
+    /// surface's size at the layer's scale; nothing when `None`. The layer
+    /// does not keep the surface alive: its owner does, while it shows.
+    pub fn set_contents(&self, surface: Option<&Surface>) {
+        let contents = surface.map_or(null_mut(), |surface| surface.raw);
+        unsafe { msg_void_id(self.raw, sel("setContents:"), contents) };
+    }
+
+    /// Device pixels a point.
+    pub fn set_scale(&self, scale: f64) {
+        unsafe { msg_void_f64(self.raw, sel("setContentsScale:"), scale) };
+    }
+
+    /// Whether every pixel it shows is opaque.
+    pub fn set_opaque(&self, opaque: bool) {
+        unsafe { msg_void_bool(self.raw, sel("setOpaque:"), i8::from(opaque)) };
+    }
+
+    pub fn set_hidden(&self, hidden: bool) {
+        unsafe { msg_void_bool(self.raw, sel("setHidden:"), i8::from(hidden)) };
+    }
+
+    /// Whether what its sublayers show is cut to its box.
+    pub fn set_masks(&self, masks: bool) {
+        unsafe { msg_void_bool(self.raw, sel("setMasksToBounds:"), i8::from(masks)) };
+    }
+
+    /// Samples its contents with the nearest pixel, never a blend of two:
+    /// a surface stretched over a box shows its pixels as they are.
+    pub fn set_nearest(&self) {
+        unsafe {
+            let nearest = crate::ffi::ns_string("nearest");
+            msg_void_id(self.raw, sel("setMagnificationFilter:"), nearest);
+            msg_void_id(self.raw, sel("setMinificationFilter:"), nearest);
+            msg_void_u64(self.raw, sel("setEdgeAntialiasingMask:"), 0);
+        }
+    }
+
+    /// Puts `child` last among its sublayers, over the others.
+    pub fn add(&self, child: &Layer) {
+        unsafe { msg_void_id(self.raw, sel("addSublayer:"), child.raw) };
+    }
+
+    /// Puts `child` at `index` among its sublayers.
+    pub fn insert(&self, child: &Layer, index: usize) {
+        unsafe { msg_void_id_u64(self.raw, sel("insertSublayer:atIndex:"), child.raw, index as u64) };
+    }
+
+    /// Takes it off the layer it hangs in.
+    pub fn detach(&self) {
+        unsafe { msg_void(self.raw, sel("removeFromSuperlayer")) };
+    }
+}
+
+impl Drop for Layer {
+    fn drop(&mut self) {
+        unsafe {
+            msg_void(self.raw, sel("removeFromSuperlayer"));
+            msg_void_id(self.raw, sel("setContents:"), null_mut());
+            msg_void(self.raw, sel("release"));
+        }
+    }
+}
+
+/// Changes made while it lives land on screen together, unanimated, when
+/// it drops.
+pub struct Transaction(());
+
+impl Transaction {
+    pub fn begin() -> Self {
+        unsafe {
+            let transaction = class("CATransaction");
+            msg_void(transaction, sel("begin"));
+            msg_void_bool(transaction, sel("setDisableActions:"), 1);
+        }
+        Self(())
+    }
+}
+
+impl Drop for Transaction {
+    fn drop(&mut self) {
+        unsafe { msg_void(class("CATransaction"), sel("commit")) };
+    }
+}
+
+static BLENDS: AtomicU64 = AtomicU64::new(0);
+
+/// How many hosted frames so far laid pixels of partial alpha over hosted
+/// layers, which CA blends with its own arithmetic, not the raster's.
+pub fn blends() -> u64 {
+    BLENDS.load(Ordering::Relaxed)
+}
+
+pub(crate) fn note_blend() {
+    BLENDS.fetch_add(1, Ordering::Relaxed);
+}
+
+thread_local! {
+    static HOSTS: RefCell<HashMap<u64, Layer>> = RefCell::new(HashMap::new());
+}
+
+/// Whether a window hangs hosted layers: on the Mac unless the CPU
+/// presenter was asked for.
+pub fn available() -> bool {
+    std::env::var("BUNNY_PRESENT").ok().as_deref() != Some("cpu")
+}
+
+/// Runs `with` on the root of the layers kept under `key`, made at the
+/// first call: a plain layer whose sublayers are cut to its box, their
+/// boxes counted from its bottom left as the Mac counts. The window sets
+/// its box.
+pub fn host<T>(key: u64, with: impl FnOnce(&Layer) -> T) -> Option<T> {
+    HOSTS.with(|hosts| {
+        let mut hosts = hosts.borrow_mut();
+        let root = match hosts.entry(key) {
+            std::collections::hash_map::Entry::Occupied(kept) => kept.into_mut(),
+            std::collections::hash_map::Entry::Vacant(free) => {
+                let root = Layer::new()?;
+                root.set_masks(true);
+                free.insert(root)
+            }
+        };
+        Some(with(root))
+    })
+}
+
+/// Lets go of the layers kept under `key`.
+pub fn release(key: u64) {
+    let root = HOSTS.with(|hosts| hosts.borrow_mut().remove(&key));
+    drop(root);
+}
+
+/// Whether any root is kept: a window of an app that hosts nothing never
+/// looks through its list for a hosted box.
+pub(crate) fn any_hosted() -> bool {
+    HOSTS.with(|hosts| !hosts.borrow().is_empty())
+}
+
+/// The root kept under `key`, if any, for the presenter to hang.
+pub(crate) fn root_of(key: u64) -> Option<Id> {
+    HOSTS.with(|hosts| hosts.borrow().get(&key).map(Layer::raw))
+}

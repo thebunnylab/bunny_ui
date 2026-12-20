@@ -17,6 +17,8 @@ pub mod autofill;
 pub mod credentials;
 pub mod ffi;
 pub mod image;
+#[cfg(target_os = "macos")]
+pub mod layers;
 pub mod metal;
 pub mod notifications;
 pub mod text;
