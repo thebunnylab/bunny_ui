@@ -23,15 +23,16 @@ pub fn chain(filters: &[WebFilter], scale: f64) -> Chain {
         .iter()
         .map(|filter| match filter {
             WebFilter::Blur(sigma) => (sigma * 3.0 * scale).ceil() as i64,
-            WebFilter::Matrix(_) => 0,
+            WebFilter::Matrix(_) | WebFilter::Over(_) => 0,
         })
         .sum::<i64>()
         + 1;
     let filters = filters
         .iter()
-        .map(|filter| match *filter {
-            WebFilter::Blur(sigma) => Filter::Blur(sigma * scale),
-            WebFilter::Matrix(matrix) => Filter::Matrix(matrix),
+        .filter_map(|filter| match filter {
+            WebFilter::Blur(sigma) => Some(Filter::Blur(sigma * scale)),
+            WebFilter::Matrix(matrix) => Some(Filter::Matrix(*matrix)),
+            WebFilter::Over(_) => None,
         })
         .collect();
     Chain { filters, margin }
@@ -103,6 +104,12 @@ pub fn filtered(backdrop: &WebBackdrop, scale: f64, window: Window, under: &[u8]
     let (width, height) = ((x1 - x0) as u32, (y1 - y0) as u32);
     if under.len() != width as usize * height as usize * 4 {
         return under.to_vec();
+    }
+    if let [WebFilter::Over(over)] = backdrop.filters.as_slice() {
+        let corner =
+            (x0 as f64 - backdrop.rect.origin.x * scale, y0 as f64 - backdrop.rect.origin.y * scale);
+        let drawn = (over.0)(corner, (width, height), scale, under);
+        return if drawn.len() == under.len() { drawn } else { under.to_vec() };
     }
     let pixels =
         under.as_chunks::<4>().0.iter().map(|p| Rgba::new(p[0], p[1], p[2], p[3])).collect();

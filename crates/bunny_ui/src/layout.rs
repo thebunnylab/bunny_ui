@@ -3279,13 +3279,41 @@ impl WebBackdrop {
 }
 
 /// One step of a [`WebBackdrop`]'s chain.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum WebFilter {
     /// A Gaussian blur of this standard deviation, in logical px.
     Blur(f64),
     /// A color matrix over straight channels in 0..=1, rows of five.
     Matrix([f32; 20]),
+    /// The page draws over the pixels themselves, with its own raster; it is
+    /// the only step of its chain, and the backdrop's clip is not applied.
+    Over(WebOver),
 }
+
+/// What a page draws over the pixels a [`WebFilter::Over`] hands it:
+/// called with the device pixels the window starts at, past the corner of
+/// the backdrop's `rect` at the scale it is drawn (whole when the page sits
+/// on the device grid), the window's width and height in device pixels, that
+/// scale, and the window's premultiplied RGBA rows; it answers rows of the
+/// same size. Two are equal only when they are the same drawing.
+#[derive(Clone)]
+pub struct WebOver(pub Arc<WebOverDraw>);
+
+/// The drawing of a [`WebOver`].
+pub type WebOverDraw = dyn Fn((f64, f64), (u32, u32), f64, &[u8]) -> Vec<u8> + Send + Sync;
+
+impl PartialEq for WebOver {
+    fn eq(&self, other: &WebOver) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::fmt::Debug for WebOver {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("WebOver")
+    }
+}
+
 
 /// Two commands are equal when they paint alike. Every kind compares
 /// field by field, except a line of text: it compares the span it paints,
