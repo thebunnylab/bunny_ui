@@ -18,7 +18,7 @@ use crate::render::web::draw::skia::{Grid, path_area, points_area};
 use crate::render::web::draw::warp::{Homography, Matrix};
 
 /// How an image's texels reach device pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Sampling {
     /// A decoded picture, as Chrome draws it: the mipmap level it picks, then bilinear taps
     /// in sixteenths of a texel stepped in 32.32 fixed point, on whole pixels, each raster
@@ -28,6 +28,10 @@ pub enum Sampling {
     /// placed: snapped to whole pixels where it was laid out, then moved a fraction of a pixel
     /// by a translation, so that its edges cover pixels in part.
     Placed(Tiling),
+    /// A decoded picture sampled as [`Sampling::Mipmap`] samples one, from the source rect
+    /// `[left, top, right, bottom]` of its texels onto an area on whole pixels, as Chrome draws
+    /// a picture its box cuts: Skia reads the whole texels holding the rect, clamped to them.
+    Cut(Tiling, [f32; 4]),
     /// Pixels standing for vectors: exact bilinear weights, halved first when shown small.
     Smooth,
 }
@@ -176,7 +180,7 @@ impl Command {
             Self::Glyph { .. } => "Glyph",
             Self::Pixels { .. } => "Pixels",
             Self::Image {
-                sampling: Sampling::Mipmap(_) | Sampling::Placed(_),
+                sampling: Sampling::Mipmap(_) | Sampling::Placed(_) | Sampling::Cut(..),
                 ..
             } => "Image",
             Self::Image {

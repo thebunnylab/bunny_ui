@@ -433,6 +433,67 @@ impl Sampled {
         };
         let across = Axis::new(area.left, shown.0, extent(image.width, level.width));
         let down = Axis::new(area.top, shown.1, extent(image.height, level.height));
+        Self::stepped(level, (across, down), area, target, (tiling, edge))
+    }
+
+    /// How the texels `source` (`[left, top, right, bottom]`) of `image` are sampled over
+    /// `area`, on whole pixels, as [`Sampled::new`] samples a whole picture: as Skia's raster
+    /// draws a source rect, from the subset of whole texels holding it, which it reads clamped
+    /// to that subset, mapping the rect onto `area` and then moving the map to the subset's
+    /// corner.
+    pub(crate) fn cut(
+        image: &Arc<Pixmap>,
+        source: [f32; 4],
+        area: Area,
+        target: Area,
+        (tiling, edge): (Tiling, f64),
+    ) -> Self {
+        let (subset, corner) = subset(image, source);
+        let [left, top, right, bottom] = source;
+        let shown = (area.right - area.left, area.bottom - area.top);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "device extents as floats"
+        )]
+        let scale = (
+            shown.0 as f32 / (right - left),
+            shown.1 as f32 / (bottom - top),
+        );
+        let whole = (
+            f64::from(subset.width) * f64::from(scale.0),
+            f64::from(subset.height) * f64::from(scale.1),
+        );
+        let reduction = self::level((subset.width, subset.height), whole);
+        let level = reduced(&subset, reduction);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::suboptimal_flops,
+            reason = "Skia maps a source rect onto its destination in floats"
+        )]
+        let axis = |(start, extent): (f64, f64), (from, to, corner): (f32, f32, f32), side| {
+            let scale = extent as f32 / (to - from);
+            let moved = scale * corner + (start as f32 - from * scale);
+            let texels = if reduction == 0 {
+                to - from
+            } else {
+                (to - from) * side
+            };
+            Axis::new(f64::from(moved), extent, texels)
+        };
+        let across = (left, right, corner.0);
+        let down = (top, bottom, corner.1);
+        let across = axis((area.left, shown.0), across, ratio(level.width, subset.width));
+        let down = axis((area.top, shown.1), down, ratio(level.height, subset.height));
+        Self::stepped(level, (across, down), area, target, (tiling, edge))
+    }
+
+    fn stepped(
+        level: Arc<Pixmap>,
+        (across, down): (Axis, Axis),
+        area: Area,
+        target: Area,
+        (tiling, edge): (Tiling, f64),
+    ) -> Self {
         let rect = [
             pixel(target.left.floor()),
             pixel(target.top.floor()),
@@ -503,6 +564,37 @@ impl Sampled {
             }
         }
     }
+}
+
+/// The whole texels of `image` holding `source`, as Skia's raster cuts a source rect out of a
+/// bitmap before drawing it, and the subset's corner.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "clamped to the image's sides, which stay far below 2^24"
+)]
+fn subset(image: &Arc<Pixmap>, [left, top, right, bottom]: [f32; 4]) -> (Arc<Pixmap>, (f32, f32)) {
+    let side = |value: f32, most: u32| value.clamp(0.0, most as f32) as u32;
+    let (x0, y0) = (side(left.floor(), image.width), side(top.floor(), image.height));
+    let (x1, y1) = (side(right.ceil(), image.width), side(bottom.ceil(), image.height));
+    if x1 <= x0 || y1 <= y0 || (x0, y0, x1, y1) == (0, 0, image.width, image.height) {
+        return (Arc::clone(image), (0.0, 0.0));
+    }
+    let corner = (x0 as f32, y0 as f32);
+    let width = image.width as usize;
+    let pixels = (y0 as usize..y1 as usize)
+        .flat_map(|y| {
+            let row = y * width;
+            image.pixels[row + x0 as usize..row + x1 as usize].iter().copied()
+        })
+        .collect();
+    let cut = Pixmap {
+        width: x1 - x0,
+        height: y1 - y0,
+        pixels,
+    };
+    (Arc::new(cut), corner)
 }
 
 #[allow(
@@ -754,5 +846,35 @@ mod tests {
             sixteenths: 3,
         };
         assert_eq!(filter(&image, across, down), [47, 47, 47, 255]);
+    }
+    /// A picture 307 texels tall laid 231 pixels tall from -58 and cut by a box from 7 to 108,
+    /// as Chrome for Testing 150 draws it: rows alternately dark and light, so each pixel tells
+    /// the sixteenths the raster took. Row 57 lands on a texel exactly only when the map is
+    /// built on the source rect and moved to the subset's corner afterwards.
+    #[test]
+    fn a_cut_picture_maps_its_source_rect_then_moves_to_the_subset() {
+        let levels: Vec<u8> = (0..307).map(|y| if y % 2 == 1 { 255 } else { 0 }).collect();
+        let image = Arc::new(bitmap(1, 307, &levels));
+        let scale = 307.0_f32 / 231.0;
+        let top = 65.0 * scale;
+        let source = [0.0, top, 1.0, top + 101.0 * scale];
+        let area = Area {
+            left: 0.0,
+            top: 7.0,
+            right: 1.0,
+            bottom: 108.0,
+        };
+        let mut seen = Vec::new();
+        Sampled::cut(&image, source, area, area, (Tiling::PAGE, 0.0))
+            .each(|_, _, color| seen.push(color[0]));
+        let chrome: [u32; 101] = [
+            127, 31, 207, 127, 47, 207, 127, 47, 223, 127, 47, 223, 111, 47, 223, 111, 47,
+            223, 111, 63, 223, 111, 63, 239, 111, 63, 239, 95, 63, 239, 95, 79, 239, 95,
+            79, 239, 95, 79, 255, 95, 79, 255, 79, 79, 255, 79, 95, 255, 79, 95, 255,
+            79, 95, 239, 79, 95, 239, 63, 95, 239, 63, 111, 239, 63, 111, 223, 63, 111,
+            223, 63, 111, 223, 47, 111, 223, 47, 127, 223, 47, 127, 207, 47, 127, 207, 31,
+            127, 207, 31, 127, 207, 31, 143, 207, 31, 143, 191, 31, 143, 191, 15, 143,
+        ];
+        assert_eq!(seen, chrome);
     }
 }

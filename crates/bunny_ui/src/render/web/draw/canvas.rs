@@ -2026,6 +2026,22 @@ impl Canvas {
         self.sample_image(image, (area, target), tiling);
     }
 
+    /// Draws the texels `source` of `image` over `area` snapped to whole pixels, as
+    /// [`Canvas::draw_image`] draws a whole picture: see [`Sampled::cut`].
+    pub(crate) fn draw_cut_image(
+        &mut self,
+        image: &Arc<Pixmap>,
+        source: [f32; 4],
+        area: Area,
+        tiling: Tiling,
+    ) {
+        let Some((area, target)) = image_target(image, area, self.clip()) else {
+            return;
+        };
+        let sampled = Sampled::cut(image, source, area, target, (tiling, self.place.base.left));
+        self.blend_sampled(&sampled, target);
+    }
+
     /// Draws `image` as [`Canvas::draw_image`] does over an `area` already placed, which may
     /// cover its edge pixels in part.
     pub(crate) fn draw_placed_image(&mut self, image: &Arc<Pixmap>, area: Area, tiling: Tiling) {
@@ -2037,7 +2053,12 @@ impl Canvas {
     }
 
     fn sample_image(&mut self, image: &Arc<Pixmap>, (area, target): (Area, Area), tiling: Tiling) {
-        Sampled::new(image, area, target, (tiling, self.place.base.left)).each(|x, y, color| {
+        let sampled = Sampled::new(image, area, target, (tiling, self.place.base.left));
+        self.blend_sampled(&sampled, target);
+    }
+
+    fn blend_sampled(&mut self, sampled: &Sampled, target: Area) {
+        sampled.each(|x, y, color| {
             let coverage =
                 overlap(target.left, target.right, x) * overlap(target.top, target.bottom, y);
             self.blend_premultiplied(x, y, color, coverage);

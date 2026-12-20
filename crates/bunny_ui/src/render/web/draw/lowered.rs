@@ -134,7 +134,7 @@ pub(crate) fn most_work(stream: &Stream) -> u64 {
         let more = match command {
             Command::Image {
                 area,
-                sampling: Sampling::Mipmap(_) | Sampling::Placed(_),
+                sampling: Sampling::Mipmap(_) | Sampling::Placed(_) | Sampling::Cut(..),
                 ..
             } => {
                 let shown = area.intersect(surface);
@@ -499,7 +499,14 @@ impl Lowerer {
                 area,
                 sampling: Sampling::Mipmap(tiling),
             } => {
-                return self.image(image, *area, *tiling);
+                return self.image(image, None, *area, *tiling);
+            }
+            Command::Image {
+                image,
+                area,
+                sampling: Sampling::Cut(tiling, source),
+            } => {
+                return self.image(image, Some(*source), *area, *tiling);
             }
             Command::Image {
                 image,
@@ -628,19 +635,24 @@ impl Lowerer {
         true
     }
 
-    fn image(&mut self, image: &Arc<Pixmap>, area: Area, tiling: Tiling) -> bool {
+    fn image(
+        &mut self,
+        image: &Arc<Pixmap>,
+        source: Option<[f32; 4]>,
+        area: Area,
+        tiling: Tiling,
+    ) -> bool {
         let Some((area, target)) = image_target(image, area, self.place.clip()) else {
             return true;
         };
         if self.place.shaped() || !whole(target) {
             return false;
         }
-        self.ops.push(Op::Image(Arc::new(Sampled::new(
-            image,
-            area,
-            target,
-            (tiling, self.place.base.left),
-        ))));
+        let place = (tiling, self.place.base.left);
+        self.ops.push(Op::Image(Arc::new(match source {
+            Some(source) => Sampled::cut(image, source, area, target, place),
+            None => Sampled::new(image, area, target, place),
+        })));
         true
     }
 

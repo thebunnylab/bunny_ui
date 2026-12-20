@@ -142,6 +142,13 @@ impl Cpu {
             Command::Image {
                 image,
                 area,
+                sampling: Sampling::Cut(tiling, source),
+            } => {
+                canvas.draw_cut_image(image, *source, *area, *tiling);
+            }
+            Command::Image {
+                image,
+                area,
                 sampling: Sampling::Placed(tiling),
             } => {
                 canvas.draw_placed_image(image, *area, *tiling);
