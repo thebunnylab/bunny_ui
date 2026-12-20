@@ -46,12 +46,13 @@ use std::sync::Arc;
 use motor::state::{Binding, Context};
 use motor::view::RenderNode;
 
-use crate::erased::{Erased, erased};
 use crate::layout::{
-    Axis, Color, Corners, CrossAlign, Edges, Fraction, LayoutNode, SeamUnit, VisualProps,
+    Axis, Color, Corners, CrossAlign, Edges, Fraction, LayoutNode, SeamUnit,
+    VisualProps,
 };
 use crate::reconciler::LastRun;
 use crate::state_ext::StateExt;
+use crate::erased::{Erased, erased};
 use crate::view::{Either, NodeList, Single, View};
 
 /// Several layout nodes becoming ONE (composite labels, sections, explicit
@@ -92,14 +93,7 @@ impl View for Text {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Text,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Text, None);
     }
 }
 
@@ -119,23 +113,15 @@ impl Text {
             }
             (fixed, true) => RenderNode::leaf(format!("Text({:?})", fixed.get())),
         });
-        let semantics = crate::accessibility::capturing()
-            .then(motor::identity::cursor_scope_rc)
-            .flatten()
-            .map(|path| {
-                Rc::new(crate::accessibility::Semantics::Text {
-                    path,
-                    content: content.clone(),
-                })
-            });
+        let semantics = crate::accessibility::capturing().then(motor::identity::cursor_scope_rc)
+            .flatten().map(|path| Rc::new(
+            crate::accessibility::Semantics::Text { path, content: content.clone() }
+        ));
         out.push_layout(LayoutNode::Text {
             content,
             highlights: self.marks.clone(),
             truncation: None,
-            hints: crate::layout::ElementHints {
-                semantics,
-                ..Default::default()
-            },
+            hints: crate::layout::ElementHints { semantics, ..Default::default() },
             action: None,
         });
     }
@@ -153,10 +139,7 @@ pub struct Run {
 
 /// A run of words for [`rich_text`].
 pub fn run(words: impl Into<Arc<str>>) -> Run {
-    Run {
-        words: words.into(),
-        style: crate::layout::RunStyle::default(),
-    }
+    Run { words: words.into(), style: crate::layout::RunStyle::default() }
 }
 
 impl Run {
@@ -256,27 +239,16 @@ pub fn rich_text(runs: impl IntoIterator<Item = impl Into<Run>>) -> Text {
         let start = words.len();
         words.push_str(&run.words);
         if run.style != crate::layout::RunStyle::default() && start < words.len() {
-            spans.push(crate::layout::TextRun {
-                start,
-                end: words.len(),
-                style: run.style,
-            });
+            spans.push(crate::layout::TextRun { start, end: words.len(), style: run.style });
         }
     }
     let source = crate::bind::TextSource::Fixed(Arc::from(words));
     crate::diagnostics::text(&source);
-    let marks = (!spans.is_empty()).then(|| {
-        Rc::new(crate::layout::TextMarks {
-            runs: spans,
-            ..Default::default()
-        })
-    });
-    Text {
-        source,
-        marks,
-        site: crate::provenance::here(),
-    }
+    let marks = (!spans.is_empty())
+        .then(|| Rc::new(crate::layout::TextMarks { runs: spans, ..Default::default() }));
+    Text { source, marks, site: crate::provenance::here() }
 }
+
 
 /// Displays fixed text or a reactive state/binding. Reactive inputs read at
 /// the text node, so changing them does not rerun the component body.
@@ -299,11 +271,7 @@ pub fn text(value: impl crate::text_value::IntoText) -> Text {
 /// [`text`].
 #[track_caller]
 pub fn text_with<S: Into<Arc<str>>>(read: impl Fn() -> S + 'static) -> Text {
-    Text {
-        source: crate::bind::TextSource::Lazy(Rc::new(move || read().into())),
-        marks: None,
-        site: crate::provenance::here(),
-    }
+    Text { source: crate::bind::TextSource::Lazy(Rc::new(move || read().into())), marks: None, site: crate::provenance::here() }
 }
 
 // The button chrome geometry (Role/Size come later; the future
@@ -348,14 +316,7 @@ where
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Button,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Button, None);
     }
 }
 
@@ -369,10 +330,7 @@ where
         let mut label = NodeList::new();
         self.label.render_into(ctx, &mut label);
         let (prints, layouts) = label.into_parts();
-        out.push(RenderNode::branch(
-            crate::view::print_label(self.kind.print_name()),
-            prints,
-        ));
+        out.push(RenderNode::branch(crate::view::print_label(self.kind.print_name()), prints));
 
         // inside a pass, the button is an interaction target: the frame joins
         // the hit-test under the identity path, and the action stays registered
@@ -389,19 +347,17 @@ where
         // included — the hit-rect becomes the whole chrome, not just the label.
         // The chrome is the target itself, and paints by its own hover
         let theme = crate::theme::current();
-        let semantics = crate::accessibility::capturing()
-            .then_some(target.as_ref())
-            .flatten()
-            .map(|path| {
-                Rc::new(crate::accessibility::Semantics::Control {
-                    path: Rc::clone(path),
-                    enabled: !self.disabled,
-                    checked: self.checked,
-                    role: self.kind.role(),
-                    value: self.value.clone(),
-                    expanded: self.expanded,
-                })
-            });
+        let semantics = crate::accessibility::capturing().then_some(target.as_ref())
+            .flatten().map(|path| Rc::new(
+            crate::accessibility::Semantics::Control {
+                path: Rc::clone(path),
+                enabled: !self.disabled,
+                checked: self.checked,
+                role: self.kind.role(),
+                value: self.value.clone(),
+                expanded: self.expanded,
+            }
+        ));
         let content = wrap_layout(layouts);
         let (mut props, child) = match self.chrome {
             ButtonChrome::Standard => (
@@ -413,12 +369,7 @@ where
                     ..VisualProps::default()
                 },
                 LayoutNode::Padding {
-                    edges: Edges {
-                        top: BUTTON_PAD_V,
-                        bottom: BUTTON_PAD_V,
-                        leading: BUTTON_PAD_H,
-                        trailing: BUTTON_PAD_H,
-                    },
+                    edges: Edges { top: BUTTON_PAD_V, bottom: BUTTON_PAD_V, leading: BUTTON_PAD_H, trailing: BUTTON_PAD_H },
                     child: Box::new(content),
                 },
             ),
@@ -446,15 +397,14 @@ where
     }
 }
 
+
 impl<L, F> Button<L, F>
 where
     F: Fn() + Clone + 'static,
 {
     /// Pressing the button, for the headless demo.
     pub fn tap(&self) {
-        if !self.disabled {
-            (self.action)();
-        }
+        if !self.disabled { (self.action)(); }
     }
 
     /// A disabled button remains visible to assistive technology but cannot
@@ -507,6 +457,7 @@ where
         self.expanded = Some(expanded);
         self
     }
+
 }
 
 /// `Button(action:) { label }` — the label first (it is what you read), the
@@ -553,9 +504,7 @@ where
     L: View,
     F: Fn() + Clone + 'static,
 {
-    let (value, expanded) = spec
-        .shows
-        .map_or((None, None), |(value, open)| (Some(value), Some(open)));
+    let (value, expanded) = spec.shows.map_or((None, None), |(value, open)| (Some(value), Some(open)));
     Button {
         label,
         action,
@@ -564,11 +513,7 @@ where
         kind: spec.kind,
         value,
         expanded,
-        chrome: if spec.plain {
-            ButtonChrome::Plain
-        } else {
-            ButtonChrome::Standard
-        },
+        chrome: if spec.plain { ButtonChrome::Plain } else { ButtonChrome::Standard },
         site: spec.site,
     }
 }
@@ -619,12 +564,7 @@ impl<L: View + Clone> View for Checkbox<L> {
 /// A checkbox toggles with Space and publishes its checked state to native AT.
 #[track_caller]
 pub fn checkbox<L: View + Clone>(label: L, value: Binding<bool>) -> Checkbox<L> {
-    Checkbox {
-        label,
-        value,
-        disabled: false,
-        site: crate::provenance::here(),
-    }
+    Checkbox { label, value, disabled: false, site: crate::provenance::here() }
 }
 
 /// `TextField("Placeholder", text: $binding)` — a field of one line, or
@@ -679,10 +619,7 @@ impl TextField {
     ///
     /// [`ViewExt::auto_focus_beat`]: crate::ext::ViewExt::auto_focus_beat
     pub fn focus_on(mut self, beat: crate::beat::Beat) -> Self {
-        self.summon = Some(crate::beat::Summon {
-            beat,
-            select: false,
-        });
+        self.summon = Some(crate::beat::Summon { beat, select: false });
         self
     }
 
@@ -734,10 +671,7 @@ impl TextField {
     /// The picture is read only when the field is focused, the stroke is
     /// a paste and this door is open; where the shell cannot read
     /// pictures ([`crate::clipboard::read_image`]) the paste is text.
-    pub fn on_paste_image(
-        mut self,
-        take: impl Fn(crate::clipboard::ClipboardImage) + 'static,
-    ) -> Self {
+    pub fn on_paste_image(mut self, take: impl Fn(crate::clipboard::ClipboardImage) + 'static) -> Self {
         self.paste_image = Some(Rc::new(take));
         self
     }
@@ -896,14 +830,7 @@ impl View for TextField {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Field,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Field, None);
     }
 }
 
@@ -915,14 +842,9 @@ impl TextField {
         // render: a note of a megabyte is borrowed from the binding and
         // compared, and copied only when it changed — once, for the
         // layout, the reads and the input method alike
-        let lent = scope
-            .as_deref()
-            .and_then(crate::reconciler::editor_text)
-            .unwrap_or_default();
+        let lent = scope.as_deref().and_then(crate::reconciler::editor_text).unwrap_or_default();
         let version = self.text.version();
-        let value = self
-            .text
-            .with(|value| crate::text_input::lend_text(&lent, value, version));
+        let value = self.text.with(|value| crate::text_input::lend_text(&lent, value, version));
         out.push(RenderNode::leaf(if crate::view::print_enabled() {
             format!("TextField({:?}, text: {:?})", self.placeholder, value)
         } else {
@@ -938,13 +860,9 @@ impl TextField {
                 let typing_strategy = self.editing.clone();
                 let key_binding = self.text.clone();
                 let lent_for_edit = lent.clone();
-                let history = self.editing.is_none().then(|| {
-                    crate::field_history::FieldHistory::new(
-                        self.text.clone(),
-                        lent.clone(),
-                        crate::reconciler::retained_editor_history(&path),
-                    )
-                });
+                let history = self.editing.is_none().then(|| crate::field_history::FieldHistory::new(
+                    self.text.clone(), lent.clone(), crate::reconciler::retained_editor_history(&path),
+                ));
                 let edit_history = history.clone();
                 crate::reconciler::attribute_editor(
                     path.clone(),
@@ -1105,10 +1023,7 @@ impl TextField {
                     multiline: self.multiline,
                     // the read is recorded: a ring runs this body again.
                     // A beat that never rang summons nobody
-                    auto_focus: match self
-                        .summon
-                        .map(|summon| (summon.beat.rung(), summon.select))
-                    {
+                    auto_focus: match self.summon.map(|summon| (summon.beat.rung(), summon.select)) {
                         None | Some((0, _)) => crate::layout::AutoFocus::Off,
                         Some((rung, false)) => crate::layout::AutoFocus::Beat(rung),
                         Some((rung, true)) => crate::layout::AutoFocus::Selecting(rung),
@@ -1134,6 +1049,7 @@ impl TextField {
         }
     }
 }
+
 
 /// What a seam can be measured in. The unit rides the BINDING's type,
 /// so a seam and its floors can never disagree: `Binding<f64>` is
@@ -1216,17 +1132,7 @@ where
     A: View<Arity = Single>,
     B: View<Arity = Single>,
 {
-    Split {
-        at,
-        axis: Axis::Horizontal,
-        min_a: T::FLOOR,
-        min_b: T::FLOOR,
-        trailing: false,
-        hide_a: false,
-        hide_b: false,
-        a,
-        b,
-    }
+    Split { at, axis: Axis::Horizontal, min_a: T::FLOOR, min_b: T::FLOOR, trailing: false, hide_a: false, hide_b: false, a, b }
 }
 
 /// `vsplit(at, top, bottom)` — the same seam, stacked. `at` is the TOP
@@ -1237,17 +1143,7 @@ where
     A: View<Arity = Single>,
     B: View<Arity = Single>,
 {
-    Split {
-        at,
-        axis: Axis::Vertical,
-        min_a: T::FLOOR,
-        min_b: T::FLOOR,
-        trailing: false,
-        hide_a: false,
-        hide_b: false,
-        a,
-        b,
-    }
+    Split { at, axis: Axis::Vertical, min_a: T::FLOOR, min_b: T::FLOOR, trailing: false, hide_a: false, hide_b: false, a, b }
 }
 
 impl<T, A, B> Split<T, A, B> {
@@ -1321,7 +1217,8 @@ where
             Axis::Horizontal => crate::ext::ViewExt::frame_width(spacer(), 1.0),
             Axis::Vertical => crate::ext::ViewExt::frame_height(spacer(), 1.0),
         };
-        let divider = crate::ext::ViewExt::background_color(strut, crate::theme::divider());
+        let divider =
+            crate::ext::ViewExt::background_color(strut, crate::theme::divider());
         // a hidden lane renders as nothing IN ITS PLACE: the tuple's
         // positions are the identity, so the lane that shows keeps its path
         let hidden = self.hide_a || self.hide_b;
@@ -1473,9 +1370,7 @@ pub struct Spacer {
 
 impl Default for Spacer {
     fn default() -> Self {
-        Self {
-            site: crate::provenance::Site::Named("spacer"),
-        }
+        Self { site: crate::provenance::Site::Named("spacer") }
     }
 }
 
@@ -1485,14 +1380,7 @@ impl View for Spacer {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Spacer,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Spacer, None);
     }
 }
 
@@ -1504,11 +1392,10 @@ impl Spacer {
     }
 }
 
+
 #[track_caller]
 pub fn spacer() -> Spacer {
-    Spacer {
-        site: crate::provenance::here(),
-    }
+    Spacer { site: crate::provenance::here() }
 }
 
 /// `Rectangle()`
@@ -1519,9 +1406,7 @@ pub struct Rectangle {
 
 impl Default for Rectangle {
     fn default() -> Self {
-        Self {
-            site: crate::provenance::Site::Named("rectangle"),
-        }
+        Self { site: crate::provenance::Site::Named("rectangle") }
     }
 }
 
@@ -1531,14 +1416,7 @@ impl View for Rectangle {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Rectangle,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Rectangle, None);
     }
 }
 
@@ -1550,11 +1428,10 @@ impl Rectangle {
     }
 }
 
+
 #[track_caller]
 pub fn rectangle() -> Rectangle {
-    Rectangle {
-        site: crate::provenance::here(),
-    }
+    Rectangle { site: crate::provenance::here() }
 }
 
 /// An ellipse that fills its proposed width and height independently.
@@ -1624,16 +1501,11 @@ impl View for ImageUiImage {
     type Arity = Single;
 
     fn render_into(&self, _ctx: &Context, out: &mut NodeList) {
-        out.push(RenderNode::leaf(crate::view::print_line(|| {
-            format!("Image ({})", self.0)
-        })));
-        out.push_layout(LayoutNode::Image {
-            source: None,
-            resizable: false,
-            fit: None,
-        });
+        out.push(RenderNode::leaf(crate::view::print_line(|| format!("Image ({})", self.0))));
+        out.push_layout(LayoutNode::Image { source: None, resizable: false, fit: None });
     }
 }
+
 
 pub fn image_ui<T: Debug>(image: T) -> ImageUiImage {
     ImageUiImage(format!("{image:?}"))
@@ -1664,23 +1536,14 @@ impl View for Image {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Image,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Image, None);
     }
 }
 
 impl Image {
     /// The node itself, before its site is sealed over it.
     fn render_unsited(&self, _ctx: &Context, out: &mut NodeList) {
-        out.push(RenderNode::leaf(crate::view::print_line(|| {
-            format!("Image ({:?})", self.source)
-        })));
+        out.push(RenderNode::leaf(crate::view::print_line(|| format!("Image ({:?})", self.source))));
         out.push_layout(LayoutNode::Image {
             source: Some(self.source.clone()),
             resizable: false,
@@ -1691,10 +1554,7 @@ impl Image {
 
 #[track_caller]
 pub fn image(source: impl Into<crate::image_engine::ImageSource>) -> Image {
-    Image {
-        source: source.into(),
-        site: crate::provenance::here(),
-    }
+    Image { source: source.into(), site: crate::provenance::here() }
 }
 
 /// A vector glyph. Sizes with the INHERITED font, the way a character
@@ -1759,14 +1619,7 @@ impl View for Icon {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Icon,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Icon, None);
     }
 }
 
@@ -1777,25 +1630,18 @@ impl Icon {
             if self.turn.is_zero() {
                 format!("Icon ({})", self.symbol.name)
             } else {
-                format!(
-                    "Icon ({}, rotation: {}°)",
-                    self.symbol.name,
-                    self.turn.as_degrees()
-                )
+                format!("Icon ({}, rotation: {}°)", self.symbol.name, self.turn.as_degrees())
             }
         })));
         out.push_layout(LayoutNode::Icon {
             symbol: self.symbol,
             resizable: false,
             forced: self.forced,
-            turn: if self.turn.is_zero() {
-                0.0
-            } else {
-                self.turn.as_radians() as f32
-            },
+            turn: if self.turn.is_zero() { 0.0 } else { self.turn.as_radians() as f32 },
         });
     }
 }
+
 
 use crate::ext::ViewExt as _;
 
@@ -1824,22 +1670,14 @@ impl TableColumn {
 
 /// A table column of an exact width, reading from the leading edge.
 pub fn column(title: impl Into<Arc<str>>, width: f64) -> TableColumn {
-    TableColumn {
-        title: title.into(),
-        width: Some(width),
-        align: Alignment::Leading,
-    }
+    TableColumn { title: title.into(), width: Some(width), align: Alignment::Leading }
 }
 
 /// The column that takes the SLACK — what is left of the pane after the
 /// fixed ones. A table that has one does not scroll sideways: the slack
 /// is exactly what a travelling axis does not have.
 pub fn column_flex(title: impl Into<Arc<str>>) -> TableColumn {
-    TableColumn {
-        title: title.into(),
-        width: None,
-        align: Alignment::Leading,
-    }
+    TableColumn { title: title.into(), width: None, align: Alignment::Leading }
 }
 
 /// The row band of a [`table`] — one shared height keeps the virtual
@@ -1881,7 +1719,12 @@ const TABLE_CELL_PAD: f64 = 8.0;
 /// rows are the axis that reaches ten thousand; a sheet of very many
 /// columns can wait), and sorting is the app's — reorder your rows,
 /// the table draws what it is given.
-pub fn table<I, F, R>(columns: Vec<TableColumn>, count: usize, id: I, cell: F) -> Table<I, F>
+pub fn table<I, F, R>(
+    columns: Vec<TableColumn>,
+    count: usize,
+    id: I,
+    cell: F,
+) -> Table<I, F>
 where
     I: Fn(usize) -> String + Clone + 'static,
     F: Fn(usize, usize) -> R + Clone + 'static,
@@ -2012,9 +1855,9 @@ where
             .padding_edge(motor::views::Edge::Leading, TABLE_CELL_PAD)
             .padding_edge(motor::views::Edge::Trailing, TABLE_CELL_PAD);
         match column.width {
-            Some(width) => {
-                Either::First(content.frame_aligned(width, height, column.align).clipped())
-            }
+            Some(width) => Either::First(
+                content.frame_aligned(width, height, column.align).clipped(),
+            ),
             // the lane that takes the slack: ∞ is FILL what was proposed,
             // and a table that has one never travels sideways
             None => Either::Second(
@@ -2045,9 +1888,7 @@ where
                 .frame_max(f64::INFINITY, 1.0, Alignment::Center)
                 .background_color(color)
         });
-        crate::vstack!(body, divider)
-            .spacing(0.0)
-            .frame_height(self.row_h)
+        crate::vstack!(body, divider).spacing(0.0).frame_height(self.row_h)
     }
 
     fn compose(&self) -> impl View<Arity = Single> + use<I, F, R> {
@@ -2068,10 +1909,7 @@ where
         let header = match &self.header {
             Some(wrap) => Either::First(wrap(erased(strip))),
             None => Either::Second(
-                strip
-                    .bold()
-                    .background_color(theme.panel)
-                    .border(theme.border, 1.0),
+                strip.bold().background_color(theme.panel).border(theme.border, 1.0),
             ),
         };
 
@@ -2094,7 +1932,9 @@ where
                 .spacing(0.0);
                 let band = table.band(cells);
                 match &table.row {
-                    Some(wrap) => Either::First(wrap(row, erased(band))),
+                    Some(wrap) => {
+                        Either::First(wrap(row, erased(band)))
+                    }
                     None => Either::Second(band),
                 }
             })
@@ -2256,14 +2096,7 @@ impl<C: View> View for ScrollView<C> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Scroll,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Scroll, None);
     }
 }
 
@@ -2274,11 +2107,7 @@ impl<C: View> ScrollView<C> {
         self.content.render_into(ctx, &mut inner);
         let (prints, layouts) = inner.into_parts();
         out.push(RenderNode::branch(
-            if crate::view::print_enabled() {
-                "ScrollView".to_string()
-            } else {
-                String::new()
-            },
+            if crate::view::print_enabled() { "ScrollView".to_string() } else { String::new() },
             prints,
         ));
         let path = motor::identity::cursor_scope();
@@ -2309,11 +2138,7 @@ impl<C: View> ScrollView<C> {
         };
         out.push_layout(if self.hug {
             LayoutNode::Hug {
-                axis: if self.axes.vertical() {
-                    Axis::Vertical
-                } else {
-                    Axis::Horizontal
-                },
+                axis: if self.axes.vertical() { Axis::Vertical } else { Axis::Horizontal },
                 child: Box::new(region),
             }
         } else {
@@ -2321,6 +2146,7 @@ impl<C: View> ScrollView<C> {
         });
     }
 }
+
 
 #[track_caller]
 pub fn scroll<C: View>(content: C) -> ScrollView<C> {
@@ -2352,20 +2178,14 @@ impl std::fmt::Debug for DragPayload {
 /// A typed drag: the value any `.on_drop(|v: &T| …)` of the same type
 /// accepts, and the label that follows the pointer.
 pub fn drag<T: 'static>(value: T, label: impl Into<Arc<str>>) -> DragPayload {
-    DragPayload {
-        value: Rc::new(value),
-        label: label.into(),
-    }
+    DragPayload { value: Rc::new(value), label: label.into() }
 }
 
 /// One entry of a context menu: a labelled action, or the quiet line
 /// between groups.
 #[derive(Clone)]
 pub enum MenuItem {
-    Action {
-        label: std::sync::Arc<str>,
-        action: std::rc::Rc<dyn Fn()>,
-    },
+    Action { label: std::sync::Arc<str>, action: std::rc::Rc<dyn Fn()> },
     Divider,
 }
 
@@ -2381,10 +2201,7 @@ impl std::fmt::Debug for MenuItem {
 /// A labelled menu entry. The action runs when the row is picked —
 /// the menu closes first, so state written here lays out clean.
 pub fn menu_item(label: impl Into<std::sync::Arc<str>>, action: impl Fn() + 'static) -> MenuItem {
-    MenuItem::Action {
-        label: label.into(),
-        action: std::rc::Rc::new(action),
-    }
+    MenuItem::Action { label: label.into(), action: std::rc::Rc::new(action) }
 }
 
 /// The line between groups.
@@ -2394,12 +2211,7 @@ pub fn menu_divider() -> MenuItem {
 
 #[track_caller]
 pub fn icon(symbol: crate::icon::Symbol) -> Icon {
-    Icon {
-        symbol,
-        forced: false,
-        turn: crate::angle::Angle::ZERO,
-        site: crate::provenance::here(),
-    }
+    Icon { symbol, forced: false, turn: crate::angle::Angle::ZERO, site: crate::provenance::here() }
 }
 
 // MARK: - Containers
@@ -2537,12 +2349,7 @@ fn render_stack<C: View>(
             action: None,
         },
         // ZStack: all children in the same frame
-        None => LayoutNode::Layered {
-            align,
-            vertical,
-            modal: false,
-            children: layouts,
-        },
+        None => LayoutNode::Layered { align, vertical, modal: false, children: layouts },
     });
 }
 
@@ -2562,14 +2369,7 @@ impl<C: View> View for VStack<C> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::VStack,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::VStack, None);
     }
 }
 
@@ -2591,6 +2391,7 @@ impl<C: View> VStack<C> {
         );
     }
 }
+
 
 impl<C> VStack<C> {
     /// `VStack(alignment: .leading)`
@@ -2634,14 +2435,7 @@ impl<C: View> View for HStack<C> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::HStack,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::HStack, None);
     }
 }
 
@@ -2683,6 +2477,7 @@ impl<C: View> HStack<C> {
         });
     }
 }
+
 
 impl<C> HStack<C> {
     /// `HStack(alignment: .top)`
@@ -2747,14 +2542,7 @@ impl<C: View> View for ZStack<C> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::ZStack,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::ZStack, None);
     }
 }
 
@@ -2777,6 +2565,7 @@ impl<C: View> ZStack<C> {
         );
     }
 }
+
 
 impl<C> ZStack<C> {
     /// `ZStack(alignment: .leading)` — the children hug that horizontal
@@ -2930,14 +2719,7 @@ impl<C: View> View for TupleView<C> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Tuple,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Tuple, None);
     }
 }
 
@@ -2947,20 +2729,15 @@ impl<C: View> TupleView<C> {
         let mut children = NodeList::new();
         self.children.render_into(ctx, &mut children);
         let (prints, layouts) = children.into_parts();
-        out.push(RenderNode::branch(
-            crate::view::print_label("TupleView"),
-            prints,
-        ));
+        out.push(RenderNode::branch(crate::view::print_label("TupleView"), prints));
         out.push_layout(wrap_layout(layouts));
     }
 }
 
+
 #[track_caller]
 pub fn tuple<C: View>(children: C) -> TupleView<C> {
-    TupleView {
-        children,
-        site: crate::provenance::here(),
-    }
+    TupleView { children, site: crate::provenance::here() }
 }
 
 /// `List(collection, id: \.keyPath) { item in … }`
@@ -2984,14 +2761,7 @@ where
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::List,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::List, None);
     }
 }
 
@@ -3085,6 +2855,7 @@ where
     }
 }
 
+
 #[track_caller]
 pub fn list<T, I, F, R>(items: Vec<T>, id: I, row: F) -> List<T, I, F>
 where
@@ -3093,12 +2864,7 @@ where
     F: Fn(&T) -> R + Clone + 'static,
     R: View,
 {
-    List {
-        items,
-        id,
-        row,
-        site: crate::provenance::here(),
-    }
+    List { items, id, row, site: crate::provenance::here() }
 }
 
 /// Rows materialized on the first frame, before any geometry is known —
@@ -3240,14 +3006,7 @@ where
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::VirtualList,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::VirtualList, None);
     }
 }
 
@@ -3338,9 +3097,12 @@ where
                     .min(self.count - 1);
                 (first, last)
             }
-            (Some(snap), None) if self.window_extent(snap.row_extent) > 0.0 && self.count > 0 => {
+            (Some(snap), None)
+                if self.window_extent(snap.row_extent) > 0.0 && self.count > 0 =>
+            {
                 let extent = self.window_extent(snap.row_extent);
-                let rows_in_view = (snap.viewport / extent).ceil().max(1.0) as usize + 1;
+                let rows_in_view =
+                    (snap.viewport / extent).ceil().max(1.0) as usize + 1;
                 // the retained offset clamps HERE the way place will
                 // clamp it — a count that just shrank must not leave
                 // the window math pointing at rows that no longer exist
@@ -3381,9 +3143,7 @@ where
         // invalidation round). A reveal the runtime already APPLIED is
         // settled history: it never replaces the window — the wheel
         // that scrolled away stays sovereign.
-        let reveal = self
-            .reveal
-            .filter(|index| self.count > 0 && *index < self.count);
+        let reveal = self.reveal.filter(|index| self.count > 0 && *index < self.count);
         let reveal_id = reveal.map(|index| (self.id)(index));
         let jump_pending = match (&reveal_id, &snapshot) {
             (Some(id), Some(snap)) => snap.applied.as_deref() != Some(id.as_str()),
@@ -3409,13 +3169,12 @@ where
                     .min(self.count - 1);
                 (first, last)
             }
-            (Some(snap), None) if self.window_extent(snap.row_extent) > 0.0 => {
+            (Some(snap), None)
+                if self.window_extent(snap.row_extent) > 0.0 =>
+            {
                 let extent = self.window_extent(snap.row_extent);
                 let buffer = (snap.viewport / extent).ceil().max(1.0) as usize + 1;
-                (
-                    index.saturating_sub(buffer),
-                    (index + buffer).min(self.count - 1),
-                )
+                (index.saturating_sub(buffer), (index + buffer).min(self.count - 1))
             }
             _ => (index.saturating_sub(1), (index + 1).min(self.count - 1)),
         });
@@ -3497,6 +3256,7 @@ where
         });
     }
 }
+
 
 /// The virtualized sibling of [`list`]: `virtual_list(count, id, row)`
 /// with closures by INDEX. See [`VirtualList`] for the lazy contract.
@@ -3608,8 +3368,7 @@ where
             Keyed(self.clone()).render_into(ctx, out);
             return;
         }
-        self.items
-            .with_items(|items| self.render_rows(items, ctx, out, None));
+        self.items.with_items(|items| self.render_rows(items, ctx, out, None));
     }
 }
 
@@ -3624,22 +3383,14 @@ where
         self.axis == Axis::Vertical && self.spacing.is_none() && self.align.is_none()
     }
 
-    fn render_rows(
-        &self,
-        items: &[S::Item],
-        ctx: &Context,
-        out: &mut NodeList,
-        last: Option<&LastRun>,
-    ) {
+    fn render_rows(&self, items: &[S::Item], ctx: &Context, out: &mut NodeList, last: Option<&LastRun>) {
         debug_assert_unique_ids("for_each", items.iter().map(&self.id));
         let mut rows = NodeList::new();
         rows.reserve_layout(items.len());
         self.each_row(items, ctx, &mut rows, last.map(|last| (last, true)));
         let (prints, layouts) = rows.into_parts();
         out.push(RenderNode::branch(
-            crate::view::print_line(|| {
-                for_each_line(items.len(), self.axis, self.spacing, self.align)
-            }),
+            crate::view::print_line(|| for_each_line(items.len(), self.axis, self.spacing, self.align)),
             prints,
         ));
         out.push_layout(LayoutNode::Stack {
@@ -3662,13 +3413,7 @@ where
     /// row that run built as one boundary under the same key is kept
     /// whole — no closure, no step into its scope, no decision: the node
     /// the last run made goes out again. Every other row is built.
-    fn each_row(
-        &self,
-        items: &[S::Item],
-        ctx: &Context,
-        out: &mut NodeList,
-        last: Option<(&LastRun, bool)>,
-    ) {
+    fn each_row(&self, items: &[S::Item], ctx: &Context, out: &mut NodeList, last: Option<(&LastRun, bool)>) {
         // a last run with no row to keep is no last run at all
         let rows = last.map_or(&[][..], |(last, nested)| last.rows(nested));
         let (Some((last, nested)), false) = (last, rows.is_empty()) else {
@@ -3696,14 +3441,7 @@ where
 /// reconciler keeps its boundary as a skip would, and the node — with
 /// its line, when the pass prints — goes out again. `false` when the row
 /// must be built: it is dirty itself, or its line cannot be told apart.
-fn keep_row(
-    last: &LastRun,
-    nested: bool,
-    was: usize,
-    row: &LayoutNode,
-    key: &str,
-    out: &mut NodeList,
-) -> bool {
+fn keep_row(last: &LastRun, nested: bool, was: usize, row: &LayoutNode, key: &str, out: &mut NodeList) -> bool {
     let LayoutNode::BoundaryRef { path, slot, .. } = row else {
         return false;
     };
@@ -3753,10 +3491,7 @@ fn key_of<'a>(list: &str, row: &'a LayoutNode) -> Option<&'a str> {
     let LayoutNode::BoundaryRef { path, .. } = row else {
         return None;
     };
-    let (scope, _name) = path
-        .get(list.len()..)?
-        .strip_prefix("/[")?
-        .rsplit_once('/')?;
+    let (scope, _name) = path.get(list.len()..)?.strip_prefix("/[")?.rsplit_once('/')?;
     scope.strip_suffix(']')
 }
 
@@ -3785,32 +3520,13 @@ struct KeptRows<'a> {
 impl<'a> KeptRows<'a> {
     fn new(list: &'a str, rows: &'a [LayoutNode], keys: &[String]) -> Self {
         let shortest = rows.len().min(keys.len());
-        let head = (0..shortest)
-            .take_while(|&at| is_row_of(list, &rows[at], &keys[at]))
-            .count();
+        let head = (0..shortest).take_while(|&at| is_row_of(list, &rows[at], &keys[at])).count();
         let tail = (0..shortest - head)
-            .take_while(|&back| {
-                is_row_of(
-                    list,
-                    &rows[rows.len() - 1 - back],
-                    &keys[keys.len() - 1 - back],
-                )
-            })
+            .take_while(|&back| is_row_of(list, &rows[rows.len() - 1 - back], &keys[keys.len() - 1 - back]))
             .count();
         let (old_end, new_end) = (rows.len() - tail, keys.len() - tail);
-        let astray = (head..old_end.min(new_end))
-            .filter(|&at| !is_row_of(list, &rows[at], &keys[at]))
-            .collect();
-        KeptRows {
-            list,
-            rows,
-            head,
-            old_end,
-            new_end,
-            astray,
-            read: 0,
-            moved: None,
-        }
+        let astray = (head..old_end.min(new_end)).filter(|&at| !is_row_of(list, &rows[at], &keys[at])).collect();
+        KeptRows { list, rows, head, old_end, new_end, astray, read: 0, moved: None }
     }
 
     /// The last run's row for `key`, at `at` in this run — asked in order
@@ -3822,11 +3538,7 @@ impl<'a> KeptRows<'a> {
         } else if at >= self.new_end {
             self.old_end + (at - self.new_end)
         } else {
-            while self
-                .astray
-                .get(self.read)
-                .is_some_and(|&astray| astray < at)
-            {
+            while self.astray.get(self.read).is_some_and(|&astray| astray < at) {
                 self.read += 1;
             }
             if at < self.old_end && self.astray.get(self.read) != Some(&at) {
@@ -3902,15 +3614,10 @@ where
         // stack looks like a stack of rows, and that row is no row
         let last = list
             .once_per_key
-            .then(|| {
-                motor::identity::with_current_view_path(|path| {
-                    path.and_then(crate::reconciler::last_run)
-                })
-            })
+            .then(|| motor::identity::with_current_view_path(|path| path.and_then(crate::reconciler::last_run)))
             .flatten()
             .filter(|last| {
-                last.value::<Keyed<S, I, F>>()
-                    .is_some_and(|was| was.0.is_plain_column() == list.is_plain_column())
+                last.value::<Keyed<S, I, F>>().is_some_and(|was| was.0.is_plain_column() == list.is_plain_column())
             });
         list.items.with_items(|items| {
             if !list.is_plain_column() {
@@ -3985,12 +3692,7 @@ impl<S, I, F> ForEach<S, I, F> {
 
 /// The default column prints as it always did; an axis, a spacing, or a
 /// cross alignment of its own says so.
-fn for_each_line(
-    count: usize,
-    axis: Axis,
-    spacing: Option<f64>,
-    align: Option<CrossAlign>,
-) -> String {
+fn for_each_line(count: usize, axis: Axis, spacing: Option<f64>, align: Option<CrossAlign>) -> String {
     let mut line = format!("ForEach ({count}");
     if let Axis::Horizontal = axis {
         line.push_str(", axis: .horizontal");
@@ -4010,9 +3712,7 @@ fn for_each_line(
 /// re-runs for it. Only the Dom lowering listens; everywhere else
 /// this renders nothing at all.
 pub fn boundary_class(class: impl Into<String>) -> BoundaryClass {
-    BoundaryClass {
-        class: crate::bind::ClassSource::Fixed(class.into()),
-    }
+    BoundaryClass { class: crate::bind::ClassSource::Fixed(class.into()) }
 }
 
 /// The class the enclosing element wears, read by the NODE: the closure
@@ -4020,9 +3720,7 @@ pub fn boundary_class(class: impl Into<String>) -> BoundaryClass {
 /// node, and a write to any of it flips the class alone — no body
 /// re-runs, not even the row's.
 pub fn boundary_class_with<S: Into<String>>(read: impl Fn() -> S + 'static) -> BoundaryClass {
-    BoundaryClass {
-        class: crate::bind::ClassSource::Lazy(Rc::new(move || read().into())),
-    }
+    BoundaryClass { class: crate::bind::ClassSource::Lazy(Rc::new(move || read().into())) }
 }
 
 /// `boundary_class_with` for the common shape: the class while the flag
@@ -4038,13 +3736,7 @@ pub fn boundary_class_when(
     class: impl Into<std::borrow::Cow<'static, str>>,
 ) -> BoundaryClass {
     let class = class.into();
-    boundary_class_with(move || {
-        if flag.get() {
-            String::from(&*class)
-        } else {
-            String::new()
-        }
-    })
+    boundary_class_with(move || if flag.get() { String::from(&*class) } else { String::new() })
 }
 
 #[derive(Clone)]
@@ -4076,15 +3768,7 @@ where
     F: Fn(&S::Item) -> R + Clone + 'static,
     R: View,
 {
-    ForEach {
-        items,
-        id,
-        row,
-        axis: Axis::Vertical,
-        spacing: None,
-        align: None,
-        once_per_key: false,
-    }
+    ForEach { items, id, row, axis: Axis::Vertical, spacing: None, align: None, once_per_key: false }
 }
 
 fn debug_assert_unique_ids(container: &str, ids: impl Iterator<Item = String>) {
@@ -4115,14 +3799,7 @@ impl<H: View, C: View> View for Section<H, C> {
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
         self.render_unsited(ctx, out);
-        crate::provenance::seal(
-            ctx,
-            out,
-            mark,
-            self.site,
-            crate::provenance::NodeKind::Section,
-            None,
-        );
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Section, None);
     }
 }
 
@@ -4134,18 +3811,12 @@ impl<H: View, C: View> Section<H, C> {
             let mut header_nodes = NodeList::new();
             header.render_into(ctx, &mut header_nodes);
             let (header_prints, header_layouts) = header_nodes.into_parts();
-            children.push(RenderNode::branch(
-                crate::view::print_label("Header"),
-                header_prints,
-            ));
+            children.push(RenderNode::branch(crate::view::print_label("Header"), header_prints));
             children.push_layout(wrap_layout(header_layouts));
         }
         self.children.render_into(ctx, &mut children);
         let (prints, layouts) = children.into_parts();
-        out.push(RenderNode::branch(
-            crate::view::print_line(|| self.kind.to_string()),
-            prints,
-        ));
+        out.push(RenderNode::branch(crate::view::print_line(|| self.kind.to_string()), prints));
         let stacked = LayoutNode::Stack {
             axis: Axis::Vertical,
             spacing: 0.0,
@@ -4171,6 +3842,7 @@ impl<H: View, C: View> Section<H, C> {
         });
     }
 }
+
 
 /// `Section(header: …) { … }`
 #[track_caller]
@@ -4220,10 +3892,7 @@ impl<C: View> View for WindowGroup<C> {
         let mut children = NodeList::new();
         self.children.render_into(ctx, &mut children);
         let (prints, layouts) = children.into_parts();
-        out.push(RenderNode::branch(
-            crate::view::print_label("WindowGroup"),
-            prints,
-        ));
+        out.push(RenderNode::branch(crate::view::print_label("WindowGroup"), prints));
         out.push_layout(wrap_layout(layouts));
     }
 }
@@ -4248,10 +3917,7 @@ mod once_per_key_tests {
     use crate::stats;
     use crate::views::{ForEach, for_each};
 
-    const SIZE: Size = Size {
-        width: 400.0,
-        height: 300.0,
-    };
+    const SIZE: Size = Size { width: 400.0, height: 300.0 };
 
     #[derive(Clone, Copy)]
     struct Item {
@@ -4260,12 +3926,7 @@ mod once_per_key_tests {
     }
 
     fn items(ids: &[usize]) -> Vec<Item> {
-        ids.iter()
-            .map(|&id| Item {
-                id,
-                label: State::new(Rc::from(format!("item {id}").as_str())),
-            })
-            .collect()
+        ids.iter().map(|&id| Item { id, label: State::new(Rc::from(format!("item {id}").as_str())) }).collect()
     }
 
     thread_local! {
@@ -4301,15 +3962,7 @@ mod once_per_key_tests {
             // row's own scope
             let own = State::new(0usize);
             OWN.with(|made| made.borrow_mut().push(own));
-            (
-                text(format!(
-                    "{} / {} / own {}",
-                    self.item.label.get(),
-                    self.mark.get(),
-                    own.get()
-                )),
-                Inner,
-            )
+            (text(format!("{} / {} / own {}", self.item.label.get(), self.mark.get(), own.get())), Inner)
         }
     }
 
@@ -4350,22 +4003,16 @@ mod once_per_key_tests {
             // each shape its own list: an arm around a row would name the
             // row's scope, and that is the third shape's whole point
             match self.shape {
-                Shape::Plain => Either::First(configured(
-                    for_each(self.items, id, move |item| line(item).element("tr")),
-                    once,
-                    spaced,
-                )),
+                Shape::Plain => {
+                    Either::First(configured(for_each(self.items, id, move |item| line(item).element("tr")), once, spaced))
+                }
                 Shape::Registers => Either::Second(Either::First(configured(
-                    for_each(self.items, id, move |item| {
-                        line(item).element("tr").key_context("line")
-                    }),
+                    for_each(self.items, id, move |item| line(item).element("tr").key_context("line")),
                     once,
                     spaced,
                 ))),
                 Shape::Armed => Either::Second(Either::Second(configured(
-                    for_each(self.items, id, move |item| {
-                        Either::<Line, Line>::First(line(item))
-                    }),
+                    for_each(self.items, id, move |item| Either::<Line, Line>::First(line(item))),
                     once,
                     spaced,
                 ))),
@@ -4440,10 +4087,7 @@ mod once_per_key_tests {
             let _ = stats::take();
             let patches = runtime.dom_frame(&page, SIZE);
             let frame = stats::take();
-            seen.push(format!(
-                "{patches:?} ran {} reused {}",
-                frame.entries_indexed, frame.diff_reused
-            ));
+            seen.push(format!("{patches:?} ran {} reused {}", frame.entries_indexed, frame.diff_reused));
             built.push(page.built.replace(0));
         }
         (seen, built)
@@ -4464,14 +4108,8 @@ mod once_per_key_tests {
             for (at, (was, now)) in every.iter().zip(&once).enumerate() {
                 assert_eq!(was, now, "frame {at} (spaced {spaced})");
             }
-            assert_eq!(
-                built_every, BUILT_EVERY,
-                "every item, every frame (spaced {spaced})"
-            );
-            assert_eq!(
-                built_once, BUILT_ONCE,
-                "the keys that arrive (spaced {spaced})"
-            );
+            assert_eq!(built_every, BUILT_EVERY, "every item, every frame (spaced {spaced})");
+            assert_eq!(built_once, BUILT_ONCE, "the keys that arrive (spaced {spaced})");
         }
     }
 
@@ -4501,14 +4139,8 @@ mod once_per_key_tests {
         own_of_2.set(5);
         inner_of_2.set(7);
         let printed = runtime.render(&page);
-        assert!(
-            printed.contains("item 2 / 99 / own 5"),
-            "the closure's and the row's state answered: {printed}"
-        );
-        assert!(
-            printed.contains("taps 7"),
-            "the inner component's state answered: {printed}"
-        );
+        assert!(printed.contains("item 2 / 99 / own 5"), "the closure's and the row's state answered: {printed}");
+        assert!(printed.contains("taps 7"), "the inner component's state answered: {printed}");
     }
 
     /// A row whose own read was written in the frame its list runs again
@@ -4525,21 +4157,10 @@ mod once_per_key_tests {
         page.items.set(Rc::new(now));
         let _ = stats::take();
         let _ = runtime.dom_frame(&page, SIZE);
-        assert_eq!(
-            stats::take().entries_indexed,
-            3,
-            "the list, the written row and the component in it ran"
-        );
-        assert_eq!(
-            page.built.get(),
-            1,
-            "the written row was built, and only it"
-        );
+        assert_eq!(stats::take().entries_indexed, 3, "the list, the written row and the component in it ran");
+        assert_eq!(page.built.get(), 1, "the written row was built, and only it");
         let printed = runtime.render(&page);
-        assert!(
-            printed.contains("written / 20"),
-            "row 2 shows what was written: {printed}"
-        );
+        assert!(printed.contains("written / 20"), "row 2 shows what was written: {printed}");
     }
 
     /// A row's closure that files a registration with the list — a key
@@ -4554,10 +4175,7 @@ mod once_per_key_tests {
         operate(&page, 3);
         let _ = runtime.dom_frame(&page, SIZE);
         assert_eq!(page.built.get(), 3, "every row built again");
-        assert!(
-            crate::reconciler::context_active("line", None),
-            "the rows still declare their context"
-        );
+        assert!(crate::reconciler::context_active("line", None), "the rows still declare their context");
     }
 
     /// A row built as more than one boundary behind its key — here under
@@ -4614,20 +4232,11 @@ mod once_per_key_tests {
 
     impl Component for Reshaped {
         fn body(self) -> impl View {
-            let row = |item: &Item| {
-                vstack(Line {
-                    item: *item,
-                    mark: State::new(item.id * 10),
-                })
-            };
+            let row = |item: &Item| vstack(Line { item: *item, mark: State::new(item.id * 10) });
             let stand = self.stand.get();
             let list = for_each(self.items, |item| item.id.to_string(), row);
             let list = configured(list, self.once, stand == Stand::Spaced);
-            if stand == Stand::Strip {
-                list.horizontal()
-            } else {
-                list
-            }
+            if stand == Stand::Strip { list.horizontal() } else { list }
         }
     }
 
@@ -4643,16 +4252,10 @@ mod once_per_key_tests {
     fn a_list_that_changes_its_shape_keeps_no_row_of_the_other_shape() {
         use Stand::*;
         let run = |once: bool| {
-            let page = Reshaped {
-                items: State::new(Rc::new(items(&[1]))),
-                stand: State::new(Column),
-                once,
-            };
+            let page = Reshaped { items: State::new(Rc::new(items(&[1]))), stand: State::new(Column), once };
             let (shown, printed) = (Runtime::new(), Runtime::new());
             let mut seen = Vec::new();
-            let stands = [
-                Column, Spaced, Column, Strip, Column, Column, Spaced, Strip, Column,
-            ];
+            let stands = [Column, Spaced, Column, Strip, Column, Column, Spaced, Strip, Column];
             for (step, stand) in stands.into_iter().enumerate() {
                 if step == 5 {
                     page.items.set(Rc::new(items(&[1, 2])));
@@ -4665,13 +4268,7 @@ mod once_per_key_tests {
         };
         let (every, once) = (run(false), run(true));
         for (at, (was, now)) in every.iter().zip(&once).enumerate() {
-            assert_eq!(
-                was,
-                now,
-                "step {} ({})",
-                at / 2,
-                if at % 2 == 0 { "patches" } else { "print" }
-            );
+            assert_eq!(was, now, "step {} ({})", at / 2, if at % 2 == 0 { "patches" } else { "print" });
         }
     }
 
@@ -4693,10 +4290,7 @@ mod once_per_key_tests {
             stayed.set(8);
             let patches = format!("{:?}", runtime.dom_frame(&page, SIZE));
             for taps in ["taps 7", "taps 8"] {
-                assert!(
-                    patches.contains(taps),
-                    "the frame patched {taps:?} (once {once}): {patches}"
-                );
+                assert!(patches.contains(taps), "the frame patched {taps:?} (once {once}): {patches}");
             }
             let printed = runtime.render(&page);
             let both = printed.contains("taps 7") && printed.contains("taps 8");

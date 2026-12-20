@@ -10,10 +10,7 @@ use bunny_ui::modifier::Modifier;
 use bunny_ui::prelude::*;
 use bunny_ui::provenance::{self, NodeKind, Override, SiteKey};
 
-const SIZE: Size = Size {
-    width: 240.0,
-    height: 120.0,
-};
+const SIZE: Size = Size { width: 240.0, height: 120.0 };
 
 #[derive(Clone)]
 struct Page;
@@ -28,18 +25,14 @@ fn text_origin(display: &DisplayList) -> Point {
     display
         .iter()
         .find_map(|command| match command {
-            DrawCommand::TextLine {
-                origin, content, ..
-            } if &**content == "hello" => Some(*origin),
+            DrawCommand::TextLine { origin, content, .. } if &**content == "hello" => Some(*origin),
             _ => None,
         })
         .expect("hello is painted")
 }
 
 fn has_text(display: &DisplayList) -> bool {
-    display.iter().any(
-        |command| matches!(command, DrawCommand::TextLine { content, .. } if &**content == "hello"),
-    )
+    display.iter().any(|command| matches!(command, DrawCommand::TextLine { content, .. } if &**content == "hello"))
 }
 
 fn fills(display: &DisplayList) -> Vec<Color> {
@@ -61,57 +54,23 @@ fn a_replace_moves_the_frame_an_append_paints_a_hide_hides_and_a_clear_restores(
     let origin = text_origin(&before);
     let sites = runtime.sites();
     // `.padding_length(..)` is named `padding` on its site, like `.padding()`: one word for the one thing
-    let padding = sites
-        .iter()
-        .find(|site| site.modifier == Some("padding"))
-        .expect("the padding has a site");
+    let padding = sites.iter().find(|site| site.modifier == Some("padding")).expect("the padding has a site");
     let padding_key = SiteKey::of(padding.site).expect("a site the compiler recorded");
     assert!(padding_key.file.ends_with("overrides.rs"));
-    let text_key = SiteKey::of(
-        sites
-            .iter()
-            .find(|site| site.kind == NodeKind::Text)
-            .expect("the text has a site")
-            .site,
-    )
-    .unwrap();
+    let text_key = SiteKey::of(sites.iter().find(|site| site.kind == NodeKind::Text).expect("the text has a site").site).unwrap();
 
     // Replace: the 4 px padding stands aside for 24 — the text moves by 20
-    provenance::set_overrides([(
-        padding_key.clone(),
-        Override::Replace(Modifier::PaddingLength(24.0)),
-    )]);
-    assert!(
-        runtime.frame_need().overrides,
-        "a moved table asks for a frame"
-    );
+    provenance::set_overrides([(padding_key.clone(), Override::Replace(Modifier::PaddingLength(24.0)))]);
+    assert!(runtime.frame_need().overrides, "a moved table asks for a frame");
     let replaced = runtime.display_frame(&Page, SIZE);
-    assert_eq!(
-        text_origin(&replaced),
-        Point {
-            x: origin.x + 20.0,
-            y: origin.y + 20.0
-        }
-    );
+    assert_eq!(text_origin(&replaced), Point { x: origin.x + 20.0, y: origin.y + 20.0 });
 
     // Append on the builder's site: a background the code never wrote
-    let ink = Color {
-        r: 1,
-        g: 2,
-        b: 3,
-        a: 255,
-    };
-    provenance::set_overrides([(
-        text_key.clone(),
-        Override::Append(Modifier::BackgroundColor(ink)),
-    )]);
+    let ink = Color { r: 1, g: 2, b: 3, a: 255 };
+    provenance::set_overrides([(text_key.clone(), Override::Append(Modifier::BackgroundColor(ink)))]);
     let appended = runtime.display_frame(&Page, SIZE);
     assert!(fills(&appended).contains(&ink), "{:?}", fills(&appended));
-    assert_eq!(
-        text_origin(&appended),
-        origin,
-        "the padding is the code's again"
-    );
+    assert_eq!(text_origin(&appended), origin, "the padding is the code's again");
 
     // Hide: the place kept, nothing painted
     provenance::set_overrides([(text_key, Override::Hide)]);
@@ -125,9 +84,5 @@ fn a_replace_moves_the_frame_an_append_paints_a_hide_hides_and_a_clear_restores(
     assert_eq!(text_origin(&restored), origin);
     let _ = bunny_ui::stats::take();
     let _ = runtime.display_frame(&Page, SIZE);
-    assert_eq!(
-        bunny_ui::stats::take().body_passes,
-        0,
-        "nothing moved: no body runs"
-    );
+    assert_eq!(bunny_ui::stats::take().body_passes, 0, "nothing moved: no body runs");
 }

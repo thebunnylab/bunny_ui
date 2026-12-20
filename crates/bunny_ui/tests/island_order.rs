@@ -12,10 +12,7 @@ use bunny_ui::layout::{Color, DrawCommand, Point, Proposal, Rect, Size};
 use bunny_ui::prelude::*;
 use bunny_ui::runtime::Runtime;
 
-const WINDOW: Size = Size {
-    width: 200.0,
-    height: 120.0,
-};
+const WINDOW: Size = Size { width: 200.0, height: 120.0 };
 
 /// A sky whose colour IS its phase: the red channel counts the loop.
 fn sky(width: f64, height: f64) -> impl View {
@@ -28,20 +25,11 @@ fn sky(width: f64, height: f64) -> impl View {
 }
 
 /// The sheet's own colour — nothing else paints it.
-const SHEET: Color = Color {
-    r: 250,
-    g: 250,
-    b: 251,
-    a: 255,
-};
+const SHEET: Color = Color { r: 250, g: 250, b: 251, a: 255 };
 
 fn reds_then_sheet(display: &bunny_ui::layout::DisplayList) -> (Option<usize>, Option<usize>) {
-    let sky = display.iter().position(
-        |command| matches!(command, DrawCommand::FillRect { color, .. } if color.b == 40),
-    );
-    let sheet = display.iter().position(
-        |command| matches!(command, DrawCommand::FillRect { color, .. } if *color == SHEET),
-    );
+    let sky = display.iter().position(|command| matches!(command, DrawCommand::FillRect { color, .. } if color.b == 40));
+    let sheet = display.iter().position(|command| matches!(command, DrawCommand::FillRect { color, .. } if *color == SHEET));
     (sky, sheet)
 }
 
@@ -62,19 +50,13 @@ fn a_looping_box_under_a_later_sibling_stays_in_the_scene() {
     let runtime = Runtime::new();
     let scene = runtime.display_frame(&SignIn, WINDOW);
     let (sky_at, sheet_at) = reds_then_sheet(&scene);
-    assert!(
-        sky_at.expect("the sky paints") < sheet_at.expect("the sheet paints"),
-        "the sheet is laid over the sky"
-    );
+    assert!(sky_at.expect("the sky paints") < sheet_at.expect("the sheet paints"), "the sheet is laid over the sky");
     assert!(
         runtime.live_slices().is_empty(),
         "a surface of its own would sit over the sheet: the sky stays in the scene"
     );
     assert!(runtime.live_paths().is_empty());
-    assert!(
-        runtime.live_islands_all(1).is_empty(),
-        "no layer is seeded for it"
-    );
+    assert!(runtime.live_islands_all(1).is_empty(), "no layer is seeded for it");
 
     // its clock still runs, and a step is a frame of the scene
     let moved = runtime.tick(0.3);
@@ -102,14 +84,10 @@ fn a_looping_box_with_nothing_above_it_keeps_its_own_surface() {
             // the sheet is laid FIRST, the sky over it, and a footer below
             // the sky that never reaches it
             zstack!(
-                rectangle()
-                    .foreground_color(SHEET)
-                    .frame(WINDOW.width, WINDOW.height),
+                rectangle().foreground_color(SHEET).frame(WINDOW.width, WINDOW.height),
                 vstack!(
                     sky(60.0, 40.0),
-                    rectangle()
-                        .foreground_color(Color::rgba(9, 9, 9, 255))
-                        .frame(60.0, 20.0)
+                    rectangle().foreground_color(Color::rgba(9, 9, 9, 255)).frame(60.0, 20.0)
                 )
             )
             .frame(WINDOW.width, WINDOW.height)
@@ -118,16 +96,9 @@ fn a_looping_box_with_nothing_above_it_keeps_its_own_surface() {
 
     let runtime = Runtime::new();
     let _ = runtime.display_frame(&Mark, WINDOW);
-    assert_eq!(
-        runtime.live_slices().len(),
-        1,
-        "the sky is the topmost paint over its box"
-    );
+    assert_eq!(runtime.live_slices().len(), 1, "the sky is the topmost paint over its box");
     let moved = runtime.tick(0.3);
-    assert!(
-        moved.islands && !moved.scene,
-        "a step repaints the box alone"
-    );
+    assert!(moved.islands && !moved.scene, "a step repaints the box alone");
     assert_eq!(runtime.live_islands(1).len(), 1);
 }
 
@@ -146,11 +117,7 @@ fn a_label_beside_a_spinner_does_not_cover_it() {
 
     let runtime = Runtime::new();
     let _ = runtime.display_frame(&Saving, WINDOW);
-    assert_eq!(
-        runtime.live_slices().len(),
-        1,
-        "the label sits beside the box, not over it"
-    );
+    assert_eq!(runtime.live_slices().len(), 1, "the label sits beside the box, not over it");
 }
 
 #[test]
@@ -165,10 +132,7 @@ fn a_label_laid_over_a_looping_box_covers_it() {
 
     let runtime = Runtime::new();
     let _ = runtime.display_frame(&Banner, WINDOW);
-    assert!(
-        runtime.live_slices().is_empty(),
-        "the words would sink under the sky's layer"
-    );
+    assert!(runtime.live_slices().is_empty(), "the words would sink under the sky's layer");
 }
 
 #[test]
@@ -183,13 +147,7 @@ fn paint_clipped_away_from_the_box_does_not_cover_it() {
                 sky(40.0, 40.0),
                 canvas(|_, p| {
                     p.fill(
-                        Rect {
-                            origin: Point { x: -100.0, y: 0.0 },
-                            size: Size {
-                                width: 140.0,
-                                height: 40.0,
-                            },
-                        },
+                        Rect { origin: Point { x: -100.0, y: 0.0 }, size: Size { width: 140.0, height: 40.0 } },
                         Color::rgba(9, 9, 9, 255),
                     );
                 })
@@ -202,38 +160,20 @@ fn paint_clipped_away_from_the_box_does_not_cover_it() {
     let runtime = Runtime::new();
     let scene = runtime.display_frame(&Spill, WINDOW);
     assert!(
-        scene.iter().any(
-            |command| matches!(command, DrawCommand::FillRect { rect, .. } if rect.origin.x < 0.0)
-        ),
+        scene.iter().any(|command| matches!(command, DrawCommand::FillRect { rect, .. } if rect.origin.x < 0.0)),
         "the spill's rect does reach back over the sky"
     );
-    assert_eq!(
-        runtime.live_slices().len(),
-        1,
-        "but the clip it was drawn under keeps it off"
-    );
+    assert_eq!(runtime.live_slices().len(), 1, "but the clip it was drawn under keeps it off");
 }
 
 /// An editor's shape: a white ground, and a caret on an overlay of its own.
 struct Editor;
 
-const CARET: Rect = Rect {
-    origin: Point { x: 10.0, y: 4.0 },
-    size: Size {
-        width: 2.0,
-        height: 16.0,
-    },
-};
+const CARET: Rect = Rect { origin: Point { x: 10.0, y: 4.0 }, size: Size { width: 2.0, height: 16.0 } };
 
 impl CustomElement for Editor {
     fn paint(&self, ctx: &PaintCtx, painter: &mut Painter) {
-        painter.fill(
-            Rect {
-                origin: Point::ZERO,
-                size: ctx.frame.size,
-            },
-            Color::WHITE,
-        );
+        painter.fill(Rect { origin: Point::ZERO, size: ctx.frame.size }, Color::WHITE);
         if !ctx.overlay_layered {
             let _ = self.paint_overlay(ctx, painter);
         }
@@ -249,10 +189,7 @@ impl CustomElement for Editor {
 fn a_covered_overlay_is_painted_in_the_scene() {
     let runtime = Runtime::new();
     runtime.set_overlay_layers(true);
-    let size = Size {
-        width: 120.0,
-        height: 40.0,
-    };
+    let size = Size { width: 120.0, height: 40.0 };
     // a menu-like card laid over the editor, caret and all (centred:
     // 10 to 110 across)
     let view = zstack!(
@@ -261,17 +198,9 @@ fn a_covered_overlay_is_painted_in_the_scene() {
     )
     .frame(size.width, size.height);
     let result = runtime.settled_layout(&view, Proposal::exact(size));
-    assert!(
-        result.customs.iter().any(|placement| placement.overlay),
-        "the overlay is still placed"
-    );
-    assert!(
-        runtime.live_slices().is_empty(),
-        "the card is above the caret: no layer may lift it over"
-    );
+    assert!(result.customs.iter().any(|placement| placement.overlay), "the overlay is still placed");
+    assert!(runtime.live_slices().is_empty(), "the card is above the caret: no layer may lift it over");
     runtime.focus("editor");
-    assert!(
-        runtime.blink_overlay(1).is_none(),
-        "the blink takes the frame's road"
-    );
+    assert!(runtime.blink_overlay(1).is_none(), "the blink takes the frame's road");
 }
+

@@ -95,9 +95,7 @@ const TAPS: [(f64, f64); 5] = [
 /// the composite mixes the two levels it falls between, so a blur that
 /// crosses a level slides instead of snapping.
 pub fn level_for(sigma: f64) -> f64 {
-    (sigma.max(SIGMA_L0) / SIGMA_L0)
-        .log2()
-        .clamp(0.0, MAX_LEVEL as f64)
+    (sigma.max(SIGMA_L0) / SIGMA_L0).log2().clamp(0.0, MAX_LEVEL as f64)
 }
 
 /// The deepest level a blur needs built.
@@ -134,8 +132,9 @@ pub fn srgb_to_linear(value: f64) -> f64 {
 /// A stored texel is a byte, so the answer is a table rather than a faster
 /// curve: it is **exact**, not an approximation, and the pane's pixels are
 /// bit-for-bit what the `powf` produced.
-static DECODE: std::sync::LazyLock<[f64; 256]> =
-    std::sync::LazyLock::new(|| std::array::from_fn(|byte| srgb_to_linear(byte as f64 / 255.0)));
+static DECODE: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock::new(|| {
+    std::array::from_fn(|byte| srgb_to_linear(byte as f64 / 255.0))
+});
 
 /// The sRGB transfer function, encoding.
 pub fn linear_to_srgb(value: f64) -> f64 {
@@ -349,17 +348,8 @@ pub fn level_windows(
     (0..=max_level).map(move |level| {
         let size = ((base.0 >> level).max(1), (base.1 >> level).max(1));
         let texel_size = (1 << (level + 1)) as f64;
-        let window = texels_of(
-            inflate(area, margin_for(level, max_level)),
-            texel_size,
-            size,
-        );
-        LevelWindows {
-            level,
-            size,
-            wide: inflate_texels(window, 9, size),
-            window,
-        }
+        let window = texels_of(inflate(area, margin_for(level, max_level)), texel_size, size);
+        LevelWindows { level, size, wide: inflate_texels(window, 9, size), window }
     })
 }
 
@@ -382,12 +372,7 @@ impl Pyramid {
             // the horizontal pass carries the downsample and keeps the
             // extra rows the vertical one reads
             let horizontal = blur_pass(source, windows.size, windows.wide, (1.0, 0.0));
-            levels.push(blur_pass(
-                &horizontal,
-                windows.size,
-                windows.window,
-                (0.0, 1.0),
-            ));
+            levels.push(blur_pass(&horizontal, windows.size, windows.window, (0.0, 1.0)));
         }
         Pyramid { levels }
     }
@@ -426,11 +411,7 @@ fn texels_of(area: Area, texel_size: f64, full: (usize, usize)) -> (i64, i64, i6
     )
 }
 
-fn inflate_texels(
-    window: (i64, i64, i64, i64),
-    by: i64,
-    full: (usize, usize),
-) -> (i64, i64, i64, i64) {
+fn inflate_texels(window: (i64, i64, i64, i64), by: i64, full: (usize, usize)) -> (i64, i64, i64, i64) {
     (
         (window.0 - by).max(0),
         (window.1 - by).max(0),
@@ -460,15 +441,7 @@ impl Plane {
                 ]);
             }
         }
-        Plane {
-            full: (width, height),
-            x0,
-            y0,
-            width: w,
-            height: h,
-            texels,
-            srgb: false,
-        }
+        Plane { full: (width, height), x0, y0, width: w, height: h, texels, srgb: false }
     }
 }
 
@@ -482,10 +455,7 @@ fn blur_pass(
     direction: (f64, f64),
 ) -> Plane {
     let (x0, y0) = (window.0, window.1);
-    let (width, height) = (
-        (window.2 - x0).max(0) as usize,
-        (window.3 - y0).max(0) as usize,
-    );
+    let (width, height) = ((window.2 - x0).max(0) as usize, (window.3 - y0).max(0) as usize);
     let inv = (1.0 / full.0 as f64, 1.0 / full.1 as f64);
     let step = (direction.0 * inv.0, direction.1 * inv.1);
     let mut texels = Vec::with_capacity(width * height);
@@ -516,21 +486,11 @@ fn blur_pass(
             ]);
         }
     }
-    Plane {
-        full,
-        x0,
-        y0,
-        width,
-        height,
-        texels,
-        srgb: true,
-    }
+    Plane { full, x0, y0, width, height, texels, srgb: true }
 }
 
 fn encode(linear: f64) -> u8 {
-    (linear_to_srgb(linear.clamp(0.0, 1.0)) * 255.0)
-        .round()
-        .clamp(0.0, 255.0) as u8
+    (linear_to_srgb(linear.clamp(0.0, 1.0)) * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
 // MARK: - The composite
@@ -620,10 +580,7 @@ impl Lens {
         let grad_radius = (radius * GRAD_RADIUS_FACTOR).min(half.0.min(half.1));
         let normal = field_normal(
             center_to_point,
-            (
-                corner_to_point.0 + grad_radius,
-                corner_to_point.1 + grad_radius,
-            ),
+            (corner_to_point.0 + grad_radius, corner_to_point.1 + grad_radius),
         );
 
         // Two opposed bands on the same quarter-circle profile. The
@@ -691,16 +648,16 @@ impl Lens {
         let axis = (normal.0 * LIGHT_DIR.0 + normal.1 * LIGHT_DIR.1).abs();
         let ring = RIM_FLOOR + (1.0 - RIM_FLOOR) * axis.powf(RIM_FALLOFF);
         let highlight = self.glass.highlight;
-        let strength =
-            self.glass.highlight_intensity * rim * rim * ring * (highlight.a as f64 / 255.0);
+        let strength = self.glass.highlight_intensity
+            * rim
+            * rim
+            * ring
+            * (highlight.a as f64 / 255.0);
         if strength > 0.0 {
             let grey = color[0] * LUMA.0 + color[1] * LUMA.1 + color[2] * LUMA.2;
-            for (channel, value) in [highlight.r, highlight.g, highlight.b]
-                .into_iter()
-                .enumerate()
+            for (channel, value) in [highlight.r, highlight.g, highlight.b].into_iter().enumerate()
             {
-                let vibrant = ((grey + (color[channel] - grey) * VIBRANT_SATURATION)
-                    * VIBRANT_GAIN
+                let vibrant = ((grey + (color[channel] - grey) * VIBRANT_SATURATION) * VIBRANT_GAIN
                     + VIBRANT_BIAS)
                     .clamp(0.0, 1.0);
                 color[channel] =
@@ -711,8 +668,8 @@ impl Lens {
         // the touch: a flat wash plus a pool of light under the finger,
         // both additive and both zero by default
         let spot = if self.glass.spot_alpha > 0.0 && self.glass.spot_radius > 0.0 {
-            let distance =
-                (point.0 - self.glass.spot_center.x).hypot(point.1 - self.glass.spot_center.y);
+            let distance = (point.0 - self.glass.spot_center.x)
+                .hypot(point.1 - self.glass.spot_center.y);
             let fall = 1.0 - (distance / self.glass.spot_radius).clamp(0.0, 1.0);
             self.glass.spot_alpha * fall * fall
         } else {
@@ -727,12 +684,7 @@ impl Lens {
 
         let byte = |value: f64| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
         Some((
-            Color {
-                r: byte(color[0]),
-                g: byte(color[1]),
-                b: byte(color[2]),
-                a: byte(color[3]),
-            },
+            Color { r: byte(color[0]), g: byte(color[1]), b: byte(color[2]), a: byte(color[3]) },
             coverage,
         ))
     }
@@ -797,17 +749,11 @@ mod tests {
         let weights: Vec<String> = TAPS.iter().map(|(weight, _)| plain(*weight)).collect();
         let offsets: Vec<String> = TAPS.iter().map(|(_, offset)| plain(*offset)).collect();
         assert!(
-            blur.contains(&format!(
-                "const float BLUR_W[5] = float[5]({});",
-                weights.join(", ")
-            )),
+            blur.contains(&format!("const float BLUR_W[5] = float[5]({});", weights.join(", "))),
             "the blur weights drifted from the taps this module resolves",
         );
         assert!(
-            blur.contains(&format!(
-                "const float BLUR_O[5] = float[5]({});",
-                offsets.join(", ")
-            )),
+            blur.contains(&format!("const float BLUR_O[5] = float[5]({});", offsets.join(", "))),
             "the blur offsets drifted from the taps this module resolves",
         );
     }
@@ -827,10 +773,7 @@ mod tests {
             let at = u * size as f64 - 0.5;
             let low = at.floor() as i64;
             let high = if at > at.floor() { low + 1 } else { low };
-            (
-                low.clamp(0, size as i64 - 1),
-                high.clamp(0, size as i64 - 1),
-            )
+            (low.clamp(0, size as i64 - 1), high.clamp(0, size as i64 - 1))
         };
         let within = |(low, high): (i64, i64), from: i64, to: i64| from <= low && high < to;
         let mut offsets = vec![0.0];
@@ -875,10 +818,7 @@ mod tests {
                         let (bx, by) = below.size;
                         for (x, y) in [(wide.0, wide.1), (wide.2 - 1, wide.3 - 1)] {
                             let row = footprint((y as f64 + 0.5) / sy as f64, by);
-                            assert!(
-                                within(row, below.window.1, below.window.3),
-                                "{area:?} level {index}"
-                            );
+                            assert!(within(row, below.window.1, below.window.3), "{area:?} level {index}");
                             for offset in &offsets {
                                 let column = footprint((x as f64 + 0.5 + offset) / sx as f64, bx);
                                 assert!(
@@ -901,25 +841,14 @@ mod tests {
                         for (x, y) in [(ax0, ay0), (ax1, ay1)] {
                             let column = footprint(x as f64 / width as f64, sx);
                             let row = footprint(y as f64 / height as f64, sy);
-                            assert!(
-                                within(column, at.window.0, at.window.2),
-                                "{area:?} level {}",
-                                at.level
-                            );
-                            assert!(
-                                within(row, at.window.1, at.window.3),
-                                "{area:?} level {}",
-                                at.level
-                            );
+                            assert!(within(column, at.window.0, at.window.2), "{area:?} level {}", at.level);
+                            assert!(within(row, at.window.1, at.window.3), "{area:?} level {}", at.level);
                         }
                     }
                 }
             }
         }
-        assert!(
-            checked > 100,
-            "the cases reach the passes they mean to check"
-        );
+        assert!(checked > 100, "the cases reach the passes they mean to check");
     }
 
     /// The pyramid windows are a pane's neighbourhood, not the viewport:
@@ -932,12 +861,7 @@ mod tests {
         for at in level_windows(pane, 1440, 900, 2) {
             let (x0, y0, x1, y1) = at.window;
             let share = ((x1 - x0) * (y1 - y0)) as f64 / (at.size.0 * at.size.1) as f64;
-            assert!(
-                share < 0.25,
-                "level {} builds {:.0}% of itself",
-                at.level,
-                share * 100.0
-            );
+            assert!(share < 0.25, "level {} builds {:.0}% of itself", at.level, share * 100.0);
         }
     }
 }

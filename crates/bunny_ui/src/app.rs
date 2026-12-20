@@ -135,20 +135,12 @@ impl Notification {
         title: impl Into<String>,
         body: impl Into<String>,
     ) -> Notification {
-        Notification {
-            id: id.into(),
-            title: title.into(),
-            body: body.into(),
-            actions: Vec::new(),
-        }
+        Notification { id: id.into(), title: title.into(), body: body.into(), actions: Vec::new() }
     }
 
     /// One more button.
     pub fn action(mut self, key: impl Into<String>, label: impl Into<String>) -> Notification {
-        self.actions.push(NotificationAction {
-            key: key.into(),
-            label: label.into(),
-        });
+        self.actions.push(NotificationAction { key: key.into(), label: label.into() });
         self
     }
 }
@@ -194,19 +186,14 @@ static SUBSCRIBERS: Mutex<Vec<Sender<AppEvent>>> = Mutex::new(Vec::new());
 /// task wakes the frame the way any channel does. Subscribe BEFORE
 /// [`instance`], so a launch that lands early is heard.
 pub fn subscribe(sender: Sender<AppEvent>) {
-    SUBSCRIBERS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(sender);
+    SUBSCRIBERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(sender);
 }
 
 /// The shell reports: one event, to every subscriber. A subscriber
 /// whose receiver is gone is dropped here. Answers how many heard it —
 /// an event nobody heard is a fact, not a failure.
 pub fn emit(event: AppEvent) -> usize {
-    let mut subscribers = SUBSCRIBERS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut subscribers = SUBSCRIBERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     subscribers.retain(|sender| sender.send(event.clone()).is_ok());
     subscribers.len()
 }
@@ -222,10 +209,7 @@ static ACTIVE: Mutex<Option<WindowId>> = Mutex::new(None);
 /// from any thread — what an app asks when it subscribed after its
 /// window was up, or when it wants no state of its own.
 pub fn window_active(window: WindowId) -> bool {
-    *ACTIVE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        == Some(window)
+    *ACTIVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) == Some(window)
 }
 
 /// The shell reports which of the app's windows is the active one
@@ -236,24 +220,16 @@ pub fn window_active(window: WindowId) -> bool {
 pub fn observe_active_window(now: Option<WindowId>) {
     // held across the sends: two reports never reach a subscriber in
     // another order than the one `window_active` saw them in
-    let mut held = ACTIVE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut held = ACTIVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let was = std::mem::replace(&mut *held, now);
     if was == now {
         return;
     }
     if let Some(window) = was {
-        emit(AppEvent::WindowActive {
-            window,
-            active: false,
-        });
+        emit(AppEvent::WindowActive { window, active: false });
     }
     if let Some(window) = now {
-        emit(AppEvent::WindowActive {
-            window,
-            active: true,
-        });
+        emit(AppEvent::WindowActive { window, active: true });
     }
 }
 
@@ -277,9 +253,7 @@ pub fn install_notifier(notifier: impl Fn(&Notification) -> Result<(), String> +
 pub fn notify(notification: &Notification) -> Result<(), String> {
     NOTIFIER.with(|slot| match &*slot.borrow() {
         Some(notifier) => notifier(notification),
-        None => Err(String::from(
-            "no shell is running on this thread to show a notification",
-        )),
+        None => Err(String::from("no shell is running on this thread to show a notification")),
     })
 }
 
@@ -384,8 +358,8 @@ fn post_spool(spool: &Path, arguments: &[String]) {
     let name = format!("{stamp}-{}", std::process::id());
     let draft = spool.join(format!("{name}.draft"));
     let posted = spool.join(format!("{name}.args"));
-    let written =
-        File::create(&draft).and_then(|mut file| file.write_all(arguments.join("\0").as_bytes()));
+    let written = File::create(&draft)
+        .and_then(|mut file| file.write_all(arguments.join("\0").as_bytes()));
     if written.is_ok() {
         let _ = fs::rename(&draft, &posted);
     }
@@ -398,10 +372,7 @@ fn take_spool(spool: &Path) -> Vec<Vec<String>> {
     };
     let mut posted: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "args")
-        })
+        .filter(|path| path.extension().is_some_and(|extension| extension == "args"))
         .collect();
     posted.sort();
     posted
@@ -485,34 +456,19 @@ mod tests {
         assert_eq!(letter.actions.len(), 2);
         assert!(notify(&letter).unwrap_err().contains("no shell"));
         install_notifier(|notification| {
-            if notification.title.is_empty() {
-                Err(String::from("no title"))
-            } else {
-                Ok(())
-            }
+            if notification.title.is_empty() { Err(String::from("no title")) } else { Ok(()) }
         });
         assert_eq!(notify(&letter), Ok(()));
-        assert_eq!(
-            notify(&Notification::new("x", "", "")),
-            Err(String::from("no title"))
-        );
+        assert_eq!(notify(&Notification::new("x", "", "")), Err(String::from("no title")));
     }
 
     /// The app says who it is once; a second word is refused, not
     /// mixed in — the shells read one identity for the whole process.
     #[test]
     fn the_first_identity_holds() {
-        let notes = Identity {
-            name: "Notes",
-            id: Some("com.example.notes"),
-            version: "1.4.0",
-        };
+        let notes = Identity { name: "Notes", id: Some("com.example.notes"), version: "1.4.0" };
         assert!(set_identity(notes));
-        assert!(!set_identity(Identity {
-            name: "Other",
-            id: None,
-            version: "0.0.1"
-        }));
+        assert!(!set_identity(Identity { name: "Other", id: None, version: "0.0.1" }));
         assert_eq!(identity(), Some(notes));
     }
 
@@ -524,25 +480,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let (sender, receiver) = crate::task::channel::<AppEvent>();
         subscribe(sender);
-        assert_eq!(
-            instance_in(&dir, &[String::from("first")]),
-            Instance::Primary
-        );
+        assert_eq!(instance_in(&dir, &[String::from("first")]), Instance::Primary);
         // the same process asking again is a second launch as far as
         // the lock is concerned: the file is held, the arguments cross
-        let arguments = vec![
-            String::from("mail://thread/7"),
-            String::from("with\nnewline"),
-        ];
+        let arguments = vec![String::from("mail://thread/7"), String::from("with\nnewline")];
         assert_eq!(instance_in(&dir, &arguments), Instance::Secondary);
-        let heard = wait_for(&receiver, |event| {
-            matches!(event, AppEvent::Reopened { .. })
-        });
+        let heard =
+            wait_for(&receiver, |event| matches!(event, AppEvent::Reopened { .. }));
         assert_eq!(heard, Some(AppEvent::Reopened { arguments }));
-        assert!(
-            take_spool(&dir.join("spool")).is_empty(),
-            "the mailbox was emptied"
-        );
+        assert!(take_spool(&dir.join("spool")).is_empty(), "the mailbox was emptied");
         // an empty launch is an empty list, not one empty argument
         post_spool(&dir.join("spool"), &[]);
         assert_eq!(take_spool(&dir.join("spool")), vec![Vec::<String>::new()]);

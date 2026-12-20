@@ -70,14 +70,7 @@ fn it_is_a_small_box_of_its_own_size() {
     let runtime = Runtime::new();
     let party = Party::of(2);
     let frame = frame(&runtime, &party);
-    assert_eq!(
-        frame.size,
-        Size {
-            width: 72.0,
-            height: 26.0
-        },
-        "it does not stretch with the room it is given"
-    );
+    assert_eq!(frame.size, Size { width: 72.0, height: 26.0 }, "it does not stretch with the room it is given");
 }
 
 /// A row and a column with room to spare, the stepper in both.
@@ -89,10 +82,7 @@ struct Roomy {
 impl Component for Roomy {
     fn body(self) -> impl View {
         vstack!(
-            hstack!(
-                text("Guests"),
-                stepper(self.guests.binding(), 1..=8).id("in-a-row")
-            ),
+            hstack!(text("Guests"), stepper(self.guests.binding(), 1..=8).id("in-a-row")),
             stepper(self.guests.binding(), 1..=8).id("in-a-column"),
             text("below"),
         )
@@ -102,31 +92,11 @@ impl Component for Roomy {
 #[test]
 fn it_takes_no_leftover_room_from_the_stack_that_holds_it() {
     let runtime = Runtime::new();
-    let roomy = Roomy {
-        guests: State::new(2),
-    };
-    let layout = runtime.layout(
-        &roomy,
-        Proposal::exact(Size {
-            width: 400.0,
-            height: 400.0,
-        }),
-    );
+    let roomy = Roomy { guests: State::new(2) };
+    let layout = runtime.layout(&roomy, Proposal::exact(Size { width: 400.0, height: 400.0 }));
     for name in ["[in-a-row]", "[in-a-column]"] {
-        let frame = layout
-            .customs
-            .iter()
-            .find(|placement| placement.path.contains(name))
-            .expect("placed")
-            .frame;
-        assert_eq!(
-            frame.size,
-            Size {
-                width: 72.0,
-                height: 26.0
-            },
-            "{name} keeps its size in a 400 by 400 window"
-        );
+        let frame = layout.customs.iter().find(|placement| placement.path.contains(name)).expect("placed").frame;
+        assert_eq!(frame.size, Size { width: 72.0, height: 26.0 }, "{name} keeps its size in a 400 by 400 window");
     }
 }
 
@@ -156,11 +126,7 @@ fn the_keys_step_page_and_reach_the_bounds() {
     let party = Party::of(4);
     frame(&runtime, &party);
     assert!(key(&runtime, Key::Tab), "one Tab stop");
-    assert!(
-        runtime
-            .focused()
-            .is_some_and(|path| path.contains("[guests]"))
-    );
+    assert!(runtime.focused().is_some_and(|path| path.contains("[guests]")));
 
     for (pressed, expected) in [
         (Key::Up, 5),
@@ -185,21 +151,13 @@ fn right_to_left_puts_the_step_down_on_the_right_and_swaps_the_arrows() {
     let party = Party::of(4);
     let (left, right) = halves(frame(&runtime, &party));
     click(&runtime, right.0, right.1);
-    assert_eq!(
-        party.guests.get(),
-        3,
-        "the leading half is on the right, and it steps down"
-    );
+    assert_eq!(party.guests.get(), 3, "the leading half is on the right, and it steps down");
     click(&runtime, left.0, left.1);
     assert_eq!(party.guests.get(), 4);
 
     assert!(key(&runtime, Key::Tab));
     assert!(key(&runtime, Key::Left));
-    assert_eq!(
-        party.guests.get(),
-        5,
-        "left is forward where the scene reads right to left"
-    );
+    assert_eq!(party.guests.get(), 5, "left is forward where the scene reads right to left");
     assert!(key(&runtime, Key::Up));
     assert_eq!(party.guests.get(), 6, "up is up in every direction");
 }
@@ -211,41 +169,17 @@ fn assistive_technology_hears_a_stepper_with_its_range() {
     let party = Party::of(3);
     frame(&runtime, &party);
     let tree = runtime.accessibility_tree();
-    let node = tree
-        .nodes()
-        .iter()
-        .find(|node| node.role == Role::Stepper)
-        .expect("a stepper");
+    let node = tree.nodes().iter().find(|node| node.role == Role::Stepper).expect("a stepper");
     assert_eq!(&*node.label, "Guests");
     let range = node.range.expect("a range");
-    assert_eq!(
-        (
-            range.minimum(),
-            range.maximum(),
-            range.value(),
-            range.small_change()
-        ),
-        (1.0, 8.0, 3.0, 1.0)
-    );
+    assert_eq!((range.minimum(), range.maximum(), range.value(), range.small_change()), (1.0, 8.0, 3.0, 1.0));
 
-    assert_eq!(
-        runtime.accessibility_action(node.id, Action::Increment),
-        Ok(())
-    );
+    assert_eq!(runtime.accessibility_action(node.id, Action::Increment), Ok(()));
     assert_eq!(party.guests.get(), 4);
-    assert_eq!(
-        runtime.accessibility_action(node.id, Action::SetValue(7.0)),
-        Ok(())
-    );
+    assert_eq!(runtime.accessibility_action(node.id, Action::SetValue(7.0)), Ok(()));
     assert_eq!(party.guests.get(), 7);
-    assert_eq!(
-        runtime.accessibility_action(node.id, Action::SetValue(9.0)),
-        Err(ActionError::InvalidValue)
-    );
-    assert_eq!(
-        runtime.accessibility_action(node.id, Action::Activate),
-        Err(ActionError::Unsupported)
-    );
+    assert_eq!(runtime.accessibility_action(node.id, Action::SetValue(9.0)), Err(ActionError::InvalidValue));
+    assert_eq!(runtime.accessibility_action(node.id, Action::Activate), Err(ActionError::Unsupported));
     assert_eq!(party.guests.get(), 7);
 }
 
@@ -261,17 +195,9 @@ fn a_disabled_stepper_takes_nothing() {
     assert_eq!(party.guests.get(), 3);
     assert!(!key(&runtime, Key::Tab), "no Tab stop");
     let tree = runtime.accessibility_tree();
-    let node = tree
-        .nodes()
-        .iter()
-        .find(|node| node.role == Role::Stepper)
-        .expect("still in the tree");
+    let node = tree.nodes().iter().find(|node| node.role == Role::Stepper).expect("still in the tree");
     assert!(!node.enabled);
-    assert!(
-        runtime
-            .accessibility_action(node.id, Action::Increment)
-            .is_err()
-    );
+    assert!(runtime.accessibility_action(node.id, Action::Increment).is_err());
     assert_eq!(party.guests.get(), 3);
 }
 
@@ -283,18 +209,14 @@ struct Zoom {
 
 impl Component for Zoom {
     fn body(self) -> impl View {
-        stepper(self.scale.binding(), 0.5..=2.0)
-            .step(0.25)
-            .id("zoom")
+        stepper(self.scale.binding(), 0.5..=2.0).step(0.25).id("zoom")
     }
 }
 
 #[test]
 fn a_float_steps_by_the_step_it_is_given() {
     let runtime = Runtime::new();
-    let zoom = Zoom {
-        scale: State::new(1.0),
-    };
+    let zoom = Zoom { scale: State::new(1.0) };
     runtime.layout(&zoom, Proposal::exact(SIZE));
     assert!(key(&runtime, Key::Tab));
     assert!(key(&runtime, Key::Up));
@@ -307,11 +229,7 @@ fn a_float_steps_by_the_step_it_is_given() {
 
 #[test]
 fn every_number_type_goes_through_the_same_door() {
-    fn steps_up<T: bunny_ui::views::StepValue + PartialEq + std::fmt::Debug + Clone>(
-        start: T,
-        bounds: std::ops::RangeInclusive<T>,
-        expected: T,
-    ) {
+    fn steps_up<T: bunny_ui::views::StepValue + PartialEq + std::fmt::Debug + Clone>(start: T, bounds: std::ops::RangeInclusive<T>, expected: T) {
         #[derive(Clone)]
         struct One<T: 'static> {
             value: State<T>,
@@ -323,10 +241,7 @@ fn every_number_type_goes_through_the_same_door() {
             }
         }
         let runtime = Runtime::new();
-        let one = One {
-            value: State::new(start),
-            bounds,
-        };
+        let one = One { value: State::new(start), bounds };
         runtime.layout(&one, Proposal::exact(SIZE));
         assert!(runtime.key_stroke(KeyPattern::key(Key::Tab)).handled);
         assert!(runtime.key_stroke(KeyPattern::key(Key::Up)).handled);

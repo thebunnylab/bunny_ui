@@ -26,9 +26,9 @@ pub use confirmation_alert::FrameworkConfirmation;
 pub use dialog_geometry::DialogGeometry;
 #[doc(hidden)]
 pub use dialog_geometry::{DialogGeometryObservation, DialogGeometrySession};
+pub use fullscreen::{FullscreenEvent, FullscreenMode};
 #[doc(hidden)]
 pub use fullscreen::FullscreenEvents;
-pub use fullscreen::{FullscreenEvent, FullscreenMode};
 pub use geometry::{DesktopPosition, DesktopSpace, WindowGeometry, WindowPlacement, WindowSize};
 #[doc(hidden)]
 pub use geometry::{GeometryEvents, GeometryObservation};

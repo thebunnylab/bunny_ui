@@ -32,9 +32,7 @@ impl Angle {
 
     /// `degrees` clockwise — CSS's `rotate(90deg)`.
     pub fn degrees(degrees: f64) -> Angle {
-        Angle {
-            radians: degrees.to_radians(),
-        }
+        Angle { radians: degrees.to_radians() }
     }
 
     /// `radians` clockwise — what a phase times `TAU` gives a spinner.
@@ -124,11 +122,7 @@ impl QuarterTurn {
     /// its ascent and descent across, on the side the glyphs' tops and
     /// tails turned to.
     pub fn line_box(self, pivot: Point, metrics: &LineMetrics) -> Rect {
-        let LineMetrics {
-            width,
-            ascent,
-            descent,
-        } = *metrics;
+        let LineMetrics { width, ascent, descent } = *metrics;
         let (x, y, w, h) = match self {
             QuarterTurn::Clockwise => (pivot.x - descent, pivot.y, ascent + descent, width),
             QuarterTurn::Half => (pivot.x - width, pivot.y - descent, width, ascent + descent),
@@ -136,13 +130,7 @@ impl QuarterTurn {
                 (pivot.x - ascent, pivot.y - width, ascent + descent, width)
             }
         };
-        Rect {
-            origin: Point { x, y },
-            size: Size {
-                width: w,
-                height: h,
-            },
-        }
+        Rect { origin: Point { x, y }, size: Size { width: w, height: h } }
     }
 
     /// The inverse: where a line starts on its baseline when its turned
@@ -150,24 +138,11 @@ impl QuarterTurn {
     /// [`DrawCommand::TurnedText`](crate::layout::DrawCommand::TurnedText)
     /// carries.
     pub fn pivot_in(self, origin: Point, metrics: &LineMetrics) -> Point {
-        let LineMetrics {
-            width,
-            ascent,
-            descent,
-        } = *metrics;
+        let LineMetrics { width, ascent, descent } = *metrics;
         match self {
-            QuarterTurn::Clockwise => Point {
-                x: origin.x + descent,
-                y: origin.y,
-            },
-            QuarterTurn::Half => Point {
-                x: origin.x + width,
-                y: origin.y + descent,
-            },
-            QuarterTurn::Counterclockwise => Point {
-                x: origin.x + ascent,
-                y: origin.y + width,
-            },
+            QuarterTurn::Clockwise => Point { x: origin.x + descent, y: origin.y },
+            QuarterTurn::Half => Point { x: origin.x + width, y: origin.y + descent },
+            QuarterTurn::Counterclockwise => Point { x: origin.x + ascent, y: origin.y + width },
         }
     }
 }
@@ -182,35 +157,20 @@ mod tests {
         assert!((right.as_radians() - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
         assert!((Angle::radians(std::f64::consts::PI).as_degrees() - 180.0).abs() < 1e-9);
         assert!(Angle::ZERO.is_zero());
-        assert!(
-            Angle::radians(f64::NAN).is_zero(),
-            "a turn nobody can draw stays upright"
-        );
+        assert!(Angle::radians(f64::NAN).is_zero(), "a turn nobody can draw stays upright");
         assert!(!right.is_zero());
     }
 
     #[test]
     fn a_pivot_and_its_turned_box_answer_each_other() {
-        let metrics = LineMetrics {
-            width: 40.0,
-            ascent: 10.0,
-            descent: 3.0,
-        };
+        let metrics = LineMetrics { width: 40.0, ascent: 10.0, descent: 3.0 };
         let origin = Point { x: 5.0, y: 7.0 };
-        for turn in [
-            QuarterTurn::Clockwise,
-            QuarterTurn::Half,
-            QuarterTurn::Counterclockwise,
-        ] {
+        for turn in [QuarterTurn::Clockwise, QuarterTurn::Half, QuarterTurn::Counterclockwise] {
             let pivot = turn.pivot_in(origin, &metrics);
             let line = turn.line_box(pivot, &metrics);
             assert_eq!(line.origin, origin, "{turn:?}");
             let (long, short) = (40.0, 13.0);
-            let expected = if turn.swaps_axes() {
-                (short, long)
-            } else {
-                (long, short)
-            };
+            let expected = if turn.swaps_axes() { (short, long) } else { (long, short) };
             assert_eq!((line.size.width, line.size.height), expected, "{turn:?}");
         }
         // reading upward, the line starts at the bottom, its ascent in
@@ -222,18 +182,9 @@ mod tests {
 
     #[test]
     fn turns_add_up_and_a_whole_one_stands_upright() {
-        assert_eq!(
-            QuarterTurn::Clockwise.then(QuarterTurn::Clockwise),
-            Some(QuarterTurn::Half)
-        );
-        assert_eq!(
-            QuarterTurn::Half.then(QuarterTurn::Counterclockwise),
-            Some(QuarterTurn::Clockwise)
-        );
-        assert_eq!(
-            QuarterTurn::Clockwise.then(QuarterTurn::Counterclockwise),
-            None
-        );
+        assert_eq!(QuarterTurn::Clockwise.then(QuarterTurn::Clockwise), Some(QuarterTurn::Half));
+        assert_eq!(QuarterTurn::Half.then(QuarterTurn::Counterclockwise), Some(QuarterTurn::Clockwise));
+        assert_eq!(QuarterTurn::Clockwise.then(QuarterTurn::Counterclockwise), None);
     }
 
     #[test]

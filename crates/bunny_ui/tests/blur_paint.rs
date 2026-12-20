@@ -376,13 +376,8 @@ fn every_step_of_a_clearing_blur_shows_and_none_jumps() {
             .foreground_color(Color::rgb(255, 255, 255))
             .blur(radius)
             .frame(80.0, 60.0);
-        let pixels = rasterize(
-            &runtime.display_frame(&bar, size),
-            80,
-            60,
-            Color::rgba(0, 0, 0, 0),
-        )
-        .to_rgba_bytes();
+        let pixels = rasterize(&runtime.display_frame(&bar, size), 80, 60, Color::rgba(0, 0, 0, 0))
+            .to_rgba_bytes();
         let alpha: Vec<f64> = pixels[30 * 80 * 4..31 * 80 * 4]
             .as_chunks::<4>()
             .0
@@ -391,18 +386,8 @@ fn every_step_of_a_clearing_blur_shows_and_none_jumps() {
             .collect();
         let total: f64 = alpha.iter().sum();
         let at = |x: usize| x as f64 + 0.5;
-        let mean = alpha
-            .iter()
-            .enumerate()
-            .map(|(x, a)| at(x) * a)
-            .sum::<f64>()
-            / total;
-        let variance = alpha
-            .iter()
-            .enumerate()
-            .map(|(x, a)| (at(x) - mean).powi(2) * a)
-            .sum::<f64>()
-            / total;
+        let mean = alpha.iter().enumerate().map(|(x, a)| at(x) * a).sum::<f64>() / total;
+        let variance = alpha.iter().enumerate().map(|(x, a)| (at(x) - mean).powi(2) * a).sum::<f64>() / total;
         // the bar alone: eight pixels, (8² - 1) / 12
         (variance - 63.0 / 12.0).max(0.0).sqrt()
     };
@@ -412,14 +397,8 @@ fn every_step_of_a_clearing_blur_shows_and_none_jumps() {
         let radius = f64::from(twentieths) / 20.0;
         let now = spread(radius);
         assert!(now > last, "radius {radius}: the blur held at {now}");
-        assert!(
-            now - last < 0.12,
-            "radius {radius}: the blur jumped from {last} to {now}"
-        );
-        assert!(
-            (now - radius).abs() < 0.1,
-            "radius {radius}: the blur spread {now}"
-        );
+        assert!(now - last < 0.12, "radius {radius}: the blur jumped from {last} to {now}");
+        assert!((now - radius).abs() < 0.1, "radius {radius}: the blur spread {now}");
         last = now;
     }
 }

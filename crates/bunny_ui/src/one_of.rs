@@ -67,26 +67,9 @@ one_of!(
 );
 one_of!(
     /// A seven-arm `match`.
-    OneOf7 {
-        A,
-        B,
-        C,
-        D,
-        E,
-        F,
-        G
-    }
+    OneOf7 { A, B, C, D, E, F, G }
 );
 one_of!(
     /// An eight-arm `match`.
-    OneOf8 {
-        A,
-        B,
-        C,
-        D,
-        E,
-        F,
-        G,
-        H
-    }
+    OneOf8 { A, B, C, D, E, F, G, H }
 );

@@ -238,17 +238,7 @@ fn put_matrix(out: &mut Vec<u8>, matrix: &[f32; 16]) {
 impl FrameUniforms {
     pub fn write(&self, out: &mut Vec<u8>) {
         put_matrix(out, &self.clip_from_eye);
-        for row in [
-            &self.viewport,
-            &self.params,
-            &self.section,
-            &self.sun_direction,
-            &self.sun_color,
-            &self.sky_color,
-            &self.ground_color,
-            &self.sky_up,
-            &self.tone,
-        ] {
+        for row in [&self.viewport, &self.params, &self.section, &self.sun_direction, &self.sun_color, &self.sky_color, &self.ground_color, &self.sky_up, &self.tone] {
             put_row(out, row);
         }
         put_matrix(out, &self.shadow_from_eye);
@@ -377,10 +367,7 @@ mod tests {
 
     #[test]
     fn the_frame_block_keeps_its_offsets() {
-        let mut uniforms = FrameUniforms {
-            clip_from_eye: [0.0; 16],
-            ..FrameUniforms::default()
-        };
+        let mut uniforms = FrameUniforms { clip_from_eye: [0.0; 16], ..FrameUniforms::default() };
         uniforms.clip_from_eye[15] = 1.5;
         uniforms.viewport = [1.0, 2.0, 3.0, 4.0];
         uniforms.params[3] = 5.0;
@@ -429,16 +416,8 @@ mod tests {
     #[test]
     fn an_instance_keeps_its_offsets() {
         let instance = InstanceData {
-            eye_from_model: [
-                [1.0, 0.0, 0.0, 2.0],
-                [0.0, 1.0, 0.0, 3.0],
-                [0.0, 0.0, 1.0, 4.0],
-            ],
-            normal: [
-                [1.0, 0.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 9.0, 0.0],
-            ],
+            eye_from_model: [[1.0, 0.0, 0.0, 2.0], [0.0, 1.0, 0.0, 3.0], [0.0, 0.0, 1.0, 4.0]],
+            normal: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 9.0, 0.0]],
             tint: [10, 20, 30, 40],
             material_base: 77,
             entity: 88,
@@ -462,55 +441,28 @@ mod tests {
         assert_eq!(u32_at(&bytes, at::PART_BASE), 99);
         assert_eq!(u32_at(&bytes, at::JOINT_BASE), NO_JOINTS);
         assert_eq!(u32_at(&bytes, at::MORPH), 0);
-        assert_eq!(
-            u32_at(&bytes, at::SIZE + at::MATERIAL_BASE),
-            77,
-            "the second instance starts at 128"
-        );
+        assert_eq!(u32_at(&bytes, at::SIZE + at::MATERIAL_BASE), 77, "the second instance starts at 128");
     }
 
     #[test]
     fn materials_styles_and_segments_keep_their_strides() {
-        let material = MaterialData {
-            params: [0.5, 0.25, 0.0, 3.0],
-            ..MaterialData::default()
-        };
+        let material = MaterialData { params: [0.5, 0.25, 0.0, 3.0], ..MaterialData::default() };
         let bytes = material_bytes(&[material, material]);
         assert_eq!(bytes.len(), 128);
         assert_eq!(f32_at(&bytes, 64 + 48 + 4), 0.25);
-        let style = LineStyleData {
-            color: [1.0, 0.0, 0.0, 1.0],
-            shape: [2.0, 6.0, 3.0, 1.0],
-        };
+        let style = LineStyleData { color: [1.0, 0.0, 0.0, 1.0], shape: [2.0, 6.0, 3.0, 1.0] };
         let bytes = line_style_bytes(&[style]);
         assert_eq!(bytes.len(), 32);
         assert_eq!(f32_at(&bytes, 16 + 12), 1.0);
         let bytes = segment_bytes(&[[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]]);
         assert_eq!(bytes.len(), SEGMENT_STRIDE);
         assert_eq!(f32_at(&bytes, 20), 6.0);
-        let caster = ShadowCaster {
-            rows: [
-                [1.0, 0.0, 0.0, 0.5],
-                [0.0, 1.0, 0.0, 0.25],
-                [0.0, 0.0, 1.0, 0.125],
-            ],
-            part_base: 7,
-            joint_base: 9,
-            morph: 11,
-        };
+        let caster = ShadowCaster { rows: [[1.0, 0.0, 0.0, 0.5], [0.0, 1.0, 0.0, 0.25], [0.0, 0.0, 1.0, 0.125]], part_base: 7, joint_base: 9, morph: 11 };
         let bytes = shadow_instance_bytes(&[caster, caster]);
         assert_eq!(bytes.len(), 2 * SHADOW_INSTANCE_STRIDE);
         assert_eq!(f32_at(&bytes, SHADOW_INSTANCE_STRIDE + 44), 0.125);
         assert_eq!(u32_at(&bytes, SHADOW_INSTANCE_STRIDE + 48), 7);
-        assert_eq!(
-            u32_at(&bytes, SHADOW_INSTANCE_STRIDE + 52),
-            9,
-            "the joint base beside the part base"
-        );
-        assert_eq!(
-            u32_at(&bytes, SHADOW_INSTANCE_STRIDE + 56),
-            11,
-            "and the morph weights"
-        );
+        assert_eq!(u32_at(&bytes, SHADOW_INSTANCE_STRIDE + 52), 9, "the joint base beside the part base");
+        assert_eq!(u32_at(&bytes, SHADOW_INSTANCE_STRIDE + 56), 11, "and the morph weights");
     }
 }

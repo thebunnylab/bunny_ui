@@ -53,10 +53,7 @@ fn clock() -> f64 {
 
 // MARK: - The scene
 
-const SIZE: Size = Size {
-    width: 400.0,
-    height: 300.0,
-};
+const SIZE: Size = Size { width: 400.0, height: 300.0 };
 const POLL_MS: f64 = 1.0 / 30.0;
 
 /// A box that reads a value as it paints — an editor, a meter.
@@ -66,18 +63,8 @@ struct Reader {
 
 impl CustomElement for Reader {
     fn paint(&self, ctx: &PaintCtx, painter: &mut Painter) {
-        let color = if self.value.get() % 2 == 0 {
-            Color::WHITE
-        } else {
-            Color::BLACK
-        };
-        painter.fill(
-            Rect {
-                origin: Point::ZERO,
-                size: ctx.frame.size,
-            },
-            color,
-        );
+        let color = if self.value.get() % 2 == 0 { Color::WHITE } else { Color::BLACK };
+        painter.fill(Rect { origin: Point::ZERO, size: ctx.frame.size }, color);
     }
 }
 
@@ -98,9 +85,7 @@ impl Component for Page {
         vstack!(
             text!("status {}", status),
             text!("count {}", count),
-            custom(Reader { value: self.meter })
-                .frame(SIZE.width, 40.0)
-                .id("meter"),
+            custom(Reader { value: self.meter }).frame(SIZE.width, 40.0).id("meter"),
             // the product's decoration: a loop of its own, on its own layer
             canvas(|ctx, painter| {
                 painter.fill(ctx.bounds(), Color::BLACK);
@@ -128,11 +113,7 @@ impl Component for Page {
 
 fn mount() -> (Runtime, Page) {
     stats::set_clock(Some(clock));
-    let page = Page {
-        status: State::new(7),
-        count: State::new(0),
-        meter: State::new(0),
-    };
+    let page = Page { status: State::new(7), count: State::new(0), meter: State::new(0) };
     let runtime = Runtime::new();
     runtime.set_overlay_layers(true);
     // the first frame mounts the tasks and paints everything
@@ -163,10 +144,7 @@ fn pollers_that_land_the_same_answer_owe_no_frame() {
         if need.any() {
             frames += 1;
         }
-        assert!(
-            !need.wrote && !need.dirty,
-            "a poller landing the same answer reaches nobody: {need:?}"
-        );
+        assert!(!need.wrote && !need.dirty, "a poller landing the same answer reaches nobody: {need:?}");
     }
     assert_eq!(frames, 0, "five seconds at rest, no frame");
     let stats = stats::take();
@@ -205,19 +183,11 @@ fn the_driver_parks_when_the_shell_keeps_the_sleepers() {
     let (runtime, page) = mount();
     // headless, the clock is the tick's: a sleeper eight milliseconds away
     // asks the display to beat for it
-    assert_eq!(
-        runtime.frame_pace(),
-        FramePace::Display,
-        "a sleeper under a frame away, on the tick road"
-    );
+    assert_eq!(runtime.frame_pace(), FramePace::Display, "a sleeper under a frame away, on the tick road");
     // a shell that drives the sleepers' clock by the wall asks nothing of
     // the display on their account: only the loop's own step is left
     runtime.drive_tasks_by_wall();
-    assert_eq!(
-        runtime.frame_pace(),
-        FramePace::Slow(1.0 / 5.0),
-        "the mark's five frames a second"
-    );
+    assert_eq!(runtime.frame_pace(), FramePace::Slow(1.0 / 5.0), "the mark's five frames a second");
     let _ = page;
 }
 

@@ -16,9 +16,9 @@
 
 type CachedText<V> = HashMap<String, (V, std::cell::Cell<u32>)>;
 
-use motor::hash::FxHashMap as HashMap;
 use std::cell::RefCell;
 use std::sync::Arc;
+use motor::hash::FxHashMap as HashMap;
 
 use crate::layout::{Color, Px};
 
@@ -212,10 +212,7 @@ impl FontSpec {
     /// The same font in a named family — the door a live preview asks
     /// for, and the one a settings page writes through.
     pub fn family(self, name: &str) -> FontSpec {
-        FontSpec {
-            family: Family::named(name),
-            ..self
-        }
+        FontSpec { family: Family::named(name), ..self }
     }
 
     /// The hashable key (f64 is not `Eq`): size quantized in thousandths
@@ -466,13 +463,7 @@ impl TextEngine for PixelFont {
             }
         }
 
-        Some(TextRaster {
-            width,
-            height,
-            baseline: 13 * scale,
-            ascent: PIXEL_ASCENT,
-            rgba,
-        })
+        Some(TextRaster { width, height, baseline: 13 * scale, ascent: PIXEL_ASCENT, rgba })
     }
 }
 
@@ -641,16 +632,7 @@ pub fn break_lines(
     engine: &dyn TextEngine,
     cache: &MeasureCache,
 ) -> Vec<(usize, usize)> {
-    break_lines_by(
-        text,
-        max_width,
-        &OneFace {
-            text,
-            font,
-            engine,
-            cache,
-        },
-    )
+    break_lines_by(text, max_width, &OneFace { text, font, engine, cache })
 }
 
 /// What the breaker asks of a paragraph: how wide a stretch of it is.
@@ -680,28 +662,16 @@ pub struct OneFace<'a> {
 
 impl LineMeasure for OneFace<'_> {
     fn width(&self, start: usize, end: usize) -> Px {
-        self.cache
-            .get_or_measure(&self.text[start..end], self.font, self.engine)
-            .width
+        self.cache.get_or_measure(&self.text[start..end], self.font, self.engine).width
     }
 
     fn fits(&self, start: usize, end: usize, max_width: Px) -> bool {
-        paragraph_fits(
-            &self.text[start..end],
-            self.font,
-            max_width,
-            self.engine,
-            self.cache,
-        )
+        paragraph_fits(&self.text[start..end], self.font, max_width, self.engine, self.cache)
     }
 }
 
 /// [`break_lines`] with the widths a [`LineMeasure`] answers.
-pub fn break_lines_by(
-    text: &str,
-    max_width: Px,
-    measure: &impl LineMeasure,
-) -> Vec<(usize, usize)> {
+pub fn break_lines_by(text: &str, max_width: Px, measure: &impl LineMeasure) -> Vec<(usize, usize)> {
     let mut lines = Vec::new();
     let mut paragraph = 0usize;
     loop {
@@ -862,10 +832,7 @@ fn rewrap(
     // one the edit begins in to the end of the one it ends in (a break
     // typed at the end of a line takes the next paragraph along, which
     // costs one more wrap and keeps the rule simple)
-    let start = b[..prefix]
-        .iter()
-        .rposition(|&byte| byte == b'\n')
-        .map_or(0, |at| at + 1);
+    let start = b[..prefix].iter().rposition(|&byte| byte == b'\n').map_or(0, |at| at + 1);
     let changed_end = b.len() - suffix;
     let end_new = b[changed_end..]
         .iter()
@@ -879,15 +846,8 @@ fn rewrap(
     lines.extend_from_slice(&old_lines[..head]);
     let mut paragraph = start;
     loop {
-        let stop = new[paragraph..end_new]
-            .find('\n')
-            .map_or(end_new, |at| paragraph + at);
-        let measure = OneFace {
-            text: new,
-            font,
-            engine,
-            cache,
-        };
+        let stop = new[paragraph..end_new].find('\n').map_or(end_new, |at| paragraph + at);
+        let measure = OneFace { text: new, font, engine, cache };
         wrap_paragraph(new, paragraph, stop, max_width, &measure, &mut lines);
         if stop == end_new {
             break;
@@ -896,10 +856,7 @@ fn rewrap(
     }
     let grown = b.len() as isize - a.len() as isize;
     lines.extend(old_lines[tail..].iter().map(|&(line_start, line_end)| {
-        (
-            (line_start as isize + grown) as usize,
-            (line_end as isize + grown) as usize,
-        )
+        ((line_start as isize + grown) as usize, (line_end as isize + grown) as usize)
     }));
     lines
 }
@@ -984,10 +941,7 @@ impl MeasureCache {
     /// A cache that starts to age its entries at `floor` of them — `0`
     /// ages every entry, which is the rule the age tests pin.
     pub fn with_floor(floor: usize) -> MeasureCache {
-        MeasureCache {
-            floor: Some(floor),
-            ..MeasureCache::default()
-        }
+        MeasureCache { floor: Some(floor), ..MeasureCache::default() }
     }
 
     fn floor(&self) -> usize {
@@ -1092,10 +1046,11 @@ impl MeasureCache {
         }
         crate::stats::note_measure(false);
         let measured = engine.measure_line(text, font);
-        self.lines.borrow_mut().entry(font_key).or_default().insert(
-            text.to_string(),
-            (measured, std::cell::Cell::new(self.frame.get())),
-        );
+        self.lines
+            .borrow_mut()
+            .entry(font_key)
+            .or_default()
+            .insert(text.to_string(), (measured, std::cell::Cell::new(self.frame.get())));
         self.entries.set(self.entries.get() + 1);
         measured
     }
@@ -1119,10 +1074,11 @@ impl MeasureCache {
             return broken.clone();
         }
         let broken = std::rc::Rc::new(break_lines(text, font, max_width, engine, self));
-        self.breaks.borrow_mut().entry(mode).or_default().insert(
-            text.to_string(),
-            (broken.clone(), std::cell::Cell::new(self.frame.get())),
-        );
+        self.breaks
+            .borrow_mut()
+            .entry(mode)
+            .or_default()
+            .insert(text.to_string(), (broken.clone(), std::cell::Cell::new(self.frame.get())));
         self.entries.set(self.entries.get() + 1);
         broken
     }
@@ -1148,13 +1104,9 @@ impl MeasureCache {
         let now = self.frame.get();
         let owned = || shared.cloned().unwrap_or_else(|| Arc::from(text));
         let mut fields = self.fields.borrow_mut();
-        if let Some(kept) = fields
-            .get_mut(path)
-            .and_then(|all| all.iter_mut().find(|kept| kept.mode == mode))
-        {
+        if let Some(kept) = fields.get_mut(path).and_then(|all| all.iter_mut().find(|kept| kept.mode == mode)) {
             kept.used.set(now);
-            let same =
-                shared.is_some_and(|handle| Arc::ptr_eq(handle, &kept.text)) || *kept.text == *text;
+            let same = shared.is_some_and(|handle| Arc::ptr_eq(handle, &kept.text)) || *kept.text == *text;
             if !same {
                 let lines = rewrap(&kept.text, &kept.lines, text, font, max_width, engine, self);
                 kept.lines = std::rc::Rc::new(lines);
@@ -1165,19 +1117,13 @@ impl MeasureCache {
             return kept.lines.clone();
         }
         let lines = std::rc::Rc::new(break_lines(text, font, max_width, engine, self));
-        let fresh = FieldLines {
-            mode,
-            text: owned(),
-            lines: lines.clone(),
-            used: std::cell::Cell::new(now),
-        };
+        let fresh = FieldLines { mode, text: owned(), lines: lines.clone(), used: std::cell::Cell::new(now) };
         match fields.get_mut(path) {
             Some(all) => {
                 // a field seen at more widths than it keeps forgets the
                 // one it used longest ago
                 if all.len() >= FIELD_WIDTHS_KEPT
-                    && let Some(oldest) =
-                        (0..all.len()).max_by_key(|&at| now.wrapping_sub(all[at].used.get()))
+                    && let Some(oldest) = (0..all.len()).max_by_key(|&at| now.wrapping_sub(all[at].used.get()))
                 {
                     all.swap_remove(oldest);
                 }
@@ -1224,11 +1170,7 @@ mod tests {
 
     #[test]
     fn empty_text_rasters_to_nothing() {
-        assert!(
-            PixelFont
-                .raster_line("", &FontSpec::DEFAULT, Color::BLACK, 1)
-                .is_none()
-        );
+        assert!(PixelFont.raster_line("", &FontSpec::DEFAULT, Color::BLACK, 1).is_none());
     }
 
     /// A small deterministic generator — the house keeps no dependency
@@ -1248,9 +1190,7 @@ mod tests {
 
     fn words(dice: &mut Dice, len: usize) -> String {
         const ALPHABET: [&str; 7] = ["a", "bb", " ", " ", "\n", "é", "ccccccc"];
-        (0..len)
-            .map(|_| ALPHABET[dice.below(ALPHABET.len())])
-            .collect()
+        (0..len).map(|_| ALPHABET[dice.below(ALPHABET.len())]).collect()
     }
 
     #[test]
@@ -1264,11 +1204,7 @@ mod tests {
             let old = words(&mut dice, old_len);
             let old_lines = break_lines(&old, &font, width, &PixelFont, &cache);
             // an edit: a run replaced by another, anywhere (char boundaries)
-            let bounds: Vec<usize> = old
-                .char_indices()
-                .map(|(at, _)| at)
-                .chain([old.len()])
-                .collect();
+            let bounds: Vec<usize> = old.char_indices().map(|(at, _)| at).chain([old.len()]).collect();
             let first = dice.below(bounds.len());
             let last = first + dice.below(bounds.len() - first);
             let (from, to) = (bounds[first], bounds[last]);
@@ -1277,10 +1213,7 @@ mod tests {
             let new = format!("{}{}{}", &old[..from], inserted, &old[to..]);
             let rewrapped = rewrap(&old, &old_lines, &new, &font, width, &PixelFont, &cache);
             let fresh = break_lines(&new, &font, width, &PixelFont, &cache);
-            assert_eq!(
-                rewrapped, fresh,
-                "round {round}: {old:?} → {new:?} at width {width}"
-            );
+            assert_eq!(rewrapped, fresh, "round {round}: {old:?} → {new:?} at width {width}");
         }
     }
 
@@ -1288,33 +1221,18 @@ mod tests {
     fn a_field_keeps_one_text_and_its_lines_follow_each_keystroke() {
         let cache = MeasureCache::default();
         let font = FontSpec::DEFAULT;
-        let mut note: String = (0..300)
-            .map(|line| format!("line {line} of the note\n"))
-            .collect();
+        let mut note: String = (0..300).map(|line| format!("line {line} of the note\n")).collect();
         for stroke in 0..50 {
             cache.begin_frame();
             note.insert(note.len() / 2, if stroke % 7 == 6 { '\n' } else { 'x' });
             let text: Arc<str> = Arc::from(note.as_str());
             let kept = cache.field_lines("note", &text, Some(&text), &font, 200.0, &PixelFont);
-            assert_eq!(
-                *kept,
-                break_lines(&note, &font, 200.0, &PixelFont, &cache),
-                "stroke {stroke}"
-            );
+            assert_eq!(*kept, break_lines(&note, &font, 200.0, &PixelFont, &cache), "stroke {stroke}");
         }
         assert_eq!(cache.fields.borrow().len(), 1, "one field");
+        assert_eq!(cache.fields.borrow()["note"].len(), 1, "one width, one text");
         assert_eq!(
-            cache.fields.borrow()["note"].len(),
-            1,
-            "one width, one text"
-        );
-        assert_eq!(
-            cache
-                .breaks
-                .borrow()
-                .values()
-                .map(HashMap::len)
-                .sum::<usize>(),
+            cache.breaks.borrow().values().map(HashMap::len).sum::<usize>(),
             0,
             "no note was kept whole as a break key"
         );
@@ -1360,11 +1278,7 @@ mod tests {
         impl TextEngine for Counting {
             fn measure_line(&self, text: &str, _font: &FontSpec) -> LineMetrics {
                 self.0.set(self.0.get() + 1);
-                LineMetrics {
-                    width: text.len() as Px,
-                    ascent: 1.0,
-                    descent: 0.0,
-                }
+                LineMetrics { width: text.len() as Px, ascent: 1.0, descent: 0.0 }
             }
             fn raster_line(&self, _: &str, _: &FontSpec, _: Color, _: usize) -> Option<TextRaster> {
                 None
@@ -1383,11 +1297,7 @@ mod tests {
 
         cache.begin_frame();
         cache.get_or_measure("hello", &FontSpec::DEFAULT, &engine);
-        assert_eq!(
-            calls.get(),
-            1,
-            "the next frame rejuvenates — zero new measurements"
-        );
+        assert_eq!(calls.get(), 1, "the next frame rejuvenates — zero new measurements");
 
         // within the age window the entry survives WITHOUT use — typing
         // alternates content; shaping does not re-pay for a frame of absence
@@ -1415,10 +1325,6 @@ mod tests {
             cache.begin_frame();
         }
         cache.get_or_measure("hello", &FontSpec::DEFAULT, &engine);
-        assert_eq!(
-            calls.get(),
-            1,
-            "a cache under its floor keeps what it measured"
-        );
+        assert_eq!(calls.get(), 1, "a cache under its floor keeps what it measured");
     }
 }

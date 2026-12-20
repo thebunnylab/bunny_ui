@@ -42,12 +42,7 @@ pub fn view_model<M: Clone + 'static>(initialize: impl FnOnce() -> M) -> M {
     // reload keeps the model and the state its initializer made. The
     // count tells apart two calls the name alone does not.
     let site = Location::caller();
-    let name = format!(
-        "@model({}@{}:{})",
-        std::any::type_name::<M>(),
-        site.file(),
-        site.column()
-    );
+    let name = format!("@model({}@{}:{})", std::any::type_name::<M>(), site.file(), site.column());
     let segment = match motor::identity::ordinal(&name) {
         0 => name,
         nth => format!("{name}#{nth}"),

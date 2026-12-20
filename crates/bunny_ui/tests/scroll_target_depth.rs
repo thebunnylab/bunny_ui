@@ -5,10 +5,7 @@ extern crate bunny_ui_core as bunny_ui;
 use bunny_ui::layout::{Proposal, Size};
 use bunny_ui::prelude::*;
 
-const BOX: Size = Size {
-    width: 200.0,
-    height: 100.0,
-};
+const BOX: Size = Size { width: 200.0, height: 100.0 };
 
 /// A 40 pt section of a document, keyed by its caller.
 #[derive(Clone, Copy)]
@@ -25,12 +22,8 @@ impl Component for Section {
 fn document() -> impl View<Arity = Single> {
     vstack!(
         text("Agreement").frame_height(100.0),
-        vstack!(for_each(
-            (0..10).collect::<Vec<usize>>(),
-            |i| i.to_string(),
-            |&i| Section(i).id(format!("s-{i}"))
-        ))
-        .spacing(0.0)
+        vstack!(for_each((0..10).collect::<Vec<usize>>(), |i| i.to_string(), |&i| Section(i).id(format!("s-{i}"))))
+            .spacing(0.0)
     )
     .spacing(0.0)
 }
@@ -61,25 +54,9 @@ fn offset_after_reveal(view: &impl Component) -> f64 {
 #[test]
 fn a_keyed_component_deep_in_the_content_is_revealed() {
     // section 6 spans 340–380 in a 100 pt window
-    assert_eq!(
-        offset_after_reveal(&Desk {
-            anchor: Some(UnitPoint::CENTER)
-        }),
-        310.0,
-        "centred"
-    );
-    assert_eq!(
-        offset_after_reveal(&Desk {
-            anchor: Some(UnitPoint::TOP)
-        }),
-        340.0,
-        "at the top"
-    );
-    assert_eq!(
-        offset_after_reveal(&Desk { anchor: None }),
-        280.0,
-        "the near edge: its bottom"
-    );
+    assert_eq!(offset_after_reveal(&Desk { anchor: Some(UnitPoint::CENTER) }), 310.0, "centred");
+    assert_eq!(offset_after_reveal(&Desk { anchor: Some(UnitPoint::TOP) }), 340.0, "at the top");
+    assert_eq!(offset_after_reveal(&Desk { anchor: None }), 280.0, "the near edge: its bottom");
 }
 
 #[derive(Clone, Copy)]
@@ -89,14 +66,8 @@ impl Component for Nested {
     fn body(self) -> impl View {
         // the keyed section lives in an inner region: it is that region's
         // to reveal, and the outer one stays where it is
-        scroll(
-            vstack!(
-                text("Cover").frame_height(150.0),
-                scroll(document()).frame_height(60.0)
-            )
-            .spacing(0.0),
-        )
-        .scroll_target("s-6")
+        scroll(vstack!(text("Cover").frame_height(150.0), scroll(document()).frame_height(60.0)).spacing(0.0))
+            .scroll_target("s-6")
     }
 }
 
@@ -105,11 +76,7 @@ fn a_keyed_component_inside_a_nearer_region_does_not_move_the_outer_one() {
     let runtime = Runtime::new();
     runtime.render_stable(&Nested);
     let layout = runtime.layout(&Nested, Proposal::exact(BOX));
-    let outer = layout
-        .scrolls
-        .iter()
-        .min_by_key(|region| region.path.len())
-        .expect("the outer region");
+    let outer = layout.scrolls.iter().min_by_key(|region| region.path.len()).expect("the outer region");
     assert_eq!(runtime.scroll_offset(&outer.path).y, 0.0);
 }
 
@@ -120,17 +87,14 @@ struct Moving {
 
 impl Component for Moving {
     fn body(self) -> impl View {
-        scroll(document())
-            .scroll_target_anchored(format!("s-{}", self.target.get()), UnitPoint::CENTER)
+        scroll(document()).scroll_target_anchored(format!("s-{}", self.target.get()), UnitPoint::CENTER)
     }
 }
 
 #[test]
 fn choosing_another_section_reveals_it_once_and_the_wheel_keeps_its_say() {
     let runtime = Runtime::new();
-    let view = Moving {
-        target: State::new(1),
-    };
+    let view = Moving { target: State::new(1) };
     runtime.render_stable(&view);
     let layout = runtime.layout(&view, Proposal::exact(BOX));
     let path = layout.scrolls.first().expect("the desk").path.clone();

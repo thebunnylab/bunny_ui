@@ -138,9 +138,9 @@ pub(crate) fn border_source(
     let dash_of = |length: f64, closed: bool| -> Dash {
         match fitted_gap(length, ink, air, closed) {
             None => Dash::new(length as f32 + 1.0, 0.0),
-            Some(gap) if cap == Cap::Round => Dash::new(0.0, (ink + gap) as f32)
-                .phase(-(half as f32))
-                .cap(Cap::Round),
+            Some(gap) if cap == Cap::Round => {
+                Dash::new(0.0, (ink + gap) as f32).phase(-(half as f32)).cap(Cap::Round)
+            }
             Some(gap) => Dash::new(ink as f32, gap as f32).cap(cap),
         }
     };
@@ -153,12 +153,7 @@ pub(crate) fn border_source(
     };
     let corners = corners.clamped(w, h);
     if corners.uniform() == Some(0.0) {
-        let (x0, y0, x1, y1) = (
-            half as f32,
-            half as f32,
-            (w - half) as f32,
-            (h - half) as f32,
-        );
+        let (x0, y0, x1, y1) = (half as f32, half as f32, (w - half) as f32, (h - half) as f32);
         let (wf, hf) = (w as f32, h as f32);
         // each side corner to corner, on its own rhythm
         for (from, to, length) in [
@@ -167,74 +162,35 @@ pub(crate) fn border_source(
             ((wf, y1), (0.0, y1), w),
             ((x0, hf), (x0, 0.0), h),
         ] {
-            add(
-                &[Verb::Move(from.0, from.1), Verb::Line(to.0, to.1)],
-                dash_of(length, false),
-            );
+            add(&[Verb::Move(from.0, from.1), Verb::Line(to.0, to.1)], dash_of(length, false));
         }
     } else {
         // the pen rides the middle of the ring, so every radius shrinks
         // by half a pen, the way the ring's own inner edge does
         let r = |radius: f64| (radius - half).max(0.0) as f32;
-        let (tl, tr, br, bl) = (
-            r(corners.top_left),
-            r(corners.top_right),
-            r(corners.bottom_right),
-            r(corners.bottom_left),
-        );
-        let (x0, y0, x1, y1) = (
-            half as f32,
-            half as f32,
-            (w - half) as f32,
-            (h - half) as f32,
-        );
+        let (tl, tr, br, bl) =
+            (r(corners.top_left), r(corners.top_right), r(corners.bottom_right), r(corners.bottom_left));
+        let (x0, y0, x1, y1) = (half as f32, half as f32, (w - half) as f32, (h - half) as f32);
         const KAPPA: f32 = 0.552_284_8;
         let outline = [
             Verb::Move(x0 + tl, y0),
             Verb::Line(x1 - tr, y0),
-            Verb::Cubic(
-                x1 - tr + tr * KAPPA,
-                y0,
-                x1,
-                y0 + tr - tr * KAPPA,
-                x1,
-                y0 + tr,
-            ),
+            Verb::Cubic(x1 - tr + tr * KAPPA, y0, x1, y0 + tr - tr * KAPPA, x1, y0 + tr),
             Verb::Line(x1, y1 - br),
-            Verb::Cubic(
-                x1,
-                y1 - br + br * KAPPA,
-                x1 - br + br * KAPPA,
-                y1,
-                x1 - br,
-                y1,
-            ),
+            Verb::Cubic(x1, y1 - br + br * KAPPA, x1 - br + br * KAPPA, y1, x1 - br, y1),
             Verb::Line(x0 + bl, y1),
-            Verb::Cubic(
-                x0 + bl - bl * KAPPA,
-                y1,
-                x0,
-                y1 - bl + bl * KAPPA,
-                x0,
-                y1 - bl,
-            ),
+            Verb::Cubic(x0 + bl - bl * KAPPA, y1, x0, y1 - bl + bl * KAPPA, x0, y1 - bl),
             Verb::Line(x0, y0 + tl),
-            Verb::Cubic(
-                x0,
-                y0 + tl - tl * KAPPA,
-                x0 + tl - tl * KAPPA,
-                y0,
-                x0 + tl,
-                y0,
-            ),
+            Verb::Cubic(x0, y0 + tl - tl * KAPPA, x0 + tl - tl * KAPPA, y0, x0 + tl, y0),
             Verb::Close,
         ];
         let length = crate::icon::length(&outline);
         add(&outline, dash_of(length, true));
     }
     let paint = paint?;
-    (!verbs.is_empty())
-        .then(|| ImageSource::path(verbs, paint, Ink::Solid(color), (w as f32, h as f32)))
+    (!verbs.is_empty()).then(|| {
+        ImageSource::path(verbs, paint, Ink::Solid(color), (w as f32, h as f32))
+    })
 }
 
 // =============================================================================
@@ -272,12 +228,7 @@ pub struct Stripes {
 impl Stripes {
     /// `width` of `ink` every `period` points, repeating along `angle`.
     pub fn new(angle: Angle, width: Px, period: Px, ink: Color) -> Stripes {
-        Stripes {
-            angle,
-            width,
-            period,
-            ink,
-        }
+        Stripes { angle, width, period, ink }
     }
 }
 
@@ -285,60 +236,38 @@ impl Stripes {
 /// `None` when they paint nothing (no band, no period, no box).
 pub(crate) fn stripes_source(size: Size, stripes: &Stripes) -> Option<ImageSource> {
     let (w, h) = (size.width, size.height);
-    let Stripes {
-        width, period, ink, ..
-    } = *stripes;
+    let Stripes { width, period, ink, .. } = *stripes;
     if !(w > 0.0 && h > 0.0 && width > 0.0 && period > 0.0) || !(w * h).is_finite() {
         return None;
     }
-    let radians = if stripes.angle.is_zero() {
-        0.0
-    } else {
-        stripes.angle.as_radians()
-    };
+    let radians = if stripes.angle.is_zero() { 0.0 } else { stripes.angle.as_radians() };
     let (sin, cos) = radians.sin_cos();
     // CSS's gradient line: through the centre, long enough that its
     // perpendiculars at the two ends touch the far corners
     let direction = (sin, -cos);
     let length = (w * sin).abs() + (h * cos).abs();
-    let start = (
-        w / 2.0 - direction.0 * length / 2.0,
-        h / 2.0 - direction.1 * length / 2.0,
-    );
+    let start = (w / 2.0 - direction.0 * length / 2.0, h / 2.0 - direction.1 * length / 2.0);
     let along = |(x, y): (f64, f64)| (x - start.0) * direction.0 + (y - start.1) * direction.1;
     let box_ = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)];
     let mut verbs = Vec::new();
     let mut band = 0.0;
     while band < length {
         // a band as wide as its period leaves no air: one band, the box
-        let to = if width >= period {
-            length
-        } else {
-            (band + width).min(length)
-        };
+        let to = if width >= period { length } else { (band + width).min(length) };
         let from = band;
         band += period;
         // the box, cut to the slab `from ≤ along ≤ to`
         let cut = clip_half(&clip_half(&box_, |p| along(p) - from), |p| to - along(p));
         let Some(&(x, y)) = cut.first() else { continue };
         verbs.push(Verb::Move(x as f32, y as f32));
-        verbs.extend(
-            cut[1..]
-                .iter()
-                .map(|&(x, y)| Verb::Line(x as f32, y as f32)),
-        );
+        verbs.extend(cut[1..].iter().map(|&(x, y)| Verb::Line(x as f32, y as f32)));
         verbs.push(Verb::Close);
         if width >= period {
             break;
         }
     }
     (!verbs.is_empty()).then(|| {
-        ImageSource::path(
-            verbs,
-            Paint::Fill(Rule::NonZero),
-            Ink::Solid(ink),
-            (w as f32, h as f32),
-        )
+        ImageSource::path(verbs, Paint::Fill(Rule::NonZero), Ink::Solid(ink), (w as f32, h as f32))
     })
 }
 
@@ -364,26 +293,16 @@ fn clip_half(polygon: &[(f64, f64)], inside: impl Fn((f64, f64)) -> f64) -> Vec<
 mod tests {
     use super::*;
 
-    fn raster(
-        source: &ImageSource,
-        width: usize,
-        height: usize,
-    ) -> std::rc::Rc<crate::image_engine::ImageRaster> {
+    fn raster(source: &ImageSource, width: usize, height: usize) -> std::rc::Rc<crate::image_engine::ImageRaster> {
         let engine = crate::image_engine::RawImages::default();
-        crate::image_engine::raster_source(&engine, source, width, height)
-            .expect("a traced path rasterizes")
+        crate::image_engine::raster_source(&engine, source, width, height).expect("a traced path rasterizes")
     }
 
     fn alpha(raster: &crate::image_engine::ImageRaster, x: usize, y: usize) -> u8 {
         raster.rgba[(y * raster.width + x) * 4 + 3]
     }
 
-    const INK: Color = Color {
-        r: 10,
-        g: 20,
-        b: 30,
-        a: 255,
-    };
+    const INK: Color = Color { r: 10, g: 20, b: 30, a: 255 };
 
     #[test]
     fn the_gap_lands_a_dash_on_both_ends_of_a_side() {
@@ -403,20 +322,14 @@ mod tests {
         assert_eq!(BorderStyle::Dashed.rhythm(1.0), Some((3.0, 2.0, Cap::Butt)));
         assert_eq!(BorderStyle::Dashed.rhythm(4.0), Some((8.0, 4.0, Cap::Butt)));
         assert_eq!(BorderStyle::Dotted.rhythm(1.0), Some((1.0, 1.0, Cap::Butt)));
-        assert_eq!(
-            BorderStyle::Dotted.rhythm(3.0),
-            Some((3.0, 3.0, Cap::Round))
-        );
+        assert_eq!(BorderStyle::Dotted.rhythm(3.0), Some((3.0, 3.0, Cap::Round)));
         assert_eq!(BorderStyle::Solid.rhythm(1.0), None);
         assert_eq!(BorderStyle::Dashed.css(), "dashed");
     }
 
     #[test]
     fn a_dashed_border_inks_its_corners_and_leaves_air_between() {
-        let size = Size {
-            width: 20.0,
-            height: 10.0,
-        };
+        let size = Size { width: 20.0, height: 10.0 };
         let source = border_source(size, INK, 1.0, BorderStyle::Dashed, Corners::ZERO)
             .expect("a dashed border is a traced path");
         let raster = raster(&source, 20, 10);
@@ -433,19 +346,11 @@ mod tests {
 
     #[test]
     fn a_rounded_dotted_border_walks_its_whole_outline() {
-        let size = Size {
-            width: 40.0,
-            height: 24.0,
-        };
+        let size = Size { width: 40.0, height: 24.0 };
         let source = border_source(size, INK, 4.0, BorderStyle::Dotted, Corners::all(8.0))
             .expect("a dotted border is a traced path");
-        let ImageSource::Path { paint, .. } = &source else {
-            panic!("{source:?}")
-        };
-        assert!(
-            matches!(paint, Paint::Stroke { .. }),
-            "round dots ride the round pen"
-        );
+        let ImageSource::Path { paint, .. } = &source else { panic!("{source:?}") };
+        assert!(matches!(paint, Paint::Stroke { .. }), "round dots ride the round pen");
         let raster = raster(&source, 40, 24);
         // the first dot sits half a pen in from where the straight top starts
         assert!(alpha(&raster, 8, 1) > 200, "a dot on the top edge");
@@ -454,27 +359,15 @@ mod tests {
 
     #[test]
     fn bands_start_where_css_starts_the_gradient_line() {
-        let size = Size {
-            width: 8.0,
-            height: 8.0,
-        };
+        let size = Size { width: 8.0, height: 8.0 };
         // `0deg` repeats UP: the first band is at the bottom
         let up = stripes_source(size, &Stripes::new(Angle::ZERO, 2.0, 4.0, INK)).expect("bands");
         let raster_up = raster(&up, 8, 8);
-        assert_eq!(
-            alpha(&raster_up, 3, 7),
-            255,
-            "the bottom row is the first band"
-        );
+        assert_eq!(alpha(&raster_up, 3, 7), 255, "the bottom row is the first band");
         assert_eq!(alpha(&raster_up, 3, 5), 0, "then air");
-        assert_eq!(
-            alpha(&raster_up, 3, 3),
-            255,
-            "then the next band, two rows up"
-        );
+        assert_eq!(alpha(&raster_up, 3, 3), 255, "then the next band, two rows up");
         // a band as wide as its period is the whole box
-        let whole = stripes_source(size, &Stripes::new(Angle::degrees(45.0), 4.0, 4.0, INK))
-            .expect("bands");
+        let whole = stripes_source(size, &Stripes::new(Angle::degrees(45.0), 4.0, 4.0, INK)).expect("bands");
         let raster_whole = raster(&whole, 8, 8);
         assert!(raster_whole.rgba.chunks(4).all(|pixel| pixel[3] == 255));
         assert!(stripes_source(size, &Stripes::new(Angle::ZERO, 0.0, 4.0, INK)).is_none());

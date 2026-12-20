@@ -38,21 +38,12 @@ fn main() {
             .unwrap_or("icon");
         let const_name: String = stem
             .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() {
-                    c.to_ascii_uppercase()
-                } else {
-                    '_'
-                }
-            })
+            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
             .collect();
         let name = stem.replace(['-', '_'], ".");
         match bunny_ui::icon::parse::parse(&text) {
             Ok(parsed) => {
-                print!(
-                    "{}",
-                    bunny_ui::icon::parse::to_rust_const(&const_name, &name, &parsed)
-                );
+                print!("{}", bunny_ui::icon::parse::to_rust_const(&const_name, &name, &parsed));
                 println!();
             }
             Err(error) => {

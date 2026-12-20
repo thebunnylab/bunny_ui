@@ -12,11 +12,11 @@
 //! two against each other. A tier that walks its own scene drifts, and
 //! the drift is silent.
 
-#[cfg(feature = "3d")]
-pub mod gl_world;
 pub mod scenes;
 pub mod shaders;
 pub mod walk;
+#[cfg(feature = "3d")]
+pub mod gl_world;
 #[cfg(feature = "3d")]
 pub mod world;
 #[cfg(feature = "3d")]

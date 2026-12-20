@@ -17,7 +17,7 @@
 //! the same road with one scan), then dequantizes, transforms,
 //! upsamples and converts — one plane per component, then RGBA.
 
-use super::{Image, fits};
+use super::{fits, Image};
 
 /// Why a JPEG was refused — a name, so the shell can say it once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,9 +55,9 @@ const RST7: u8 = 0xD7;
 
 /// The natural-order index of each zigzag position.
 const ZIGZAG: [usize; 64] = [
-    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
-    13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
-    52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27,
+    20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58,
+    59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
 ];
 
 fn be16(bytes: &[u8], at: usize) -> Option<usize> {
@@ -111,11 +111,7 @@ struct Huffman {
 
 impl Huffman {
     fn new(counts: &[u8; 16], symbols: Vec<u8>) -> Huffman {
-        let mut table = Huffman {
-            symbols,
-            present: true,
-            ..Huffman::default()
-        };
+        let mut table = Huffman { symbols, present: true, ..Huffman::default() };
         let mut code: i32 = 0;
         let mut index: i32 = 0;
         for length in 1..=16 {
@@ -151,13 +147,7 @@ struct Bits<'a> {
 
 impl<'a> Bits<'a> {
     fn new(bytes: &'a [u8], at: usize) -> Bits<'a> {
-        Bits {
-            bytes,
-            at,
-            acc: 0,
-            count: 0,
-            ended: false,
-        }
+        Bits { bytes, at, acc: 0, count: 0, ended: false }
     }
 
     fn fill(&mut self) {
@@ -270,10 +260,7 @@ impl<'a> Bits<'a> {
     fn end_of_scan(&self) -> usize {
         let mut at = self.at;
         while at + 1 < self.bytes.len() {
-            if self.bytes[at] == 0xFF
-                && self.bytes[at + 1] != 0x00
-                && !(RST0..=RST7).contains(&self.bytes[at + 1])
-            {
+            if self.bytes[at] == 0xFF && self.bytes[at + 1] != 0x00 && !(RST0..=RST7).contains(&self.bytes[at + 1]) {
                 return at;
             }
             at += 1;
@@ -419,10 +406,7 @@ impl<'a> Decoder<'a> {
             let mut counts = [0u8; 16];
             counts.copy_from_slice(&segment[1..17]);
             let total: usize = counts.iter().map(|&c| c as usize).sum();
-            let symbols = segment
-                .get(17..17 + total)
-                .ok_or(Unsupported::Corrupt)?
-                .to_vec();
+            let symbols = segment.get(17..17 + total).ok_or(Unsupported::Corrupt)?.to_vec();
             let table = Huffman::new(&counts, symbols);
             if class == 0 {
                 self.dc[id] = table;
@@ -466,15 +450,13 @@ impl<'a> Decoder<'a> {
                     Unsupported::Ycck
                 } else {
                     Unsupported::Cmyk
-                });
+                })
             }
             _ => return Err(Unsupported::Corrupt),
         }
         let mut components = Vec::with_capacity(count);
         for index in 0..count {
-            let spec = segment
-                .get(6 + index * 3..9 + index * 3)
-                .ok_or(Unsupported::Corrupt)?;
+            let spec = segment.get(6 + index * 3..9 + index * 3).ok_or(Unsupported::Corrupt)?;
             let (h, v) = ((spec[1] >> 4) as usize, (spec[1] & 0x0F) as usize);
             if !(1..=4).contains(&h) || !(1..=4).contains(&v) || spec[2] > 3 {
                 return Err(Unsupported::Corrupt);
@@ -524,9 +506,7 @@ impl<'a> Decoder<'a> {
         let frame = self.frame.as_mut().ok_or(Unsupported::Corrupt)?;
         let mut members: Vec<usize> = Vec::with_capacity(count);
         for index in 0..count {
-            let spec = segment
-                .get(1 + index * 2..3 + index * 2)
-                .ok_or(Unsupported::Corrupt)?;
+            let spec = segment.get(1 + index * 2..3 + index * 2).ok_or(Unsupported::Corrupt)?;
             let which = frame
                 .components
                 .iter()
@@ -540,9 +520,7 @@ impl<'a> Decoder<'a> {
             }
             members.push(which);
         }
-        let tail = segment
-            .get(1 + count * 2..4 + count * 2)
-            .ok_or(Unsupported::Corrupt)?;
+        let tail = segment.get(1 + count * 2..4 + count * 2).ok_or(Unsupported::Corrupt)?;
         let (ss, se) = (tail[0] as usize, tail[1] as usize);
         let (ah, al) = ((tail[2] >> 4) as u32, (tail[2] & 0x0F) as u32);
         if se > 63 || ss > se || al > 13 {
@@ -617,9 +595,8 @@ impl<'a> Decoder<'a> {
                         let component = &mut frame.components[which];
                         for v in 0..component.v {
                             for h in 0..component.h {
-                                let block = (my * component.v + v) * component.blocks_w
-                                    + mx * component.h
-                                    + h;
+                                let block =
+                                    (my * component.v + v) * component.blocks_w + mx * component.h + h;
                                 decode_block(
                                     &mut bits,
                                     component,
@@ -681,11 +658,7 @@ impl<'a> Decoder<'a> {
                     rgba[(y * width + x) * 4..][..4].copy_from_slice(&[s, s, s, 255]);
                 }
             }
-            return Ok(Image {
-                width: width as u32,
-                height: height as u32,
-                rgba,
-            });
+            return Ok(Image { width: width as u32, height: height as u32, rgba });
         }
         // the chroma planes to full size
         let full: Vec<Vec<u8>> = planes
@@ -706,19 +679,11 @@ impl<'a> Decoder<'a> {
             for x in 0..width {
                 let i = y * width + x;
                 let (a, b, c) = (full[0][i], full[1][i], full[2][i]);
-                let (r, g, bl) = if ycbcr {
-                    ycbcr_to_rgb(a, b, c)
-                } else {
-                    (a, b, c)
-                };
+                let (r, g, bl) = if ycbcr { ycbcr_to_rgb(a, b, c) } else { (a, b, c) };
                 rgba[i * 4..][..4].copy_from_slice(&[r, g, bl, 255]);
             }
         }
-        Ok(Image {
-            width: width as u32,
-            height: height as u32,
-            rgba,
-        })
+        Ok(Image { width: width as u32, height: height as u32, rgba })
     }
 }
 
@@ -1058,11 +1023,7 @@ fn upsample(plane: &Plane, hmax: usize, vmax: usize, width: usize, height: usize
             for i in 0..plane.width {
                 let this = plane.at(i, y);
                 let left = if i == 0 { this } else { plane.at(i - 1, y) };
-                let right = if i + 1 >= plane.width {
-                    this
-                } else {
-                    plane.at(i + 1, y)
-                };
+                let right = if i + 1 >= plane.width { this } else { plane.at(i + 1, y) };
                 let (a, b) = if i == 0 {
                     (this, (this * 3 + right + 2) >> 2)
                 } else if i + 1 >= plane.width {
@@ -1086,11 +1047,7 @@ fn upsample(plane: &Plane, hmax: usize, vmax: usize, width: usize, height: usize
             for x in 0..width {
                 let this = plane.at(x, j);
                 let above = if j == 0 { this } else { plane.at(x, j - 1) };
-                let below = if j + 1 >= plane.height {
-                    this
-                } else {
-                    plane.at(x, j + 1)
-                };
+                let below = if j + 1 >= plane.height { this } else { plane.at(x, j + 1) };
                 let upper = (this * 3 + above + 1) >> 2;
                 let lower = (this * 3 + below + 2) >> 2;
                 if 2 * j < height {
@@ -1117,11 +1074,7 @@ fn upsample(plane: &Plane, hmax: usize, vmax: usize, width: usize, height: usize
                 for i in 0..plane.width {
                     let this = colsum(i);
                     let last = if i == 0 { this } else { colsum(i - 1) };
-                    let next = if i + 1 >= plane.width {
-                        this
-                    } else {
-                        colsum(i + 1)
-                    };
+                    let next = if i + 1 >= plane.width { this } else { colsum(i + 1) };
                     let (a, b) = if i == 0 {
                         ((this * 4 + 8) >> 4, (this * 3 + next + 7) >> 4)
                     } else if i + 1 >= plane.width {
@@ -1162,11 +1115,7 @@ fn ycbcr_to_rgb(y: u8, cb: u8, cr: u8) -> (u8, u8, u8) {
     let r = y + ((fix(1.40200) * cr + ONE_HALF) >> SCALEBITS);
     let g = y + ((-fix(0.34414) * cb - fix(0.71414) * cr + ONE_HALF) >> SCALEBITS);
     let b = y + ((fix(1.77200) * cb + ONE_HALF) >> SCALEBITS);
-    (
-        r.clamp(0, 255) as u8,
-        g.clamp(0, 255) as u8,
-        b.clamp(0, 255) as u8,
-    )
+    (r.clamp(0, 255) as u8, g.clamp(0, 255) as u8, b.clamp(0, 255) as u8)
 }
 
 #[cfg(test)]
@@ -1199,26 +1148,11 @@ mod tests {
 
     #[test]
     fn every_refusal_names_itself() {
-        assert_eq!(
-            decode(&frame_of(0xC3, 8, 3)).unwrap_err(),
-            Unsupported::Lossless
-        );
-        assert_eq!(
-            decode(&frame_of(0xC5, 8, 3)).unwrap_err(),
-            Unsupported::Hierarchical
-        );
-        assert_eq!(
-            decode(&frame_of(0xC9, 8, 3)).unwrap_err(),
-            Unsupported::Arithmetic
-        );
-        assert_eq!(
-            decode(&frame_of(0xC0, 12, 3)).unwrap_err(),
-            Unsupported::TwelveBit
-        );
-        assert_eq!(
-            decode(&frame_of(0xC0, 8, 4)).unwrap_err(),
-            Unsupported::Cmyk
-        );
+        assert_eq!(decode(&frame_of(0xC3, 8, 3)).unwrap_err(), Unsupported::Lossless);
+        assert_eq!(decode(&frame_of(0xC5, 8, 3)).unwrap_err(), Unsupported::Hierarchical);
+        assert_eq!(decode(&frame_of(0xC9, 8, 3)).unwrap_err(), Unsupported::Arithmetic);
+        assert_eq!(decode(&frame_of(0xC0, 12, 3)).unwrap_err(), Unsupported::TwelveBit);
+        assert_eq!(decode(&frame_of(0xC0, 8, 4)).unwrap_err(), Unsupported::Cmyk);
         assert_eq!(decode(b"\xFF\xD8\xFF").unwrap_err(), Unsupported::Corrupt);
         assert_eq!(decode(b"not a jpeg").unwrap_err(), Unsupported::Corrupt);
     }
@@ -1241,10 +1175,7 @@ mod tests {
         block[0] = 8 * 40; // DC of 40 after the 1/8 scale
         let mut out = vec![0u8; 64];
         idct_islow(&block, &mut out, 0, 8);
-        assert!(
-            out.iter().all(|&s| s == 168),
-            "128 + 40 everywhere: {out:?}"
-        );
+        assert!(out.iter().all(|&s| s == 168), "128 + 40 everywhere: {out:?}");
     }
 
     #[test]

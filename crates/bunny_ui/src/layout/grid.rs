@@ -158,12 +158,9 @@ pub fn grid_cells(
     children: &[(Size, (usize, usize))],
 ) -> Vec<Rect> {
     let columns = columns.clamp(1, 65535);
-    let areas = auto_place(
-        columns,
-        children
-            .iter()
-            .map(|(_, (cols, rows))| ((*cols).clamp(1, 65535), (*rows).clamp(1, 65535))),
-    );
+    let areas = auto_place(columns, children.iter().map(|(_, (cols, rows))| {
+        ((*cols).clamp(1, 65535), (*rows).clamp(1, 65535))
+    }));
     let sizes: Vec<_> = children.iter().map(|(size, _)| *size).collect();
     let rows = row_heights(&areas, &sizes, row_spacing);
     cell_rectangles(bounds, columns, spacing, row_spacing, rtl, &areas, &rows)
@@ -185,28 +182,17 @@ fn cell_rectangles(
     for row in rows {
         starts.push(starts.last().copied().unwrap_or(0.0) + row + row_gap);
     }
-    areas
-        .iter()
-        .map(|area| {
-            let width = column * area.columns as Px + gap * area.columns.saturating_sub(1) as Px;
-            let along = area.column as Px * (column + gap);
-            Rect {
-                origin: Point {
-                    x: bounds.origin.x
-                        + if rtl {
-                            bounds.size.width - along - width
-                        } else {
-                            along
-                        },
-                    y: bounds.origin.y + starts[area.row],
-                },
-                size: Size {
-                    width,
-                    height: starts[area.row + area.rows] - starts[area.row] - row_gap,
-                },
-            }
-        })
-        .collect()
+    areas.iter().map(|area| {
+        let width = column * area.columns as Px + gap * area.columns.saturating_sub(1) as Px;
+        let along = area.column as Px * (column + gap);
+        Rect {
+            origin: Point {
+                x: bounds.origin.x + if rtl { bounds.size.width - along - width } else { along },
+                y: bounds.origin.y + starts[area.row],
+            },
+            size: Size { width, height: starts[area.row + area.rows] - starts[area.row] - row_gap },
+        }
+    }).collect()
 }
 
 /// CSS sparse auto-placement: the cursor never backfills a preceding hole.

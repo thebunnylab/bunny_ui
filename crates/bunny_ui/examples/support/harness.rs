@@ -5,8 +5,8 @@
 //! `#[path = "support/harness.rs"] mod harness;`.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use bunny_ui::stats::{self, FrameStats, Stage};
@@ -31,10 +31,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
 }
 
 fn allocation_snapshot() -> (u64, u64) {
-    (
-        ALLOCATIONS.load(Ordering::Relaxed),
-        BYTES.load(Ordering::Relaxed),
-    )
+    (ALLOCATIONS.load(Ordering::Relaxed), BYTES.load(Ordering::Relaxed))
 }
 
 // MARK: - The clock
@@ -124,11 +121,7 @@ pub fn stages(
         add(&mut total, &stats::take());
     }
     stats::set_clock(None);
-    StageRow {
-        label: label.into(),
-        stats: total,
-        frames: frames as u32,
-    }
+    StageRow { label: label.into(), stats: total, frames: frames as u32 }
 }
 
 fn add(total: &mut FrameStats, frame: &FrameStats) {
@@ -218,12 +211,8 @@ pub fn print_stages(title: &str, rows: &[StageRow]) {
             count(row.stats.commands_unseen),
         );
     }
-    println!(
-        "pass is inside settle or layout; asm is inside pass; measure and place are inside layout;"
-    );
+    println!("pass is inside settle or layout; asm is inside pass; measure and place are inside layout;");
     println!("hover holds its own second layout. Do not add the nested columns.");
-    println!(
-        "kept / made: retained boundaries whose measure was answered from a kept one / measured."
-    );
+    println!("kept / made: retained boundaries whose measure was answered from a kept one / measured.");
     println!("unseen: draw commands the placement dropped because no pixel could show them.");
 }

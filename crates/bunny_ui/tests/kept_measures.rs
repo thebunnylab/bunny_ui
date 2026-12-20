@@ -10,10 +10,7 @@ use bunny_ui::layout::{Proposal, Size};
 use bunny_ui::prelude::*;
 use bunny_ui::runtime::Runtime;
 
-const SIZE: Size = Size {
-    width: 400.0,
-    height: 100.0,
-};
+const SIZE: Size = Size { width: 400.0, height: 100.0 };
 
 #[derive(Clone)]
 struct Row {
@@ -47,14 +44,7 @@ fn a_bound_text_that_grew_moves_what_sits_beside_it() {
     let before = tail_x(&runtime, &view);
     word.set(String::from("abcdefghijklmnopqrstuvwxyz"));
     let _ = runtime.display_frame(&view, SIZE);
-    assert!(
-        runtime.body_runs().is_empty(),
-        "a binding moves no body: {:?}",
-        runtime.body_runs()
-    );
+    assert!(runtime.body_runs().is_empty(), "a binding moves no body: {:?}", runtime.body_runs());
     let after = tail_x(&runtime, &view);
-    assert!(
-        after > before + 10.0,
-        "the tail moved right with the longer word: {before} -> {after}"
-    );
+    assert!(after > before + 10.0, "the tail moved right with the longer word: {before} -> {after}");
 }

@@ -46,11 +46,7 @@ pub fn table(bytes: &[u8], tag: &[u8; 4]) -> Option<usize> {
             *bytes.get(at + 3)?,
         ]))
     };
-    let directory = if bytes.starts_with(b"ttcf") {
-        u32_at(12)? as usize
-    } else {
-        0
-    };
+    let directory = if bytes.starts_with(b"ttcf") { u32_at(12)? as usize } else { 0 };
     let count = u16_at(directory + 4)? as usize;
     (0..count).find_map(|index| {
         let record = directory + 12 + index * 16;
@@ -80,12 +76,8 @@ pub fn family_name(bytes: &[u8]) -> Option<String> {
         match (platform, encoding) {
             // Windows, Unicode BMP: UTF-16BE — the one every face carries
             (3, 1) | (0, _) => {
-                let units: Vec<u16> = raw
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
-                    .collect();
+                let units: Vec<u16> =
+                    raw.as_chunks::<2>().0.iter().map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect();
                 return Some(String::from_utf16_lossy(&units));
             }
             // Macintosh Roman: close enough to ASCII for a family name
@@ -105,10 +97,8 @@ mod tests {
     /// A face with one `name` table: the family "Bunny Sans" in both
     /// encodings.
     fn face_with_names() -> Vec<u8> {
-        let family_utf16: Vec<u8> = "Bunny Sans"
-            .encode_utf16()
-            .flat_map(|unit| unit.to_be_bytes())
-            .collect();
+        let family_utf16: Vec<u8> =
+            "Bunny Sans".encode_utf16().flat_map(|unit| unit.to_be_bytes()).collect();
         let family_mac = b"Bunny Sans".to_vec();
         let mut name = Vec::new();
         name.extend_from_slice(&0u16.to_be_bytes()); // format
@@ -138,10 +128,7 @@ mod tests {
 
     #[test]
     fn the_family_name_comes_out_of_the_face() {
-        assert_eq!(
-            family_name(&face_with_names()).as_deref(),
-            Some("Bunny Sans")
-        );
+        assert_eq!(family_name(&face_with_names()).as_deref(), Some("Bunny Sans"));
         assert_eq!(family_name(b"not a face"), None);
         assert_eq!(family_name(&[]), None);
     }
@@ -199,10 +186,7 @@ mod tests {
         assert_eq!(style(&face_with_style(600, false)), Some((600, false)));
         assert_eq!(style(&face_with_style(400, true)), Some((400, true)));
         // the family still reads, with a second table in the directory
-        assert_eq!(
-            family_name(&face_with_style(400, true)).as_deref(),
-            Some("Bunny Sans")
-        );
+        assert_eq!(family_name(&face_with_style(400, true)).as_deref(), Some("Bunny Sans"));
         // a face without the table says nothing, and the caller assumes
         // the upright 400 the platform would
         assert_eq!(style(&face_with_names()), None);

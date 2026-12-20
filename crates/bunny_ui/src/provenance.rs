@@ -82,12 +82,8 @@ impl ReadBinding {
     /// the binding. None means these exact read edges no longer stand (or the
     /// last evaluation read nothing). Values describe now, not a saved frame;
     /// transports must capture them with the matching publication and lifetime.
-    pub fn observe(
-        &self,
-    ) -> Result<Option<Vec<observation::Observation>>, observation::Unavailable> {
-        if self.owner.upgrade().is_none() {
-            return Ok(None);
-        }
+    pub fn observe(&self) -> Result<Option<Vec<observation::Observation>>, observation::Unavailable> {
+        if self.owner.upgrade().is_none() { return Ok(None); }
         motor::identity::binding_dependencies(&self.key)
             .map(|dependencies| observation::snapshot(&dependencies))
             .transpose()
@@ -121,11 +117,7 @@ impl SiteKey {
     /// named itself has none.
     pub fn of(site: Site) -> Option<SiteKey> {
         match site {
-            Site::Caller(location) => Some(SiteKey {
-                file: location.file().to_string(),
-                line: location.line(),
-                column: location.column(),
-            }),
+            Site::Caller(location) => Some(SiteKey { file: location.file().to_string(), line: location.line(), column: location.column() }),
             Site::Named(_) => None,
         }
     }
@@ -244,12 +236,10 @@ pub(crate) fn overrides_at(site: Site) -> Option<Vec<Override>> {
 /// The modifier a `Replace` at `site` puts in place of the one written
 /// there — the first, when several.
 pub(crate) fn replacement_at(site: Site) -> Option<Modifier> {
-    overrides_at(site)?
-        .into_iter()
-        .find_map(|override_| match override_ {
-            Override::Replace(modifier) => Some(modifier),
-            Override::Append(_) | Override::Hide => None,
-        })
+    overrides_at(site)?.into_iter().find_map(|override_| match override_ {
+        Override::Replace(modifier) => Some(modifier),
+        Override::Append(_) | Override::Hide => None,
+    })
 }
 
 /// What kind of node a site made — the word a tool shows beside the line.
@@ -431,10 +421,7 @@ impl Drop for RecordingScope {
 /// they go inside [`Written`], which records them again.
 pub(crate) fn quiet<R>(render: impl FnOnce() -> R) -> R {
     let was = RECORDING.with(|recording| recording.replace(false));
-    let _scope = RecordingScope {
-        recording: was,
-        outside: OUTSIDE_QUIET.with(|outside| outside.replace(was)),
-    };
+    let _scope = RecordingScope { recording: was, outside: OUTSIDE_QUIET.with(|outside| outside.replace(was)) };
     render()
 }
 
@@ -470,10 +457,7 @@ impl<V: crate::view::View> crate::view::View for Written<V> {
 /// scope under way: what it renders is the app's own.
 pub(crate) fn written<R>(render: impl FnOnce() -> R) -> R {
     let outside = OUTSIDE_QUIET.with(Cell::get);
-    let _scope = RecordingScope {
-        recording: RECORDING.with(|recording| recording.replace(outside)),
-        outside,
-    };
+    let _scope = RecordingScope { recording: RECORDING.with(|recording| recording.replace(outside)), outside };
     render()
 }
 
@@ -488,14 +472,7 @@ pub(crate) fn here() -> Site {
 /// Wrap the node a builder or a modifier left at `mark` in its site, when
 /// recording; nothing otherwise, so a pass that nobody is watching is the
 /// pass it always was.
-pub(crate) fn seal(
-    ctx: &Context,
-    out: &mut NodeList,
-    mark: usize,
-    site: Site,
-    kind: NodeKind,
-    modifier: Option<&'static str>,
-) {
+pub(crate) fn seal(ctx: &Context, out: &mut NodeList, mark: usize, site: Site, kind: NodeKind, modifier: Option<&'static str>) {
     // the overrides on this site go on top of what it rendered: an
     // appended modifier, or the node hidden. A `Replace` on a modifier's
     // site was taken by the modifier's own render; on a builder's it is
@@ -504,9 +481,7 @@ pub(crate) fn seal(
         for override_ in &overrides {
             match override_ {
                 Override::Append(added) => crate::modifier::apply(added, ctx, ctx, out, mark),
-                Override::Replace(added) if modifier.is_none() => {
-                    crate::modifier::apply(added, ctx, ctx, out, mark)
-                }
+                Override::Replace(added) if modifier.is_none() => crate::modifier::apply(added, ctx, ctx, out, mark),
                 Override::Replace(_) => {}
                 Override::Hide => crate::modifier::apply(&Modifier::Hidden, ctx, ctx, out, mark),
             }
@@ -521,20 +496,10 @@ pub(crate) fn seal(
     out.wrap_layout_from(mark, |child| {
         let reading = match &child {
             LayoutNode::Text { content, .. } if kind == NodeKind::Text => {
-                content.bound().map(|bound| ReadBinding {
-                    key: Rc::clone(bound.key()),
-                    owner: std::rc::Weak::new(),
-                })
+                content.bound().map(|bound| ReadBinding { key: Rc::clone(bound.key()), owner: std::rc::Weak::new() })
             }
             _ => None,
         };
-        LayoutNode::Sited {
-            site,
-            mounted,
-            reading,
-            kind,
-            modifier,
-            child: Box::new(child),
-        }
+        LayoutNode::Sited { site, mounted, reading, kind, modifier, child: Box::new(child) }
     });
 }

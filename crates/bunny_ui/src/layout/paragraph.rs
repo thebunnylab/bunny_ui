@@ -83,18 +83,13 @@ impl TextMarks {
     pub fn of_inks(inks: impl IntoIterator<Item = InkSpan>) -> TextMarks {
         let mut inks: Vec<InkSpan> = inks.into_iter().filter(|ink| ink.start < ink.end).collect();
         inks.sort_by_key(|ink| ink.start);
-        TextMarks {
-            inks,
-            ..TextMarks::default()
-        }
+        TextMarks { inks, ..TextMarks::default() }
     }
 
     /// Does a run change the face? Then the paragraph measures by its runs:
     /// a bold word is wider than the regular one it replaces.
     pub fn reshapes(&self) -> bool {
-        self.runs
-            .iter()
-            .any(|run| run.style.font != FontPatch::default())
+        self.runs.iter().any(|run| run.style.font != FontPatch::default())
     }
 
     /// Is there more to paint than inks over one shaping — a run, or a
@@ -147,10 +142,7 @@ pub struct Decoration {
 
 impl Decoration {
     /// No rule at all.
-    pub const NONE: Decoration = Decoration {
-        underline: None,
-        strikethrough: None,
-    };
+    pub const NONE: Decoration = Decoration { underline: None, strikethrough: None };
 
     pub fn is_none(&self) -> bool {
         self.underline.is_none() && self.strikethrough.is_none()
@@ -204,11 +196,7 @@ impl LineMeasure for ByRuns<'_, '_> {
 impl ByRuns<'_, '_> {
     fn metrics(&self, segment: Segment<'_>) -> LineMetrics {
         let font = face(segment.style, self.env);
-        self.env.cache.get_or_measure(
-            &self.content[segment.start..segment.end],
-            &font,
-            self.env.text,
-        )
+        self.env.cache.get_or_measure(&self.content[segment.start..segment.end], &font, self.env.text)
     }
 
     /// The tallest ascent and descent of the faces on a line. An empty
@@ -222,11 +210,7 @@ impl ByRuns<'_, '_> {
             tallest = Some((ascent.max(metrics.ascent), descent.max(metrics.descent)));
         }
         tallest.unwrap_or_else(|| {
-            let style = self
-                .marks
-                .runs
-                .iter()
-                .find(|run| run.start <= line.0 && line.0 < run.end);
+            let style = self.marks.runs.iter().find(|run| run.start <= line.0 && line.0 < run.end);
             let font = face(style.map(|run| &run.style), self.env);
             let metrics = self.env.cache.get_or_measure("0", &font, self.env.text);
             (metrics.ascent, metrics.descent)
@@ -254,8 +238,7 @@ fn run_segments<'m>(
     marks: &'m TextMarks,
     line: (usize, usize),
 ) -> impl Iterator<Item = Segment<'m>> {
-    let clamp =
-        move |index: usize| crate::text_input::clamp_index(content, index).clamp(line.0, line.1);
+    let clamp = move |index: usize| crate::text_input::clamp_index(content, index).clamp(line.0, line.1);
     let mut segments = Vec::new();
     let mut cursor = line.0;
     for run in &marks.runs {
@@ -264,25 +247,13 @@ fn run_segments<'m>(
             continue;
         }
         if start > cursor {
-            segments.push(Segment {
-                start: cursor,
-                end: start,
-                style: None,
-            });
+            segments.push(Segment { start: cursor, end: start, style: None });
         }
-        segments.push(Segment {
-            start,
-            end,
-            style: Some(&run.style),
-        });
+        segments.push(Segment { start, end, style: Some(&run.style) });
         cursor = end;
     }
     if cursor < line.1 {
-        segments.push(Segment {
-            start: cursor,
-            end: line.1,
-            style: None,
-        });
+        segments.push(Segment { start: cursor, end: line.1, style: None });
     }
     segments.into_iter()
 }
@@ -309,11 +280,7 @@ struct Shape<'a, 'e> {
 
 impl<'a, 'e> Shape<'a, 'e> {
     fn of(content: &'a str, marks: Option<&'a TextMarks>, env: &'a LayoutEnv<'e>) -> Self {
-        let runs = marks.filter(|marks| marks.reshapes()).map(|marks| ByRuns {
-            content,
-            marks,
-            env,
-        });
+        let runs = marks.filter(|marks| marks.reshapes()).map(|marks| ByRuns { content, marks, env });
         let breaks = content.contains('\n');
         let hard: Rc<Vec<(usize, usize)>> = Rc::new(if breaks {
             let mut start = 0;
@@ -330,44 +297,23 @@ impl<'a, 'e> Shape<'a, 'e> {
         });
         // the face's own box — measured on the first line, never across a
         // break the engine would draw as a glyph
-        let face = env
-            .cache
-            .get_or_measure(&content[..hard[0].1], &env.font, env.text);
+        let face = env.cache.get_or_measure(&content[..hard[0].1], &env.font, env.text);
         let natural = match &runs {
-            Some(runs) => hard
-                .iter()
-                .map(|&(start, end)| runs.width(start, end))
-                .fold(0.0, Px::max),
+            Some(runs) => hard.iter().map(|&(start, end)| runs.width(start, end)).fold(0.0, Px::max),
             None if breaks => hard
                 .iter()
-                .map(|&(start, end)| {
-                    env.cache
-                        .get_or_measure(&content[start..end], &env.font, env.text)
-                        .width
-                })
+                .map(|&(start, end)| env.cache.get_or_measure(&content[start..end], &env.font, env.text).width)
                 .fold(0.0, Px::max),
             None => face.width,
         };
-        Shape {
-            content,
-            env,
-            runs,
-            hard,
-            natural,
-            face,
-        }
+        Shape { content, env, runs, hard, natural, face }
     }
 
     /// The width of one line, in the faces it is drawn in.
     fn width(&self, line: (usize, usize)) -> Px {
         match &self.runs {
             Some(runs) => runs.width(line.0, line.1),
-            None => {
-                self.env
-                    .cache
-                    .get_or_measure(&self.content[line.0..line.1], &self.env.font, self.env.text)
-                    .width
-            }
+            None => self.env.cache.get_or_measure(&self.content[line.0..line.1], &self.env.font, self.env.text).width,
         }
     }
 
@@ -375,20 +321,13 @@ impl<'a, 'e> Shape<'a, 'e> {
     fn wrapped(&self, width: Px) -> Rc<Vec<(usize, usize)>> {
         match &self.runs {
             Some(runs) => Rc::new(break_lines_by(self.content, width, runs)),
-            None => self
-                .env
-                .cache
-                .get_or_break(self.content, &self.env.font, width, self.env.text),
+            None => self.env.cache.get_or_break(self.content, &self.env.font, width, self.env.text),
         }
     }
 
     /// The lines a box this wide shows: the hard ones when they fit or a
     /// truncation keeps each to one line, else the wrapped ones.
-    fn lines(
-        &self,
-        width: Option<Px>,
-        truncation: Option<Truncation>,
-    ) -> (Rc<Vec<(usize, usize)>>, bool) {
+    fn lines(&self, width: Option<Px>, truncation: Option<Truncation>) -> (Rc<Vec<(usize, usize)>>, bool) {
         match width {
             Some(width) if width > 0.0 && width < self.natural => match truncation {
                 Some(_) => (self.hard.clone(), true),
@@ -404,11 +343,7 @@ impl<'a, 'e> Shape<'a, 'e> {
             Some(runs) => runs.line_box(line),
             None => (self.face.ascent, self.face.descent),
         };
-        LineBox {
-            ascent,
-            descent,
-            advance: self.env.line_height.unwrap_or(ascent + descent),
-        }
+        LineBox { ascent, descent, advance: self.env.line_height.unwrap_or(ascent + descent) }
     }
 
     /// How many of `lines` a box `room` tall shows — at least one, the way
@@ -435,11 +370,7 @@ impl<'a, 'e> Shape<'a, 'e> {
     /// The height of the first `shown` lines.
     fn height(&self, lines: &[(usize, usize)], shown: usize) -> Px {
         match &self.runs {
-            Some(_) => lines
-                .iter()
-                .take(shown)
-                .map(|&line| self.line_box(line).advance)
-                .sum(),
+            Some(_) => lines.iter().take(shown).map(|&line| self.line_box(line).advance).sum(),
             None => shown as Px * self.line_box((0, 0)).advance,
         }
     }
@@ -531,14 +462,7 @@ pub(super) fn place_text(
     // which line is the last one
     let shown = shape.rows_that_fit(&lines, Some(frame.size.height));
     let styled = marks.filter(|marks| marks.styles());
-    let line = LinePen {
-        content,
-        marks,
-        styled,
-        frame,
-        base_color,
-        env,
-    };
+    let line = LinePen { content, marks, styled, frame, base_color, env };
     let mut top = frame.origin.y;
     for (index, &(start, end)) in lines.iter().enumerate().take(shown) {
         let line_box = shape.line_box((start, end));
@@ -547,9 +471,7 @@ pub(super) fn place_text(
             // the last line of a paragraph that was CUT says so, the way a
             // single line that does not fit already does — with the rest
             // of ITS paragraph, never the words past a hard break
-            let stop = content[end..]
-                .find('\n')
-                .map_or(content.len(), |at| end + at);
+            let stop = content[end..].find('\n').map_or(content.len(), |at| end + at);
             line.truncated(&shape, (start, stop), Truncation::End, true, baseline, out);
             break;
         }
@@ -604,13 +526,7 @@ impl LinePen<'_, '_> {
     }
 
     /// One line drawn whole. A blank one paints nothing.
-    fn whole(
-        &self,
-        shape: &Shape<'_, '_>,
-        line: (usize, usize),
-        baseline: Px,
-        out: &mut Placement,
-    ) {
+    fn whole(&self, shape: &Shape<'_, '_>, line: (usize, usize), baseline: Px, out: &mut Placement) {
         if line.0 >= line.1 {
             return;
         }
@@ -620,10 +536,7 @@ impl LinePen<'_, '_> {
             // the space a break swallowed is INVISIBLE, and counting it
             // would slide the line half a space off centre — the browser
             // trims it too, so the two lowerings agree
-            let trimmed = (
-                line.0,
-                line.0 + self.content[line.0..line.1].trim_end().len(),
-            );
+            let trimmed = (line.0, line.0 + self.content[line.0..line.1].trim_end().len());
             self.slide(shape.width(trimmed))
         };
         match self.styled {
@@ -632,10 +545,7 @@ impl LinePen<'_, '_> {
                 self.content,
                 line,
                 self.marks,
-                Point {
-                    x,
-                    y: baseline - shape.face.ascent,
-                },
+                Point { x, y: baseline - shape.face.ascent },
                 self.base_color,
                 self.env,
                 out,
@@ -661,28 +571,13 @@ impl LinePen<'_, '_> {
             // the runs survive an end cut: the longest prefix that fits
             // beside an ellipsis in the face that was cut
             let ellipsis = |at: usize| {
-                let style = marks
-                    .runs
-                    .iter()
-                    .find(|run| run.start <= at && at < run.end);
+                let style = marks.runs.iter().find(|run| run.start <= at && at < run.end);
                 let font = face(style.map(|run| &run.style), self.env);
-                self.env
-                    .cache
-                    .get_or_measure(ELLIPSIS, &font, self.env.text)
-                    .width
+                self.env.cache.get_or_measure(ELLIPSIS, &font, self.env.text).width
             };
             let whole = shape.width(trimmed);
             if whole <= width && !forced {
-                emit_styled_line(
-                    self,
-                    shape,
-                    marks,
-                    trimmed,
-                    None,
-                    self.slide(whole),
-                    baseline,
-                    out,
-                );
+                emit_styled_line(self, shape, marks, trimmed, None, self.slide(whole), baseline, out);
                 return;
             }
             let mut cut = line.0;
@@ -698,27 +593,14 @@ impl LinePen<'_, '_> {
                 }
             }
             let drawn = shape.width((line.0, cut)) + ellipsis(cut);
-            emit_styled_line(
-                self,
-                shape,
-                marks,
-                (line.0, cut),
-                Some(cut),
-                self.slide(drawn),
-                baseline,
-                out,
-            );
+            emit_styled_line(self, shape, marks, (line.0, cut), Some(cut), self.slide(drawn), baseline, out);
             return;
         }
         // one face — or a start or middle cut, which composes the words in
         // the inherited face: the original's ranges do not map onto the
         // composed text, so neither inks nor runs survive it
         let fits = |candidate: &str| {
-            self.env
-                .cache
-                .get_or_measure(candidate, &self.env.font, self.env.text)
-                .width
-                <= width
+            self.env.cache.get_or_measure(candidate, &self.env.font, self.env.text).width <= width
         };
         let rest = &self.content[trimmed.0..trimmed.1];
         let closed = format!("{rest}{ELLIPSIS}");
@@ -728,28 +610,17 @@ impl LinePen<'_, '_> {
             _ => Arc::from(truncate_to_width(rest, mode, width, self.env)),
         };
         let length = composed.len();
-        let cut = self
-            .env
-            .cache
-            .get_or_measure(&composed, &self.env.font, self.env.text)
-            .width;
+        let cut = self.env.cache.get_or_measure(&composed, &self.env.font, self.env.text).width;
         let x = self.slide(cut);
         out.draw(DrawCommand::TextLine {
-            origin: Point {
-                x,
-                y: baseline - shape.face.ascent,
-            },
+            origin: Point { x, y: baseline - shape.face.ascent },
             content: composed,
             range: (0, length),
             color: self.base_color,
             font: self.env.font,
         });
         if let Some(marks) = self.styled {
-            let rules = Rules {
-                decoration: marks.decoration,
-                color: self.base_color,
-                font: self.env.font,
-            };
+            let rules = Rules { decoration: marks.decoration, color: self.base_color, font: self.env.font };
             rules.draw_under(x, cut, baseline, self.env, out);
             rules.draw_through(x, cut, baseline, shape.face.ascent, self.env, out);
         }
@@ -765,10 +636,7 @@ struct Rules {
 
 impl Rules {
     fn thickness(&self, env: &LayoutEnv<'_>) -> Px {
-        env.text
-            .decoration_thickness(&self.font)
-            .unwrap_or(self.font.size / 10.0)
-            .max(1.0)
+        env.text.decoration_thickness(&self.font).unwrap_or(self.font.size / 10.0).max(1.0)
     }
 
     fn ink(&self, rule: RuleInk) -> Color {
@@ -781,21 +649,13 @@ impl Rules {
     /// The underline: one half-thickness (at least a point) below the
     /// baseline, where Chrome's automatic underline stands.
     fn draw_under(&self, x: Px, width: Px, baseline: Px, env: &LayoutEnv<'_>, out: &mut Placement) {
-        let Some(rule) = self.decoration.underline.filter(|_| width > 0.0) else {
-            return;
-        };
+        let Some(rule) = self.decoration.underline.filter(|_| width > 0.0) else { return };
         let thickness = self.thickness(env);
         let gap = (thickness / 2.0).ceil().max(1.0);
         out.draw(DrawCommand::FillRect {
             rect: Rect {
-                origin: Point {
-                    x,
-                    y: baseline + gap,
-                },
-                size: Size {
-                    width,
-                    height: thickness,
-                },
+                origin: Point { x, y: baseline + gap },
+                size: Size { width, height: thickness },
             },
             color: self.ink(rule),
             corner_radius: Corners::ZERO,
@@ -804,29 +664,13 @@ impl Rules {
 
     /// The strikethrough: centred a third of the face's ascent above the
     /// baseline, where Chrome strikes a line through.
-    fn draw_through(
-        &self,
-        x: Px,
-        width: Px,
-        baseline: Px,
-        ascent: Px,
-        env: &LayoutEnv<'_>,
-        out: &mut Placement,
-    ) {
-        let Some(rule) = self.decoration.strikethrough.filter(|_| width > 0.0) else {
-            return;
-        };
+    fn draw_through(&self, x: Px, width: Px, baseline: Px, ascent: Px, env: &LayoutEnv<'_>, out: &mut Placement) {
+        let Some(rule) = self.decoration.strikethrough.filter(|_| width > 0.0) else { return };
         let thickness = self.thickness(env);
         out.draw(DrawCommand::FillRect {
             rect: Rect {
-                origin: Point {
-                    x,
-                    y: baseline - ascent / 3.0 - thickness / 2.0,
-                },
-                size: Size {
-                    width,
-                    height: thickness,
-                },
+                origin: Point { x, y: baseline - ascent / 3.0 - thickness / 2.0 },
+                size: Size { width, height: thickness },
             },
             color: self.ink(rule),
             corner_radius: Corners::ZERO,
@@ -865,26 +709,15 @@ fn emit_styled_line(
     let mut cursor = x;
     for segment in run_segments(content, marks, line) {
         let font = face(segment.style, env);
-        let metrics =
-            env.cache
-                .get_or_measure(&content[segment.start..segment.end], &font, env.text);
+        let metrics = env.cache.get_or_measure(&content[segment.start..segment.end], &font, env.text);
         // one shaping: a piece sits at the measured prefix of the line, the
         // way a highlight's does; runs in other faces add up
         let at = if reshapes || segment.start == line.0 {
             cursor
         } else {
-            x + env
-                .cache
-                .get_or_measure(&content[line.0..segment.start], &font, env.text)
-                .width
+            x + env.cache.get_or_measure(&content[line.0..segment.start], &font, env.text).width
         };
-        placed.push(Placed {
-            segment,
-            font,
-            metrics,
-            x: at,
-            width: metrics.width,
-        });
+        placed.push(Placed { segment, font, metrics, x: at, width: metrics.width });
         cursor = at + metrics.width;
     }
     // a right-to-left line is drawn in visual order: its logical start is
@@ -905,28 +738,12 @@ fn emit_styled_line(
         } else if piece.segment.start >= visible {
             0.0
         } else {
-            env.cache
-                .get_or_measure(
-                    &content[piece.segment.start..visible],
-                    &piece.font,
-                    env.text,
-                )
-                .width
+            env.cache.get_or_measure(&content[piece.segment.start..visible], &piece.font, env.text).width
         }
     };
-    let ink_of = |piece: &Placed<'_>| {
-        piece
-            .segment
-            .style
-            .and_then(|style| style.color)
-            .unwrap_or(pen.base_color)
-    };
+    let ink_of = |piece: &Placed<'_>| piece.segment.style.and_then(|style| style.color).unwrap_or(pen.base_color);
     let rules_of = |piece: &Placed<'_>| Rules {
-        decoration: piece
-            .segment
-            .style
-            .map_or(Decoration::NONE, |style| style.decoration)
-            .or(marks.decoration),
+        decoration: piece.segment.style.map_or(Decoration::NONE, |style| style.decoration).or(marks.decoration),
         color: ink_of(piece),
         font: piece.font,
     };
@@ -934,14 +751,8 @@ fn emit_styled_line(
         if let Some(ground) = piece.segment.style.and_then(|style| style.background) {
             out.draw(DrawCommand::FillRect {
                 rect: Rect {
-                    origin: Point {
-                        x: piece.x,
-                        y: baseline - piece.metrics.ascent,
-                    },
-                    size: Size {
-                        width: inked(piece),
-                        height: piece.metrics.height(),
-                    },
+                    origin: Point { x: piece.x, y: baseline - piece.metrics.ascent },
+                    size: Size { width: inked(piece), height: piece.metrics.height() },
                 },
                 color: ground,
                 corner_radius: Corners::ZERO,
@@ -965,15 +776,10 @@ fn emit_styled_line(
             let offset = if from == start {
                 0.0
             } else {
-                env.cache
-                    .get_or_measure(&content[start..from], &piece.font, env.text)
-                    .width
+                env.cache.get_or_measure(&content[start..from], &piece.font, env.text).width
             };
             out.draw(DrawCommand::TextLine {
-                origin: Point {
-                    x: piece.x + offset,
-                    y: top,
-                },
+                origin: Point { x: piece.x + offset, y: top },
                 content: content.clone(),
                 range: (from, to),
                 color,
@@ -993,33 +799,17 @@ fn emit_styled_line(
         paint(cursor, end, color);
     }
     for piece in &placed {
-        rules_of(piece).draw_through(
-            piece.x,
-            inked(piece),
-            baseline,
-            piece.metrics.ascent,
-            env,
-            out,
-        );
+        rules_of(piece).draw_through(piece.x, inked(piece), baseline, piece.metrics.ascent, env, out);
     }
     if let Some(at) = ellipsis {
-        let style = marks
-            .runs
-            .iter()
-            .find(|run| run.start <= at && at < run.end)
-            .map(|run| &run.style);
+        let style = marks.runs.iter().find(|run| run.start <= at && at < run.end).map(|run| &run.style);
         let font = face(style, env);
         let ascent = env.cache.get_or_measure(ELLIPSIS, &font, env.text).ascent;
         out.draw(DrawCommand::TextLine {
-            origin: Point {
-                x: cursor,
-                y: baseline - ascent,
-            },
+            origin: Point { x: cursor, y: baseline - ascent },
             content: Arc::from(ELLIPSIS),
             range: (0, ELLIPSIS.len()),
-            color: style
-                .and_then(|style| style.color)
-                .unwrap_or(pen.base_color),
+            color: style.and_then(|style| style.color).unwrap_or(pen.base_color),
             font,
         });
     }
@@ -1087,27 +877,18 @@ pub(super) fn emit_text_runs(
     // follows its first word, like every reader of it here
     let rtl = crate::text_input::reads_right_to_left(&content[line_start..line_end]);
     let line_width = if rtl {
-        env.cache
-            .get_or_measure(&content[line_start..line_end], &env.font, env.text)
-            .width
+        env.cache.get_or_measure(&content[line_start..line_end], &env.font, env.text).width
     } else {
         0.0
     };
     for (start, end, color) in segments {
         let x = if rtl {
-            let through = env
-                .cache
-                .get_or_measure(&content[line_start..end], &env.font, env.text)
-                .width;
+            let through = env.cache.get_or_measure(&content[line_start..end], &env.font, env.text).width;
             origin.x + line_width - through
         } else if start == line_start {
             origin.x
         } else {
-            origin.x
-                + env
-                    .cache
-                    .get_or_measure(&content[line_start..start], &env.font, env.text)
-                    .width
+            origin.x + env.cache.get_or_measure(&content[line_start..start], &env.font, env.text).width
         };
         out.draw(DrawCommand::TextLine {
             origin: Point { x, y: origin.y },

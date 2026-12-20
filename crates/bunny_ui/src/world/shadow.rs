@@ -52,11 +52,7 @@ pub(crate) fn depth_bias(fit: &Fit) -> f64 {
 /// The sun's own view: it looks along the light, which travels along
 /// `travel` (a unit vector in the world).
 pub(crate) fn light_view(travel: Vec3) -> Mat4 {
-    let up = if travel.y.abs() < 0.99 {
-        Vec3::Y
-    } else {
-        Vec3::Z
-    };
+    let up = if travel.y.abs() < 0.99 { Vec3::Y } else { Vec3::Z };
     Mat4::look_at(Vec3::ZERO, travel, up)
 }
 
@@ -77,16 +73,11 @@ impl Fit {
     /// casters as the sun's view `light` sees them.
     pub(crate) fn around(light: &Mat4, bounds: &Aabb, size: u32) -> Fit {
         let size = size.max(1) as f64;
-        let side = (bounds.max.x - bounds.min.x)
-            .max(bounds.max.y - bounds.min.y)
-            .max(1e-3);
+        let side = (bounds.max.x - bounds.min.x).max(bounds.max.y - bounds.min.y).max(1e-3);
         let extent = ladder(side * (1.0 + 2.0 * MARGIN / size));
         let texel = extent / size;
         let on_grid = |value: f64| (value / texel).round() * texel;
-        let (cx, cy) = (
-            on_grid((bounds.min.x + bounds.max.x) * 0.5),
-            on_grid((bounds.min.y + bounds.max.y) * 0.5),
-        );
+        let (cx, cy) = (on_grid((bounds.min.x + bounds.max.x) * 0.5), on_grid((bounds.min.y + bounds.max.y) * 0.5));
         // the view looks down −z: the depth from the sun is −z
         let (near, far) = (-bounds.max.z, -bounds.min.z);
         let margin = ((far - near) * 0.01).max(2.0 * texel);
@@ -99,11 +90,7 @@ impl Fit {
             vec4(0.0, 0.0, -1.0 / depth, 0.0),
             vec4(-cx / half, -cy / half, -near / depth, 1.0),
         );
-        Fit {
-            map_from_world: fit * *light,
-            texel,
-            depth,
-        }
+        Fit { map_from_world: fit * *light, texel, depth }
     }
 }
 
@@ -111,19 +98,10 @@ impl Fit {
 /// side moves only when the casters outgrow a step. Exact on every
 /// machine: the power of two comes from the bits.
 fn ladder(x: f64) -> f64 {
-    const STEPS: [f64; 4] = [
-        1.0,
-        1.189_207_115_002_721,
-        std::f64::consts::SQRT_2,
-        1.681_792_830_507_429,
-    ];
+    const STEPS: [f64; 4] = [1.0, 1.189_207_115_002_721, std::f64::consts::SQRT_2, 1.681_792_830_507_429];
     let x = x.max(f64::MIN_POSITIVE);
     let power = f64::from_bits(x.to_bits() & (0x7FF << 52));
-    STEPS
-        .iter()
-        .map(|step| power * step)
-        .find(|value| *value >= x)
-        .unwrap_or(power * 2.0)
+    STEPS.iter().map(|step| power * step).find(|value| *value >= x).unwrap_or(power * 2.0)
 }
 
 // MARK: - The map on the CPU
@@ -149,49 +127,20 @@ impl ShadowMap {
     /// the one of what moves.
     pub fn draw_of(frame: &WorldFrame, shadow: &super::frame::ShadowFrame) -> Option<ShadowMap> {
         let size = shadow.size.max(1);
-        let mut map = ShadowMap {
-            size,
-            depth: vec![u16::MAX; size as usize * size as usize],
-        };
+        let mut map = ShadowMap { size, depth: vec![u16::MAX; size as usize * size as usize] };
         for draw in &shadow.draws {
-            let Some(mesh) = frame.meshes.get(draw.mesh as usize) else {
-                continue;
-            };
+            let Some(mesh) = frame.meshes.get(draw.mesh as usize) else { continue };
             let data = mesh.data();
-            let Some(indices) = data
-                .indices
-                .get(draw.first_index as usize..(draw.first_index + draw.index_count) as usize)
-            else {
-                continue;
-            };
-            for caster in shadow
-                .instances
-                .iter()
-                .skip(draw.first_instance as usize)
-                .take(draw.instance_count as usize)
-            {
+            let Some(indices) = data.indices.get(draw.first_index as usize..(draw.first_index + draw.index_count) as usize) else { continue };
+            for caster in shadow.instances.iter().skip(draw.first_instance as usize).take(draw.instance_count as usize) {
                 let rows = &caster.rows;
-                let skinned = caster.joint_base != super::wire::NO_JOINTS
-                    && data.joints.len() == data.positions.len()
-                    && data.weights.len() == data.positions.len();
+                let skinned = caster.joint_base != super::wire::NO_JOINTS && data.joints.len() == data.positions.len() && data.weights.len() == data.positions.len();
                 let place = |(index, p): (usize, &[f32; 3])| {
                     // a caster casts its morphs and its pose
-                    let p = if data.morphs.is_empty() {
-                        *p
-                    } else {
-                        super::mesh::morph_vertex(data, index, caster.morph, *p, [0.0; 3]).0
-                    };
+                    let p = if data.morphs.is_empty() { *p } else { super::mesh::morph_vertex(data, index, caster.morph, *p, [0.0; 3]).0 };
                     let p = &p;
                     let p = if skinned {
-                        super::skin::skin_vertex(
-                            &frame.joints,
-                            caster.joint_base,
-                            data.joints[index],
-                            data.weights[index],
-                            *p,
-                            [0.0; 3],
-                        )
-                        .0
+                        super::skin::skin_vertex(&frame.joints, caster.joint_base, data.joints[index], data.weights[index], *p, [0.0; 3]).0
                     } else {
                         *p
                     };
@@ -200,8 +149,7 @@ impl ShadowMap {
                 };
                 let corners: Vec<[f32; 3]> = data.positions.iter().enumerate().map(place).collect();
                 for triangle in indices.as_chunks::<3>().0 {
-                    if super::soft::part_hidden(frame, caster.part_base, data, triangle[0] as usize)
-                    {
+                    if super::soft::part_hidden(frame, caster.part_base, data, triangle[0] as usize) {
                         continue;
                     }
                     map.fill(triangle.map(|index| corners[index as usize]));
@@ -213,27 +161,13 @@ impl ShadowMap {
 
     fn fill(&mut self, corners: [[f32; 3]; 3]) {
         let side = self.size as f32;
-        let screen = corners.map(|c| {
-            (
-                snap((c[0] + 1.0) * 0.5 * side),
-                snap((1.0 - c[1]) * 0.5 * side),
-                c[2],
-            )
-        });
-        let area = edge(
-            (screen[0].0, screen[0].1),
-            (screen[1].0, screen[1].1),
-            (screen[2].0, screen[2].1),
-        );
+        let screen = corners.map(|c| (snap((c[0] + 1.0) * 0.5 * side), snap((1.0 - c[1]) * 0.5 * side), c[2]));
+        let area = edge((screen[0].0, screen[0].1), (screen[1].0, screen[1].1), (screen[2].0, screen[2].1));
         if area == 0 {
             return;
         }
         // both faces cast: the corners turned so the area reads positive
-        let [a, b, c] = if area > 0 {
-            screen
-        } else {
-            [screen[0], screen[2], screen[1]]
-        };
+        let [a, b, c] = if area > 0 { screen } else { [screen[0], screen[2], screen[1]] };
         let inv_area = 1.0 / area.abs() as f64;
         let last = self.size as i64 - 1;
         let (min_x, max_x) = (a.0.min(b.0).min(c.0), a.0.max(b.0).max(c.0));
@@ -243,11 +177,7 @@ impl ShadowMap {
         if x0 > x1 || y0 > y1 {
             return;
         }
-        let edges = [
-            ((b.0, b.1), (c.0, c.1)),
-            ((c.0, c.1), (a.0, a.1)),
-            ((a.0, a.1), (b.0, b.1)),
-        ];
+        let edges = [((b.0, b.1), (c.0, c.1)), ((c.0, c.1), (a.0, a.1)), ((a.0, a.1), (b.0, b.1))];
         let owns = edges.map(|(from, to)| top_left(from, to));
         for py in y0..=y1 {
             for px in x0..=x1 {
@@ -309,22 +239,12 @@ pub fn moving_visibility(u: &FrameUniforms, map: &ShadowMap, position: V3, n: V3
 
 /// A map's word on a point: `from_eye` takes the eye's space to the map,
 /// `params` is `(1/size, normal offset, depth bias, taps)`.
-fn visibility_in(
-    u: &FrameUniforms,
-    from_eye: &[f32; 16],
-    params: super::wire::Row,
-    map: &ShadowMap,
-    position: V3,
-    n: V3,
-) -> f32 {
+fn visibility_in(u: &FrameUniforms, from_eye: &[f32; 16], params: super::wire::Row, map: &ShadowMap, position: V3, n: V3) -> f32 {
     let taps = params[3];
     if taps < 0.5 || u.sun_direction[3] <= 0.5 {
         return 1.0;
     }
-    let n_dot_l = saturate(dot(
-        n,
-        [u.sun_direction[0], u.sun_direction[1], u.sun_direction[2]],
-    ));
+    let n_dot_l = saturate(dot(n, [u.sun_direction[0], u.sun_direction[1], u.sun_direction[2]]));
     if n_dot_l <= 0.0 || n_dot_l.is_nan() {
         return 1.0;
     }
@@ -383,18 +303,9 @@ pub(crate) fn moving_map_of(frame: &WorldFrame) -> Option<Rc<ShadowMap>> {
     kept(frame, frame.moving_shadow.as_ref()?, true)
 }
 
-fn kept(
-    frame: &WorldFrame,
-    shadow: &super::frame::ShadowFrame,
-    moving: bool,
-) -> Option<Rc<ShadowMap>> {
+fn kept(frame: &WorldFrame, shadow: &super::frame::ShadowFrame, moving: bool) -> Option<Rc<ShadowMap>> {
     let key = (shadow.generation, shadow.size, moving);
-    if let Some(hit) = MAPS.with(|maps| {
-        maps.borrow()
-            .iter()
-            .find(|(held, _)| *held == key)
-            .map(|(_, map)| Rc::clone(map))
-    }) {
+    if let Some(hit) = MAPS.with(|maps| maps.borrow().iter().find(|(held, _)| *held == key).map(|(_, map)| Rc::clone(map))) {
         return Some(hit);
     }
     let map = Rc::new(ShadowMap::draw_of(frame, shadow)?);
@@ -420,11 +331,7 @@ mod tests {
         assert_eq!(ladder(1.1), 1.189_207_115_002_721);
         assert_eq!(ladder(5.0), 4.0 * std::f64::consts::SQRT_2);
         assert_eq!(ladder(7.0), 8.0, "past the last step, the next power");
-        assert_eq!(
-            ladder(0.3),
-            0.25 * std::f64::consts::SQRT_2,
-            "below one, the same ladder"
-        );
+        assert_eq!(ladder(0.3), 0.25 * std::f64::consts::SQRT_2, "below one, the same ladder");
     }
 
     #[test]
@@ -437,37 +344,22 @@ mod tests {
         let room = 1.0 - 4.0 / 1024.0;
         for corner in bounds.corners() {
             let at = map_from_light.transform_point(corner);
-            assert!(
-                at.x.abs() < room && at.y.abs() < room,
-                "a corner near the edge: {at:?}"
-            );
+            assert!(at.x.abs() < room && at.y.abs() < room, "a corner near the edge: {at:?}");
             assert!(at.z > 0.0 && at.z < 1.0, "a corner past the depth: {at:?}");
         }
         // a caster that moves less than a texel moves no grid line
-        let nudged = Aabb::new(
-            bounds.min + vec3(0.3 * fit.texel, 0.0, 0.0),
-            bounds.max + vec3(0.3 * fit.texel, 0.0, 0.0),
-        );
+        let nudged = Aabb::new(bounds.min + vec3(0.3 * fit.texel, 0.0, 0.0), bounds.max + vec3(0.3 * fit.texel, 0.0, 0.0));
         let again = Fit::around(&light, &nudged, 1024);
         assert_eq!(again.texel, fit.texel);
         // the sun's origin sits a whole number of texels from the centre
         for fit in [fit, again] {
-            let texels = (fit.map_from_world * light.inverse().unwrap())
-                .transform_point(Vec3::ZERO)
-                .x
-                * 512.0;
-            assert!(
-                (texels - texels.round()).abs() < 1e-6,
-                "the grid sits off its texels: {texels}"
-            );
+            let texels = (fit.map_from_world * light.inverse().unwrap()).transform_point(Vec3::ZERO).x * 512.0;
+            assert!((texels - texels.round()).abs() < 1e-6, "the grid sits off its texels: {texels}");
         }
     }
 
     fn map_of_size(size: u32, fill: u16) -> ShadowMap {
-        ShadowMap {
-            size,
-            depth: vec![fill; (size * size) as usize],
-        }
+        ShadowMap { size, depth: vec![fill; (size * size) as usize] }
     }
 
     #[test]
@@ -477,23 +369,11 @@ mod tests {
         map.depth[4 + 1] = 32768;
         let at = |i: f32, j: f32| ((i + 0.5) / 4.0, (j + 0.5) / 4.0);
         let (u, v) = at(1.0, 1.0);
-        assert_eq!(
-            map.lookup(u, v, 0.75),
-            0.0,
-            "on the caster's texel: in shadow"
-        );
+        assert_eq!(map.lookup(u, v, 0.75), 0.0, "on the caster's texel: in shadow");
         assert_eq!(map.lookup(u, v, 0.25), 1.0, "in front of the caster: lit");
         let (u, v) = at(1.5, 1.0);
-        assert_eq!(
-            map.lookup(u, v, 0.75),
-            0.5,
-            "halfway to the next texel: half"
-        );
+        assert_eq!(map.lookup(u, v, 0.75), 0.5, "halfway to the next texel: half");
         let (u, v) = at(3.0, 3.0);
-        assert_eq!(
-            map.lookup(u, v, 1.0),
-            1.0,
-            "an empty map lights even the farthest point"
-        );
+        assert_eq!(map.lookup(u, v, 1.0), 1.0, "an empty map lights even the farthest point");
     }
 }

@@ -19,8 +19,8 @@ use super::shade::decode;
 use super::shadow;
 use super::store::{EntityId, Shape, WorldData};
 use super::wire::{
-    FrameUniforms, InstanceData, LineStyleData, MAX_POINTS, MaterialData, NO_JOINTS, NO_PARTS,
-    PartRow, Row, ShadowCaster, instance_flag, material_flag,
+    FrameUniforms, InstanceData, LineStyleData, MAX_POINTS, MaterialData, NO_JOINTS, NO_PARTS, PartRow, Row, ShadowCaster, instance_flag,
+    material_flag,
 };
 use crate::image_engine::ImageSource;
 use crate::layout::Color;
@@ -35,18 +35,11 @@ pub enum Background {
     Transparent,
     Color(Color),
     /// A vertical ramp, top to bottom.
-    Gradient {
-        top: Color,
-        bottom: Color,
-    },
+    Gradient { top: Color, bottom: Color },
     /// A sky over a ground, by where the view looks: `horizon` at eye
     /// level, `zenith` straight up, `ground` below the horizon. The
     /// horizon moves as the camera tilts; a parallel lens sees one colour.
-    Sky {
-        zenith: Color,
-        horizon: Color,
-        ground: Color,
-    },
+    Sky { zenith: Color, horizon: Color, ground: Color },
 }
 
 /// What a picture of the world may cost, from the least to the most.
@@ -128,10 +121,7 @@ impl Quality {
             return (box_px.0.max(1), box_px.1.max(1));
         }
         let scale = (budget / pixels).sqrt();
-        (
-            ((box_px.0 as f64 * scale).floor() as u32).max(1),
-            ((box_px.1 as f64 * scale).floor() as u32).max(1),
-        )
+        (((box_px.0 as f64 * scale).floor() as u32).max(1), ((box_px.1 as f64 * scale).floor() as u32).max(1))
     }
 }
 
@@ -219,10 +209,7 @@ impl Grade {
         for point in &points {
             hasher.write(point);
         }
-        Grade {
-            points: points.into(),
-            hash: hasher.finish(),
-        }
+        Grade { points: points.into(), hash: hasher.finish() }
     }
 
     /// A hash of the grade's points.
@@ -433,30 +420,16 @@ impl WorldFrame {
         let u = &self.uniforms;
         match self.background {
             Background::Transparent | Background::Color(_) => None,
-            Background::Gradient { top, bottom } => Some([
-                codes(top),
-                codes(bottom),
-                [size[0], size[1], 0.0, 0.0],
-                [0.0; 4],
-                [0.0; 4],
-                [0.0; 4],
-            ]),
-            Background::Sky {
-                zenith,
-                horizon,
-                ground,
-            } => Some([
+            Background::Gradient { top, bottom } => {
+                Some([codes(top), codes(bottom), [size[0], size[1], 0.0, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]])
+            }
+            Background::Sky { zenith, horizon, ground } => Some([
                 codes(zenith),
                 codes(horizon),
                 [size[0], size[1], 1.0, 0.0],
                 codes(ground),
                 [u.sky_up[0], u.sky_up[1], u.sky_up[2], 0.0],
-                [
-                    1.0 / u.clip_from_eye[0],
-                    1.0 / u.clip_from_eye[5],
-                    u.params[3],
-                    0.0,
-                ],
+                [1.0 / u.clip_from_eye[0], 1.0 / u.clip_from_eye[5], u.params[3], 0.0],
             ]),
         }
     }
@@ -471,40 +444,18 @@ impl WorldFrame {
                 Background::Color(color) => color,
                 _ => Color::rgba(0, 0, 0, 0),
             };
-            let codes = [
-                color.r as f32,
-                color.g as f32,
-                color.b as f32,
-                color.a as f32,
-            ];
-            [
-                codes,
-                codes,
-                [self.size.0 as f32, self.size.1 as f32, 0.0, 0.0],
-                [0.0; 4],
-                [0.0; 4],
-                [0.0; 4],
-            ]
+            let codes = [color.r as f32, color.g as f32, color.b as f32, color.a as f32];
+            [codes, codes, [self.size.0 as f32, self.size.1 as f32, 0.0, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]]
         })
     }
 
     /// Whether `draw` may reach `rect` (`[x, y, width, height]` in pixels):
     /// a draw none of whose instances reach it changes nothing there.
     pub fn draw_reaches(&self, draw: &Draw, rect: [u32; 4]) -> bool {
-        let (left, top, right, bottom) = (
-            rect[0] as f32,
-            rect[1] as f32,
-            (rect[0] + rect[2]) as f32,
-            (rect[1] + rect[3]) as f32,
-        );
+        let (left, top, right, bottom) = (rect[0] as f32, rect[1] as f32, (rect[0] + rect[2]) as f32, (rect[1] + rect[3]) as f32);
         let first = draw.first_instance as usize;
         match self.covers.get(first..first + draw.instance_count as usize) {
-            Some(covers) => covers.iter().any(|cover| {
-                cover.rect[0] < right
-                    && cover.rect[2] > left
-                    && cover.rect[1] < bottom
-                    && cover.rect[3] > top
-            }),
+            Some(covers) => covers.iter().any(|cover| cover.rect[0] < right && cover.rect[2] > left && cover.rect[1] < bottom && cover.rect[3] > top),
             None => true,
         }
     }
@@ -557,12 +508,7 @@ impl WorldFrame {
 
 /// A colour as linear light, alpha straight.
 fn linear(color: Color) -> [f32; 4] {
-    [
-        decode(color.r),
-        decode(color.g),
-        decode(color.b),
-        color.a as f32 / 255.0,
-    ]
+    [decode(color.r), decode(color.g), decode(color.b), color.a as f32 / 255.0]
 }
 
 fn scaled(color: Color, intensity: f32) -> [f32; 4] {
@@ -649,11 +595,7 @@ pub(crate) fn build_frame(
     px_per_point: f32,
     time: f64,
 ) -> WorldFrame {
-    let aspect = if size.1 > 0 {
-        size.0.max(1) as f64 / size.1 as f64
-    } else {
-        1.0
-    };
+    let aspect = if size.1 > 0 { size.0.max(1) as f64 / size.1 as f64 } else { 1.0 };
     let mut view = camera.view();
     let parallel = matches!(camera.lens, Lens::Parallel { .. });
     // at Low a parallel eye stands on the target's grid of pixels: the
@@ -666,10 +608,7 @@ pub(crate) fn build_frame(
         let lens = camera.projection(aspect, -1.0, 1.0);
         let (half_width, half_height) = (size.0 as f64 * 0.5, size.1 as f64 * 0.5);
         let clip = lens.transform(vec4(view.m[12], view.m[13], view.m[14], 1.0));
-        let (x, y) = (
-            (clip.x / clip.w + 1.0) * half_width,
-            (1.0 - clip.y / clip.w) * half_height,
-        );
+        let (x, y) = ((clip.x / clip.w + 1.0) * half_width, (1.0 - clip.y / clip.w) * half_height);
         let (across, down) = (lens.m[0] * half_width, lens.m[5] * half_height);
         if x.is_finite() && y.is_finite() && across.abs() > 1e-300 && down.abs() > 1e-300 {
             view.m[12] += (x.round() - x) / across;
@@ -678,11 +617,7 @@ pub(crate) fn build_frame(
         }
     }
     // the sides of the view, without a near or far yet
-    let open = if parallel {
-        camera.projection(aspect, -1.0e12, 1.0e12)
-    } else {
-        camera.projection(aspect, 1.0e-9, 1.0e12)
-    };
+    let open = if parallel { camera.projection(aspect, -1.0e12, 1.0e12) } else { camera.projection(aspect, 1.0e-9, 1.0e12) };
     let sides = Frustum::from_matrix(&open);
 
     let mut models: Vec<(Seen, Model)> = Vec::new();
@@ -702,22 +637,12 @@ pub(crate) fn build_frame(
         if !world.shown(id) {
             continue;
         }
-        let Some(matrix) = world.world_matrix_at(id, time) else {
-            continue;
-        };
+        let Some(matrix) = world.world_matrix_at(id, time) else { continue };
         let eye_from_model = view * matrix;
         // the mesh a model draws with: a coarser one as it stands small
         let mesh = match &data.spec.shape {
             Shape::Model(model) if !model.lods.is_empty() => {
-                let level = model.level(
-                    height_on_target(
-                        &model.mesh.bounds().transformed(&eye_from_model),
-                        &open,
-                        parallel,
-                        size,
-                    ),
-                    levels.get(&id).copied(),
-                );
+                let level = model.level(height_on_target(&model.mesh.bounds().transformed(&eye_from_model), &open, parallel, size), levels.get(&id).copied());
                 levels.insert(id, level);
                 Some(model.mesh_at(level).clone())
             }
@@ -730,10 +655,9 @@ pub(crate) fn build_frame(
                     let played = world.play_of(id);
                     let owner = played.map(|(owner, _)| owner);
                     let skeleton = skin.skeleton();
-                    let pose =
-                        Rc::clone(poses.entry((owner, skeleton.id())).or_insert_with(|| {
-                            Rc::new(skeleton.pose(played.map(|(_, play)| play), time))
-                        }));
+                    let pose = Rc::clone(
+                        poses.entry((owner, skeleton.id())).or_insert_with(|| Rc::new(skeleton.pose(played.map(|(_, play)| play), time))),
+                    );
                     let base = *palettes.entry((owner, skin.id())).or_insert_with(|| {
                         let base = joints.len() as u32;
                         joints.extend(skin.palette(&pose));
@@ -753,16 +677,9 @@ pub(crate) fn build_frame(
             tint: data.spec.tint,
             ambient: data.spec.ambient,
             parts: data.spec.parts.clone(),
-            flags: if data.spec.casts_shadow {
-                instance_flag::CASTS_SHADOW
-            } else {
-                0
-            } | if data.spec.reads_floor_map {
-                instance_flag::FLOOR_MAP
-            } else {
-                0
-            } | (data.spec.light_group as u32 & instance_flag::GROUP_MASK)
-                << instance_flag::GROUP_SHIFT,
+            flags: if data.spec.casts_shadow { instance_flag::CASTS_SHADOW } else { 0 }
+                | if data.spec.reads_floor_map { instance_flag::FLOOR_MAP } else { 0 }
+                | (data.spec.light_group as u32 & instance_flag::GROUP_MASK) << instance_flag::GROUP_SHIFT,
             joint_base,
             joint_rows,
             morph: super::mesh::pack_morph(data.spec.morph),
@@ -772,20 +689,13 @@ pub(crate) fn build_frame(
                 let Some(mesh) = mesh else { continue };
                 // a skinned mesh leaves its rest pose: its box grows by
                 // half its longest side each way
-                let local = if joint_base == NO_JOINTS {
-                    mesh.bounds()
-                } else {
-                    skinned_bounds(mesh.bounds())
-                };
+                let local = if joint_base == NO_JOINTS { mesh.bounds() } else { skinned_bounds(mesh.bounds()) };
                 let bounds = local.transformed(&eye_from_model);
                 let in_view = sides.may_see(&bounds) && (parallel || bounds.min.z < 0.0);
                 if data.spec.casts_shadow {
                     casters.push(Caster {
                         world_from_model: matrix,
-                        model: Model {
-                            mesh: mesh.clone(),
-                            materials: Rc::clone(&model.materials),
-                        },
+                        model: Model { mesh: mesh.clone(), materials: Rc::clone(&model.materials) },
                         parts: data.spec.parts.clone(),
                         joint_base,
                         joint_rows,
@@ -798,13 +708,7 @@ pub(crate) fn build_frame(
                 }
                 if in_view {
                     receivers = receivers.union(local.transformed(&matrix));
-                    models.push((
-                        seen(bounds),
-                        Model {
-                            mesh,
-                            materials: Rc::clone(&model.materials),
-                        },
-                    ));
+                    models.push((seen(bounds), Model { mesh, materials: Rc::clone(&model.materials) }));
                 }
             }
             Shape::Lines(lines, line_style) => {
@@ -881,11 +785,7 @@ pub(crate) fn build_frame(
         moving_shadow: None,
         floor: None,
         parts: Vec::new(),
-        bloom: if style.quality == Quality::High && style.bloom > 0.0 {
-            (style.bloom.min(1.0) * 256.0).round() as u16
-        } else {
-            0
-        },
+        bloom: if style.quality == Quality::High && style.bloom > 0.0 { (style.bloom.min(1.0) * 256.0).round() as u16 } else { 0 },
         joints,
         covers: Vec::new(),
         moving_covers: Vec::new(),
@@ -915,36 +815,21 @@ pub(crate) fn build_frame(
     for (index, (seen, model)) in models.iter().enumerate() {
         let mirrored = seen.eye_from_model.determinant() < 0.0;
         let materials_key = Rc::as_ptr(&model.materials) as *const Material as usize;
-        let key = (
-            model.mesh.id(),
-            model.mesh.generation(),
-            materials_key,
-            mirrored,
-        );
+        let key = (model.mesh.id(), model.mesh.generation(), materials_key, mirrored);
         let group = *group_of.entry(key).or_insert_with(|| {
-            let mesh = *mesh_slot
-                .entry((model.mesh.id(), model.mesh.generation()))
-                .or_insert_with(|| {
-                    frame.meshes.push(model.mesh.clone());
-                    (frame.meshes.len() - 1) as u16
-                });
+            let mesh = *mesh_slot.entry((model.mesh.id(), model.mesh.generation())).or_insert_with(|| {
+                frame.meshes.push(model.mesh.clone());
+                (frame.meshes.len() - 1) as u16
+            });
             let material_base = *material_slot.entry(materials_key).or_insert_with(|| {
                 let base = frame.materials.len() as u32;
                 if model.materials.is_empty() {
                     frame.materials.push(material_data(&Material::default()));
                 }
-                frame
-                    .materials
-                    .extend(model.materials.iter().map(material_data));
+                frame.materials.extend(model.materials.iter().map(material_data));
                 base
             });
-            groups.push(Group {
-                mesh,
-                material_base,
-                mirrored,
-                members: Vec::new(),
-                depth: f64::INFINITY,
-            });
+            groups.push(Group { mesh, material_base, mirrored, members: Vec::new(), depth: f64::INFINITY });
             groups.len() - 1
         });
         groups[group].members.push(index);
@@ -955,58 +840,37 @@ pub(crate) fn build_frame(
 
     let texture_of = |frame: &mut WorldFrame, texture: &Option<ImageSource>| -> Option<u16> {
         let texture = texture.as_ref()?;
-        Some(
-            match frame
-                .textures
-                .iter()
-                .position(|known| known.key() == texture.key())
-            {
-                Some(at) => at as u16,
-                None => {
-                    frame.textures.push(texture.clone());
-                    (frame.textures.len() - 1) as u16
-                }
-            },
-        )
+        Some(match frame.textures.iter().position(|known| known.key() == texture.key()) {
+            Some(at) => at as u16,
+            None => {
+                frame.textures.push(texture.clone());
+                (frame.textures.len() - 1) as u16
+            }
+        })
     };
 
     let mut transparent: Vec<(f64, Draw)> = Vec::new();
     for group in &groups {
         let first_instance = frame.instances.len() as u32;
         let mut members: Vec<usize> = group.members.clone();
-        members
-            .sort_by(|&a, &b| (-models[a].0.bounds.max.z).total_cmp(&(-models[b].0.bounds.max.z)));
+        members.sort_by(|&a, &b| (-models[a].0.bounds.max.z).total_cmp(&(-models[b].0.bounds.max.z)));
         for &member in &members {
             let (seen, model) = &models[member];
-            let mut instance = instance_of(
-                seen,
-                group.material_base,
-                part_base_of(&mut frame.parts, &mut part_bases, &seen.parts, &model.mesh),
-            );
+            let mut instance = instance_of(seen, group.material_base, part_base_of(&mut frame.parts, &mut part_bases, &seen.parts, &model.mesh));
             if style.xray {
                 instance.tint[3] = ((instance.tint[3] as u32 * XRAY_ALPHA + 127) / 255) as u8;
             }
             frame.instances.push(instance);
-            let look = *looks
-                .entry(Rc::as_ptr(&model.materials) as *const Material as usize)
-                .or_insert_with(|| look_of(&model.materials));
+            let look = *looks.entry(Rc::as_ptr(&model.materials) as *const Material as usize).or_insert_with(|| look_of(&model.materials));
             let pose = pose_of(&frame.joints, &mut poses_seen, seen);
             let key = cover_key(seen, (model.mesh.id(), model.mesh.generation()), look, pose);
-            frame.covers.push(Cover {
-                key,
-                rect: reach(&seen.bounds, 1.0),
-            });
+            frame.covers.push(Cover { key, rect: reach(&seen.bounds, 1.0) });
         }
         let (_, model) = &models[group.members[0]];
         // runs of the same draw key become one draw
         let mut runs: Vec<(Material, u32, u32)> = Vec::new();
         for &(slot, first, count) in model.mesh.material_runs() {
-            let material = model
-                .materials
-                .get(slot as usize)
-                .or(model.materials.last())
-                .cloned()
-                .unwrap_or_default();
+            let material = model.materials.get(slot as usize).or(model.materials.last()).cloned().unwrap_or_default();
             match runs.last_mut() {
                 Some((last, _, run_count)) if same_draw(last, &material) => *run_count += count,
                 _ => runs.push((material, first, count)),
@@ -1016,9 +880,7 @@ pub(crate) fn build_frame(
             let texture = texture_of(&mut frame, &material.texture);
             let (pass, blend) = match material.alpha {
                 // X-ray: every solid surface see-through, writing no depth
-                AlphaMode::Opaque | AlphaMode::Mask(_) if style.xray => {
-                    (Pass::Transparent, Blend::Alpha)
-                }
+                AlphaMode::Opaque | AlphaMode::Mask(_) if style.xray => (Pass::Transparent, Blend::Alpha),
                 AlphaMode::Opaque | AlphaMode::Mask(_) => (Pass::Opaque, Blend::Replace),
                 AlphaMode::Blend => (Pass::Transparent, Blend::Alpha),
                 AlphaMode::Add => (Pass::Transparent, Blend::Add),
@@ -1034,25 +896,12 @@ pub(crate) fn build_frame(
                 mask: matches!(material.alpha, AlphaMode::Mask(_)),
             };
             if pass == Pass::Opaque {
-                frame.draws.push(Draw {
-                    pass,
-                    kind,
-                    first_instance,
-                    instance_count: members.len() as u32,
-                });
+                frame.draws.push(Draw { pass, kind, first_instance, instance_count: members.len() as u32 });
             } else {
                 // each see-through instance on its own, so they can be sorted
                 for (offset, &member) in members.iter().enumerate() {
                     let depth = -models[member].0.bounds.center().z;
-                    transparent.push((
-                        depth,
-                        Draw {
-                            pass,
-                            kind,
-                            first_instance: first_instance + offset as u32,
-                            instance_count: 1,
-                        },
-                    ));
+                    transparent.push((depth, Draw { pass, kind, first_instance: first_instance + offset as u32, instance_count: 1 }));
                 }
             }
         }
@@ -1091,16 +940,10 @@ pub(crate) fn build_frame(
         look.write(&super::wire::line_style_bytes(&[data]));
         let look = look.finish();
         let key = cover_key(seen, (lines.id(), lines.generation()), look, 0);
-        frame.covers.push(Cover {
-            key,
-            rect: reach(&seen.bounds, data.shape[0] as f64 * 0.5 + 2.0),
-        });
+        frame.covers.push(Cover { key, rect: reach(&seen.bounds, data.shape[0] as f64 * 0.5 + 2.0) });
         line_draws.push(Draw {
             pass,
-            kind: DrawKind::Lines {
-                lines: set,
-                style: style_index,
-            },
+            kind: DrawKind::Lines { lines: set, style: style_index },
             first_instance: frame.instances.len() as u32 - 1,
             instance_count: 1,
         });
@@ -1117,9 +960,7 @@ pub(crate) fn build_frame(
             DrawKind::Lines { style, .. } => Some(frame.line_styles[style as usize].shape[0]),
             DrawKind::Mesh { .. } => None,
         })
-        .fold(None, |widest: Option<f32>, width| {
-            Some(widest.map_or(width, |w| w.max(width)))
-        });
+        .fold(None, |widest: Option<f32>, width| Some(widest.map_or(width, |w| w.max(width))));
     // and only where a surface writes a depth for them to meet
     let solid = frame.draws.iter().any(|draw| draw.pass == Pass::Opaque);
     if let Some(width) = widest
@@ -1129,9 +970,7 @@ pub(crate) fn build_frame(
     }
     // the farthest see-through surface first
     transparent.sort_by(|a, b| b.0.total_cmp(&a.0));
-    frame
-        .draws
-        .extend(transparent.into_iter().map(|(_, draw)| draw));
+    frame.draws.extend(transparent.into_iter().map(|(_, draw)| draw));
     frame.draws.extend(line_draws);
     // stable: within a pass, the order above stands
     frame.draws.sort_by_key(|draw| draw.pass);
@@ -1148,127 +987,70 @@ pub(crate) fn build_frame(
         Light::Sun(sun) => Some(*sun),
         _ => None,
     });
-    let travel = sun.filter(|sun| sun.shadows).and_then(|sun| {
-        match sun.frame {
-            SunFrame::World => sun.direction,
-            SunFrame::View => world_from_eye.transform_vector(sun.direction),
-        }
-        .try_normalized()
-    });
+    let travel = sun
+        .filter(|sun| sun.shadows)
+        .and_then(|sun| {
+            match sun.frame {
+                SunFrame::World => sun.direction,
+                SunFrame::View => world_from_eye.transform_vector(sun.direction),
+            }
+            .try_normalized()
+        });
     // what stands still casts into the cached map; what moves, into the
     // second one, at Medium and High, when it is in view
-    let (still, moving): (Vec<&Caster>, Vec<&Caster>) =
-        casters.iter().partition(|caster| !caster.moving);
+    let (still, moving): (Vec<&Caster>, Vec<&Caster>) = casters.iter().partition(|caster| !caster.moving);
     let fit = travel.and_then(|travel| {
-        let (shadow, fit) = shadow_frame(
-            &mut frame,
-            &mut mesh_slot,
-            &mut part_bases,
-            &still,
-            travel,
-            style.quality.shadow_size(),
-        )?;
+        let (shadow, fit) = shadow_frame(&mut frame, &mut mesh_slot, &mut part_bases, &still, travel, style.quality.shadow_size())?;
         frame.shadow = Some(shadow);
         Some(fit)
     });
     let moving: Vec<&Caster> = moving.into_iter().filter(|caster| caster.in_view).collect();
-    let moving_fit = travel
-        .zip(style.quality.moving_shadow_size())
-        .and_then(|(travel, side)| {
-            let (shadow, fit) = shadow_frame(
-                &mut frame,
-                &mut mesh_slot,
-                &mut part_bases,
-                &moving,
-                travel,
-                side,
-            )?;
-            frame.moving_shadow = Some(shadow);
-            // where each one's shadow may fall: its box, grown by the
-            // lookups' reach, swept along the sun's way out of what is seen
-            let grow = fit.texel * (shadow::reach(style.quality.moving_shadow_taps()) + 2.0);
-            frame.moving_covers = moving
-                .iter()
-                .filter_map(|caster| {
-                    let bounds = caster.bounds.transformed(&caster.world_from_model);
-                    let grown = Aabb::new(
-                        bounds.min - vec3(grow, grow, grow),
-                        bounds.max + vec3(grow, grow, grow),
-                    );
-                    let swept = shadow_sweep(grown, travel, &receivers)?;
-                    Some(reach(&swept.transformed(&view), 1.0))
-                })
-                .collect();
-            Some(fit)
-        });
+    let moving_fit = travel.zip(style.quality.moving_shadow_size()).and_then(|(travel, side)| {
+        let (shadow, fit) = shadow_frame(&mut frame, &mut mesh_slot, &mut part_bases, &moving, travel, side)?;
+        frame.moving_shadow = Some(shadow);
+        // where each one's shadow may fall: its box, grown by the
+        // lookups' reach, swept along the sun's way out of what is seen
+        let grow = fit.texel * (shadow::reach(style.quality.moving_shadow_taps()) + 2.0);
+        frame.moving_covers = moving
+            .iter()
+            .filter_map(|caster| {
+                let bounds = caster.bounds.transformed(&caster.world_from_model);
+                let grown = Aabb::new(bounds.min - vec3(grow, grow, grow), bounds.max + vec3(grow, grow, grow));
+                let swept = shadow_sweep(grown, travel, &receivers)?;
+                Some(reach(&swept.transformed(&view), 1.0))
+            })
+            .collect();
+        Some(fit)
+    });
 
-    frame.uniforms = uniforms(
-        &Eye {
-            camera,
-            view,
-            projection,
-        },
-        style,
-        size,
-        px_per_point,
-        time,
-        &lights,
-    );
+    frame.uniforms = uniforms(&Eye { camera, view, projection }, style, size, px_per_point, time, &lights);
     // the grade rides the part table, after the parts: `tone.w` names
     // where it starts, plus one
     if let Some(grade) = &style.grade {
         frame.uniforms.tone[3] = frame.parts.len() as f32 + 1.0;
-        frame
-            .parts
-            .extend(grade.points.iter().map(|&[r, g, b]| [r, g, b, 255]));
+        frame.parts.extend(grade.points.iter().map(|&[r, g, b]| [r, g, b, 255]));
     }
-    if let Some(map) = floor_map
-        .as_ref()
-        .filter(|map| map.size.x > 0.0 && map.size.y > 0.0)
-    {
+    if let Some(map) = floor_map.as_ref().filter(|map| map.size.x > 0.0 && map.size.y > 0.0) {
         // u runs with the world's x from the map's corner, v with its z;
         // the eye's own place is taken out in f64
         let along = |row: usize, origin: f64, span: f64| {
             let r = world_from_eye.row(row);
-            [
-                (r.x / span) as f32,
-                (r.y / span) as f32,
-                (r.z / span) as f32,
-                ((r.w - origin) / span) as f32,
-            ]
+            [(r.x / span) as f32, (r.y / span) as f32, (r.z / span) as f32, ((r.w - origin) / span) as f32]
         };
         frame.uniforms.floor_u = along(0, map.origin.x, map.size.x);
         frame.uniforms.floor_v = along(2, map.origin.y, map.size.y);
         frame.uniforms.counts[1] = 1.0;
     }
     // each map's u runs with its x, its v down from its top
-    let uv = Mat4::from_cols(
-        vec4(0.5, 0.0, 0.0, 0.0),
-        vec4(0.0, -0.5, 0.0, 0.0),
-        vec4(0.0, 0.0, 1.0, 0.0),
-        vec4(0.5, 0.5, 0.0, 1.0),
-    );
+    let uv = Mat4::from_cols(vec4(0.5, 0.0, 0.0, 0.0), vec4(0.0, -0.5, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.5, 0.5, 0.0, 1.0));
     let lookup = |fit: &shadow::Fit, size: u32, taps: u32| {
-        (
-            (uv * fit.map_from_world * world_from_eye).to_f32(),
-            [
-                1.0 / size as f32,
-                (fit.texel * shadow::reach(taps)) as f32,
-                shadow::depth_bias(fit) as f32,
-                taps as f32,
-            ],
-        )
+        ((uv * fit.map_from_world * world_from_eye).to_f32(), [1.0 / size as f32, (fit.texel * shadow::reach(taps)) as f32, shadow::depth_bias(fit) as f32, taps as f32])
     };
     if let Some(fit) = fit {
-        (frame.uniforms.shadow_from_eye, frame.uniforms.shadow) = lookup(
-            &fit,
-            style.quality.shadow_size(),
-            style.quality.shadow_taps(),
-        );
+        (frame.uniforms.shadow_from_eye, frame.uniforms.shadow) = lookup(&fit, style.quality.shadow_size(), style.quality.shadow_taps());
     }
     if let (Some(fit), Some(size)) = (moving_fit, style.quality.moving_shadow_size()) {
-        (frame.uniforms.moving_from_eye, frame.uniforms.moving) =
-            lookup(&fit, size, style.quality.moving_shadow_taps());
+        (frame.uniforms.moving_from_eye, frame.uniforms.moving) = lookup(&fit, size, style.quality.moving_shadow_taps());
     }
     // the dither's pattern runs with the world's origin: a slid picture
     // keeps the pattern a whole one draws
@@ -1278,21 +1060,9 @@ pub(crate) fn build_frame(
     }
     frame.scene = scene_of(&frame, &view, &projection, style, px_per_point);
     if snapped && !matches!(style.background, Background::Gradient { .. }) {
-        let key = pan_key(
-            &frame,
-            &view,
-            &projection,
-            style,
-            px_per_point,
-            light_key.finish(),
-            floor_map.as_deref(),
-        );
+        let key = pan_key(&frame, &view, &projection, style, px_per_point, light_key.finish(), floor_map.as_deref());
         // the world's origin lies `-view.m[14]` along the view
-        frame.pan = Some(Pan {
-            key,
-            origin,
-            depth: [near + view.m[14], far + view.m[14]],
-        });
+        frame.pan = Some(Pan { key, origin, depth: [near + view.m[14], far + view.m[14]] });
     }
     frame
 }
@@ -1346,30 +1116,17 @@ fn reach_of(bounds: &Aabb, projection: &Mat4, size: (u32, u32), margin: f64) -> 
     if bounds.is_empty() {
         return [0.0; 4];
     }
-    let mut out = [
-        f64::INFINITY,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::NEG_INFINITY,
-    ];
+    let mut out = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
     for corner in bounds.corners() {
         let clip = projection.transform(corner.extend(1.0));
         if clip.w.is_nan() || clip.w <= 0.0 {
             return whole;
         }
-        let (x, y) = (
-            (clip.x / clip.w + 1.0) * 0.5 * width,
-            (1.0 - clip.y / clip.w) * 0.5 * height,
-        );
+        let (x, y) = ((clip.x / clip.w + 1.0) * 0.5 * width, (1.0 - clip.y / clip.w) * 0.5 * height);
         out = [out[0].min(x), out[1].min(y), out[2].max(x), out[3].max(y)];
     }
     let clamp = |value: f64, end: f64| value.clamp(0.0, end) as f32;
-    [
-        clamp(out[0] - margin, width),
-        clamp(out[1] - margin, height),
-        clamp(out[2] + margin, width),
-        clamp(out[3] + margin, height),
-    ]
+    [clamp(out[0] - margin, width), clamp(out[1] - margin, height), clamp(out[2] + margin, width), clamp(out[3] + margin, height)]
 }
 
 /// The box a shadow from `caster` (a world box) may fall in: swept along
@@ -1381,45 +1138,13 @@ fn shadow_sweep(caster: Aabb, travel: Vec3, receivers: &Aabb) -> Option<Aabb> {
     }
     // past the first side whose far wall even its last corner has
     // crossed, nothing of it lies in the box any more
-    let exits = [
-        (
-            travel.x,
-            caster.min.x,
-            caster.max.x,
-            receivers.min.x,
-            receivers.max.x,
-        ),
-        (
-            travel.y,
-            caster.min.y,
-            caster.max.y,
-            receivers.min.y,
-            receivers.max.y,
-        ),
-        (
-            travel.z,
-            caster.min.z,
-            caster.max.z,
-            receivers.min.z,
-            receivers.max.z,
-        ),
-    ];
+    let exits = [(travel.x, caster.min.x, caster.max.x, receivers.min.x, receivers.max.x), (travel.y, caster.min.y, caster.max.y, receivers.min.y, receivers.max.y), (travel.z, caster.min.z, caster.max.z, receivers.min.z, receivers.max.z)];
     let reach = exits
         .iter()
         .filter(|(way, ..)| way.abs() > 1e-12)
-        .map(|&(way, low, high, wall_low, wall_high)| {
-            if way > 0.0 {
-                (wall_high - low) / way
-            } else {
-                (wall_low - high) / way
-            }
-        })
+        .map(|&(way, low, high, wall_low, wall_high)| if way > 0.0 { (wall_high - low) / way } else { (wall_low - high) / way })
         .fold(f64::INFINITY, f64::min);
-    let reach = if reach.is_finite() {
-        reach.max(0.0)
-    } else {
-        0.0
-    };
+    let reach = if reach.is_finite() { reach.max(0.0) } else { 0.0 };
     let moved = Aabb::new(caster.min + travel * reach, caster.max + travel * reach);
     let swept = caster.union(moved);
     let cut = Aabb::new(swept.min.max(receivers.min), swept.max.min(receivers.max));
@@ -1450,10 +1175,7 @@ fn pose_of(joints: &[Row], seen: &mut HashMap<u32, u64>, instance: &Seen) -> u64
     }
     *seen.entry(instance.joint_base).or_insert_with(|| {
         let mut hasher = motor::hash::FxHasher::default();
-        let (start, end) = (
-            instance.joint_base as usize,
-            (instance.joint_base + instance.joint_rows) as usize,
-        );
+        let (start, end) = (instance.joint_base as usize, (instance.joint_base + instance.joint_rows) as usize);
         for value in joints.get(start..end).unwrap_or(&[]).iter().flatten() {
             hasher.write_u32(value.to_bits());
         }
@@ -1472,25 +1194,11 @@ fn cover_key(seen: &Seen, shape: (u64, u64), look: u64, pose: u64) -> u64 {
     for value in seen.world_from_model.m {
         hasher.write_u64(value.to_bits());
     }
-    hasher.write(&[
-        seen.tint.r,
-        seen.tint.g,
-        seen.tint.b,
-        seen.tint.a,
-        seen.ambient.r,
-        seen.ambient.g,
-        seen.ambient.b,
-    ]);
+    hasher.write(&[seen.tint.r, seen.tint.g, seen.tint.b, seen.tint.a, seen.ambient.r, seen.ambient.g, seen.ambient.b]);
     hasher.write_u32(seen.flags);
     hasher.write_u32(seen.morph);
     for part in seen.parts.iter().flat_map(|parts| parts.iter()) {
-        hasher.write(&[
-            part.tint.r,
-            part.tint.g,
-            part.tint.b,
-            part.tint.a,
-            part.shown as u8,
-        ]);
+        hasher.write(&[part.tint.r, part.tint.g, part.tint.b, part.tint.a, part.shown as u8]);
     }
     hasher.write_u64(look);
     hasher.write_u64(pose);
@@ -1500,13 +1208,7 @@ fn cover_key(seen: &Seen, shape: (u64, u64), look: u64, pose: u64) -> u64 {
 /// The hash of all a frame's instances share: the eye and the lens, the
 /// style, the uniforms but for the clock, the grade's place and the map
 /// of what moves, the still map, the floor map and the grade's points.
-fn scene_of(
-    frame: &WorldFrame,
-    view: &Mat4,
-    projection: &Mat4,
-    style: &WorldStyle,
-    px_per_point: f32,
-) -> u64 {
+fn scene_of(frame: &WorldFrame, view: &Mat4, projection: &Mat4, style: &WorldStyle, px_per_point: f32) -> u64 {
     let mut hasher = motor::hash::FxHasher::default();
     hasher.write_u32(frame.size.0);
     hasher.write_u32(frame.size.1);
@@ -1525,18 +1227,9 @@ fn scene_of(
     hasher.write_u32(frame.face_bias.to_bits());
     hasher.write_u16(frame.bloom);
     hasher.write_u64(frame.shadow.as_ref().map_or(0, |shadow| shadow.generation));
-    hasher.write_u64(
-        frame
-            .floor
-            .and_then(|index| frame.textures.get(index as usize))
-            .map_or(0, ImageSource::key),
-    );
+    hasher.write_u64(frame.floor.and_then(|index| frame.textures.get(index as usize)).map_or(0, ImageSource::key));
     if frame.uniforms.tone[3] > 0.0 {
-        for row in frame
-            .parts
-            .get(frame.uniforms.tone[3] as usize - 1..)
-            .unwrap_or(&[])
-        {
+        for row in frame.parts.get(frame.uniforms.tone[3] as usize - 1..).unwrap_or(&[]) {
             hasher.write(row);
         }
     }
@@ -1567,11 +1260,7 @@ fn height_on_target(bounds: &Aabb, projection: &Mat4, parallel: bool, size: (u32
         return tall;
     }
     let depth = -bounds.center().z;
-    if depth > 0.0 {
-        tall / depth
-    } else {
-        f64::INFINITY
-    }
+    if depth > 0.0 { tall / depth } else { f64::INFINITY }
 }
 
 /// The box a skinned mesh may reach from its rest pose's: half its
@@ -1587,12 +1276,7 @@ fn skinned_bounds(bounds: Aabb) -> Aabb {
 /// Where a set of part states starts in the frame's part table, its rows
 /// laid there the first time: one a part `mesh` names, a part past the
 /// set's end in its own look. [`NO_PARTS`] for no set.
-fn part_base_of(
-    table: &mut Vec<PartRow>,
-    bases: &mut HashMap<(usize, u32), u32>,
-    parts: &Option<Rc<[PartState]>>,
-    mesh: &Mesh,
-) -> u32 {
+fn part_base_of(table: &mut Vec<PartRow>, bases: &mut HashMap<(usize, u32), u32>, parts: &Option<Rc<[PartState]>>, mesh: &Mesh) -> u32 {
     let Some(parts) = parts else { return NO_PARTS };
     let count = mesh.part_count();
     let key = (Rc::as_ptr(parts) as *const PartState as usize, count);
@@ -1600,12 +1284,7 @@ fn part_base_of(
         let base = table.len() as u32;
         table.extend((0..count as usize).map(|part| {
             let state = parts.get(part).copied().unwrap_or_default();
-            [
-                state.tint.r,
-                state.tint.g,
-                state.tint.b,
-                if state.shown { 255 } else { 0 },
-            ]
+            [state.tint.r, state.tint.g, state.tint.b, if state.shown { 255 } else { 0 }]
         }));
         base
     })
@@ -1624,11 +1303,7 @@ struct CasterGroup {
 fn solid_runs(model: &Model) -> Vec<(u32, u32)> {
     let mut runs: Vec<(u32, u32)> = Vec::new();
     for &(slot, first, count) in model.mesh.material_runs() {
-        let alpha = model
-            .materials
-            .get(slot as usize)
-            .or(model.materials.last())
-            .map_or(AlphaMode::Opaque, |material| material.alpha);
+        let alpha = model.materials.get(slot as usize).or(model.materials.last()).map_or(AlphaMode::Opaque, |material| material.alpha);
         if !matches!(alpha, AlphaMode::Opaque | AlphaMode::Mask(_)) {
             continue;
         }
@@ -1661,52 +1336,31 @@ fn shadow_frame(
         if runs.is_empty() {
             continue;
         }
-        bounds = bounds.union(
-            caster
-                .bounds
-                .transformed(&(light * caster.world_from_model)),
-        );
+        bounds = bounds.union(caster.bounds.transformed(&(light * caster.world_from_model)));
         let mesh = &caster.model.mesh;
-        let group = *group_of
-            .entry((mesh.id(), mesh.generation(), runs.clone()))
-            .or_insert_with(|| {
-                groups.push(CasterGroup {
-                    runs,
-                    members: Vec::new(),
-                });
-                groups.len() - 1
-            });
+        let group = *group_of.entry((mesh.id(), mesh.generation(), runs.clone())).or_insert_with(|| {
+            groups.push(CasterGroup { runs, members: Vec::new() });
+            groups.len() - 1
+        });
         groups[group].members.push(index);
     }
     if groups.is_empty() || bounds.is_empty() {
         return None;
     }
     let fit = shadow::Fit::around(&light, &bounds, size);
-    let mut out = ShadowFrame {
-        generation: 0,
-        size,
-        instances: Vec::new(),
-        draws: Vec::new(),
-    };
+    let mut out = ShadowFrame { generation: 0, size, instances: Vec::new(), draws: Vec::new() };
     let mut hasher = motor::hash::FxHasher::default();
     hasher.write_u32(size);
     for CasterGroup { runs, members } in &groups {
         let mesh = &casters[members[0]].model.mesh;
-        let slot = *mesh_slot
-            .entry((mesh.id(), mesh.generation()))
-            .or_insert_with(|| {
-                frame.meshes.push(mesh.clone());
-                (frame.meshes.len() - 1) as u16
-            });
+        let slot = *mesh_slot.entry((mesh.id(), mesh.generation())).or_insert_with(|| {
+            frame.meshes.push(mesh.clone());
+            (frame.meshes.len() - 1) as u16
+        });
         let first_instance = out.instances.len() as u32;
         for &member in members {
             let caster = casters[member];
-            let part_base = part_base_of(
-                &mut frame.parts,
-                part_bases,
-                &caster.parts,
-                &caster.model.mesh,
-            );
+            let part_base = part_base_of(&mut frame.parts, part_bases, &caster.parts, &caster.model.mesh);
             out.instances.push(ShadowCaster {
                 rows: rows(&(fit.map_from_world * caster.world_from_model)),
                 part_base,
@@ -1715,21 +1369,10 @@ fn shadow_frame(
             });
         }
         for &(first_index, index_count) in runs {
-            out.draws.push(ShadowDraw {
-                mesh: slot,
-                first_index,
-                index_count,
-                first_instance,
-                instance_count: members.len() as u32,
-            });
+            out.draws.push(ShadowDraw { mesh: slot, first_index, index_count, first_instance, instance_count: members.len() as u32 });
             hasher.write_u64(mesh.id());
             hasher.write_u64(mesh.generation());
-            for value in [
-                first_index,
-                index_count,
-                first_instance,
-                members.len() as u32,
-            ] {
+            for value in [first_index, index_count, first_instance, members.len() as u32] {
                 hasher.write_u32(value);
             }
         }
@@ -1741,17 +1384,8 @@ fn shadow_frame(
         // a caster's morph weights and its pose move the map
         hasher.write_u32(caster.morph);
         if caster.joint_base != NO_JOINTS {
-            let rows = casters
-                .iter()
-                .find(|known| known.joint_base == caster.joint_base)
-                .map_or(0, |known| known.joint_rows);
-            for value in frame
-                .joints
-                .iter()
-                .skip(caster.joint_base as usize)
-                .take(rows as usize)
-                .flatten()
-            {
+            let rows = casters.iter().find(|known| known.joint_base == caster.joint_base).map_or(0, |known| known.joint_rows);
+            for value in frame.joints.iter().skip(caster.joint_base as usize).take(rows as usize).flatten() {
                 hasher.write_u32(value.to_bits());
             }
         }
@@ -1759,13 +1393,7 @@ fn shadow_frame(
         // and a tint does not
         if caster.part_base != NO_PARTS {
             let count = frame.parts.len().saturating_sub(caster.part_base as usize);
-            for (index, row) in frame
-                .parts
-                .iter()
-                .skip(caster.part_base as usize)
-                .take(count)
-                .enumerate()
-            {
+            for (index, row) in frame.parts.iter().skip(caster.part_base as usize).take(count).enumerate() {
                 if row[3] == 0 {
                     hasher.write_u32(index as u32);
                 }
@@ -1781,13 +1409,7 @@ impl super::store::World {
     /// tier runs for a target of `size` pixels, `px_per_point` pixels to
     /// a point. A flying camera is sampled at the engine clock. Reads
     /// the world.
-    pub fn frame(
-        &self,
-        camera: &Camera,
-        style: &WorldStyle,
-        size: (u32, u32),
-        px_per_point: f32,
-    ) -> WorldFrame {
+    pub fn frame(&self, camera: &Camera, style: &WorldStyle, size: (u32, u32), px_per_point: f32) -> WorldFrame {
         let time = motor::task::now();
         let camera = camera.at(time);
         self.with(|data| build_frame(data, &camera, style, size, px_per_point, time))
@@ -1841,12 +1463,7 @@ fn line_style_data(style: &super::material::LineStyle, px_per_point: f32) -> Lin
     };
     LineStyleData {
         color: linear(style.color),
-        shape: [
-            style.width * px_per_point,
-            dash * px_per_point,
-            gap * px_per_point,
-            mode,
-        ],
+        shape: [style.width * px_per_point, dash * px_per_point, gap * px_per_point, mode],
     }
 }
 
@@ -1857,43 +1474,19 @@ struct Eye<'a> {
     projection: Mat4,
 }
 
-fn uniforms(
-    eye: &Eye<'_>,
-    style: &WorldStyle,
-    size: (u32, u32),
-    px_per_point: f32,
-    time: f64,
-    lights: &[(Light, Mat4)],
-) -> FrameUniforms {
+fn uniforms(eye: &Eye<'_>, style: &WorldStyle, size: (u32, u32), px_per_point: f32, time: f64, lights: &[(Light, Mat4)]) -> FrameUniforms {
     let (camera, view) = (eye.camera, &eye.view);
-    let mut out = FrameUniforms {
-        clip_from_eye: eye.projection.to_f32(),
-        ..FrameUniforms::default()
-    };
+    let mut out = FrameUniforms { clip_from_eye: eye.projection.to_f32(), ..FrameUniforms::default() };
     let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
     out.viewport = [w, h, 1.0 / w, 1.0 / h];
-    let lens = if matches!(camera.lens, Lens::Parallel { .. }) {
-        1.0
-    } else {
-        0.0
-    };
-    out.params = [
-        px_per_point,
-        time as f32,
-        style.quality.samples() as f32,
-        lens,
-    ];
+    let lens = if matches!(camera.lens, Lens::Parallel { .. }) { 1.0 } else { 0.0 };
+    out.params = [px_per_point, time as f32, style.quality.samples() as f32, lens];
     let to_eye = |direction: Vec3| view.transform_vector(direction).normalized();
     if let Some(plane) = style.section {
         // n·p_world + d = (R n)·p_eye + (n·eye + d), for a unit n
         let unit = plane.normalized();
         let normal = to_eye(unit.normal);
-        out.section = [
-            normal.x as f32,
-            normal.y as f32,
-            normal.z as f32,
-            (unit.d + unit.normal.dot(camera.eye)) as f32,
-        ];
+        out.section = [normal.x as f32, normal.y as f32, normal.z as f32, (unit.d + unit.normal.dot(camera.eye)) as f32];
     }
     let up = to_eye(Vec3::Y);
     out.sky_up = [up.x as f32, up.y as f32, up.z as f32, camera.eye.y as f32];
@@ -1913,11 +1506,7 @@ fn uniforms(
                 out.sun_direction = [toward.x as f32, toward.y as f32, toward.z as f32, 1.0];
                 out.sun_color = scaled(sun.color, sun.intensity);
             }
-            Light::Sky {
-                sky,
-                ground,
-                intensity,
-            } => {
+            Light::Sky { sky, ground, intensity } => {
                 has_sky = true;
                 out.sky_color = scaled(*sky, *intensity);
                 out.ground_color = scaled(*ground, *intensity);
@@ -1941,12 +1530,7 @@ fn uniforms(
         out.ground_color = [STUDIO_GROUND[0], STUDIO_GROUND[1], STUDIO_GROUND[2], 0.0];
     }
     if !has_light {
-        let toward = vec3(
-            STUDIO_TOWARD_SUN[0],
-            STUDIO_TOWARD_SUN[1],
-            STUDIO_TOWARD_SUN[2],
-        )
-        .normalized();
+        let toward = vec3(STUDIO_TOWARD_SUN[0], STUDIO_TOWARD_SUN[1], STUDIO_TOWARD_SUN[2]).normalized();
         out.sun_direction = [toward.x as f32, toward.y as f32, toward.z as f32, 1.0];
         out.sun_color = [STUDIO_SUN[0], STUDIO_SUN[1], STUDIO_SUN[2], 0.0];
     }
@@ -1970,57 +1554,25 @@ mod tests {
     #[test]
     fn what_walks_casts_into_a_map_of_its_own() {
         let world = World::new();
-        world
-            .add(Mesh::plane(8.0, 8.0), gray())
-            .set_position(vec3(0.0, -0.5, 0.0));
+        world.add(Mesh::plane(8.0, 8.0), gray()).set_position(vec3(0.0, -0.5, 0.0));
         world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray());
-        let walker = world
-            .add(Mesh::cuboid(0.5, 1.5, 0.5), gray())
-            .set_position(vec3(-1.0, 0.25, 1.5));
-        world.add_light(
-            crate::world::material::Light::sun()
-                .toward(vec3(1.0, -0.9, 0.6))
-                .with_shadows(),
-        );
+        let walker = world.add(Mesh::cuboid(0.5, 1.5, 0.5), gray()).set_position(vec3(-1.0, 0.25, 1.5));
+        world.add_light(crate::world::material::Light::sun().toward(vec3(1.0, -0.9, 0.6)).with_shadows());
         let camera = Camera::orbiting(Vec3::ZERO, 20.0, 30.0, 8.0);
-        let at = |quality: Quality| {
-            world.frame(
-                &camera,
-                &WorldStyle {
-                    quality,
-                    ..WorldStyle::default()
-                },
-                (200, 150),
-                1.0,
-            )
-        };
+        let at = |quality: Quality| world.frame(&camera, &WorldStyle { quality, ..WorldStyle::default() }, (200, 150), 1.0);
         let still = at(Quality::Medium);
         assert!(still.moving_shadow.is_none(), "nothing walks yet");
         let generation = still.shadow.as_ref().expect("a still map").generation;
         walker.move_to(vec3(2.0, 0.25, 1.5), 1.0);
         let walking = at(Quality::Medium);
         let held = walking.shadow.as_ref().expect("the still map");
-        assert_eq!(
-            held.instances.len(),
-            2,
-            "the floor and the box, the walker apart"
-        );
-        assert_ne!(
-            held.generation, generation,
-            "the walker left the still map once"
-        );
+        assert_eq!(held.instances.len(), 2, "the floor and the box, the walker apart");
+        assert_ne!(held.generation, generation, "the walker left the still map once");
         let moving = walking.moving_shadow.as_ref().expect("a map of what moves");
         assert_eq!((moving.instances.len(), moving.size), (1, 1024));
         assert_eq!(walking.uniforms.moving[3], 1.0, "one lookup at Medium");
         // the walk goes on, the still map stays
-        assert_eq!(
-            at(Quality::Medium)
-                .shadow
-                .as_ref()
-                .expect("still")
-                .generation,
-            held.generation
-        );
+        assert_eq!(at(Quality::Medium).shadow.as_ref().expect("still").generation, held.generation);
         // at Low what walks casts nothing: a blob stands in
         let low = at(Quality::Low);
         assert!(low.moving_shadow.is_none() && low.uniforms.moving[3] == 0.0);
@@ -2030,83 +1582,37 @@ mod tests {
     #[test]
     fn what_the_app_poses_casts_with_what_moves() {
         let world = World::new();
-        world
-            .add(Mesh::plane(8.0, 8.0), gray())
-            .set_position(vec3(0.0, -0.5, 0.0));
+        world.add(Mesh::plane(8.0, 8.0), gray()).set_position(vec3(0.0, -0.5, 0.0));
         world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray());
         // a figure an app's own animation places again on every beat
-        let figure = world
-            .add(Mesh::cuboid(0.5, 1.5, 0.5), gray())
-            .set_position(vec3(-1.0, 0.25, 1.5))
-            .set_posed(true);
-        world.add_light(
-            crate::world::material::Light::sun()
-                .toward(vec3(1.0, -0.9, 0.6))
-                .with_shadows(),
-        );
+        let figure = world.add(Mesh::cuboid(0.5, 1.5, 0.5), gray()).set_position(vec3(-1.0, 0.25, 1.5)).set_posed(true);
+        world.add_light(crate::world::material::Light::sun().toward(vec3(1.0, -0.9, 0.6)).with_shadows());
         let camera = Camera::orbiting(Vec3::ZERO, 20.0, 30.0, 8.0);
-        let at = |quality: Quality| {
-            world.frame(
-                &camera,
-                &WorldStyle {
-                    quality,
-                    ..WorldStyle::default()
-                },
-                (200, 150),
-                1.0,
-            )
-        };
+        let at = |quality: Quality| world.frame(&camera, &WorldStyle { quality, ..WorldStyle::default() }, (200, 150), 1.0);
         let first = at(Quality::Medium);
         let still = first.shadow.as_ref().expect("a still map").generation;
-        assert_eq!(
-            first.shadow.as_ref().expect("still").instances.len(),
-            2,
-            "the floor and the box, the figure apart"
-        );
+        assert_eq!(first.shadow.as_ref().expect("still").instances.len(), 2, "the floor and the box, the figure apart");
         let posed = first.moving_shadow.as_ref().expect("the map of what moves");
         assert_eq!(posed.instances.len(), 1);
         let posed = posed.generation;
         // placed again, the figure moves its own map and never the still one
         figure.set_position(vec3(0.5, 0.25, 1.5));
         let next = at(Quality::Medium);
-        assert_eq!(
-            next.shadow.as_ref().expect("still").generation,
-            still,
-            "the still map holds"
-        );
+        assert_eq!(next.shadow.as_ref().expect("still").generation, still, "the still map holds");
         let moved = next.moving_shadow.as_ref().expect("moving").generation;
         assert_ne!(moved, posed, "the figure's map follows it");
-        assert_eq!(
-            at(Quality::Medium)
-                .moving_shadow
-                .as_ref()
-                .map(|shadow| shadow.generation),
-            Some(moved),
-            "a pose that holds draws nothing again"
-        );
+        assert_eq!(at(Quality::Medium).moving_shadow.as_ref().map(|shadow| shadow.generation), Some(moved), "a pose that holds draws nothing again");
         // being posed asks for no frame: the app's beat does
         assert!(!world.with(|data| data.moving(motor::task::now())));
         // what the app places without saying so stands with the still map
         figure.set_posed(false);
         let unposed = at(Quality::Medium);
         assert!(unposed.moving_shadow.is_none());
-        assert_ne!(
-            unposed.shadow.as_ref().expect("still").generation,
-            still,
-            "the figure joined the still map"
-        );
+        assert_ne!(unposed.shadow.as_ref().expect("still").generation, still, "the figure joined the still map");
         // what rides on a posed group is posed with it
         let group = world.add_group().set_posed(true);
         figure.set_parent(Some(group));
-        assert_eq!(
-            at(Quality::Medium)
-                .moving_shadow
-                .as_ref()
-                .expect("moving")
-                .instances
-                .len(),
-            1
-        );
+        assert_eq!(at(Quality::Medium).moving_shadow.as_ref().expect("moving").instances.len(), 1);
         // at Low what is posed casts nothing, as what walks
         let low = at(Quality::Low);
         assert!(low.moving_shadow.is_none() && low.uniforms.moving[3] == 0.0);
@@ -2116,22 +1622,13 @@ mod tests {
     #[test]
     fn a_small_figure_takes_its_coarse_mesh_and_holds_it_near_the_step() {
         use crate::world::material::Model;
-        let (fine, middle, coarse) = (
-            Mesh::cuboid(1.0, 1.0, 1.0),
-            Mesh::cuboid(1.0, 1.0, 1.0),
-            Mesh::cuboid(1.0, 1.0, 1.0),
-        );
-        let model = Model::single(fine.clone(), gray())
-            .with_lods([(coarse.clone(), 120.0), (middle.clone(), 300.0)]);
+        let (fine, middle, coarse) = (Mesh::cuboid(1.0, 1.0, 1.0), Mesh::cuboid(1.0, 1.0, 1.0), Mesh::cuboid(1.0, 1.0, 1.0));
+        let model = Model::single(fine.clone(), gray()).with_lods([(coarse.clone(), 120.0), (middle.clone(), 300.0)]);
         // the levels run from the fine mesh down, whatever order they came in
         assert_eq!(model.mesh_at(1), &middle);
         assert_eq!(model.mesh_at(2), &coarse);
         assert_eq!(model.level(310.0, None), 0);
-        assert_eq!(
-            model.level(290.0, Some(0)),
-            0,
-            "within a tenth of the step: held"
-        );
+        assert_eq!(model.level(290.0, Some(0)), 0, "within a tenth of the step: held");
         assert_eq!(model.level(260.0, Some(0)), 1, "past it: the next level");
         assert_eq!(model.level(115.0, Some(1)), 1);
         assert_eq!(model.level(100.0, Some(1)), 2);
@@ -2139,8 +1636,7 @@ mod tests {
         world.add_model(model);
         // a parallel lens: a meter-tall box spans `200 / height` pixels of 200
         let drawn = |height: f64| {
-            let camera =
-                Camera::looking_at(vec3(0.0, 0.0, 5.0), Vec3::ZERO).parallel_height(height);
+            let camera = Camera::looking_at(vec3(0.0, 0.0, 5.0), Vec3::ZERO).parallel_height(height);
             let frame = world.frame(&camera, &WorldStyle::default(), (200, 200), 1.0);
             frame.meshes[0].clone()
         };
@@ -2155,12 +1651,8 @@ mod tests {
     fn culled_entities_leave_no_draw() {
         let world = World::new();
         world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray());
-        world
-            .add(Mesh::cuboid(1.0, 1.0, 1.0), gray())
-            .set_position(vec3(0.0, 0.0, 40.0)); // behind the eye
-        world
-            .add(Mesh::cuboid(1.0, 1.0, 1.0), gray())
-            .set_position(vec3(500.0, 0.0, 0.0)); // far to the side
+        world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray()).set_position(vec3(0.0, 0.0, 40.0)); // behind the eye
+        world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray()).set_position(vec3(500.0, 0.0, 0.0)); // far to the side
         let camera = Camera::looking_at(vec3(0.0, 0.0, 10.0), Vec3::ZERO);
         let frame = build(&world, &camera);
         assert_eq!(frame.instances.len(), 1, "only the cube in view");
@@ -2174,20 +1666,14 @@ mod tests {
         let material = gray();
         let model = super::super::material::Model::single(mesh.clone(), material);
         for i in 0..10 {
-            world
-                .add_model(model.clone())
-                .set_position(vec3(i as f64 * 2.0 - 9.0, 0.0, 0.0));
+            world.add_model(model.clone()).set_position(vec3(i as f64 * 2.0 - 9.0, 0.0, 0.0));
         }
         let camera = Camera::looking_at(vec3(0.0, 5.0, 30.0), Vec3::ZERO);
         let frame = build(&world, &camera);
         assert_eq!(frame.meshes.len(), 1);
         assert_eq!(frame.draws.len(), 1, "ten entities, one draw");
         assert_eq!(frame.draws[0].instance_count, 10);
-        assert_eq!(
-            frame.materials.len(),
-            1,
-            "one material table for the shared model"
-        );
+        assert_eq!(frame.materials.len(), 1, "one material table for the shared model");
     }
 
     #[test]
@@ -2196,50 +1682,29 @@ mod tests {
         let glass = Material::color(Color::rgba(200, 220, 255, 100)).blend();
         let model = super::super::material::Model::single(Mesh::cuboid(1.0, 1.0, 1.0), glass);
         for z in [-6.0, 2.0, -2.0] {
-            world
-                .add_model(model.clone())
-                .set_position(vec3(0.0, 0.0, z));
+            world.add_model(model.clone()).set_position(vec3(0.0, 0.0, z));
         }
-        world
-            .add(Mesh::cuboid(1.0, 1.0, 1.0), gray())
-            .set_position(vec3(3.0, 0.0, 0.0));
+        world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray()).set_position(vec3(3.0, 0.0, 0.0));
         let camera = Camera::looking_at(vec3(0.0, 0.0, 10.0), Vec3::ZERO);
         let frame = build(&world, &camera);
         let passes: Vec<Pass> = frame.draws.iter().map(|d| d.pass).collect();
-        assert_eq!(
-            passes,
-            vec![
-                Pass::Opaque,
-                Pass::Transparent,
-                Pass::Transparent,
-                Pass::Transparent
-            ]
-        );
+        assert_eq!(passes, vec![Pass::Opaque, Pass::Transparent, Pass::Transparent, Pass::Transparent]);
         let depths: Vec<f32> = frame.draws[1..]
             .iter()
             .map(|d| -frame.instances[d.first_instance as usize].eye_from_model[2][3])
             .collect();
-        assert!(
-            depths.windows(2).all(|pair| pair[0] > pair[1]),
-            "farthest first: {depths:?}"
-        );
+        assert!(depths.windows(2).all(|pair| pair[0] > pair[1]), "farthest first: {depths:?}");
     }
 
     #[test]
     fn instance_translations_are_eye_relative() {
         let world = World::new();
         let far = vec3(3.0e6, 10.0, -4.0e6);
-        world
-            .add(Mesh::cuboid(1.0, 1.0, 1.0), gray())
-            .set_position(far);
+        world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray()).set_position(far);
         let camera = Camera::looking_at(far + vec3(0.0, 0.0, 5.0), far);
         let frame = build(&world, &camera);
         let translation = [0, 1, 2].map(|row| frame.instances[0].eye_from_model[row][3]);
-        assert_eq!(
-            translation,
-            [0.0, 0.0, -5.0],
-            "the GPU never sees the large number"
-        );
+        assert_eq!(translation, [0.0, 0.0, -5.0], "the GPU never sees the large number");
     }
 
     #[test]
@@ -2258,20 +1723,11 @@ mod tests {
     fn the_same_shot_builds_the_same_bytes() {
         let world = World::new();
         world.add(Mesh::sphere(1.0), gray());
-        world.add_lines(
-            Mesh::cuboid(1.0, 1.0, 1.0).edges(30.0),
-            LineStyle::solid(Color::BLACK, 1.5),
-        );
+        world.add_lines(Mesh::cuboid(1.0, 1.0, 1.0).edges(30.0), LineStyle::solid(Color::BLACK, 1.5));
         let camera = Camera::orbiting(Vec3::ZERO, 30.0, 20.0, 6.0);
-        assert_eq!(
-            build(&world, &camera).checksum(),
-            build(&world, &camera).checksum()
-        );
+        assert_eq!(build(&world, &camera).checksum(), build(&world, &camera).checksum());
         let moved = Camera::orbiting(Vec3::ZERO, 31.0, 20.0, 6.0);
-        assert_ne!(
-            build(&world, &camera).checksum(),
-            build(&world, &moved).checksum()
-        );
+        assert_ne!(build(&world, &camera).checksum(), build(&world, &moved).checksum());
     }
 
     #[test]
@@ -2280,31 +1736,13 @@ mod tests {
         let edges = Mesh::cuboid(1.0, 1.0, 1.0).edges(30.0);
         world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray());
         world.add_lines(edges.clone(), LineStyle::solid(Color::BLACK, 1.0));
-        world.add_lines(
-            edges.clone(),
-            LineStyle::solid(Color::BLACK, 1.0)
-                .dashed(4.0, 3.0)
-                .depth(LineDepth::Hidden),
-        );
-        world.add_lines(
-            edges,
-            LineStyle::solid(Color::WHITE, 2.0).depth(LineDepth::Always),
-        );
+        world.add_lines(edges.clone(), LineStyle::solid(Color::BLACK, 1.0).dashed(4.0, 3.0).depth(LineDepth::Hidden));
+        world.add_lines(edges, LineStyle::solid(Color::WHITE, 2.0).depth(LineDepth::Always));
         let frame = build(&world, &Camera::orbiting(Vec3::ZERO, 30.0, 20.0, 6.0));
         let passes: Vec<Pass> = frame.draws.iter().map(|d| d.pass).collect();
-        assert_eq!(
-            passes,
-            vec![Pass::Opaque, Pass::Lines, Pass::HiddenLines, Pass::Overlay]
-        );
-        assert_eq!(
-            frame.lines.len(),
-            1,
-            "one segment set shared by three draws"
-        );
-        assert_eq!(
-            frame.line_styles[0].shape[0], 2.0,
-            "a point is two pixels here"
-        );
+        assert_eq!(passes, vec![Pass::Opaque, Pass::Lines, Pass::HiddenLines, Pass::Overlay]);
+        assert_eq!(frame.lines.len(), 1, "one segment set shared by three draws");
+        assert_eq!(frame.line_styles[0].shape[0], 2.0, "a point is two pixels here");
     }
 
     #[test]
@@ -2312,20 +1750,10 @@ mod tests {
         let world = World::new();
         let model = super::super::material::Model::single(Mesh::cuboid(1.0, 1.0, 1.0), gray());
         world.add_model(model.clone());
-        world
-            .add_model(model)
-            .set_position(vec3(2.0, 0.0, 0.0))
-            .set_scale(vec3(-1.0, 1.0, 1.0));
-        let frame = build(
-            &world,
-            &Camera::looking_at(vec3(1.0, 0.0, 10.0), vec3(1.0, 0.0, 0.0)),
-        );
+        world.add_model(model).set_position(vec3(2.0, 0.0, 0.0)).set_scale(vec3(-1.0, 1.0, 1.0));
+        let frame = build(&world, &Camera::looking_at(vec3(1.0, 0.0, 10.0), vec3(1.0, 0.0, 0.0)));
         assert_eq!(frame.draws.len(), 2);
-        let mirrored: Vec<bool> = frame
-            .draws
-            .iter()
-            .map(|d| matches!(d.kind, DrawKind::Mesh { mirrored: true, .. }))
-            .collect();
+        let mirrored: Vec<bool> = frame.draws.iter().map(|d| matches!(d.kind, DrawKind::Mesh { mirrored: true, .. })).collect();
         assert!(mirrored.contains(&true) && mirrored.contains(&false));
     }
 
@@ -2338,22 +1766,12 @@ mod tests {
         assert!(frame.uniforms.sky_color[0] > 0.0);
         // a sun of its own replaces the key light, and the studio sky
         // stays to fill the side the sun misses
-        world.add_light(
-            Light::sun()
-                .toward(vec3(0.0, -1.0, 0.0))
-                .color(Color::rgb(255, 0, 0)),
-        );
+        world.add_light(Light::sun().toward(vec3(0.0, -1.0, 0.0)).color(Color::rgb(255, 0, 0)));
         let frame = build(&world, &Camera::orbiting(Vec3::ZERO, 0.0, 0.0, 6.0));
         assert_eq!(frame.uniforms.sun_color[1], 0.0, "the world's own sun");
-        assert!(
-            frame.uniforms.sky_color[0] > 0.0,
-            "the studio sky fills the shade"
-        );
+        assert!(frame.uniforms.sky_color[0] > 0.0, "the studio sky fills the shade");
         let up = frame.uniforms.sun_direction;
-        assert!(
-            (up[1] - 1.0).abs() < 1e-6,
-            "toward the sun is up, in the eye of a level camera: {up:?}"
-        );
+        assert!((up[1] - 1.0).abs() < 1e-6, "toward the sun is up, in the eye of a level camera: {up:?}");
         // a sky of its own replaces the studio's, even a black one
         world.add_light(Light::sky(Color::rgb(0, 0, 0), Color::rgb(0, 0, 0)));
         let frame = build(&world, &Camera::orbiting(Vec3::ZERO, 0.0, 0.0, 6.0));
@@ -2365,19 +1783,12 @@ mod tests {
     fn a_floor_under_the_eye_keeps_the_near_plane_within_reach() {
         let world = World::new();
         world.add(Mesh::plane(400.0, 400.0), gray());
-        world
-            .add(Mesh::cuboid(1.0, 1.0, 1.0), gray())
-            .set_position(vec3(0.0, 0.5, 0.0));
+        world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray()).set_position(vec3(0.0, 0.5, 0.0));
         let frame = build(&world, &Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0));
         // the far corner of the floor is near 290 m away: the near plane
         // stays a seventh of a metre out, where the depth still parts two
         // surfaces a centimetre apart at that distance
-        assert!(
-            frame.far > 250.0 && frame.near > 0.12,
-            "near {} far {}",
-            frame.near,
-            frame.far
-        );
+        assert!(frame.far > 250.0 && frame.near > 0.12, "near {} far {}", frame.near, frame.far);
         // a box alone in view keeps the near plane it hugs
         let world = World::new();
         world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray());
@@ -2392,30 +1803,18 @@ mod tests {
         world.add(cube.clone(), gray());
         let camera = Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0);
         assert_eq!(build(&world, &camera).face_bias, 0.0, "no edges, no step");
-        world.add_lines(
-            cube.edges(30.0),
-            LineStyle::solid(Color::rgb(0, 0, 0), 3.0).depth(LineDepth::Always),
-        );
-        assert_eq!(
-            build(&world, &camera).face_bias,
-            0.0,
-            "an overlay meets no depth"
-        );
+        world.add_lines(cube.edges(30.0), LineStyle::solid(Color::rgb(0, 0, 0), 3.0).depth(LineDepth::Always));
+        assert_eq!(build(&world, &camera).face_bias, 0.0, "an overlay meets no depth");
         world.add_lines(cube.edges(30.0), LineStyle::solid(Color::rgb(0, 0, 0), 1.5));
         // `build` draws at two pixels a point: a 1.5 pt line is 3 px wide
         let bias = build(&world, &camera).face_bias;
-        assert!(
-            (bias - (1.5 + 0.25) * std::f32::consts::SQRT_2).abs() < 1e-4,
-            "{bias}"
-        );
+        assert!((bias - (1.5 + 0.25) * std::f32::consts::SQRT_2).abs() < 1e-4, "{bias}");
     }
 
     fn sunny(shadows: bool) -> (World, crate::world::store::Entity) {
         let world = World::new();
         let cube = world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray());
-        world
-            .add(Mesh::plane(8.0, 8.0), gray())
-            .set_position(vec3(0.0, -0.5, 0.0));
+        world.add(Mesh::plane(8.0, 8.0), gray()).set_position(vec3(0.0, -0.5, 0.0));
         let sun = Light::sun().toward(vec3(0.5, -1.0, 0.7));
         world.add_light(if shadows { sun.with_shadows() } else { sun });
         (world, cube)
@@ -2434,29 +1833,17 @@ mod tests {
         let (world, _) = sunny(true);
         let generation = |camera: &Camera| {
             let frame = build(&world, camera);
-            let shadow = frame
-                .shadow
-                .as_ref()
-                .expect("a sun with shadows over casters");
+            let shadow = frame.shadow.as_ref().expect("a sun with shadows over casters");
             assert_eq!(shadow.size, Quality::Medium.shadow_size());
-            assert_eq!(
-                frame.uniforms.shadow[3], 4.0,
-                "four lookups at the default quality"
-            );
+            assert_eq!(frame.uniforms.shadow[3], 4.0, "four lookups at the default quality");
             (shadow.generation, frame.uniforms.shadow_from_eye)
         };
         let (first, from_eye) = generation(&Camera::orbiting(Vec3::ZERO, 35.0, 28.0, 5.0));
         for (camera, eye_moved) in [
             (Camera::orbiting(Vec3::ZERO, 80.0, 40.0, 5.0), true),
             (Camera::orbiting(Vec3::ZERO, 35.0, 28.0, 2.5), true),
-            (
-                Camera::orbiting(vec3(1.5, 0.0, -2.0), 35.0, 28.0, 5.0),
-                true,
-            ),
-            (
-                Camera::orbiting(Vec3::ZERO, 35.0, 28.0, 5.0).parallel(),
-                false,
-            ),
+            (Camera::orbiting(vec3(1.5, 0.0, -2.0), 35.0, 28.0, 5.0), true),
+            (Camera::orbiting(Vec3::ZERO, 35.0, 28.0, 5.0).parallel(), false),
         ] {
             let (again, seen_from) = generation(&camera);
             assert_eq!(again, first, "the camera moved, the map did not");
@@ -2479,19 +1866,12 @@ mod tests {
         // and a sun that turns draws it again
         second.remove();
         world.with(|data| {
-            let sun = data
-                .iter()
-                .find(|(_, entity)| matches!(entity.spec.shape, Shape::Light(Light::Sun(_))))
-                .map(|(id, _)| id);
+            let sun = data.iter().find(|(_, entity)| matches!(entity.spec.shape, Shape::Light(Light::Sun(_)))).map(|(id, _)| id);
             assert!(sun.is_some());
         });
         let turned = World::new();
-        turned
-            .add(Mesh::cuboid(1.0, 1.0, 1.0), gray())
-            .set_position(vec3(0.0, 0.25, 0.0));
-        turned
-            .add(Mesh::plane(8.0, 8.0), gray())
-            .set_position(vec3(0.0, -0.5, 0.0));
+        turned.add(Mesh::cuboid(1.0, 1.0, 1.0), gray()).set_position(vec3(0.0, 0.25, 0.0));
+        turned.add(Mesh::plane(8.0, 8.0), gray()).set_position(vec3(0.0, -0.5, 0.0));
         turned.add_light(Light::sun().toward(vec3(0.6, -1.0, 0.7)).with_shadows());
         assert_ne!(build(&turned, &camera).shadow.unwrap().generation, after);
     }
@@ -2499,24 +1879,13 @@ mod tests {
     #[test]
     fn a_caster_out_of_view_still_casts() {
         let (world, _) = sunny(true);
-        let far = world
-            .add(Mesh::sphere(0.5), gray())
-            .set_position(vec3(-60.0, 0.0, 0.0));
+        let far = world.add(Mesh::sphere(0.5), gray()).set_position(vec3(-60.0, 0.0, 0.0));
         let camera = Camera::orbiting(Vec3::ZERO, 35.0, 28.0, 5.0);
         let frame = build(&world, &camera);
         let shadow = frame.shadow.as_ref().expect("a shadow");
-        assert_eq!(
-            shadow.draws.len(),
-            3,
-            "the cube, the floor, and the ball out of view"
-        );
+        assert_eq!(shadow.draws.len(), 3, "the cube, the floor, and the ball out of view");
         assert_eq!(frame.draws.len(), 2, "only what the camera sees is drawn");
-        assert!(
-            shadow
-                .draws
-                .iter()
-                .all(|draw| (draw.mesh as usize) < frame.meshes.len())
-        );
+        assert!(shadow.draws.iter().all(|draw| (draw.mesh as usize) < frame.meshes.len()));
         far.remove();
         assert_eq!(build(&world, &camera).shadow.unwrap().draws.len(), 2);
     }
@@ -2524,24 +1893,13 @@ mod tests {
     #[test]
     fn what_lets_light_through_casts_nothing() {
         let world = World::new();
-        world
-            .add(Mesh::plane(8.0, 8.0), gray())
-            .set_position(vec3(0.0, -0.5, 0.0))
-            .set_casts_shadow(false);
-        world.add(
-            Mesh::cuboid(1.0, 1.0, 1.0),
-            Material::color(Color::rgba(200, 220, 255, 100)).blend(),
-        );
+        world.add(Mesh::plane(8.0, 8.0), gray()).set_position(vec3(0.0, -0.5, 0.0)).set_casts_shadow(false);
+        world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::rgba(200, 220, 255, 100)).blend());
         world.add_light(Light::sun().toward(vec3(0.5, -1.0, 0.7)).with_shadows());
         let frame = build(&world, &Camera::orbiting(Vec3::ZERO, 35.0, 28.0, 5.0));
-        assert!(
-            frame.shadow.is_none(),
-            "glass and a floor that casts no shadow: no map"
-        );
+        assert!(frame.shadow.is_none(), "glass and a floor that casts no shadow: no map");
         assert_eq!(frame.uniforms.shadow[3], 0.0);
-        world
-            .add(Mesh::cuboid(0.5, 0.5, 0.5), gray())
-            .set_position(vec3(2.0, 0.0, 0.0));
+        world.add(Mesh::cuboid(0.5, 0.5, 0.5), gray()).set_position(vec3(2.0, 0.0, 0.0));
         let frame = build(&world, &Camera::orbiting(Vec3::ZERO, 35.0, 28.0, 5.0));
         assert_eq!(frame.shadow.expect("the solid box casts").draws.len(), 1);
     }
@@ -2550,16 +1908,9 @@ mod tests {
     fn a_sun_fixed_to_the_view_draws_its_shadow_again_when_the_camera_turns() {
         let world = World::new();
         world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray());
-        world
-            .add(Mesh::plane(8.0, 8.0), gray())
-            .set_position(vec3(0.0, -0.5, 0.0));
+        world.add(Mesh::plane(8.0, 8.0), gray()).set_position(vec3(0.0, -0.5, 0.0));
         world.add_light(Light::sun().from_view(vec3(0.3, -1.0, -0.4)).with_shadows());
-        let at = |yaw: f64| {
-            build(&world, &Camera::orbiting(Vec3::ZERO, yaw, 28.0, 5.0))
-                .shadow
-                .unwrap()
-                .generation
-        };
+        let at = |yaw: f64| build(&world, &Camera::orbiting(Vec3::ZERO, yaw, 28.0, 5.0)).shadow.unwrap().generation;
         assert_ne!(at(35.0), at(60.0), "the sun turned with the camera");
         assert_eq!(at(35.0), at(35.0));
     }
@@ -2568,56 +1919,21 @@ mod tests {
     fn an_xray_draws_every_surface_see_through() {
         let world = World::new();
         world.add(Mesh::cuboid(1.0, 1.0, 1.0), gray());
-        world
-            .add(Mesh::plane(8.0, 8.0), gray())
-            .set_position(vec3(0.0, -0.5, 0.0));
-        world.add_lines(
-            Mesh::cuboid(1.0, 1.0, 1.0).edges(30.0),
-            LineStyle::solid(Color::BLACK, 1.0),
-        );
+        world.add(Mesh::plane(8.0, 8.0), gray()).set_position(vec3(0.0, -0.5, 0.0));
+        world.add_lines(Mesh::cuboid(1.0, 1.0, 1.0).edges(30.0), LineStyle::solid(Color::BLACK, 1.0));
         let camera = Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0);
         let plain = build(&world, &camera);
         assert!(plain.draws.iter().any(|draw| draw.pass == Pass::Opaque));
-        let style = WorldStyle {
-            xray: true,
-            ..WorldStyle::default()
-        };
+        let style = WorldStyle { xray: true, ..WorldStyle::default() };
         let xray = world.frame(&camera, &style, (640, 480), 2.0);
-        let surfaces: Vec<&Draw> = xray
-            .draws
-            .iter()
-            .filter(|draw| matches!(draw.kind, DrawKind::Mesh { .. }))
-            .collect();
+        let surfaces: Vec<&Draw> = xray.draws.iter().filter(|draw| matches!(draw.kind, DrawKind::Mesh { .. })).collect();
         assert_eq!(surfaces.len(), 2);
-        assert!(surfaces.iter().all(|draw| draw.pass == Pass::Transparent
-            && matches!(
-                draw.kind,
-                DrawKind::Mesh {
-                    blend: Blend::Alpha,
-                    ..
-                }
-            )));
-        let tints: Vec<u8> = xray
-            .instances
-            .iter()
-            .take(2)
-            .map(|instance| instance.tint[3])
-            .collect();
+        assert!(surfaces.iter().all(|draw| draw.pass == Pass::Transparent && matches!(draw.kind, DrawKind::Mesh { blend: Blend::Alpha, .. })));
+        let tints: Vec<u8> = xray.instances.iter().take(2).map(|instance| instance.tint[3]).collect();
         assert_eq!(tints, [128, 128], "half the light stopped");
-        assert_eq!(
-            xray.face_bias, 0.0,
-            "no surface writes a depth an edge must beat"
-        );
-        assert_eq!(
-            xray.draws.last().map(|draw| draw.pass),
-            Some(Pass::Overlay),
-            "the edges go on top"
-        );
-        assert_ne!(
-            view_style_hash(&style),
-            view_style_hash(&WorldStyle::default()),
-            "an X-ray is a new picture"
-        );
+        assert_eq!(xray.face_bias, 0.0, "no surface writes a depth an edge must beat");
+        assert_eq!(xray.draws.last().map(|draw| draw.pass), Some(Pass::Overlay), "the edges go on top");
+        assert_ne!(view_style_hash(&style), view_style_hash(&WorldStyle::default()), "an X-ray is a new picture");
     }
 
     fn view_style_hash(style: &WorldStyle) -> u64 {

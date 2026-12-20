@@ -15,11 +15,11 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use crate::angle::QuarterTurn;
 use crate::image_engine::{
     ImageEngine, ImageRaster, ImageSource, PixelFormat, premultiplied_pixels, raster_source,
 };
 use crate::layout::{Color, Corners, DisplayList, DrawCommand, ImagePlacement, Rect};
+use crate::angle::QuarterTurn;
 use crate::raster::{baseline_row, physical_extent, sprite_texels, turn_raster, turned_corner};
 use crate::text_engine::{FontKey, FontSpec, TextEngine};
 
@@ -162,10 +162,7 @@ fn line_reach(text: &str, font: &crate::text_engine::FontSpec, factor: f64) -> (
     let bytes = text.len().max(1) as f64;
     let width = bytes * (2.0 * size + font.tracking.max(0.0)) + 2.0 * size;
     let height = (16.0 * size).max(64.0);
-    (
-        (width * factor).ceil() as i64,
-        (height * factor).ceil() as i64,
-    )
+    ((width * factor).ceil() as i64, (height * factor).ceil() as i64)
 }
 
 pub fn box_intersect(a: Box4, b: Box4) -> Option<Box4> {
@@ -193,10 +190,7 @@ pub fn snap_scaled(rect: Rect, factor: f64) -> Box4 {
 /// The CPU's radius clamp, verbatim — the same `Corners::clamped` the
 /// raster runs, against the SNAPPED extent.
 pub fn corner_clamp(scaled: Corners, snapped: Box4) -> Corners {
-    scaled.clamped(
-        (snapped.2 - snapped.0) as f64,
-        (snapped.3 - snapped.1) as f64,
-    )
+    scaled.clamped((snapped.2 - snapped.0) as f64, (snapped.3 - snapped.1) as f64)
 }
 
 /// The four corners as a shader reads them, clockwise from the top
@@ -233,10 +227,7 @@ const _: () = {
 };
 
 /// Slot zero of every frame — the cut that never bends.
-pub const NO_ROUND: RoundClip = RoundClip {
-    box4: [0.0; 4],
-    radii: [0.0; 4],
-};
+pub const NO_ROUND: RoundClip = RoundClip { box4: [0.0; 4], radii: [0.0; 4] };
 
 pub const KIND_FILL: f32 = 0.0;
 pub const KIND_STROKE: f32 = 1.0;
@@ -254,9 +245,7 @@ pub const KIND_ELLIPTIC: f32 = 5.0;
 pub trait AtlasGround {
     /// Import a completed native image. The returned handle owns the resource
     /// through its in-flight present. Native frames do not enter the atlas cache.
-    fn import_native(&mut self, _source: &ImageSource) -> Option<u64> {
-        None
-    }
+    fn import_native(&mut self, _source: &ImageSource) -> Option<u64> { None }
 
     /// A texture of its own for one feed, sized to the PICTURE and
     /// sampled LINEAR, whose bytes `update_live` replaces in place —
@@ -355,12 +344,7 @@ pub struct ShelfPacker {
 
 impl ShelfPacker {
     pub fn new(width: u32, height: u32) -> ShelfPacker {
-        ShelfPacker {
-            width,
-            height,
-            shelves: Vec::new(),
-            next_y: 0,
-        }
+        ShelfPacker { width, height, shelves: Vec::new(), next_y: 0 }
     }
 
     pub fn place(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
@@ -388,11 +372,7 @@ impl ShelfPacker {
             let y = self.next_y;
             let tall = (height + height / 4).min(room);
             self.next_y += tall;
-            self.shelves.push(Shelf {
-                y,
-                height: tall,
-                cursor: width,
-            });
+            self.shelves.push(Shelf { y, height: tall, cursor: width });
             return Some((0, y));
         }
         None
@@ -478,13 +458,7 @@ fn packed_color(color: Color) -> u32 {
 
 /// The lookup hash — computed WITHOUT allocating (typing must never pay
 /// a String per warm frame); collisions resolve by comparing the entry.
-fn run_hash(
-    font: FontKey,
-    color: u32,
-    scale: u32,
-    content: &str,
-    turn: Option<QuarterTurn>,
-) -> u64 {
+fn run_hash(font: FontKey, color: u32, scale: u32, content: &str, turn: Option<QuarterTurn>) -> u64 {
     // every text line of every presented frame passes here: the house
     // hash, not SipHash
     let mut hasher = motor::hash::FxHasher::default();
@@ -655,8 +629,7 @@ impl RunAtlas {
         self.walk = self.walk.wrapping_add(1);
         let walk = self.walk;
         self.big_count = 0;
-        self.big_draws
-            .retain(|_, draw| walk.wrapping_sub(draw.read) <= LIVE_IDLE_WALKS);
+        self.big_draws.retain(|_, draw| walk.wrapping_sub(draw.read) <= LIVE_IDLE_WALKS);
         #[cfg(feature = "3d")]
         self.worlds.begin_walk(self.walk);
     }
@@ -791,15 +764,7 @@ impl RunAtlas {
         let stale = !ground.update_live(id, size.0, size.1, bytes, size.0);
         self.live.insert(
             key,
-            LiveEntry {
-                id,
-                width: size.0,
-                height: size.1,
-                format,
-                generation,
-                walk,
-                stale,
-            },
+            LiveEntry { id, width: size.0, height: size.1, format, generation, walk, stale },
         );
         Some(ResolvedImage::Live(id, size.0, size.1))
     }
@@ -852,10 +817,7 @@ impl RunAtlas {
     /// line's sprites carry the compositor's bytes. Its `width` and
     /// `height` are the turned raster's; `baseline` stays the upright
     /// row, which [`turned_corner`] places by.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "resolve's own six, plus the turn it threads through"
-    )]
+    #[allow(clippy::too_many_arguments, reason = "resolve's own six, plus the turn it threads through")]
     pub fn resolve_turned(
         &mut self,
         ground: &mut dyn AtlasGround,
@@ -876,10 +838,7 @@ impl RunAtlas {
                 && entry.turn == turn
                 && entry.content == slice
         };
-        let warm = self
-            .entries
-            .get(&hash)
-            .is_some_and(|bucket| bucket.iter().any(same));
+        let warm = self.entries.get(&hash).is_some_and(|bucket| bucket.iter().any(same));
         if !warm {
             let Some(upright) = engine.raster_line(slice, font, color, scale) else {
                 return Ok(None);
@@ -888,18 +847,10 @@ impl RunAtlas {
                 return Err(AtlasFull);
             }
             let (width, height, rgba) = match turn {
-                None => (
-                    upright.width as u32,
-                    upright.height as u32,
-                    std::borrow::Cow::Borrowed(&upright.rgba[..]),
-                ),
+                None => (upright.width as u32, upright.height as u32, std::borrow::Cow::Borrowed(&upright.rgba[..])),
                 Some(turn) => {
                     let turned = turn_raster(&upright, turn);
-                    (
-                        turned.width as u32,
-                        turned.height as u32,
-                        std::borrow::Cow::Owned(turned.rgba),
-                    )
+                    (turned.width as u32, turned.height as u32, std::borrow::Cow::Owned(turned.rgba))
                 }
             };
             let mut tiles = Vec::new();
@@ -909,20 +860,8 @@ impl RunAtlas {
                 let Some((x, y)) = self.packer.place(chunk_width, height) else {
                     return Err(AtlasFull);
                 };
-                ground.upload_shared(
-                    x,
-                    y,
-                    chunk_width,
-                    height,
-                    &rgba[chunk_x as usize * 4..],
-                    width,
-                );
-                tiles.push(Tile {
-                    x,
-                    y,
-                    width: chunk_width,
-                    height,
-                });
+                ground.upload_shared(x, y, chunk_width, height, &rgba[chunk_x as usize * 4..], width);
+                tiles.push(Tile { x, y, width: chunk_width, height });
                 chunk_x += chunk_width;
             }
             self.entries.entry(hash).or_default().push(RunEntry {
@@ -992,11 +931,7 @@ impl RunAtlas {
         }
         let packer = &self.packer;
         let on_freed = |tiles: &[Tile]| {
-            tiles.iter().any(|tile| {
-                packer
-                    .shelf_y_of(tile.y)
-                    .is_some_and(|y| freed.contains(&y))
-            })
+            tiles.iter().any(|tile| packer.shelf_y_of(tile.y).is_some_and(|y| freed.contains(&y)))
         };
         self.entries.retain(|_, bucket| {
             bucket.retain(|entry| !on_freed(&entry.tiles));
@@ -1034,47 +969,28 @@ impl RunAtlas {
             // image atlas. A video stream must never trigger atlas GC/fence
             // waits. The frame is the picture's own size and the box another:
             // it rides the live pipeline, scaled by the linear sampler.
-            return Ok(ground
-                .import_native(source)
+            return Ok(ground.import_native(source)
                 .map(|id| ResolvedImage::Live(id, width, height)));
         }
-        if let ImageSource::Feed {
-            key,
-            generation,
-            size,
-            format,
-            bytes,
-        } = source
-        {
+        if let ImageSource::Feed { key, generation, size, format, bytes } = source {
             return Ok(self.resolve_live(ground, *key, *generation, *size, *format, bytes));
         }
         // a world's key is its SLOT: the shelf and the dedicated caches
         // would show an old picture. Where no tier draws worlds, the
         // oracle's picture rides the live road, once per generation.
         if let Some((slot, frame)) = source.world_feed() {
-            let Some(raster) = raster_source(engine, source, width as usize, height as usize)
-            else {
+            let Some(raster) = raster_source(engine, source, width as usize, height as usize) else {
                 return Ok(None);
             };
-            return Ok(self.resolve_live(
-                ground,
-                slot,
-                frame,
-                (width, height),
-                PixelFormat::Rgba8,
-                &raster.rgba,
-            ));
+            return Ok(self.resolve_live(ground, slot, frame, (width, height), PixelFormat::Rgba8, &raster.rgba));
         }
         // a picture read whole is read by a shader that blends straight
         // (turned, or between pixels): a premultiplied one shows its
         // straight twin there, and its own bytes everywhere else
         let premultiplied = matches!(source, ImageSource::Premultiplied { .. });
         let laid_premultiplied = premultiplied && !whole;
-        let identity = if premultiplied && whole {
-            source.key() ^ STRAIGHT_TAG
-        } else {
-            source.key()
-        };
+        let identity =
+            if premultiplied && whole { source.key() ^ STRAIGHT_TAG } else { source.key() };
         let pixels = |source: &ImageSource| -> Option<Rc<ImageRaster>> {
             if laid_premultiplied {
                 let rgba = premultiplied_pixels(source, width as usize, height as usize)?;
@@ -1090,11 +1006,7 @@ impl RunAtlas {
         let walk = self.walk;
         if let Some(entry) = self.dedicated.get_mut(&cache_key) {
             entry.walk = walk;
-            return Ok(Some(ResolvedImage::Dedicated(
-                entry.id,
-                entry.width,
-                entry.height,
-            )));
+            return Ok(Some(ResolvedImage::Dedicated(entry.id, entry.width, entry.height)));
         }
         let shelf_size = height <= DEDICATED_HEIGHT
             && width * height <= DEDICATED_AREA
@@ -1111,14 +1023,7 @@ impl RunAtlas {
             };
             let mut generation = motor::hash::FxHasher::default();
             cache_key.hash(&mut generation);
-            return Ok(self.resolve_live(
-                ground,
-                slot,
-                generation.finish(),
-                (width, height),
-                PixelFormat::Rgba8,
-                &raster.rgba,
-            ));
+            return Ok(self.resolve_live(ground, slot, generation.finish(), (width, height), PixelFormat::Rgba8, &raster.rgba));
         }
         if shelf_size && let Some(entry) = self.images.get_mut(&cache_key) {
             entry.walk = walk;
@@ -1175,15 +1080,7 @@ impl RunAtlas {
         else {
             return Err(AtlasFull);
         };
-        self.dedicated.insert(
-            cache_key,
-            Dedicated {
-                id,
-                width,
-                height,
-                walk,
-            },
-        );
+        self.dedicated.insert(cache_key, Dedicated { id, width, height, walk });
         Ok(Some(ResolvedImage::Dedicated(id, width, height)))
     }
 
@@ -1215,12 +1112,7 @@ impl RunAtlas {
                 &raster.rgba[chunk_x as usize * 4..],
                 raster.width as u32,
             );
-            tiles.push(Tile {
-                x,
-                y,
-                width: chunk_width,
-                height,
-            });
+            tiles.push(Tile { x, y, width: chunk_width, height });
             chunk_x += chunk_width;
         }
         Ok(tiles)
@@ -1422,16 +1314,7 @@ fn note_run(runs: &mut Vec<DrawRun>, kind: RunKind, round: u32, index: usize, bo
             break;
         }
     }
-    runs.push(DrawRun {
-        kind,
-        base: index as u32,
-        count: 1,
-        round,
-        levels: 0,
-        reuse: false,
-        bounds,
-        reads: NO_READS,
-    });
+    runs.push(DrawRun { kind, base: index as u32, count: 1, round, levels: 0, reuse: false, bounds, reads: NO_READS });
 }
 
 /// What a run that is not glass reads of the scene beneath it: nothing.
@@ -1443,12 +1326,7 @@ fn rect_box(instance: &RectInstance) -> Box4 {
     let low_y = instance.rect[1].max(instance.clip[1]);
     let high_x = instance.rect[2].min(instance.clip[2]);
     let high_y = instance.rect[3].min(instance.clip[3]);
-    (
-        low_x.floor() as i64,
-        low_y.floor() as i64,
-        high_x.ceil() as i64,
-        high_y.ceil() as i64,
-    )
+    (low_x.floor() as i64, low_y.floor() as i64, high_x.ceil() as i64, high_y.ceil() as i64)
 }
 
 /// The pixels a sprite may touch: its destination cut by its clip.
@@ -1457,12 +1335,7 @@ fn sprite_box(instance: &SpriteInstance) -> Box4 {
     let low_y = instance.dest[1].max(instance.clip[1]);
     let high_x = instance.dest[2].min(instance.clip[2]);
     let high_y = instance.dest[3].min(instance.clip[3]);
-    (
-        low_x.floor() as i64,
-        low_y.floor() as i64,
-        high_x.ceil() as i64,
-        high_y.ceil() as i64,
-    )
+    (low_x.floor() as i64, low_y.floor() as i64, high_x.ceil() as i64, high_y.ceil() as i64)
 }
 
 /// The pixels a turned picture may touch: its mapped quad's box cut by
@@ -1512,16 +1385,7 @@ fn note_glass(
         run.reads = box_union(run.reads, reads);
         *batch = batch.map(|acc| box_union(acc, bounds));
     } else {
-        runs.push(DrawRun {
-            kind: RunKind::Glass,
-            base: index as u32,
-            count: 1,
-            round,
-            levels,
-            reuse: false,
-            bounds,
-            reads,
-        });
+        runs.push(DrawRun { kind: RunKind::Glass, base: index as u32, count: 1, round, levels, reuse: false, bounds, reads });
         *batch = Some(bounds);
     }
 }
@@ -1613,24 +1477,14 @@ pub fn build_frame(
             // presenter made of it (`render::web::backdrop::resolve`);
             // one that comes this far draws nothing
             DrawCommand::WebBackdrop(_) => {}
-            DrawCommand::Knockout {
-                rect,
-                corner_radius,
-                opacity,
-            } => {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "clamped to a byte"
-                )]
+            DrawCommand::Knockout { rect, corner_radius, opacity } => {
+                #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to a byte")]
                 let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
                 // a knockout that takes nothing away is no instance
                 if alpha == 0 {
                     continue;
                 }
-                let Some(clip) = effective_clip(&clips, whole) else {
-                    continue;
-                };
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let snapped = snap_scaled(*rect, factor);
                 if snapped.2 <= snapped.0 || snapped.3 <= snapped.1 {
                     continue;
@@ -1642,33 +1496,13 @@ pub fn build_frame(
                 let (color, kind) = match floor {
                     Some(canvas) => (Color { a: alpha, ..canvas }, RunKind::Rects),
                     // the erase blend reads the alpha alone
-                    None => (
-                        Color {
-                            r: 0,
-                            g: 0,
-                            b: 0,
-                            a: alpha,
-                        },
-                        RunKind::Knockout,
-                    ),
+                    None => (Color { r: 0, g: 0, b: 0, a: alpha }, RunKind::Knockout),
                 };
                 push_rect(out, snapped, clip, color, radii, 0.0, KIND_FILL, 0.0);
-                note_run(
-                    &mut batches.runs,
-                    kind,
-                    round_of(&clips),
-                    out.len() - 1,
-                    rect_box(&out[out.len() - 1]),
-                );
+                note_run(&mut batches.runs, kind, round_of(&clips), out.len() - 1, rect_box(&out[out.len() - 1]));
             }
-            DrawCommand::FillRect {
-                rect,
-                color,
-                corner_radius,
-            } => {
-                let Some(clip) = effective_clip(&clips, whole) else {
-                    continue;
-                };
+            DrawCommand::FillRect { rect, color, corner_radius } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let snapped = snap_scaled(*rect, factor);
                 if snapped.2 <= snapped.0 || snapped.3 <= snapped.1 {
                     continue;
@@ -1678,38 +1512,19 @@ pub fn build_frame(
                 }
                 let radii = corner_clamp(corner_radius * factor, snapped);
                 push_rect(out, snapped, clip, *color, radii, 0.0, KIND_FILL, 0.0);
-                note_run(
-                    &mut batches.runs,
-                    RunKind::Rects,
-                    round_of(&clips),
-                    out.len() - 1,
-                    rect_box(&out[out.len() - 1]),
-                );
+                note_run(&mut batches.runs, RunKind::Rects, round_of(&clips), out.len() - 1, rect_box(&out[out.len() - 1]));
             }
-            DrawCommand::Backdrop {
-                rect,
-                glass,
-                corner_radius,
-            } => {
-                let Some(clip) = effective_clip(&clips, whole) else {
-                    continue;
-                };
+            DrawCommand::Backdrop { rect, glass, corner_radius } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let snapped = snap_scaled(*rect, factor);
                 if snapped.2 <= snapped.0 || snapped.3 <= snapped.1 {
                     continue;
                 }
-                let Some(visible) = box_intersect(snapped, clip) else {
-                    continue;
-                };
+                let Some(visible) = box_intersect(snapped, clip) else { continue };
                 let radii = corner_clamp(corner_radius * factor, snapped);
                 let paint = glass.scaled(factor);
                 batches.glass.push(GlassInstance {
-                    rect: [
-                        snapped.0 as f32,
-                        snapped.1 as f32,
-                        snapped.2 as f32,
-                        snapped.3 as f32,
-                    ],
+                    rect: [snapped.0 as f32, snapped.1 as f32, snapped.2 as f32, snapped.3 as f32],
                     clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
                     radii: wire_radii(radii),
                     lens: [
@@ -1743,12 +1558,7 @@ pub fn build_frame(
                 // the quad is the box cut by the clip: only those pixels
                 // shade, so only their lens reads the scene
                 let reads = crate::glass::read_area(
-                    (
-                        visible.0 as f64,
-                        visible.1 as f64,
-                        visible.2 as f64,
-                        visible.3 as f64,
-                    ),
+                    (visible.0 as f64, visible.1 as f64, visible.2 as f64, visible.3 as f64),
                     &paint,
                 );
                 let levels = crate::glass::levels_for(paint.blur) as u32;
@@ -1787,14 +1597,8 @@ pub fn build_frame(
                     capture = Some(batches.runs.len() - 1);
                 }
             }
-            DrawCommand::Gradient {
-                rect,
-                paint,
-                corner_radius,
-            } => {
-                let Some(clip) = effective_clip(&clips, whole) else {
-                    continue;
-                };
+            DrawCommand::Gradient { rect, paint, corner_radius } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let snapped = snap_scaled(*rect, factor);
                 if snapped.2 <= snapped.0 || snapped.3 <= snapped.1 {
                     continue;
@@ -1837,42 +1641,26 @@ pub fn build_frame(
                     // the line's two ends fill the four numbers the
                     // struct still had: its start in the params, its
                     // end in the point — the quad stays the box
-                    crate::layout::GradientPaint::Linear {
-                        start,
-                        end,
-                        from,
-                        to,
-                    } => push_gradient(
-                        out,
-                        snapped,
-                        clip,
-                        from,
-                        to,
-                        radii,
-                        0.0,
-                        start.x,
-                        start.y,
-                        (end.x, end.y),
-                        KIND_LINEAR,
-                    ),
+                    crate::layout::GradientPaint::Linear { start, end, from, to } => {
+                        push_gradient(
+                            out,
+                            snapped,
+                            clip,
+                            from,
+                            to,
+                            radii,
+                            0.0,
+                            start.x,
+                            start.y,
+                            (end.x, end.y),
+                            KIND_LINEAR,
+                        )
+                    }
                 }
-                note_run(
-                    &mut batches.runs,
-                    RunKind::Rects,
-                    round_of(&clips),
-                    out.len() - 1,
-                    rect_box(&out[out.len() - 1]),
-                );
+                note_run(&mut batches.runs, RunKind::Rects, round_of(&clips), out.len() - 1, rect_box(&out[out.len() - 1]));
             }
-            DrawCommand::StrokeRect {
-                rect,
-                color,
-                width,
-                corner_radius,
-            } => {
-                let Some(clip) = effective_clip(&clips, whole) else {
-                    continue;
-                };
+            DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let snapped = snap_scaled(*rect, factor);
                 if snapped.2 <= snapped.0 || snapped.3 <= snapped.1 {
                     continue;
@@ -1884,33 +1672,11 @@ pub fn build_frame(
                 // one device pixel, rounded once
                 let thickness = (width * factor).max(1.0).round();
                 let radii = corner_clamp(corner_radius * factor, snapped);
-                push_rect(
-                    out,
-                    snapped,
-                    clip,
-                    *color,
-                    radii,
-                    thickness,
-                    KIND_STROKE,
-                    0.0,
-                );
-                note_run(
-                    &mut batches.runs,
-                    RunKind::Rects,
-                    round_of(&clips),
-                    out.len() - 1,
-                    rect_box(&out[out.len() - 1]),
-                );
+                push_rect(out, snapped, clip, *color, radii, thickness, KIND_STROKE, 0.0);
+                note_run(&mut batches.runs, RunKind::Rects, round_of(&clips), out.len() - 1, rect_box(&out[out.len() - 1]));
             }
-            DrawCommand::Shadow {
-                rect,
-                radius,
-                color,
-                corner_radius,
-            } => {
-                let Some(clip) = effective_clip(&clips, whole) else {
-                    continue;
-                };
+            DrawCommand::Shadow { rect, radius, color, corner_radius } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let snapped = snap_scaled(*rect, factor);
                 // reach stays unrounded for the falloff; its rounding
                 // only sizes the quad (the cpu loop bound) — any pixel
@@ -1927,34 +1693,11 @@ pub fn build_frame(
                 if box_intersect(expanded, clip).is_none() {
                     continue;
                 }
-                push_rect(
-                    out,
-                    expanded,
-                    clip,
-                    *color,
-                    corner,
-                    reach,
-                    KIND_SHADOW,
-                    reach_px as f64,
-                );
-                note_run(
-                    &mut batches.runs,
-                    RunKind::Rects,
-                    round_of(&clips),
-                    out.len() - 1,
-                    rect_box(&out[out.len() - 1]),
-                );
+                push_rect(out, expanded, clip, *color, corner, reach, KIND_SHADOW, reach_px as f64);
+                note_run(&mut batches.runs, RunKind::Rects, round_of(&clips), out.len() - 1, rect_box(&out[out.len() - 1]));
             }
-            DrawCommand::TextLine {
-                origin,
-                content,
-                range,
-                color,
-                font,
-            } => {
-                let Some(clip) = effective_clip(&clips, whole) else {
-                    continue;
-                };
+            DrawCommand::TextLine { origin, content, range, color, font } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let slice = &content[range.0..range.1];
                 // the composite_text mirror: one snap of the logical
                 // origin across, one of the baseline down, texels copied 1:1
@@ -1979,17 +1722,14 @@ pub fn build_frame(
                 if base_x + reach_x <= clip.0 || corner_y + reach_y <= clip.1 {
                     continue;
                 }
-                let Some(entry) = atlas.resolve(ground, slice, font, *color, scale, engine)? else {
+                let Some(entry) = atlas.resolve(ground, slice, font, *color, scale, engine)?
+                else {
                     continue;
                 };
                 let base_y =
                     baseline_row(origin.y, entry.ascent, scale) - i64::from(entry.baseline);
-                let dest = (
-                    base_x,
-                    base_y,
-                    base_x + entry.width as i64,
-                    base_y + entry.height as i64,
-                );
+                let dest =
+                    (base_x, base_y, base_x + entry.width as i64, base_y + entry.height as i64);
                 if box_intersect(dest, clip).is_none() {
                     continue;
                 }
@@ -2006,12 +1746,7 @@ pub fn build_frame(
                         continue;
                     }
                     batches.sprites.push(SpriteInstance {
-                        dest: [
-                            chunk.0 as f32,
-                            chunk.1 as f32,
-                            chunk.2 as f32,
-                            chunk.3 as f32,
-                        ],
+                        dest: [chunk.0 as f32, chunk.1 as f32, chunk.2 as f32, chunk.3 as f32],
                         tex: [
                             tile.x as f32,
                             tile.y as f32,
@@ -2029,45 +1764,21 @@ pub fn build_frame(
                     );
                 }
             }
-            DrawCommand::TurnedText {
-                pivot,
-                content,
-                range,
-                color,
-                font,
-                turn,
-            } => {
-                let Some(clip) = effective_clip(&clips, whole) else {
-                    continue;
-                };
+            DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let slice = &content[range.0..range.1];
-                let Some(entry) = atlas.resolve_turned(
-                    ground,
-                    slice,
-                    font,
-                    *color,
-                    scale,
-                    Some(*turn),
-                    engine,
-                )?
+                let Some(entry) =
+                    atlas.resolve_turned(ground, slice, font, *color, scale, Some(*turn), engine)?
                 else {
                     continue;
                 };
                 // the composite_turned mirror: the pivot snapped once, the
                 // turned raster's texels pasted 1:1 from the corner it
                 // names
-                let upright = (
-                    entry.upright.0 as usize,
-                    entry.upright.1 as usize,
-                    entry.baseline as usize,
-                );
+                let upright = (entry.upright.0 as usize, entry.upright.1 as usize, entry.baseline as usize);
                 let (base_x, base_y) = turned_corner(*pivot, upright, *turn, scale);
-                let dest = (
-                    base_x,
-                    base_y,
-                    base_x + entry.width as i64,
-                    base_y + entry.height as i64,
-                );
+                let dest =
+                    (base_x, base_y, base_x + entry.width as i64, base_y + entry.height as i64);
                 if box_intersect(dest, clip).is_none() {
                     continue;
                 }
@@ -2084,12 +1795,7 @@ pub fn build_frame(
                         continue;
                     }
                     batches.sprites.push(SpriteInstance {
-                        dest: [
-                            chunk.0 as f32,
-                            chunk.1 as f32,
-                            chunk.2 as f32,
-                            chunk.3 as f32,
-                        ],
+                        dest: [chunk.0 as f32, chunk.1 as f32, chunk.2 as f32, chunk.3 as f32],
                         tex: [
                             tile.x as f32,
                             tile.y as f32,
@@ -2107,14 +1813,8 @@ pub fn build_frame(
                     );
                 }
             }
-            DrawCommand::Image {
-                rect,
-                source,
-                placement,
-            } => {
-                let Some(clip) = effective_clip(&clips, whole) else {
-                    continue;
-                };
+            DrawCommand::Image { rect, source, placement } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let width = physical_extent(rect.size.width, scale) as u32;
                 let height = physical_extent(rect.size.height, scale) as u32;
                 if width == 0 || height == 0 {
@@ -2124,12 +1824,7 @@ pub fn build_frame(
                 // origin, texels pasted 1:1 from there
                 let base_x = (rect.origin.x * factor).round() as i64;
                 let base_y = (rect.origin.y * factor).round() as i64;
-                let dest = (
-                    base_x,
-                    base_y,
-                    base_x + width as i64,
-                    base_y + height as i64,
-                );
+                let dest = (base_x, base_y, base_x + width as i64, base_y + height as i64);
                 // the composite_subpixel mirror, where the tier can: the
                 // origin keeps its fraction, and the picture covers the
                 // pixels its far edges spill into
@@ -2158,30 +1853,14 @@ pub fn build_frame(
                 // a tier that draws worlds draws this one into a target of
                 // its own; one that could not shows the oracle's picture
                 #[cfg(feature = "3d")]
-                if let ImageSource::World {
-                    key,
-                    generation,
-                    veil,
-                    shot,
-                } = source
+                if let ImageSource::World { key, generation, veil, shot } = source
                     && let Some(world) = ground.world()
-                    && let Some(picture) = atlas.worlds.resolve(
-                        world,
-                        images,
-                        shot,
-                        *key,
-                        *generation,
-                        (width, height),
-                    )
+                    && let Some(picture) = atlas.worlds.resolve(world, images, shot, *key, *generation, (width, height))
                 {
                     if let Some(job) = picture.job {
                         batches.worlds.push(job);
                     }
-                    let index = match batches
-                        .world_targets
-                        .iter()
-                        .position(|t| *t == picture.target)
-                    {
+                    let index = match batches.world_targets.iter().position(|t| *t == picture.target) {
                         Some(index) => index,
                         None => {
                             batches.world_targets.push(picture.target);
@@ -2190,12 +1869,7 @@ pub fn build_frame(
                     };
                     batches.sprites.push(SpriteInstance {
                         dest: [dest.0 as f32, dest.1 as f32, dest.2 as f32, dest.3 as f32],
-                        tex: [
-                            *veil as f32 / 255.0,
-                            0.0,
-                            picture.size.0 as f32,
-                            picture.size.1 as f32,
-                        ],
+                        tex: [*veil as f32 / 255.0, 0.0, picture.size.0 as f32, picture.size.1 as f32],
                         clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
                     });
                     note_run(
@@ -2214,11 +1888,7 @@ pub fn build_frame(
                     // in the same rectangle, or every chunk seam would
                     // blend twice
                     Some(ResolvedImage::Tiles(entry)) if between => {
-                        debug_assert_eq!(
-                            entry.tiles.len(),
-                            1,
-                            "a picture between pixels rides one tile"
-                        );
+                        debug_assert_eq!(entry.tiles.len(), 1, "a picture between pixels rides one tile");
                         if let Some(tile) = entry.tiles.first() {
                             batches.sprites.push(SpriteInstance {
                                 dest: exact_dest,
@@ -2270,7 +1940,12 @@ pub fn build_frame(
                                     (tile.x + tile.width) as f32,
                                     (tile.y + tile.height) as f32,
                                 ],
-                                clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
+                                clip: [
+                                    clip.0 as f32,
+                                    clip.1 as f32,
+                                    clip.2 as f32,
+                                    clip.3 as f32,
+                                ],
                             });
                             note_run(
                                 &mut batches.runs,
@@ -2426,10 +2101,7 @@ pub fn build_frame(
                     turned_box(reach, clip),
                 );
             }
-            DrawCommand::PushClip {
-                rect,
-                corner_radius,
-            } => {
+            DrawCommand::PushClip { rect, corner_radius } => {
                 let snapped = snap_scaled(*rect, factor);
                 let cut = match clips.last().copied() {
                     Some((top, _)) => box_intersect(snapped, top)
@@ -2564,10 +2236,7 @@ impl AtlasGround for RecordingGround {
     }
 
     fn update_live(&mut self, id: u64, w: u32, h: u32, bytes: &[u8], pitch_px: u32) -> bool {
-        assert!(
-            self.live.iter().any(|(held, _, _)| *held == id),
-            "a live texture that stands"
-        );
+        assert!(self.live.iter().any(|(held, _, _)| *held == id), "a live texture that stands");
         assert!(bytes.len() >= (h as usize - 1) * pitch_px as usize * 4 + w as usize * 4);
         self.live_updates += 1;
         true
@@ -2588,10 +2257,7 @@ impl FrameBatches {
     /// the device's probe, which no box composites.
     #[cfg(feature = "3d")]
     pub fn box_worlds(&self) -> usize {
-        self.worlds
-            .iter()
-            .filter(|job| self.world_targets.contains(&job.target))
-            .count()
+        self.worlds.iter().filter(|job| self.world_targets.contains(&job.target)).count()
     }
 
     /// One number over the instance bytes, for a tier to compare against
@@ -2648,10 +2314,7 @@ mod tests {
         let mut display = DisplayList::default();
         let box_at = |x: f64, y: f64, w: f64, h: f64| Rect {
             origin: crate::layout::Point { x, y },
-            size: crate::layout::Size {
-                width: w,
-                height: h,
-            },
+            size: crate::layout::Size { width: w, height: h },
         };
         display.push(DrawCommand::FillRect {
             rect: box_at(0.0, 0.0, 100.0, 60.0),
@@ -2706,21 +2369,14 @@ mod tests {
             Some(crate::layout::Color::CANVAS),
         )
         .expect("the scene fits the atlas");
-        batches
-            .runs
-            .iter()
-            .map(|run| (run.kind, run.base, run.count))
-            .collect()
+        batches.runs.iter().map(|run| (run.kind, run.base, run.count)).collect()
     }
 
     fn row(display: &mut DisplayList, y: f64, word: &str) {
         display.push(DrawCommand::FillRect {
             rect: Rect {
                 origin: crate::layout::Point { x: 0.0, y },
-                size: crate::layout::Size {
-                    width: 300.0,
-                    height: 20.0,
-                },
+                size: crate::layout::Size { width: 300.0, height: 20.0 },
             },
             color: Color::rgba(30, 30, 40, 255),
             corner_radius: Corners::ZERO,
@@ -2767,49 +2423,21 @@ mod tests {
             .raster_line("Axis", &font, Color::rgba(20, 30, 40, 255), 2)
             .expect("the house font paints");
         let turned = turn_raster(&upright, turn);
-        let (x, y) = turned_corner(
-            pivot,
-            (upright.width, upright.height, upright.baseline),
-            turn,
-            2,
-        );
-        assert_eq!(
-            batches.sprites.len(),
-            1,
-            "one tile: the turned line is narrow"
-        );
+        let (x, y) = turned_corner(pivot, (upright.width, upright.height, upright.baseline), turn, 2);
+        assert_eq!(batches.sprites.len(), 1, "one tile: the turned line is narrow");
         assert_eq!(
             batches.sprites[0].dest,
-            [
-                x as f32,
-                y as f32,
-                (x + turned.width as i64) as f32,
-                (y + turned.height as i64) as f32
-            ],
+            [x as f32, y as f32, (x + turned.width as i64) as f32, (y + turned.height as i64) as f32],
             "the sprite stands where the compositor blits",
         );
         let (_, _, w, h, _) = ground.uploads[0];
-        assert_eq!(
-            (w as usize, h as usize),
-            (turned.width, turned.height),
-            "the atlas holds the turned raster"
-        );
+        assert_eq!((w as usize, h as usize), (turned.width, turned.height), "the atlas holds the turned raster");
         // an upright line of the same words is another entry, untouched
         let upright_entry = atlas
-            .resolve(
-                &mut ground,
-                "Axis",
-                &font,
-                Color::rgba(20, 30, 40, 255),
-                2,
-                &crate::text_engine::PixelFont,
-            )
+            .resolve(&mut ground, "Axis", &font, Color::rgba(20, 30, 40, 255), 2, &crate::text_engine::PixelFont)
             .expect("fits")
             .expect("paints");
-        assert_eq!(
-            (upright_entry.width as usize, upright_entry.height as usize),
-            (upright.width, upright.height)
-        );
+        assert_eq!((upright_entry.width as usize, upright_entry.height as usize), (upright.width, upright.height));
     }
 
     #[test]
@@ -2819,11 +2447,7 @@ mod tests {
             row(&mut display, at as f64 * 24.0, "row");
         }
         let runs = walk_runs(&display);
-        assert_eq!(
-            runs.len(),
-            2,
-            "every background in one run, every label in another: {runs:?}"
-        );
+        assert_eq!(runs.len(), 2, "every background in one run, every label in another: {runs:?}");
         assert_eq!(runs[0], (RunKind::Rects, 0, 10));
         assert_eq!(runs[1].0, RunKind::Sprites);
     }
@@ -2836,10 +2460,7 @@ mod tests {
         display.push(DrawCommand::FillRect {
             rect: Rect {
                 origin: crate::layout::Point { x: 0.0, y: 0.0 },
-                size: crate::layout::Size {
-                    width: 300.0,
-                    height: 20.0,
-                },
+                size: crate::layout::Size { width: 300.0, height: 20.0 },
             },
             color: Color::rgba(0, 0, 0, 128),
             corner_radius: Corners::ZERO,
@@ -2878,19 +2499,12 @@ mod tests {
         // slot 0 is the straight cut, and the rounded clip interned once
         assert_eq!(batches.rounds.len(), 2, "NO_ROUND, then the one curve");
         assert_eq!(batches.rounds[0], NO_ROUND);
-        assert_eq!(
-            batches.rounds[1].radii,
-            [10.0, 10.0, 10.0, 10.0],
-            "5 points at scale 2"
-        );
+        assert_eq!(batches.rounds[1].radii, [10.0, 10.0, 10.0, 10.0], "5 points at scale 2");
 
         // the runs break where the KIND changes and where the CUT does,
         // never in between
-        let shape: Vec<(RunKind, u32, u32)> = batches
-            .runs
-            .iter()
-            .map(|run| (run.kind, run.count, run.round))
-            .collect();
+        let shape: Vec<(RunKind, u32, u32)> =
+            batches.runs.iter().map(|run| (run.kind, run.count, run.round)).collect();
         assert_eq!(
             shape,
             vec![
@@ -2931,21 +2545,20 @@ mod tests {
         let mut ground = RecordingGround::default();
         let mut atlas = RunAtlas::new();
         let mut batches = FrameBatches::default();
-        let walk =
-            |ground: &mut RecordingGround, atlas: &mut RunAtlas, batches: &mut FrameBatches| {
-                build_frame(
-                    ground,
-                    &scene(),
-                    2,
-                    (200, 120),
-                    &crate::text_engine::PixelFont,
-                    &crate::image_engine::RawImages::default(),
-                    atlas,
-                    batches,
-                    Some(crate::layout::Color::CANVAS),
-                )
-                .expect("the scene fits the atlas");
-            };
+        let walk = |ground: &mut RecordingGround, atlas: &mut RunAtlas, batches: &mut FrameBatches| {
+            build_frame(
+                ground,
+                &scene(),
+                2,
+                (200, 120),
+                &crate::text_engine::PixelFont,
+                &crate::image_engine::RawImages::default(),
+                atlas,
+                batches,
+                Some(crate::layout::Color::CANVAS),
+            )
+            .expect("the scene fits the atlas");
+        };
         walk(&mut ground, &mut atlas, &mut batches);
         let cold = ground.uploads.len();
         assert!(cold > 0, "the first frame cut the tiles");
@@ -2960,24 +2573,15 @@ mod tests {
         // drawn is the very same bytes as a list that never held them.
         let clip = Rect {
             origin: crate::layout::Point { x: 10.0, y: 1100.0 },
-            size: crate::layout::Size {
-                width: 120.0,
-                height: 60.0,
-            },
+            size: crate::layout::Size { width: 120.0, height: 60.0 },
         };
         let column = |rows: std::ops::Range<usize>| {
             let mut display = DisplayList::default();
-            display.push(DrawCommand::PushClip {
-                rect: clip,
-                corner_radius: Corners::ZERO,
-            });
+            display.push(DrawCommand::PushClip { rect: clip, corner_radius: Corners::ZERO });
             for row in rows {
                 let label = format!("row {row:03}");
                 display.push(DrawCommand::TextLine {
-                    origin: crate::layout::Point {
-                        x: 12.0,
-                        y: row as f64 * 20.0,
-                    },
+                    origin: crate::layout::Point { x: 12.0, y: row as f64 * 20.0 },
                     range: (0, label.len()),
                     content: std::sync::Arc::from(label),
                     color: Color::rgba(240, 240, 240, 255),
@@ -2987,10 +2591,7 @@ mod tests {
             // and one line far to the RIGHT of the clip, on a row that shows
             let aside = "aside";
             display.push(DrawCommand::TextLine {
-                origin: crate::layout::Point {
-                    x: 400.0,
-                    y: 1120.0,
-                },
+                origin: crate::layout::Point { x: 400.0, y: 1120.0 },
                 range: (0, aside.len()),
                 content: std::sync::Arc::from(aside),
                 color: Color::rgba(240, 240, 240, 255),
@@ -3027,14 +2628,8 @@ mod tests {
         let (uploads, picture) = walk(&column(0..200));
         let (near_uploads, near_picture) = walk(&column(45..59));
         assert_eq!(picture, near_picture, "what is drawn is the same bytes");
-        assert_eq!(
-            uploads, near_uploads,
-            "and nothing farther reached the atlas"
-        );
-        assert!(
-            uploads <= 14,
-            "{uploads} uploads: only the rows near the clip were resolved"
-        );
+        assert_eq!(uploads, near_uploads, "and nothing farther reached the atlas");
+        assert!(uploads <= 14, "{uploads} uploads: only the rows near the clip were resolved");
     }
 
     #[test]
@@ -3053,48 +2648,16 @@ mod tests {
         // first tile, takes tiles down to two thirds of its height, the
         // lowest taker wins, refusal at the brim, a clean slate after reset
         let mut packer = ShelfPacker::new(64, 64);
-        assert_eq!(
-            packer.place(20, 12),
-            Some((0, 0)),
-            "the first shelf: 15 rows for a 12"
-        );
-        assert_eq!(
-            packer.place(20, 10),
-            Some((20, 0)),
-            "a 10 rides the 15 shelf"
-        );
-        assert_eq!(
-            packer.place(20, 9),
-            Some((0, 15)),
-            "a 9 is under two thirds of 15: a new shelf"
-        );
-        assert_eq!(
-            packer.place(20, 15),
-            Some((40, 0)),
-            "exact height still exact"
-        );
-        assert_eq!(
-            packer.place(20, 11),
-            Some((20, 15)),
-            "an 11 rides the 11 shelf"
-        );
-        assert_eq!(
-            packer.place(20, 12),
-            Some((0, 26)),
-            "no room left on the 15 shelf: a new one"
-        );
-        assert_eq!(
-            packer.place(20, 10),
-            Some((40, 15)),
-            "the lowest taker wins: the 11, not the 15"
-        );
+        assert_eq!(packer.place(20, 12), Some((0, 0)), "the first shelf: 15 rows for a 12");
+        assert_eq!(packer.place(20, 10), Some((20, 0)), "a 10 rides the 15 shelf");
+        assert_eq!(packer.place(20, 9), Some((0, 15)), "a 9 is under two thirds of 15: a new shelf");
+        assert_eq!(packer.place(20, 15), Some((40, 0)), "exact height still exact");
+        assert_eq!(packer.place(20, 11), Some((20, 15)), "an 11 rides the 11 shelf");
+        assert_eq!(packer.place(20, 12), Some((0, 26)), "no room left on the 15 shelf: a new one");
+        assert_eq!(packer.place(20, 10), Some((40, 15)), "the lowest taker wins: the 11, not the 15");
         assert_eq!(packer.place(65, 1), None, "wider than the atlas never fits");
         packer.reset();
-        assert_eq!(
-            packer.place(64, 64),
-            Some((0, 0)),
-            "reset reclaims everything; headroom stops at the brim"
-        );
+        assert_eq!(packer.place(64, 64), Some((0, 0)), "reset reclaims everything; headroom stops at the brim");
         assert_eq!(packer.place(1, 1), None, "the atlas is full below");
     }
 
@@ -3107,10 +2670,7 @@ mod tests {
         let mut shelves = 0;
         for height in (20..=218).step_by(2) {
             let before = packer.next_y;
-            assert!(
-                packer.place(40, height).is_some(),
-                "a {height}-row tile found no shelf"
-            );
+            assert!(packer.place(40, height).is_some(), "a {height}-row tile found no shelf");
             shelves += usize::from(packer.next_y != before);
         }
         assert!(
@@ -3139,10 +2699,7 @@ mod tests {
             display.push(DrawCommand::Image {
                 rect: crate::layout::Rect {
                     origin: crate::layout::Point { x: 0.0, y: 0.0 },
-                    size: crate::layout::Size {
-                        width: size.0,
-                        height: size.1,
-                    },
+                    size: crate::layout::Size { width: size.0, height: size.1 },
                 },
                 source: photo(key),
                 placement: ImagePlacement::Pixel,
@@ -3184,58 +2741,30 @@ mod tests {
         let mut ground = RecordingGround::default();
         let mut atlas = RunAtlas::new();
         let crowd = photos(12, 10, (40.0, 130.0));
-        assert!(
-            present(&mut ground, &mut atlas, &crowd),
-            "the frame walked whole"
-        );
+        assert!(present(&mut ground, &mut atlas, &crowd), "the frame walked whole");
         assert_eq!(atlas.dedicated.len(), 12, "every photo keeps its texture");
         let minted = ground.dedicated.len();
         assert!(present(&mut ground, &mut atlas, &crowd));
-        assert_eq!(
-            ground.dedicated.len(),
-            minted,
-            "a warm frame past the cap mints nothing"
-        );
+        assert_eq!(ground.dedicated.len(), minted, "a warm frame past the cap mints nothing");
         // twelve OTHER photos: the first twelve are stale, the collector runs
-        assert!(present(
-            &mut ground,
-            &mut atlas,
-            &photos(12, 50, (40.0, 130.0))
-        ));
-        assert_eq!(
-            atlas.dedicated.len(),
-            12,
-            "the collector took the stale textures"
-        );
+        assert!(present(&mut ground, &mut atlas, &photos(12, 50, (40.0, 130.0))));
+        assert_eq!(atlas.dedicated.len(), 12, "the collector took the stale textures");
         assert_eq!(ground.dedicated.len(), 12, "and the ground dropped them");
     }
 
     /// One picture placed between pixels, walked once at 2×: the sprites
     /// it became and the ground that took them.
-    fn subpixel_sprites(
-        capable: bool,
-        origin: (f64, f64),
-        size: (f64, f64),
-    ) -> (Vec<SpriteInstance>, RecordingGround) {
+    fn subpixel_sprites(capable: bool, origin: (f64, f64), size: (f64, f64)) -> (Vec<SpriteInstance>, RecordingGround) {
         let mut display = DisplayList::default();
         display.push(DrawCommand::Image {
             rect: crate::layout::Rect {
-                origin: crate::layout::Point {
-                    x: origin.0,
-                    y: origin.1,
-                },
-                size: crate::layout::Size {
-                    width: size.0,
-                    height: size.1,
-                },
+                origin: crate::layout::Point { x: origin.0, y: origin.1 },
+                size: crate::layout::Size { width: size.0, height: size.1 },
             },
             source: photo(77),
             placement: ImagePlacement::Subpixel,
         });
-        let mut ground = RecordingGround {
-            subpixel: capable,
-            ..RecordingGround::default()
-        };
+        let mut ground = RecordingGround { subpixel: capable, ..RecordingGround::default() };
         let mut atlas = RunAtlas::new();
         let mut batches = FrameBatches::default();
         build_frame(
@@ -3259,11 +2788,7 @@ mod tests {
         let (sprites, _) = subpixel_sprites(true, (10.25, 3.0), (16.0, 16.0));
         assert_eq!(sprites.len(), 1, "a picture between pixels is one sprite");
         assert_eq!(sprites[0].dest, [20.5, 6.0, 52.5, 38.0]);
-        assert_eq!(
-            sprites[0].tex[2] - sprites[0].tex[0],
-            32.0,
-            "over the picture's one tile"
-        );
+        assert_eq!(sprites[0].tex[2] - sprites[0].tex[0], 32.0, "over the picture's one tile");
         // a tier that cannot snaps it, as any other picture
         let (snapped, _) = subpixel_sprites(false, (10.25, 3.0), (16.0, 16.0));
         assert_eq!(snapped[0].dest, [21.0, 6.0, 53.0, 38.0]);
@@ -3280,11 +2805,7 @@ mod tests {
         assert!(chunked.dedicated.is_empty());
         let (sprites, ground) = subpixel_sprites(true, (0.25, 0.0), (1100.0, 20.0));
         assert_eq!(sprites.len(), 1, "between pixels a seam would blend twice");
-        assert_eq!(
-            ground.dedicated.len(),
-            1,
-            "so the picture takes a texture of its own"
-        );
+        assert_eq!(ground.dedicated.len(), 1, "so the picture takes a texture of its own");
         assert_eq!(sprites[0].dest[0], 0.5);
     }
 
@@ -3295,10 +2816,7 @@ mod tests {
 
     fn walked(commands: Vec<DrawCommand>) -> (FrameBatches, RecordingGround) {
         let display = DisplayList::from(commands);
-        let mut ground = RecordingGround {
-            subpixel: true,
-            ..RecordingGround::default()
-        };
+        let mut ground = RecordingGround { subpixel: true, ..RecordingGround::default() };
         let mut atlas = RunAtlas::new();
         let mut batches = FrameBatches::default();
         build_frame(
@@ -3334,15 +2852,8 @@ mod tests {
             },
         ]);
         let kinds: Vec<RunKind> = batches.runs.iter().map(|run| run.kind).collect();
-        assert_eq!(
-            kinds,
-            [RunKind::Premultiplied, RunKind::PremultipliedTexture(0)]
-        );
-        assert_eq!(
-            batches.sprites[0].dest,
-            [10.0, 4.0, 26.0, 20.0],
-            "snapped, as the raster lays it"
-        );
+        assert_eq!(kinds, [RunKind::Premultiplied, RunKind::PremultipliedTexture(0)]);
+        assert_eq!(batches.sprites[0].dest, [10.0, 4.0, 26.0, 20.0], "snapped, as the raster lays it");
         assert_eq!(ground.dedicated.len(), 1);
     }
 
@@ -3352,11 +2863,7 @@ mod tests {
     fn a_turned_premultiplied_picture_reads_its_straight_twin() {
         let source = premultiplied(3, (16, 16));
         let (batches, ground) = walked(vec![
-            DrawCommand::Image {
-                rect: at(0.0, 0.0, 16.0, 16.0),
-                source: source.clone(),
-                placement: ImagePlacement::Pixel,
-            },
+            DrawCommand::Image { rect: at(0.0, 0.0, 16.0, 16.0), source: source.clone(), placement: ImagePlacement::Pixel },
             DrawCommand::Sprite {
                 rect: at(40.0, 0.0, 16.0, 16.0),
                 source,
@@ -3366,11 +2873,7 @@ mod tests {
         ]);
         let kinds: Vec<RunKind> = batches.runs.iter().map(|run| run.kind).collect();
         assert_eq!(kinds, [RunKind::Premultiplied, RunKind::Turned]);
-        assert_eq!(
-            ground.uploads.len(),
-            2,
-            "two readings of one picture, two tiles"
-        );
+        assert_eq!(ground.uploads.len(), 2, "two readings of one picture, two tiles");
     }
 
     /// One feed over `rect`, as a frame to walk.
@@ -3379,10 +2882,7 @@ mod tests {
         display.push(DrawCommand::Image {
             rect: crate::layout::Rect {
                 origin: crate::layout::Point { x: 10.0, y: 10.0 },
-                size: crate::layout::Size {
-                    width: size.0,
-                    height: size.1,
-                },
+                size: crate::layout::Size { width: size.0, height: size.1 },
             },
             source: feed.source(),
             placement: ImagePlacement::Pixel,
@@ -3402,26 +2902,12 @@ mod tests {
         let feed = crate::image_engine::ImageFeed::new();
         for generation in 0..100u8 {
             push_frame(&feed, (64, 36), generation);
-            assert!(present(
-                &mut ground,
-                &mut atlas,
-                &feed_frame(&feed, (600.0, 338.0))
-            ));
+            assert!(present(&mut ground, &mut atlas, &feed_frame(&feed, (600.0, 338.0))));
         }
         assert_eq!(ground.live.len(), 1, "one texture for one feed");
-        assert_eq!(
-            ground.live[0],
-            (ground.live[0].0, 64, 36),
-            "sized to the PICTURE, not the box"
-        );
-        assert_eq!(
-            ground.live_updates, 100,
-            "every generation replaced its bytes"
-        );
-        assert!(
-            ground.dedicated.is_empty(),
-            "a feed is never a dedicated texture"
-        );
+        assert_eq!(ground.live[0], (ground.live[0].0, 64, 36), "sized to the PICTURE, not the box");
+        assert_eq!(ground.live_updates, 100, "every generation replaced its bytes");
+        assert!(ground.dedicated.is_empty(), "a feed is never a dedicated texture");
         assert!(atlas.dedicated.is_empty() && atlas.images.is_empty());
         assert_eq!(ground.drops, 0, "and never a reset");
     }
@@ -3436,10 +2922,7 @@ mod tests {
         assert!(present(&mut ground, &mut atlas, &frame));
         assert!(present(&mut ground, &mut atlas, &frame));
         assert!(present(&mut ground, &mut atlas, &frame));
-        assert_eq!(
-            ground.live_updates, 1,
-            "the same generation is read as it is"
-        );
+        assert_eq!(ground.live_updates, 1, "the same generation is read as it is");
     }
 
     #[test]
@@ -3454,11 +2937,7 @@ mod tests {
         assert!(present(&mut ground, &mut atlas, &frame));
         assert_eq!(ground.live_updates, 1);
         atlas.reset(&mut ground, false);
-        assert_eq!(
-            ground.live.len(),
-            1,
-            "the reset leaves the feed's texture standing"
-        );
+        assert_eq!(ground.live.len(), 1, "the reset leaves the feed's texture standing");
         assert!(present(&mut ground, &mut atlas, &frame));
         assert_eq!(ground.live_updates, 2, "and its bytes were uploaded again");
         assert!(present(&mut ground, &mut atlas, &frame));
@@ -3486,18 +2965,9 @@ mod tests {
         assert!(atlas.entries.is_empty() && atlas.images.is_empty());
         assert_eq!(ground.dedicated, dedicated);
         assert!(present(&mut ground, &mut atlas, &frame));
-        assert!(
-            ground.uploads.len() > uploads,
-            "shared pixels must be restored"
-        );
-        assert_eq!(
-            ground.dedicated, dedicated,
-            "independent textures stay resident"
-        );
-        assert_eq!(
-            ground.live_updates, feeds,
-            "uploaded feeds need no new copy"
-        );
+        assert!(ground.uploads.len() > uploads, "shared pixels must be restored");
+        assert_eq!(ground.dedicated, dedicated, "independent textures stay resident");
+        assert_eq!(ground.live_updates, feeds, "uploaded feeds need no new copy");
     }
 
     #[test]
@@ -3506,17 +2976,9 @@ mod tests {
         let mut atlas = RunAtlas::new();
         let feed = crate::image_engine::ImageFeed::new();
         push_frame(&feed, (64, 36), 1);
-        assert!(present(
-            &mut ground,
-            &mut atlas,
-            &feed_frame(&feed, (300.0, 200.0))
-        ));
+        assert!(present(&mut ground, &mut atlas, &feed_frame(&feed, (300.0, 200.0))));
         push_frame(&feed, (32, 18), 2);
-        assert!(present(
-            &mut ground,
-            &mut atlas,
-            &feed_frame(&feed, (300.0, 200.0))
-        ));
+        assert!(present(&mut ground, &mut atlas, &feed_frame(&feed, (300.0, 200.0))));
         assert_eq!(ground.live.len(), 1);
         assert_eq!((ground.live[0].1, ground.live[0].2), (32, 18));
         assert_eq!(ground.live_drops, 1, "the old size was given back");
@@ -3548,21 +3010,14 @@ mod tests {
         let mut atlas = RunAtlas::new();
         let feed = crate::image_engine::ImageFeed::new();
         push_frame(&feed, (8, 8), 1);
-        assert!(present(
-            &mut ground,
-            &mut atlas,
-            &feed_frame(&feed, (80.0, 80.0))
-        ));
+        assert!(present(&mut ground, &mut atlas, &feed_frame(&feed, (80.0, 80.0))));
         let empty = DisplayList::default();
         for _ in 0..LIVE_IDLE_WALKS {
             assert!(present(&mut ground, &mut atlas, &empty));
         }
         assert_eq!(ground.live.len(), 1, "within the grace the texture stands");
         assert!(present(&mut ground, &mut atlas, &empty));
-        assert!(
-            ground.live.is_empty(),
-            "one walk past it, the texture is given back"
-        );
+        assert!(ground.live.is_empty(), "one walk past it, the texture is given back");
         assert!(atlas.live.is_empty());
     }
 
@@ -3589,16 +3044,8 @@ mod tests {
         assert_eq!(batches.runs[0].kind, RunKind::Live(0));
         assert_eq!(batches.textures.len(), 1);
         let sprite = &batches.sprites[0];
-        assert_eq!(
-            sprite.tex,
-            [0.0, 0.0, 64.0, 36.0],
-            "the texels are the picture's"
-        );
-        assert_eq!(
-            sprite.dest,
-            [20.0, 20.0, 1220.0, 696.0],
-            "the box is the destination's"
-        );
+        assert_eq!(sprite.tex, [0.0, 0.0, 64.0, 36.0], "the texels are the picture's");
+        assert_eq!(sprite.dest, [20.0, 20.0, 1220.0, 696.0], "the box is the destination's");
     }
 
     #[test]
@@ -3612,21 +3059,11 @@ mod tests {
             "the frame walked whole"
         );
         assert_eq!(atlas.size, ATLAS_MAX_SIZE, "the atlas grew to its largest");
-        assert_eq!(
-            atlas.images.len() + atlas.dedicated.len(),
-            70,
-            "every photo is somewhere"
-        );
-        assert!(
-            !atlas.dedicated.is_empty(),
-            "the overflow took textures of its own"
-        );
-        assert!(
-            atlas.images.len() >= 40,
-            "the shelves took their share: {}",
-            atlas.images.len()
-        );
+        assert_eq!(atlas.images.len() + atlas.dedicated.len(), 70, "every photo is somewhere");
+        assert!(!atlas.dedicated.is_empty(), "the overflow took textures of its own");
+        assert!(atlas.images.len() >= 40, "the shelves took their share: {}", atlas.images.len());
     }
+
 
     #[test]
     fn overlapping_panes_break_the_batch_and_apart_ones_share_it() {
@@ -3644,25 +3081,14 @@ mod tests {
         let apart = batch((0, 0, 10, 10), (20, 20, 30, 30));
         assert_eq!(apart.len(), 1, "panes that never meet share one capture");
         assert_eq!(apart[0].count, 2);
-        assert_eq!(
-            apart[0].levels, 2,
-            "the batch digs as deep as its deepest pane"
-        );
-        assert_eq!(
-            apart[0].reads,
-            (-3, -3, 33, 33),
-            "one capture holds what both panes read"
-        );
+        assert_eq!(apart[0].levels, 2, "the batch digs as deep as its deepest pane");
+        assert_eq!(apart[0].reads, (-3, -3, 33, 33), "one capture holds what both panes read");
 
         let over = batch((0, 0, 20, 20), (10, 10, 30, 30));
         assert_eq!(over.len(), 2, "glass over glass takes a capture of its own");
         assert_eq!(over[1].levels, 2);
         assert_eq!(over[0].reads, (-3, -3, 23, 23));
-        assert_eq!(
-            over[1].reads,
-            (7, 7, 33, 33),
-            "its capture holds its own pane alone"
-        );
+        assert_eq!(over[1].reads, (7, 7, 33, 33), "its capture holds its own pane alone");
     }
 
     /// A veil, a knockout in the middle of it, and the veil that replaces
@@ -3675,22 +3101,14 @@ mod tests {
             color: Color::rgba(255, 255, 255, 128),
             corner_radius: Corners::ZERO,
         });
-        display.push(DrawCommand::Knockout {
-            rect: knocked,
-            corner_radius: Corners::ZERO,
-            opacity: 0.5,
-        });
+        display.push(DrawCommand::Knockout { rect: knocked, corner_radius: Corners::ZERO, opacity: 0.5 });
         display.push(DrawCommand::FillRect {
             rect: knocked,
             color: Color::rgba(0, 0, 255, 128),
             corner_radius: Corners::ZERO,
         });
         // and one that takes nothing away is no instance at all
-        display.push(DrawCommand::Knockout {
-            rect: knocked,
-            corner_radius: Corners::ZERO,
-            opacity: 0.0,
-        });
+        display.push(DrawCommand::Knockout { rect: knocked, corner_radius: Corners::ZERO, opacity: 0.0 });
         let mut ground = RecordingGround::default();
         let mut atlas = RunAtlas::new();
         let mut batches = FrameBatches::default();
@@ -3716,16 +3134,8 @@ mod tests {
     fn a_knockout_over_a_solid_floor_is_a_rect_of_the_canvas() {
         let canvas = Color::hex(0x101014);
         let batches = replaced_walk(Some(canvas));
-        let kinds: Vec<(RunKind, u32)> = batches
-            .runs
-            .iter()
-            .map(|run| (run.kind, run.count))
-            .collect();
-        assert_eq!(
-            kinds,
-            vec![(RunKind::Rects, 3)],
-            "one run of rects, nothing else"
-        );
+        let kinds: Vec<(RunKind, u32)> = batches.runs.iter().map(|run| (run.kind, run.count)).collect();
+        assert_eq!(kinds, vec![(RunKind::Rects, 3)], "one run of rects, nothing else");
         assert_eq!(batches.rects[1].color, [canvas.r, canvas.g, canvas.b, 128]);
     }
 
@@ -3735,18 +3145,11 @@ mod tests {
     #[test]
     fn a_knockout_over_a_clear_ground_is_a_run_of_its_own() {
         let batches = replaced_walk(None);
-        let kinds: Vec<(RunKind, u32, u32)> = batches
-            .runs
-            .iter()
-            .map(|run| (run.kind, run.base, run.count))
-            .collect();
+        let kinds: Vec<(RunKind, u32, u32)> =
+            batches.runs.iter().map(|run| (run.kind, run.base, run.count)).collect();
         assert_eq!(
             kinds,
-            vec![
-                (RunKind::Rects, 0, 1),
-                (RunKind::Knockout, 1, 1),
-                (RunKind::Rects, 2, 1)
-            ],
+            vec![(RunKind::Rects, 0, 1), (RunKind::Knockout, 1, 1), (RunKind::Rects, 2, 1)],
             "paint order holds: under, taken away, replaced"
         );
         assert_eq!(batches.rects[1].color, [0, 0, 0, 128]);
@@ -3792,14 +3195,8 @@ mod tests {
             batches.runs
         };
         let (apart, together) = (shared(false), shared(true));
-        assert_eq!(
-            apart.iter().map(|run| run.reuse).collect::<Vec<_>>(),
-            vec![false, false]
-        );
-        assert_eq!(
-            together.iter().map(|run| run.reuse).collect::<Vec<_>>(),
-            vec![false, true]
-        );
+        assert_eq!(apart.iter().map(|run| run.reuse).collect::<Vec<_>>(), vec![false, false]);
+        assert_eq!(together.iter().map(|run| run.reuse).collect::<Vec<_>>(), vec![false, true]);
         assert_eq!(
             together[0].levels,
             apart[0].levels.max(apart[1].levels),
@@ -3812,10 +3209,7 @@ mod tests {
         let mut display = DisplayList::default();
         display.push(DrawCommand::Backdrop {
             rect: inner,
-            glass: crate::layout::GlassPaint {
-                shares: true,
-                ..crate::layout::Glass::frosted().resolve(inner)
-            },
+            glass: crate::layout::GlassPaint { shares: true, ..crate::layout::Glass::frosted().resolve(inner) },
             corner_radius: Corners::ZERO,
         });
         assert_eq!(glass_batches(&display), vec![1]);
@@ -3833,10 +3227,7 @@ mod tests {
     fn at(x: f64, y: f64, w: f64, h: f64) -> Rect {
         Rect {
             origin: crate::layout::Point { x, y },
-            size: crate::layout::Size {
-                width: w,
-                height: h,
-            },
+            size: crate::layout::Size { width: w, height: h },
         }
     }
 
@@ -3856,39 +3247,24 @@ mod tests {
         let between = |color: Color| {
             DisplayList::from(vec![
                 pane(at(10.0, 10.0, 40.0, 40.0)),
-                DrawCommand::FillRect {
-                    rect: at(10.0, 10.0, 40.0, 40.0),
-                    color,
-                    corner_radius: Corners::ZERO,
-                },
+                DrawCommand::FillRect { rect: at(10.0, 10.0, 40.0, 40.0), color, corner_radius: Corners::ZERO },
                 DrawCommand::StrokeRect {
                     rect: at(10.0, 10.0, 40.0, 40.0),
                     color,
                     width: 1.0,
                     corner_radius: Corners::ZERO,
                 },
-                DrawCommand::Shadow {
-                    rect: at(10.0, 10.0, 40.0, 40.0),
-                    radius: 4.0,
-                    color,
-                    corner_radius: Corners::ZERO,
-                },
+                DrawCommand::Shadow { rect: at(10.0, 10.0, 40.0, 40.0), radius: 4.0, color, corner_radius: Corners::ZERO },
                 pane(at(100.0, 10.0, 40.0, 40.0)),
             ])
         };
-        assert_eq!(
-            glass_batches(&between(Color::rgba(255, 255, 255, 0))),
-            vec![2]
-        );
+        assert_eq!(glass_batches(&between(Color::rgba(255, 255, 255, 0))), vec![2]);
         assert_eq!(
             walk_runs(&between(Color::rgba(255, 255, 255, 0))).len(),
             1,
             "a clear fill, stroke or shadow draws no instance at all"
         );
-        assert_eq!(
-            glass_batches(&between(Color::rgba(255, 255, 255, 1))),
-            vec![1, 1]
-        );
+        assert_eq!(glass_batches(&between(Color::rgba(255, 255, 255, 1))), vec![1, 1]);
     }
 
     #[test]
@@ -3901,11 +3277,7 @@ mod tests {
             glass.opacity = opacity;
             let display = DisplayList::from(vec![
                 pane(at(10.0, 10.0, 40.0, 40.0)),
-                DrawCommand::Backdrop {
-                    rect,
-                    glass,
-                    corner_radius: Corners::ZERO,
-                },
+                DrawCommand::Backdrop { rect, glass, corner_radius: Corners::ZERO },
             ]);
             let mut batches = FrameBatches::default();
             build_frame(
@@ -3920,25 +3292,10 @@ mod tests {
                 Some(crate::layout::Color::CANVAS),
             )
             .expect("the scene fits the atlas");
-            (
-                glass_batches(&display),
-                batches
-                    .glass
-                    .iter()
-                    .map(|pane| pane.opacity)
-                    .collect::<Vec<_>>(),
-            )
+            (glass_batches(&display), batches.glass.iter().map(|pane| pane.opacity).collect::<Vec<_>>())
         };
-        assert_eq!(
-            over(0.0),
-            (vec![1], vec![1.0]),
-            "a pane at none is not drawn"
-        );
-        assert_eq!(
-            over(0.3),
-            (vec![1, 1], vec![1.0, 0.3]),
-            "a fading pane carries how much of it lands"
-        );
+        assert_eq!(over(0.0), (vec![1], vec![1.0]), "a pane at none is not drawn");
+        assert_eq!(over(0.3), (vec![1, 1], vec![1.0, 0.3]), "a fading pane carries how much of it lands");
     }
 
     #[test]
@@ -3952,10 +3309,7 @@ mod tests {
                 let y = 40.0 + f64::from(row) * 2.0;
                 let tall = at(20.0 + f64::from(row), y - 20.0, 60.0, 42.0);
                 if clipped {
-                    commands.push(DrawCommand::PushClip {
-                        rect: at(0.0, y, 200.0, 2.0),
-                        corner_radius: Corners::ZERO,
-                    });
+                    commands.push(DrawCommand::PushClip { rect: at(0.0, y, 200.0, 2.0), corner_radius: Corners::ZERO });
                 }
                 commands.push(pane(tall));
                 commands.push(DrawCommand::FillRect {
@@ -3969,11 +3323,7 @@ mod tests {
             }
             DisplayList::from(commands)
         };
-        assert_eq!(
-            glass_batches(&rows(true)),
-            vec![6],
-            "the pieces of one shape read one capture"
-        );
+        assert_eq!(glass_batches(&rows(true)), vec![6], "the pieces of one shape read one capture");
         assert_eq!(
             glass_batches(&rows(false)),
             vec![1; 6],
@@ -3987,10 +3337,7 @@ mod tests {
         // there: a pane mostly clipped away builds a small pyramid
         let at = |x: f64, y: f64, w: f64, h: f64| Rect {
             origin: crate::layout::Point { x, y },
-            size: crate::layout::Size {
-                width: w,
-                height: h,
-            },
+            size: crate::layout::Size { width: w, height: h },
         };
         let glass = crate::layout::Glass::regular()
             .refraction(10.0, 8.0)
@@ -4002,10 +3349,7 @@ mod tests {
             color: Color::rgba(20, 30, 40, 255),
             corner_radius: Corners::ZERO,
         });
-        display.push(DrawCommand::PushClip {
-            rect: at(100.0, 100.0, 50.0, 20.0),
-            corner_radius: Corners::ZERO,
-        });
+        display.push(DrawCommand::PushClip { rect: at(100.0, 100.0, 50.0, 20.0), corner_radius: Corners::ZERO });
         display.push(DrawCommand::Backdrop {
             rect: at(80.0, 90.0, 200.0, 200.0),
             glass,
@@ -4060,16 +3404,7 @@ mod tests {
         // first atlas, which is a megapixel now
         atlas.begin_walk();
         for i in 0..50 {
-            atlas
-                .resolve(
-                    &mut ground,
-                    &format!("an old run number {i}"),
-                    &font,
-                    Color::BLACK,
-                    2,
-                    &engine,
-                )
-                .unwrap();
+            atlas.resolve(&mut ground, &format!("an old run number {i}"), &font, Color::BLACK, 2, &engine).unwrap();
         }
         let shelves = atlas.packer.shelves.len();
         assert!(shelves >= 4, "the old runs opened shelves: {shelves}");
@@ -4077,88 +3412,36 @@ mod tests {
         // the walks after it read one run each: that run's shelf stays warm
         for _ in 0..=ATLAS_KEEP_WALKS {
             atlas.begin_walk();
-            atlas
-                .resolve(
-                    &mut ground,
-                    "the run still read",
-                    &font,
-                    Color::BLACK,
-                    2,
-                    &engine,
-                )
-                .unwrap();
+            atlas.resolve(&mut ground, "the run still read", &font, Color::BLACK, 2, &engine).unwrap();
         }
-        let old_before = atlas
-            .entries
-            .values()
-            .flatten()
-            .filter(|entry| entry.content.starts_with("an old"))
-            .count();
+        let old_before = atlas.entries.values().flatten().filter(|entry| entry.content.starts_with("an old")).count();
         assert_eq!(old_before, 50);
         let freed = atlas.evict_stale(ATLAS_KEEP_WALKS);
         assert!(freed >= 1, "shelves nobody read are given back: {freed}");
         assert!(freed < shelves, "the shelf of the run still read stands");
-        assert_eq!(
-            atlas.packer.next_y, rows_used,
-            "no reset: the shelves keep their rows"
-        );
+        assert_eq!(atlas.packer.next_y, rows_used, "no reset: the shelves keep their rows");
         assert_eq!(ground.drops, 0, "no reset: the texture stands");
-        let old_after = atlas
-            .entries
-            .values()
-            .flatten()
-            .filter(|entry| entry.content.starts_with("an old"))
-            .count();
+        let old_after = atlas.entries.values().flatten().filter(|entry| entry.content.starts_with("an old")).count();
+        assert!(old_after < old_before, "the old runs on the freed shelves are forgotten: {old_after} of {old_before}");
         assert!(
-            old_after < old_before,
-            "the old runs on the freed shelves are forgotten: {old_after} of {old_before}"
-        );
-        assert!(
-            atlas
-                .entries
-                .values()
-                .flatten()
-                .any(|entry| entry.content == "the run still read"),
+            atlas.entries.values().flatten().any(|entry| entry.content == "the run still read"),
             "the run still read stands"
         );
         // the freed shelves take new tiles at their left edge
         atlas.begin_walk();
         let uploads = ground.uploads.len();
-        atlas
-            .resolve(&mut ground, "a fresh run", &font, Color::BLACK, 2, &engine)
-            .unwrap();
-        assert!(
-            ground.uploads.len() > uploads,
-            "the fresh run landed on a shelf"
-        );
-        assert_eq!(
-            atlas.packer.next_y, rows_used,
-            "on a freed shelf, not a new row"
-        );
+        atlas.resolve(&mut ground, "a fresh run", &font, Color::BLACK, 2, &engine).unwrap();
+        assert!(ground.uploads.len() > uploads, "the fresh run landed on a shelf");
+        assert_eq!(atlas.packer.next_y, rows_used, "on a freed shelf, not a new row");
     }
 
     /// The presenters' retry loop: on overflow, the cheap road first —
     /// shelves nobody read for a while — then the drain and the reset,
     /// which `ground.drops` counts.
-    fn present_as_tiers(
-        ground: &mut RecordingGround,
-        atlas: &mut RunAtlas,
-        display: &DisplayList,
-        physical: (usize, usize),
-    ) {
+    fn present_as_tiers(ground: &mut RecordingGround, atlas: &mut RunAtlas, display: &DisplayList, physical: (usize, usize)) {
         let mut batches = FrameBatches::default();
         for attempt in 0..4 {
-            match build_frame(
-                ground,
-                display,
-                2,
-                physical,
-                &crate::text_engine::PixelFont,
-                &RawImages::default(),
-                atlas,
-                &mut batches,
-                Some(crate::layout::Color::CANVAS),
-            ) {
+            match build_frame(ground, display, 2, physical, &crate::text_engine::PixelFont, &RawImages::default(), atlas, &mut batches, Some(crate::layout::Color::CANVAS)) {
                 Ok(()) => return,
                 Err(AtlasFull) if attempt == 0 && atlas.evict_stale(ATLAS_KEEP_WALKS) > 0 => {}
                 Err(AtlasFull) => atlas.reset(ground, true),
@@ -4177,10 +3460,7 @@ mod tests {
         // atlas nearly every frame. On its feed slot it is one texture,
         // its bytes replaced in place
         use crate::prelude::*;
-        let size = Size {
-            width: 500.0,
-            height: 125.0,
-        };
+        let size = Size { width: 500.0, height: 125.0 };
         let runtime = crate::runtime::Runtime::new();
         let mut ground = RecordingGround::default();
         let mut atlas = RunAtlas::new();
@@ -4188,30 +3468,17 @@ mod tests {
         for frame in 0..frames {
             let sigma = 12.0 * (1.0 - f64::from(frame) / f64::from(frames));
             let scene = vstack!(
-                text("Ok Ana, let's get you connected")
-                    .font_size(44.0)
-                    .blur(sigma),
+                text("Ok Ana, let's get you connected").font_size(44.0).blur(sigma),
                 text("Read-only unless you choose otherwise.").font_size(15.0)
             );
             let display = runtime.display_frame(&scene, size);
             present_as_tiers(&mut ground, &mut atlas, &display, (1000, 250));
         }
         assert_eq!(ground.drops, 0, "no drain, no reset");
-        assert!(
-            atlas.dedicated.is_empty(),
-            "no texture of its own per frame"
-        );
+        assert!(atlas.dedicated.is_empty(), "no texture of its own per frame");
         assert_eq!(atlas.live.len(), 1, "one slot for the one blur");
-        assert_eq!(
-            ground.live.len(),
-            1,
-            "one texture standing: a new size replaces the old one"
-        );
-        assert!(
-            ground.live_updates >= frames as usize - 1,
-            "its bytes replaced as they changed: {}",
-            ground.live_updates
-        );
+        assert_eq!(ground.live.len(), 1, "one texture standing: a new size replaces the old one");
+        assert!(ground.live_updates >= frames as usize - 1, "its bytes replaced as they changed: {}", ground.live_updates);
     }
 
     #[cfg(feature = "canvas")]
@@ -4220,10 +3487,7 @@ mod tests {
         // the slot's generation is the picture's content: the same pixels
         // the next frame are the same generation, and the tier keeps them
         use crate::prelude::*;
-        let size = Size {
-            width: 500.0,
-            height: 125.0,
-        };
+        let size = Size { width: 500.0, height: 125.0 };
         let runtime = crate::runtime::Runtime::new();
         let mut ground = RecordingGround::default();
         let mut atlas = RunAtlas::new();
@@ -4233,10 +3497,7 @@ mod tests {
             present_as_tiers(&mut ground, &mut atlas, &display, (1000, 250));
         }
         assert_eq!(ground.live.len(), 1);
-        assert_eq!(
-            ground.live_updates, 1,
-            "the first frame's bytes, and none after"
-        );
+        assert_eq!(ground.live_updates, 1, "the first frame's bytes, and none after");
     }
 
     /// One picture `size` points square drawn at each veil in `alphas`,
@@ -4248,14 +3509,8 @@ mod tests {
                 .enumerate()
                 .map(|(at, alpha)| DrawCommand::Image {
                     rect: crate::layout::Rect {
-                        origin: crate::layout::Point {
-                            x: at as f64 * (size + 10.0),
-                            y: 0.0,
-                        },
-                        size: crate::layout::Size {
-                            width: size,
-                            height: size,
-                        },
+                        origin: crate::layout::Point { x: at as f64 * (size + 10.0), y: 0.0 },
+                        size: crate::layout::Size { width: size, height: size },
                     },
                     source: photo(0xfade).faded(*alpha),
                     placement: ImagePlacement::Pixel,
@@ -4277,18 +3532,10 @@ mod tests {
             present_as_tiers(&mut ground, &mut atlas, &display, (1000, 500));
         }
         assert_eq!(ground.drops, 0, "no drain, no reset");
-        assert!(
-            atlas.dedicated.len() <= 1,
-            "the first sight only: {}",
-            atlas.dedicated.len()
-        );
+        assert!(atlas.dedicated.len() <= 1, "the first sight only: {}", atlas.dedicated.len());
         assert_eq!(atlas.live.len(), 1, "one slot for the one draw");
         assert_eq!(ground.live.len(), 1);
-        assert!(
-            ground.live_updates >= frames as usize - 2,
-            "its bytes replaced as the veil moved: {}",
-            ground.live_updates
-        );
+        assert!(ground.live_updates >= frames as usize - 2, "its bytes replaced as the veil moved: {}", ground.live_updates);
     }
 
     #[test]
@@ -4298,43 +3545,21 @@ mod tests {
         let mut ground = RecordingGround::default();
         let mut atlas = RunAtlas::new();
         for _ in 0..10 {
-            present_as_tiers(
-                &mut ground,
-                &mut atlas,
-                &faded_photos(&[0.4], 200.0),
-                (1000, 500),
-            );
+            present_as_tiers(&mut ground, &mut atlas, &faded_photos(&[0.4], 200.0), (1000, 500));
         }
-        assert!(
-            atlas.live.is_empty(),
-            "no live slot for a picture that holds still"
-        );
+        assert!(atlas.live.is_empty(), "no live slot for a picture that holds still");
         assert_eq!(atlas.dedicated.len(), 1);
         assert_eq!(ground.dedicated.len(), 1, "made once");
         // on the move it takes a slot, and at rest its texture again
         for frame in 1..=6 {
-            present_as_tiers(
-                &mut ground,
-                &mut atlas,
-                &faded_photos(&[0.4 + 0.05 * f64::from(frame)], 200.0),
-                (1000, 500),
-            );
+            present_as_tiers(&mut ground, &mut atlas, &faded_photos(&[0.4 + 0.05 * f64::from(frame)], 200.0), (1000, 500));
         }
         assert_eq!(atlas.live.len(), 1, "on the move: a slot");
         let made = ground.dedicated.len();
         for _ in 0..(SETTLES + 3) {
-            present_as_tiers(
-                &mut ground,
-                &mut atlas,
-                &faded_photos(&[0.7], 200.0),
-                (1000, 500),
-            );
+            present_as_tiers(&mut ground, &mut atlas, &faded_photos(&[0.7], 200.0), (1000, 500));
         }
-        assert_eq!(
-            ground.dedicated.len(),
-            made + 1,
-            "at rest: a texture of its own again"
-        );
+        assert_eq!(ground.dedicated.len(), made + 1, "at rest: a texture of its own again");
         assert_eq!(ground.drops, 0);
     }
 
@@ -4346,12 +3571,7 @@ mod tests {
         let mut atlas = RunAtlas::new();
         for frame in 1..=8 {
             let t = f64::from(frame) / 10.0;
-            present_as_tiers(
-                &mut ground,
-                &mut atlas,
-                &faded_photos(&[t, 1.0 - t * 0.5], 200.0),
-                (1000, 500),
-            );
+            present_as_tiers(&mut ground, &mut atlas, &faded_photos(&[t, 1.0 - t * 0.5], 200.0), (1000, 500));
         }
         assert_eq!(atlas.live.len(), 2, "a slot per draw");
         let generations: Vec<u64> = atlas.live.values().map(|entry| entry.generation).collect();
@@ -4367,12 +3587,7 @@ mod tests {
         let mut atlas = RunAtlas::new();
         for frame in 0..60 {
             let size = 240.0 - f64::from(frame);
-            present_as_tiers(
-                &mut ground,
-                &mut atlas,
-                &faded_photos(&[1.0], size),
-                (1000, 500),
-            );
+            present_as_tiers(&mut ground, &mut atlas, &faded_photos(&[1.0], size), (1000, 500));
         }
         assert_eq!(ground.drops, 0, "no drain, no reset");
         assert_eq!(atlas.live.len(), 1, "one slot for the one draw");
@@ -4390,10 +3605,7 @@ mod tests {
             let display = DisplayList::from(vec![DrawCommand::Image {
                 rect: crate::layout::Rect {
                     origin: crate::layout::Point { x: 0.0, y: 0.0 },
-                    size: crate::layout::Size {
-                        width: 200.0,
-                        height: 200.0,
-                    },
+                    size: crate::layout::Size { width: 200.0, height: 200.0 },
                 },
                 source: photo(0xb16 + key),
                 placement: ImagePlacement::Pixel,
@@ -4404,10 +3616,6 @@ mod tests {
             }
         }
         assert_eq!(ground.drops, 0, "no drain");
-        assert!(
-            atlas.dedicated.len() <= DEDICATED_KEEP,
-            "within the cap: {}",
-            atlas.dedicated.len()
-        );
+        assert!(atlas.dedicated.len() <= DEDICATED_KEEP, "within the cap: {}", atlas.dedicated.len());
     }
 }

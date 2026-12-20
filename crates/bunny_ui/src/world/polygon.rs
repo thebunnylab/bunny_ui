@@ -34,8 +34,7 @@ pub fn signed_area(points: &[Vec2]) -> f64 {
 /// whatever the turn of the rings given. Points repeated back to back
 /// are skipped.
 pub fn triangulate(outline: &[Vec2], holes: &[&[Vec2]]) -> Vec<[u32; 3]> {
-    let mut points: Vec<Vec2> =
-        Vec::with_capacity(outline.len() + holes.iter().map(|h| h.len()).sum::<usize>());
+    let mut points: Vec<Vec2> = Vec::with_capacity(outline.len() + holes.iter().map(|h| h.len()).sum::<usize>());
     points.extend_from_slice(outline);
     let mut ring = ring_of(&points, 0, outline.len(), true);
     if ring.len() < 3 {
@@ -53,11 +52,7 @@ pub fn triangulate(outline: &[Vec2], holes: &[&[Vec2]]) -> Vec<[u32; 3]> {
         }
     }
     pending.sort_by(|a, b| {
-        let reach = |ring: &Vec<usize>| {
-            ring.iter()
-                .map(|&i| points[i].x)
-                .fold(f64::NEG_INFINITY, f64::max)
-        };
+        let reach = |ring: &Vec<usize>| ring.iter().map(|&i| points[i].x).fold(f64::NEG_INFINITY, f64::max);
         reach(b).total_cmp(&reach(a))
     });
     for index in 0..pending.len() {
@@ -77,10 +72,7 @@ fn ring_of(points: &[Vec2], start: usize, count: usize, outline: bool) -> Vec<us
         if !points[index].x.is_finite() || !points[index].y.is_finite() {
             continue;
         }
-        if ring
-            .last()
-            .is_some_and(|&last| points[last] == points[index])
-        {
+        if ring.last().is_some_and(|&last| points[last] == points[index]) {
             continue;
         }
         ring.push(index);
@@ -106,18 +98,13 @@ fn turn(a: Vec2, b: Vec2, c: Vec2) -> f64 {
 fn segments_meet(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
     let (d1, d2) = (turn(c, d, a), turn(c, d, b));
     let (d3, d4) = (turn(a, b, c), turn(a, b, d));
-    if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
-        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
-    {
+    if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0)) && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0)) {
         return true;
     }
     let on = |p: Vec2, q: Vec2, r: Vec2| {
         r.x >= p.x.min(q.x) && r.x <= p.x.max(q.x) && r.y >= p.y.min(q.y) && r.y <= p.y.max(q.y)
     };
-    (d1 == 0.0 && on(c, d, a))
-        || (d2 == 0.0 && on(c, d, b))
-        || (d3 == 0.0 && on(a, b, c))
-        || (d4 == 0.0 && on(a, b, d))
+    (d1 == 0.0 && on(c, d, a)) || (d2 == 0.0 && on(c, d, b)) || (d3 == 0.0 && on(a, b, c)) || (d4 == 0.0 && on(a, b, d))
 }
 
 /// Is `target` inside the corner at `corner` of a ring with the inside
@@ -141,21 +128,14 @@ fn bridge(points: &[Vec2], ring: Vec<usize>, hole: &[usize], later: &[Vec<usize>
     let (h_at, &h) = hole
         .iter()
         .enumerate()
-        .max_by(|a, b| {
-            points[*a.1]
-                .x
-                .total_cmp(&points[*b.1].x)
-                .then(points[*b.1].y.total_cmp(&points[*a.1].y))
-        })
+        .max_by(|a, b| points[*a.1].x.total_cmp(&points[*b.1].x).then(points[*b.1].y.total_cmp(&points[*a.1].y)))
         .expect("a hole ring has three vertices");
     let hp = points[h];
     let h_prev = points[hole[(h_at + hole.len() - 1) % hole.len()]];
     let h_next = points[hole[(h_at + 1) % hole.len()]];
 
     let edges_of = |r: &[usize]| -> Vec<(Vec2, Vec2)> {
-        (0..r.len())
-            .map(|i| (points[r[i]], points[r[(i + 1) % r.len()]]))
-            .collect()
+        (0..r.len()).map(|i| (points[r[i]], points[r[(i + 1) % r.len()]])).collect()
     };
     let mut walls = edges_of(&ring);
     walls.extend(edges_of(hole));
@@ -190,11 +170,7 @@ fn bridge(points: &[Vec2], ring: Vec<usize>, hole: &[usize], later: &[Vec<usize>
     // crosses it): the nearest vertex joins anyway, and the ears decide
     let at = best.map(|(_, at)| at).unwrap_or_else(|| {
         (0..ring.len())
-            .min_by(|&a, &b| {
-                (points[ring[a]] - hp)
-                    .length()
-                    .total_cmp(&(points[ring[b]] - hp).length())
-            })
+            .min_by(|&a, &b| (points[ring[a]] - hp).length().total_cmp(&(points[ring[b]] - hp).length()))
             .expect("a ring has vertices")
     });
 
@@ -238,13 +214,7 @@ fn clip_ears(points: &[Vec2], ring: Vec<usize>) -> Vec<[u32; 3]> {
             // with the largest left turn so the loop always ends.
             let pick = (0..n)
                 .max_by(|&x, &y| {
-                    let at = |k: usize| {
-                        turn(
-                            points[ring[(k + n - 1) % n]],
-                            points[ring[k]],
-                            points[ring[(k + 1) % n]],
-                        )
-                    };
+                    let at = |k: usize| turn(points[ring[(k + n - 1) % n]], points[ring[k]], points[ring[(k + 1) % n]]);
                     at(x).total_cmp(&at(y))
                 })
                 .unwrap_or(0);
@@ -289,13 +259,7 @@ mod tests {
     fn area_of(points: &[Vec2], triangles: &[[u32; 3]]) -> f64 {
         triangles
             .iter()
-            .map(|t| {
-                turn(
-                    points[t[0] as usize],
-                    points[t[1] as usize],
-                    points[t[2] as usize],
-                ) * 0.5
-            })
+            .map(|t| turn(points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]) * 0.5)
             .sum()
     }
 
@@ -309,22 +273,13 @@ mod tests {
 
     fn covers(points: &[Vec2], triangles: &[[u32; 3]], p: Vec2) -> bool {
         triangles.iter().any(|t| {
-            let (a, b, c) = (
-                points[t[0] as usize],
-                points[t[1] as usize],
-                points[t[2] as usize],
-            );
+            let (a, b, c) = (points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]);
             turn(a, b, p) > 0.0 && turn(b, c, p) > 0.0 && turn(c, a, p) > 0.0
         })
     }
 
     fn square(x: f64, y: f64, size: f64) -> Vec<Vec2> {
-        vec![
-            vec2(x, y),
-            vec2(x + size, y),
-            vec2(x + size, y + size),
-            vec2(x, y + size),
-        ]
+        vec![vec2(x, y), vec2(x + size, y), vec2(x + size, y + size), vec2(x, y + size)]
     }
 
     #[test]
@@ -333,21 +288,10 @@ mod tests {
         let hole = square(3.0, 3.0, 2.0);
         let triangles = triangulate(&outline, &[&hole]);
         let points = all_points(&outline, &[&hole]);
-        assert!(
-            (area_of(&points, &triangles) - 96.0).abs() < 1e-9,
-            "{}",
-            area_of(&points, &triangles)
-        );
-        assert!(
-            triangles.iter().all(|t| {
-                turn(
-                    points[t[0] as usize],
-                    points[t[1] as usize],
-                    points[t[2] as usize],
-                ) > 0.0
-            }),
-            "every triangle turns left"
-        );
+        assert!((area_of(&points, &triangles) - 96.0).abs() < 1e-9, "{}", area_of(&points, &triangles));
+        assert!(triangles.iter().all(|t| {
+            turn(points[t[0] as usize], points[t[1] as usize], points[t[2] as usize]) > 0.0
+        }), "every triangle turns left");
     }
 
     #[test]
@@ -388,10 +332,7 @@ mod tests {
             let triangles = triangulate(outline, &[]);
             assert_eq!(triangles.len(), 4);
             assert!((area_of(outline, &triangles) - 6.0).abs() < 1e-9);
-            assert!(
-                !covers(outline, &triangles, vec2(2.5, 2.0)),
-                "the notch of the L stays open"
-            );
+            assert!(!covers(outline, &triangles, vec2(2.5, 2.0)), "the notch of the L stays open");
         }
     }
 
@@ -402,40 +343,14 @@ mod tests {
             vec![vec2(0.0, 0.0)],
             vec![vec2(0.0, 0.0), vec2(1.0, 0.0)],
             vec![vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(2.0, 0.0)],
-            vec![
-                vec2(0.0, 0.0),
-                vec2(0.0, 0.0),
-                vec2(0.0, 0.0),
-                vec2(0.0, 0.0),
-            ],
-            vec![
-                vec2(0.0, 0.0),
-                vec2(2.0, 2.0),
-                vec2(2.0, 0.0),
-                vec2(0.0, 2.0),
-            ], // a bow tie
-            vec![
-                vec2(f64::NAN, 0.0),
-                vec2(1.0, 0.0),
-                vec2(0.0, 1.0),
-                vec2(1.0, 1.0),
-            ],
-            vec![
-                vec2(0.0, 0.0),
-                vec2(1.0, 0.0),
-                vec2(1.0, 0.0),
-                vec2(1.0, 1.0),
-                vec2(0.0, 0.0),
-            ],
+            vec![vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0)],
+            vec![vec2(0.0, 0.0), vec2(2.0, 2.0), vec2(2.0, 0.0), vec2(0.0, 2.0)], // a bow tie
+            vec![vec2(f64::NAN, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(1.0, 1.0)],
+            vec![vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 0.0)],
         ];
         for outline in &cases {
             let triangles = triangulate(outline, &[]);
-            assert!(
-                triangles
-                    .iter()
-                    .flatten()
-                    .all(|&i| (i as usize) < outline.len())
-            );
+            assert!(triangles.iter().flatten().all(|&i| (i as usize) < outline.len()));
         }
         // a hole outside the outline, and a hole bigger than the outline
         let outline = square(0.0, 0.0, 1.0);
@@ -453,11 +368,7 @@ mod tests {
         let hole = vec![vec2(0.0, 3.0), vec2(2.0, 2.0), vec2(2.0, 4.0)];
         let triangles = triangulate(&outline, &[&hole]);
         let points = all_points(&outline, &[&hole]);
-        assert!(
-            (area_of(&points, &triangles) - (36.0 - 2.0)).abs() < 1e-9,
-            "{}",
-            area_of(&points, &triangles)
-        );
+        assert!((area_of(&points, &triangles) - (36.0 - 2.0)).abs() < 1e-9, "{}", area_of(&points, &triangles));
         assert!(!covers(&points, &triangles, vec2(1.5, 3.0)));
     }
 }

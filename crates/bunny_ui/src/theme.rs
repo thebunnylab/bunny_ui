@@ -121,10 +121,7 @@ pub struct ProgressBar {
 
 impl ProgressBar {
     /// The classic bar: the slider's own 4-point rail with round ends.
-    pub const CLASSIC: ProgressBar = ProgressBar {
-        height: 4.0,
-        radius: 2.0,
-    };
+    pub const CLASSIC: ProgressBar = ProgressBar { height: 4.0, radius: 2.0 };
 }
 
 /// How a context menu is shaped: the platform's own drawing of one. Not a

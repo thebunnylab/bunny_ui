@@ -216,36 +216,12 @@ fn a_retained_grid_keeps_the_same_cell_geometry() {
 
 #[test]
 fn measured_cell_hit_areas_include_empty_space_and_mirror_in_rtl() {
-    use bunny_ui_core::layout::{Point, Rect, Size, grid_cells};
-    let bounds = Rect {
-        origin: Point { x: 12.0, y: 20.0 },
-        size: Size {
-            width: 210.0,
-            height: 130.0,
-        },
-    };
+    use bunny_ui_core::layout::{grid_cells, Point, Rect, Size};
+    let bounds = Rect { origin: Point { x: 12.0, y: 20.0 }, size: Size { width: 210.0, height: 130.0 } };
     let cells = [
-        (
-            Size {
-                width: 20.0,
-                height: 10.0,
-            },
-            (1, 1),
-        ),
-        (
-            Size {
-                width: 90.0,
-                height: 100.0,
-            },
-            (1, 1),
-        ),
-        (
-            Size {
-                width: 80.0,
-                height: 20.0,
-            },
-            (2, 1),
-        ),
+        (Size { width: 20.0, height: 10.0 }, (1, 1)),
+        (Size { width: 90.0, height: 100.0 }, (1, 1)),
+        (Size { width: 80.0, height: 20.0 }, (2, 1)),
     ];
     let hit = grid_cells(bounds, 2, 10.0, 10.0, false, &cells);
     assert_eq!(

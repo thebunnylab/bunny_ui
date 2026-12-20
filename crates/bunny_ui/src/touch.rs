@@ -107,38 +107,21 @@ enum Phase {
     Idle,
     /// A finger is down over something that may pan: the press waits,
     /// because a press has effects a pan must never cause.
-    Undecided {
-        start: Point,
-        taps: u8,
-        held: f64,
-    },
+    Undecided { start: Point, taps: u8, held: f64 },
     /// The press went down — every move is the pointer's. A press that
     /// holds STILL is still listened to: half a second over a menu, and
     /// the press is taken back for the menu.
-    Pressing {
-        start: Point,
-        held: f64,
-        still: bool,
-    },
+    Pressing { start: Point, held: f64, still: bool },
     /// The finger slides content.
-    Panning {
-        start: Point,
-    },
+    Panning { start: Point },
     /// The rest of this touch is spent: a long press opened a menu, or
     /// the finger is what is left of a pinch.
     Swallowed,
     /// The finger lifted at speed; content keeps sliding on the clock.
-    Flinging {
-        anchor: Point,
-        velocity: (Px, Px),
-    },
+    Flinging { anchor: Point, velocity: (Px, Px) },
     /// Two or more fingers: the span between them is the zoom, the point
     /// between them the pan, the turn of the first two the rotation.
-    Pinching {
-        span: Px,
-        center: Point,
-        angle: f64,
-    },
+    Pinching { span: Px, center: Point, angle: f64 },
 }
 
 /// One frame of finger movement, for the velocity behind a lift.
@@ -168,12 +151,7 @@ impl Default for Recognizer {
 
 impl Recognizer {
     pub fn new() -> Recognizer {
-        Recognizer {
-            phase: Phase::Idle,
-            fingers: Vec::new(),
-            pending: (0.0, 0.0),
-            samples: Vec::new(),
-        }
+        Recognizer { phase: Phase::Idle, fingers: Vec::new(), pending: (0.0, 0.0), samples: Vec::new() }
     }
 
     /// A finger landed. `taps` is the platform's count for it.
@@ -203,22 +181,10 @@ impl Recognizer {
         if scene.grabs_at(at) || !scene.pans_at(at) {
             // nothing under the finger can slide: the press is
             // unambiguous, and the pressed paint shows at once
-            self.phase = Phase::Pressing {
-                start: at,
-                held: 0.0,
-                still: true,
-            };
-            out.push(Gesture::Press {
-                at,
-                taps,
-                held: 0.0,
-            });
+            self.phase = Phase::Pressing { start: at, held: 0.0, still: true };
+            out.push(Gesture::Press { at, taps, held: 0.0 });
         } else {
-            self.phase = Phase::Undecided {
-                start: at,
-                taps,
-                held: 0.0,
-            };
+            self.phase = Phase::Undecided { start: at, taps, held: 0.0 };
         }
         out
     }
@@ -231,25 +197,9 @@ impl Recognizer {
         };
         let was = self.fingers[index].at;
         self.fingers[index].at = at;
-        if let Phase::Pinching {
-            span,
-            center,
-            angle,
-        } = self.phase
-        {
-            let Phase::Pinching {
-                span: now,
-                center: middle,
-                angle: turned,
-            } = self.pinching()
-            else {
-                return out;
-            };
-            self.phase = Phase::Pinching {
-                span: now,
-                center: middle,
-                angle: turned,
-            };
+        if let Phase::Pinching { span, center, angle } = self.phase {
+            let Phase::Pinching { span: now, center: middle, angle: turned } = self.pinching() else { return out };
+            self.phase = Phase::Pinching { span: now, center: middle, angle: turned };
             let scale = now / span;
             if scale != 1.0 {
                 out.push(Gesture::Magnify { at: middle, scale });
@@ -267,10 +217,7 @@ impl Recognizer {
                 radians += std::f64::consts::TAU;
             }
             if radians != 0.0 {
-                out.push(Gesture::Rotate {
-                    at: middle,
-                    radians,
-                });
+                out.push(Gesture::Rotate { at: middle, radians });
             }
             return out;
         }
@@ -288,11 +235,7 @@ impl Recognizer {
                 out.push(Gesture::Move { at });
             }
             Phase::Panning { start } => {
-                out.push(Gesture::Scroll {
-                    anchor: start,
-                    dx: at.x - was.x,
-                    dy: at.y - was.y,
-                });
+                out.push(Gesture::Scroll { anchor: start, dx: at.x - was.x, dy: at.y - was.y });
             }
             Phase::Undecided { start, .. } => {
                 if (at.x - start.x).hypot(at.y - start.y) > SLOP {
@@ -330,20 +273,13 @@ impl Recognizer {
                 // a still finger: the press it waited with, then the lift —
                 // and the wait travels with it, because a box that answers a
                 // hold differently has only this to tell it from a tap
-                out.push(Gesture::Press {
-                    at: start,
-                    taps,
-                    held,
-                });
+                out.push(Gesture::Press { at: start, taps, held });
                 out.push(Gesture::Release { at });
             }
             Phase::Panning { start } => {
                 let velocity = self.velocity();
                 if velocity.0.hypot(velocity.1) >= FLING_START {
-                    self.phase = Phase::Flinging {
-                        anchor: start,
-                        velocity,
-                    };
+                    self.phase = Phase::Flinging { anchor: start, velocity };
                     return out;
                 }
             }
@@ -411,16 +347,8 @@ impl Recognizer {
                     } else {
                         // mouse mode: the following drag sweeps or drags;
                         // the hold is spent, so no menu asks again
-                        self.phase = Phase::Pressing {
-                            start,
-                            held,
-                            still: false,
-                        };
-                        out.push(Gesture::Press {
-                            at: start,
-                            taps: taps.max(1),
-                            held,
-                        });
+                        self.phase = Phase::Pressing { start, held, still: false };
+                        out.push(Gesture::Press { at: start, taps: taps.max(1), held });
                     }
                 } else {
                     self.phase = Phase::Undecided { start, taps, held };
@@ -453,33 +381,21 @@ impl Recognizer {
                     self.phase = Phase::Flinging { anchor, velocity };
                 }
             }
-            Phase::Pressing {
-                start,
-                held,
-                still: true,
-            } => {
+            Phase::Pressing { start, held, still: true } => {
                 // a press held still over a menu is taken back for the
                 // menu: the row was pressed, and the hold is the second
                 // click. Nothing under it has fired — a button fires on
                 // the lift — so the cancel costs no one anything
                 let held = held + hand;
                 if held < LONG_PRESS {
-                    self.phase = Phase::Pressing {
-                        start,
-                        held,
-                        still: true,
-                    };
+                    self.phase = Phase::Pressing { start, held, still: true };
                 } else if scene.menu_at(start) {
                     self.phase = Phase::Swallowed;
                     out.push(Gesture::Cancel);
                     out.push(Gesture::Menu { at: start });
                 } else {
                     // no menu here: the hold is spent and the clock rests
-                    self.phase = Phase::Pressing {
-                        start,
-                        held,
-                        still: false,
-                    };
+                    self.phase = Phase::Pressing { start, held, still: false };
                 }
             }
             Phase::Idle
@@ -503,12 +419,8 @@ impl Recognizer {
         match self.phase {
             Phase::Undecided { .. } | Phase::Panning { .. } | Phase::Flinging { .. } => true,
             // a still press listens for the menu until the hold is spent
-            Phase::Pressing {
-                held, still: true, ..
-            } => held < LONG_PRESS,
-            Phase::Idle | Phase::Pressing { .. } | Phase::Swallowed | Phase::Pinching { .. } => {
-                false
-            }
+            Phase::Pressing { held, still: true, .. } => held < LONG_PRESS,
+            Phase::Idle | Phase::Pressing { .. } | Phase::Swallowed | Phase::Pinching { .. } => false,
         }
     }
 
@@ -555,20 +467,17 @@ impl Recognizer {
             [first, second, ..] => (second.at.y - first.at.y).atan2(second.at.x - first.at.x),
             _ => 0.0,
         };
-        Phase::Pinching {
-            span: self.spread(),
-            center: self.centroid(),
-            angle,
-        }
+        Phase::Pinching { span: self.spread(), center: self.centroid(), angle }
     }
 
     /// The point between the fingers — symmetric in the set, because
     /// the platform hands the set in no order.
     fn centroid(&self) -> Point {
         let n = self.fingers.len().max(1) as f64;
-        let (x, y) = self.fingers.iter().fold((0.0, 0.0), |(x, y), finger| {
-            (x + finger.at.x, y + finger.at.y)
-        });
+        let (x, y) = self
+            .fingers
+            .iter()
+            .fold((0.0, 0.0), |(x, y), finger| (x + finger.at.x, y + finger.at.y));
         Point { x: x / n, y: y / n }
     }
 
@@ -611,16 +520,8 @@ mod tests {
         }
     }
 
-    const LIST: Fake = Fake {
-        pans: true,
-        grabs: false,
-        menu: false,
-    };
-    const FLAT: Fake = Fake {
-        pans: false,
-        grabs: false,
-        menu: false,
-    };
+    const LIST: Fake = Fake { pans: true, grabs: false, menu: false };
+    const FLAT: Fake = Fake { pans: false, grabs: false, menu: false };
 
     fn p(x: f64, y: f64) -> Point {
         Point { x, y }
@@ -629,25 +530,12 @@ mod tests {
     #[test]
     fn a_still_finger_lifts_as_a_tap() {
         let mut touch = Recognizer::new();
-        assert!(
-            touch.began(1, p(10.0, 10.0), 1, &LIST).is_empty(),
-            "the press waits"
-        );
-        assert!(
-            touch.moved(1, p(12.0, 11.0)).is_empty(),
-            "inside the slop nothing is said"
-        );
+        assert!(touch.began(1, p(10.0, 10.0), 1, &LIST).is_empty(), "the press waits");
+        assert!(touch.moved(1, p(12.0, 11.0)).is_empty(), "inside the slop nothing is said");
         let out = touch.ended(1, p(12.0, 11.0));
         assert_eq!(
             out,
-            vec![
-                Gesture::Press {
-                    at: p(10.0, 10.0),
-                    taps: 1,
-                    held: 0.0
-                },
-                Gesture::Release { at: p(12.0, 11.0) }
-            ]
+            vec![Gesture::Press { at: p(10.0, 10.0), taps: 1, held: 0.0 }, Gesture::Release { at: p(12.0, 11.0) }]
         );
         assert!(!touch.alive());
     }
@@ -658,56 +546,22 @@ mod tests {
         touch.began(1, p(10.0, 100.0), 1, &LIST);
         assert!(touch.moved(1, p(10.0, 95.0)).is_empty());
         let out = touch.moved(1, p(10.0, 80.0));
-        assert_eq!(
-            out,
-            vec![Gesture::Scroll {
-                anchor: p(10.0, 100.0),
-                dx: 0.0,
-                dy: -20.0
-            }]
-        );
+        assert_eq!(out, vec![Gesture::Scroll { anchor: p(10.0, 100.0), dx: 0.0, dy: -20.0 }]);
         let out = touch.moved(1, p(10.0, 70.0));
-        assert_eq!(
-            out,
-            vec![Gesture::Scroll {
-                anchor: p(10.0, 100.0),
-                dx: 0.0,
-                dy: -10.0
-            }]
-        );
-        assert!(
-            touch.ended(1, p(10.0, 70.0)).is_empty(),
-            "a lift with no speed fires nothing"
-        );
+        assert_eq!(out, vec![Gesture::Scroll { anchor: p(10.0, 100.0), dx: 0.0, dy: -10.0 }]);
+        assert!(touch.ended(1, p(10.0, 70.0)).is_empty(), "a lift with no speed fires nothing");
         assert!(!touch.alive());
     }
 
     #[test]
     fn a_hold_on_a_flat_menu_row_takes_the_press_back_for_the_menu() {
         let mut touch = Recognizer::new();
-        let row = Fake {
-            pans: false,
-            grabs: false,
-            menu: true,
-        };
-        assert_eq!(
-            touch.began(1, p(10.0, 10.0), 1, &row),
-            vec![Gesture::Press {
-                at: p(10.0, 10.0),
-                taps: 1,
-                held: 0.0
-            }]
-        );
+        let row = Fake { pans: false, grabs: false, menu: true };
+        assert_eq!(touch.began(1, p(10.0, 10.0), 1, &row), vec![Gesture::Press { at: p(10.0, 10.0), taps: 1, held: 0.0 }]);
         assert!(touch.alive(), "a still press listens for the menu");
         assert!(touch.tick(0.3, &row).is_empty());
-        assert_eq!(
-            touch.tick(0.3, &row),
-            vec![Gesture::Cancel, Gesture::Menu { at: p(10.0, 10.0) }]
-        );
-        assert!(
-            touch.ended(1, p(10.0, 10.0)).is_empty(),
-            "the lift after a menu is spent"
-        );
+        assert_eq!(touch.tick(0.3, &row), vec![Gesture::Cancel, Gesture::Menu { at: p(10.0, 10.0) }]);
+        assert!(touch.ended(1, p(10.0, 10.0)).is_empty(), "the lift after a menu is spent");
 
         // a flat surface with no menu: the hold spends itself and the
         // clock rests, the press stands
@@ -716,97 +570,47 @@ mod tests {
         touch.tick(0.3, &FLAT);
         assert!(touch.tick(0.3, &FLAT).is_empty());
         assert!(!touch.alive(), "nothing left to decide on the clock");
-        assert_eq!(
-            touch.ended(1, p(10.0, 10.0)),
-            vec![Gesture::Release { at: p(10.0, 10.0) }]
-        );
+        assert_eq!(touch.ended(1, p(10.0, 10.0)), vec![Gesture::Release { at: p(10.0, 10.0) }]);
 
         // a press that travelled is a drag: no menu, however long
         let mut touch = Recognizer::new();
         touch.began(1, p(10.0, 10.0), 1, &row);
         touch.moved(1, p(40.0, 10.0));
         touch.tick(0.6, &row);
-        assert_eq!(
-            touch.ended(1, p(40.0, 10.0)),
-            vec![Gesture::Release { at: p(40.0, 10.0) }]
-        );
+        assert_eq!(touch.ended(1, p(40.0, 10.0)), vec![Gesture::Release { at: p(40.0, 10.0) }]);
     }
 
     #[test]
     fn a_surface_that_cannot_pan_presses_at_once() {
         let mut touch = Recognizer::new();
         let out = touch.began(1, p(5.0, 5.0), 2, &FLAT);
-        assert_eq!(
-            out,
-            vec![Gesture::Press {
-                at: p(5.0, 5.0),
-                taps: 2,
-                held: 0.0
-            }]
-        );
-        assert_eq!(
-            touch.moved(1, p(30.0, 30.0)),
-            vec![Gesture::Move { at: p(30.0, 30.0) }]
-        );
-        assert_eq!(
-            touch.ended(1, p(30.0, 30.0)),
-            vec![Gesture::Release { at: p(30.0, 30.0) }]
-        );
+        assert_eq!(out, vec![Gesture::Press { at: p(5.0, 5.0), taps: 2, held: 0.0 }]);
+        assert_eq!(touch.moved(1, p(30.0, 30.0)), vec![Gesture::Move { at: p(30.0, 30.0) }]);
+        assert_eq!(touch.ended(1, p(30.0, 30.0)), vec![Gesture::Release { at: p(30.0, 30.0) }]);
     }
 
     #[test]
     fn a_grabbing_box_presses_at_once_inside_a_pannable_surface() {
         let mut touch = Recognizer::new();
-        let canvas = Fake {
-            pans: true,
-            grabs: true,
-            menu: false,
-        };
+        let canvas = Fake { pans: true, grabs: true, menu: false };
         let out = touch.began(1, p(5.0, 5.0), 1, &canvas);
-        assert_eq!(
-            out,
-            vec![Gesture::Press {
-                at: p(5.0, 5.0),
-                taps: 1,
-                held: 0.0
-            }]
-        );
+        assert_eq!(out, vec![Gesture::Press { at: p(5.0, 5.0), taps: 1, held: 0.0 }]);
     }
 
     #[test]
     fn half_a_second_of_stillness_is_a_menu_or_a_press() {
         let mut touch = Recognizer::new();
-        let rows = Fake {
-            pans: true,
-            grabs: false,
-            menu: true,
-        };
+        let rows = Fake { pans: true, grabs: false, menu: true };
         touch.began(1, p(10.0, 10.0), 1, &rows);
         assert!(touch.tick(0.3, &rows).is_empty());
-        assert_eq!(
-            touch.tick(0.3, &rows),
-            vec![Gesture::Menu { at: p(10.0, 10.0) }]
-        );
-        assert!(
-            touch.ended(1, p(10.0, 10.0)).is_empty(),
-            "the lift after a menu is spent"
-        );
+        assert_eq!(touch.tick(0.3, &rows), vec![Gesture::Menu { at: p(10.0, 10.0) }]);
+        assert!(touch.ended(1, p(10.0, 10.0)).is_empty(), "the lift after a menu is spent");
 
         let mut touch = Recognizer::new();
         touch.began(1, p(10.0, 10.0), 1, &LIST);
         touch.tick(0.3, &LIST);
-        assert_eq!(
-            touch.tick(0.3, &LIST),
-            vec![Gesture::Press {
-                at: p(10.0, 10.0),
-                taps: 1,
-                held: 0.6
-            }]
-        );
-        assert_eq!(
-            touch.moved(1, p(40.0, 10.0)),
-            vec![Gesture::Move { at: p(40.0, 10.0) }]
-        );
+        assert_eq!(touch.tick(0.3, &LIST), vec![Gesture::Press { at: p(10.0, 10.0), taps: 1, held: 0.6 }]);
+        assert_eq!(touch.moved(1, p(40.0, 10.0)), vec![Gesture::Move { at: p(40.0, 10.0) }]);
     }
 
     /// A scene drawing eight frames a second, stepped at the shells' clamp
@@ -822,11 +626,7 @@ mod tests {
         }
         assert_eq!(
             touch.tick_timed(step, beat, &LIST),
-            vec![Gesture::Press {
-                at: p(10.0, 10.0),
-                taps: 1,
-                held: 0.5
-            }],
+            vec![Gesture::Press { at: p(10.0, 10.0), taps: 1, held: 0.5 }],
         );
 
         // and a pan's speed is the hand's: ten points a beat is eighty a
@@ -840,10 +640,7 @@ mod tests {
             touch.tick_timed(step, beat, &LIST);
         }
         let (_, dy) = touch.velocity();
-        assert!(
-            (dy.abs() - 80.0).abs() < 1e-6,
-            "the hand's speed, not the renderer's: {dy}"
-        );
+        assert!((dy.abs() - 80.0).abs() < 1e-6, "the hand's speed, not the renderer's: {dy}");
     }
 
     /// Runs a pan of `steps` moves of `dy` each at the given frame rate,
@@ -906,50 +703,20 @@ mod tests {
     #[test]
     fn a_second_finger_turns_a_press_into_a_zoom_and_cancels_it() {
         let mut touch = Recognizer::new();
-        assert_eq!(
-            touch.began(1, p(100.0, 100.0), 1, &FLAT),
-            vec![Gesture::Press {
-                at: p(100.0, 100.0),
-                taps: 1,
-                held: 0.0
-            }]
-        );
-        assert_eq!(
-            touch.began(2, p(200.0, 100.0), 1, &FLAT),
-            vec![Gesture::Cancel]
-        );
+        assert_eq!(touch.began(1, p(100.0, 100.0), 1, &FLAT), vec![Gesture::Press { at: p(100.0, 100.0), taps: 1, held: 0.0 }]);
+        assert_eq!(touch.began(2, p(200.0, 100.0), 1, &FLAT), vec![Gesture::Cancel]);
         // the fingers spread: 100 apart → 200 apart is a scale of 2 at
         // the point between them, which moved half the finger's way
         let out = touch.moved(2, p(300.0, 100.0));
         assert_eq!(
             out,
-            vec![
-                Gesture::Magnify {
-                    at: p(200.0, 100.0),
-                    scale: 2.0
-                },
-                Gesture::Pan {
-                    at: p(200.0, 100.0),
-                    dx: 50.0,
-                    dy: 0.0
-                }
-            ]
+            vec![Gesture::Magnify { at: p(200.0, 100.0), scale: 2.0 }, Gesture::Pan { at: p(200.0, 100.0), dx: 50.0, dy: 0.0 }]
         );
         // the next step is read from the NEW span
         let out = touch.moved(1, p(200.0, 100.0));
         assert_eq!(
             out,
-            vec![
-                Gesture::Magnify {
-                    at: p(250.0, 100.0),
-                    scale: 0.5
-                },
-                Gesture::Pan {
-                    at: p(250.0, 100.0),
-                    dx: 50.0,
-                    dy: 0.0
-                }
-            ]
+            vec![Gesture::Magnify { at: p(250.0, 100.0), scale: 0.5 }, Gesture::Pan { at: p(250.0, 100.0), dx: 50.0, dy: 0.0 }]
         );
     }
 
@@ -970,10 +737,7 @@ mod tests {
             }
         }
         assert!((scale - 1.0).abs() < 1e-9, "the span came back: {scale}");
-        assert!(
-            (pan.0 - 10.0).abs() < 1e-9 && (pan.1 - 30.0).abs() < 1e-9,
-            "the point between them slid: {pan:?}"
-        );
+        assert!((pan.0 - 10.0).abs() < 1e-9 && (pan.1 - 30.0).abs() < 1e-9, "the point between them slid: {pan:?}");
         assert!(turn.abs() < 1e-9, "nothing turned: {turn}");
     }
 
@@ -1001,17 +765,7 @@ mod tests {
         touch.began(2, p(200.0, 100.0), 1, &LIST);
         assert_eq!(
             touch.moved(2, p(300.0, 100.0)),
-            vec![
-                Gesture::Magnify {
-                    at: p(200.0, 100.0),
-                    scale: 2.0
-                },
-                Gesture::Pan {
-                    at: p(200.0, 100.0),
-                    dx: 50.0,
-                    dy: 0.0
-                }
-            ]
+            vec![Gesture::Magnify { at: p(200.0, 100.0), scale: 2.0 }, Gesture::Pan { at: p(200.0, 100.0), dx: 50.0, dy: 0.0 }]
         );
         assert!(touch.ended(2, p(300.0, 100.0)).is_empty());
         // the finger left was half of the zoom: it does not pan, the
@@ -1033,10 +787,7 @@ mod tests {
         let mut touch = Recognizer::new();
         touch.began(1, p(100.0, 100.0), 1, &FLAT);
         touch.began(2, p(200.0, 100.0), 1, &FLAT);
-        assert!(
-            touch.began(3, p(150.0, 300.0), 1, &FLAT).is_empty(),
-            "a new finger says nothing"
-        );
+        assert!(touch.began(3, p(150.0, 300.0), 1, &FLAT).is_empty(), "a new finger says nothing");
         // a still hand after the third landed reads as no zoom at all
         assert!(touch.moved(3, p(150.0, 300.0)).is_empty());
     }

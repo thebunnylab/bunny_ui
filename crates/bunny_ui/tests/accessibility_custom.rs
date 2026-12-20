@@ -6,19 +6,13 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use bunny_ui::accessibility::{AccessibleNode, Action, ActionError, Node, Role};
-use bunny_ui::custom::{CustomElement, PaintCtx, Painter};
+use bunny_ui::custom::{CustomElement, Painter, PaintCtx};
 use bunny_ui::prelude::*;
 
-const SIZE: Size = Size {
-    width: 300.0,
-    height: 200.0,
-};
+const SIZE: Size = Size { width: 300.0, height: 200.0 };
 
 fn area(x: f64, y: f64, width: f64, height: f64) -> Rect {
-    Rect {
-        origin: Point { x, y },
-        size: Size { width, height },
-    }
+    Rect { origin: Point { x, y }, size: Size { width, height } }
 }
 
 #[derive(Default)]
@@ -45,19 +39,16 @@ impl CustomElement for Surface {
     fn accessibility_nodes(&self, size: Size) -> Vec<AccessibleNode> {
         self.page.asked.set(self.page.asked.get() + 1);
         let focused = *self.page.focused_link.borrow();
-        vec![
-            AccessibleNode::group(1, area(0.0, 0.0, size.width, size.height)).children([
-                AccessibleNode::new(2, Role::Heading, area(8.0, 8.0, 200.0, 24.0))
-                    .label(self.page.headline.borrow().as_str())
-                    .level(1),
-                AccessibleNode::new(3, Role::Link, area(8.0, 40.0, 80.0, 16.0))
-                    .label("Read more")
-                    .focused(focused == Some(3)),
-                AccessibleNode::new(4, Role::Text, area(8.0, 64.0, 200.0, 16.0))
-                    .label("Posted today"),
-                AccessibleNode::new(5, Role::Link, area(8.0, 400.0, 80.0, 16.0)).label("Far below"),
-            ]),
-        ]
+        vec![AccessibleNode::group(1, area(0.0, 0.0, size.width, size.height)).children([
+            AccessibleNode::new(2, Role::Heading, area(8.0, 8.0, 200.0, 24.0))
+                .label(self.page.headline.borrow().as_str())
+                .level(1),
+            AccessibleNode::new(3, Role::Link, area(8.0, 40.0, 80.0, 16.0))
+                .label("Read more")
+                .focused(focused == Some(3)),
+            AccessibleNode::new(4, Role::Text, area(8.0, 64.0, 200.0, 16.0)).label("Posted today"),
+            AccessibleNode::new(5, Role::Link, area(8.0, 400.0, 80.0, 16.0)).label("Far below"),
+        ])]
     }
 
     fn accessibility_node_action(&self, key: u64, action: &Action) -> Result<(), ActionError> {
@@ -79,22 +70,14 @@ struct Screen {
 
 impl Component for Screen {
     fn body(self) -> impl View {
-        vstack!(
-            text("Toolbar"),
-            custom(self.surface).frame(300.0, 160.0).id("page")
-        )
+        vstack!(text("Toolbar"), custom(self.surface).frame(300.0, 160.0).id("page"))
     }
 }
 
 fn setup(keys: bool) -> (Runtime, Screen, Rc<Page>) {
     let page = Rc::new(Page::default());
     *page.headline.borrow_mut() = "Hop ships".into();
-    let screen = Screen {
-        surface: Surface {
-            page: Rc::clone(&page),
-            keys,
-        },
-    };
+    let screen = Screen { surface: Surface { page: Rc::clone(&page), keys } };
     let runtime = Runtime::new();
     runtime.drop_unseen();
     runtime.set_accessibility_enabled(true);
@@ -116,11 +99,7 @@ fn inside(runtime: &Runtime) -> Vec<Node> {
 fn the_box_is_heard_through_its_nodes_in_reading_order_and_in_the_window() {
     let (runtime, _, _) = setup(false);
     let tree = runtime.accessibility_tree();
-    let labels: Vec<_> = tree
-        .nodes()
-        .iter()
-        .map(|node| (node.role, node.label.as_ref()))
-        .collect();
+    let labels: Vec<_> = tree.nodes().iter().map(|node| (node.role, node.label.as_ref())).collect();
     assert_eq!(
         labels,
         [
@@ -133,17 +112,8 @@ fn the_box_is_heard_through_its_nodes_in_reading_order_and_in_the_window() {
     );
     let nodes = inside(&runtime);
     let toolbar = tree.nodes()[0].bounds;
-    assert!(
-        nodes[0].bounds.origin.y >= toolbar.origin.y + toolbar.size.height,
-        "moved under the toolbar, into the scene"
-    );
-    assert_eq!(
-        nodes[0].bounds.size,
-        Size {
-            width: 200.0,
-            height: 24.0
-        }
-    );
+    assert!(nodes[0].bounds.origin.y >= toolbar.origin.y + toolbar.size.height, "moved under the toolbar, into the scene");
+    assert_eq!(nodes[0].bounds.size, Size { width: 200.0, height: 24.0 });
     assert_eq!(nodes[0].level, Some(1));
     assert_eq!(nodes[1].level, None);
 }
@@ -165,23 +135,11 @@ fn actions_reach_the_element_with_the_key_of_their_node() {
     let (runtime, _, page) = setup(false);
     let nodes = inside(&runtime);
     let (heading, link, text) = (nodes[0].id, nodes[1].id, nodes[2].id);
-    runtime
-        .accessibility_action(link, Action::Activate)
-        .unwrap();
+    runtime.accessibility_action(link, Action::Activate).unwrap();
     assert_eq!(*page.followed.borrow(), [(3, Action::Activate)]);
-    assert_eq!(
-        runtime.accessibility_action(heading, Action::Activate),
-        Err(ActionError::Unsupported)
-    );
-    assert_eq!(
-        runtime.accessibility_action(text, Action::Focus),
-        Err(ActionError::Unsupported)
-    );
-    assert_eq!(
-        page.followed.borrow().len(),
-        1,
-        "a refused request never reaches the element"
-    );
+    assert_eq!(runtime.accessibility_action(heading, Action::Activate), Err(ActionError::Unsupported));
+    assert_eq!(runtime.accessibility_action(text, Action::Focus), Err(ActionError::Unsupported));
+    assert_eq!(page.followed.borrow().len(), 1, "a refused request never reaches the element");
 }
 
 #[test]
@@ -191,29 +149,14 @@ fn a_focused_link_is_heard_focused_while_its_box_holds_the_keyboard() {
     runtime.accessibility_action(link, Action::Focus).unwrap();
     assert_eq!(*page.focused_link.borrow(), Some(3));
     runtime.display_frame(&screen, SIZE);
-    let focused: Vec<_> = runtime
-        .accessibility_tree()
-        .nodes()
-        .iter()
-        .filter(|node| node.focused)
-        .map(|node| node.label.to_string())
-        .collect();
-    assert_eq!(
-        focused,
-        ["Read more"],
-        "the box took the keyboard, and the element says which node holds it"
-    );
+    let focused: Vec<_> = runtime.accessibility_tree().nodes().iter().filter(|node| node.focused).map(|node| node.label.to_string()).collect();
+    assert_eq!(focused, ["Read more"], "the box took the keyboard, and the element says which node holds it");
 }
 
 #[test]
 fn without_accessibility_the_element_is_never_asked() {
     let page = Rc::new(Page::default());
-    let screen = Screen {
-        surface: Surface {
-            page: Rc::clone(&page),
-            keys: false,
-        },
-    };
+    let screen = Screen { surface: Surface { page: Rc::clone(&page), keys: false } };
     let runtime = Runtime::new();
     runtime.display_frame(&screen, SIZE);
     assert!(runtime.accessibility_tree().nodes().is_empty());

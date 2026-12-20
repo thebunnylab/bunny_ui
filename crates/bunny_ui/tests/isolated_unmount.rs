@@ -89,11 +89,7 @@ struct Page {
 impl Component for Page {
     fn body(self) -> impl View {
         let panes = self.panes;
-        for_each(
-            self.order,
-            |row| row.to_string(),
-            move |row: &usize| Row { pane: panes[*row] },
-        )
+        for_each(self.order, |row| row.to_string(), move |row: &usize| Row { pane: panes[*row] })
     }
 }
 
@@ -110,11 +106,7 @@ fn open_the_bar(runtime: &Runtime, page: &Page) -> usize {
     assert!(runtime.focus_named("editor-0"));
     page.panes[0].open.set(true);
     runtime.display_frame(page, SIZE);
-    assert!(
-        holds(runtime, "query-0"),
-        "the bar borrowed the keyboard: {:?}",
-        runtime.focused()
-    );
+    assert!(holds(runtime, "query-0"), "the bar borrowed the keyboard: {:?}", runtime.focused());
     runtime.retained_counts().live_editors
 }
 
@@ -130,11 +122,7 @@ fn the_keys_went_back(runtime: &Runtime, page: &Page, editors_open: usize) {
         "the query's editor left with the bar"
     );
     assert!(runtime.key(EditCommand::Insert("x".into())).applied);
-    assert_eq!(
-        page.panes[0].body.get(),
-        "x",
-        "and the next key lands in the editor"
-    );
+    assert_eq!(page.panes[0].body.get(), "x", "and the next key lands in the editor");
     assert_eq!(page.panes[0].query.get(), "", "not in a field that is gone");
 }
 

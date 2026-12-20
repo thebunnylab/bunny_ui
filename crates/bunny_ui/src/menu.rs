@@ -113,19 +113,12 @@ pub struct Menu {
 impl Menu {
     /// An empty menu under `title`.
     pub fn new(title: impl Into<Rc<str>>) -> Menu {
-        Menu {
-            title: title.into(),
-            role: None,
-            items: Vec::new(),
-        }
+        Menu { title: title.into(), role: None, items: Vec::new() }
     }
 
     /// The Help menu, under `title` ([`MenuRole::Help`]).
     pub fn help(title: impl Into<Rc<str>>) -> Menu {
-        Menu {
-            role: Some(MenuRole::Help),
-            ..Menu::new(title)
-        }
+        Menu { role: Some(MenuRole::Help), ..Menu::new(title) }
     }
 
     /// The next item down.
@@ -167,15 +160,13 @@ impl Menu {
 
     /// Every command under this menu, its submenus' included.
     pub fn commands(&self) -> impl Iterator<Item = &Command> {
-        self.items
-            .iter()
-            .flat_map(|item| -> Box<dyn Iterator<Item = &Command> + '_> {
-                match item {
-                    Item::Command(command) => Box::new(std::iter::once(command)),
-                    Item::Submenu(menu) => Box::new(menu.commands()),
-                    Item::Edit(_) | Item::About | Item::Separator => Box::new(std::iter::empty()),
-                }
-            })
+        self.items.iter().flat_map(|item| -> Box<dyn Iterator<Item = &Command> + '_> {
+            match item {
+                Item::Command(command) => Box::new(std::iter::once(command)),
+                Item::Submenu(menu) => Box::new(menu.commands()),
+                Item::Edit(_) | Item::About | Item::Separator => Box::new(std::iter::empty()),
+            }
+        })
     }
 }
 
@@ -246,12 +237,7 @@ impl Command {
     /// `title`, running `action` — the same id the keymap binds and the
     /// view mounts `.on_action` for.
     pub fn new(title: impl Into<Rc<str>>, action: ActionId) -> Command {
-        Command {
-            title: title.into(),
-            action,
-            shortcut: None,
-            role: None,
-        }
+        Command { title: title.into(), action, shortcut: None, role: None }
     }
 
     /// The keys that reach the same action, as the app's keymap binds them.
@@ -311,14 +297,8 @@ impl Edit {
     /// The six, in the order every platform's Edit menu lists them. The
     /// rule every platform draws between Redo and Cut is the app's to put
     /// there, like any other separator.
-    pub const ALL: [Edit; 6] = [
-        Edit::Undo,
-        Edit::Redo,
-        Edit::Cut,
-        Edit::Copy,
-        Edit::Paste,
-        Edit::SelectAll,
-    ];
+    pub const ALL: [Edit; 6] =
+        [Edit::Undo, Edit::Redo, Edit::Cut, Edit::Copy, Edit::Paste, Edit::SelectAll];
 
     /// The item's title in the source language. A shell that draws the
     /// item resolves it in the person's through [`crate::words::Words`],
@@ -385,10 +365,7 @@ impl Shortcut {
     /// keymap's "unbound", not a shortcut.
     pub fn sequence(strokes: &[KeyPattern]) -> Option<Shortcut> {
         let (first, rest) = strokes.split_first()?;
-        Some(Shortcut {
-            first: *first,
-            rest: rest.into(),
-        })
+        Some(Shortcut { first: *first, rest: rest.into() })
     }
 
     /// The one stroke, when the shortcut is a single stroke. A native menu
@@ -405,10 +382,7 @@ impl Shortcut {
 
 impl From<KeyPattern> for Shortcut {
     fn from(stroke: KeyPattern) -> Shortcut {
-        Shortcut {
-            first: stroke,
-            rest: Rc::from([]),
-        }
+        Shortcut { first: stroke, rest: Rc::from([]) }
     }
 }
 
@@ -459,17 +433,14 @@ impl AccessKey {
 /// that no earlier title took — File F, Edit E, View V, Go G, Run R, Help H,
 /// the convention every Windows menu bar follows. A title with no free
 /// character has none, and is reached by the arrows alone.
-pub fn access_keys<'title>(
-    titles: impl IntoIterator<Item = &'title str>,
-) -> Vec<Option<AccessKey>> {
+pub fn access_keys<'title>(titles: impl IntoIterator<Item = &'title str>) -> Vec<Option<AccessKey>> {
     let mut taken: Vec<char> = Vec::new();
     titles
         .into_iter()
         .map(|title| {
             let found = title.char_indices().find_map(|(at, character)| {
                 let key = character.to_lowercase().next()?;
-                (character.is_alphanumeric() && !taken.contains(&key))
-                    .then_some(AccessKey { key, at })
+                (character.is_alphanumeric() && !taken.contains(&key)).then_some(AccessKey { key, at })
             });
             if let Some(found) = found {
                 taken.push(found.key);
@@ -533,15 +504,8 @@ pub struct AltTap {
 impl AltTap {
     /// The modifiers moved from `was` to `now`. `true` when this was Alt let
     /// go after being pressed alone, with nothing read in between.
-    pub fn modifiers(
-        &mut self,
-        was: crate::action::Modifiers,
-        now: crate::action::Modifiers,
-    ) -> bool {
-        let alt = crate::action::Modifiers {
-            option: true,
-            ..crate::action::Modifiers::NONE
-        };
+    pub fn modifiers(&mut self, was: crate::action::Modifiers, now: crate::action::Modifiers) -> bool {
+        let alt = crate::action::Modifiers { option: true, ..crate::action::Modifiers::NONE };
         let tapped = self.armed && was == alt && now == crate::action::Modifiers::NONE;
         self.armed = was == crate::action::Modifiers::NONE && now == alt;
         tapped
@@ -564,22 +528,14 @@ mod tests {
 
     #[test]
     fn a_shortcut_is_never_empty() {
-        assert_eq!(
-            Shortcut::sequence(&[]),
-            None,
-            "no strokes is unbound, not a shortcut"
-        );
+        assert_eq!(Shortcut::sequence(&[]), None, "no strokes is unbound, not a shortcut");
         let save = KeyPattern::command(Key::Char('s'));
         let one = Shortcut::sequence(&[save]).expect("one stroke");
         assert_eq!(one.single(), Some(save));
         assert_eq!(one, Shortcut::from(save), "a sequence of one IS the stroke");
         let chord = [KeyPattern::command(Key::Char('k')), save];
         let two = Shortcut::sequence(&chord).expect("two strokes");
-        assert_eq!(
-            two.single(),
-            None,
-            "a sequence has no single stroke to draw"
-        );
+        assert_eq!(two.single(), None, "a sequence has no single stroke to draw");
         assert_eq!(two.strokes().collect::<Vec<_>>(), chord);
     }
 
@@ -592,18 +548,10 @@ mod tests {
                     .separator()
                     .item(Menu::new("Recent").item(Command::new("Keys", KEYS))),
             )
-            .menu(
-                Menu::new("Edit")
-                    .items(Edit::ALL)
-                    .item(Command::new("Save", SAVE)),
-            );
+            .menu(Menu::new("Edit").items(Edit::ALL).item(Command::new("Save", SAVE)));
         let actions: Vec<_> = bar.commands().map(Command::action).collect();
         assert_eq!(actions, [OPEN, KEYS, SAVE]);
-        assert_eq!(
-            bar.menus()[1].entries().len(),
-            7,
-            "six edits and the command"
-        );
+        assert_eq!(bar.menus()[1].entries().len(), 7, "six edits and the command");
     }
 
     #[test]
@@ -643,8 +591,7 @@ mod tests {
             assert_eq!(words.get(edit.word()), edit.title(), "{edit:?}");
         }
         assert_eq!(
-            crate::words::Words::for_locale(&motor::state::Locale::new("pt-BR"))
-                .get(Edit::Cut.word()),
+            crate::words::Words::for_locale(&motor::state::Locale::new("pt-BR")).get(Edit::Cut.word()),
             "Recortar"
         );
     }
@@ -659,116 +606,50 @@ mod tests {
     fn each_title_takes_the_first_letter_nobody_took() {
         let keys = access_keys(["File", "Edit", "View", "Go", "Run", "Help"]);
         let letters: Vec<_> = keys.iter().map(|key| key.map(AccessKey::key)).collect();
-        assert_eq!(
-            letters,
-            [
-                Some('f'),
-                Some('e'),
-                Some('v'),
-                Some('g'),
-                Some('r'),
-                Some('h')
-            ]
-        );
+        assert_eq!(letters, [Some('f'), Some('e'), Some('v'), Some('g'), Some('r'), Some('h')]);
         let keys = access_keys(["File", "Find", "Format", "ff"]);
-        assert_eq!(
-            keys[1],
-            Some(AccessKey { key: 'i', at: 1 }),
-            "F was File's, so Find takes its i"
-        );
+        assert_eq!(keys[1], Some(AccessKey { key: 'i', at: 1 }), "F was File's, so Find takes its i");
         assert_eq!(keys[2], Some(AccessKey { key: 'o', at: 1 }));
-        assert_eq!(
-            keys[3], None,
-            "nothing left in ff: reached by the arrows alone"
-        );
+        assert_eq!(keys[3], None, "nothing left in ff: reached by the arrows alone");
         let keys = access_keys(["Édition", "…More"]);
-        assert_eq!(
-            keys[0],
-            Some(AccessKey { key: 'é', at: 0 }),
-            "a letter is a letter in any script"
-        );
-        assert_eq!(
-            keys[1],
-            Some(AccessKey { key: 'm', at: 3 }),
-            "the offset is in bytes, past the ellipsis"
-        );
+        assert_eq!(keys[0], Some(AccessKey { key: 'é', at: 0 }), "a letter is a letter in any script");
+        assert_eq!(keys[1], Some(AccessKey { key: 'm', at: 3 }), "the offset is in bytes, past the ellipsis");
     }
 
     #[test]
     fn a_declined_stroke_spells_a_menu_key_only_in_the_platforms_shapes() {
-        assert_eq!(
-            MenuKey::of_stroke(&KeyPattern::key(Key::F(10))),
-            Some(MenuKey::Bar)
-        );
-        assert_eq!(
-            MenuKey::of_stroke(&KeyPattern::option(Key::Char('F'))),
-            Some(MenuKey::Access('f'))
-        );
-        assert_eq!(
-            MenuKey::of_stroke(&KeyPattern::option(Key::Char('3'))),
-            Some(MenuKey::Access('3'))
-        );
-        assert_eq!(
-            MenuKey::of_stroke(&KeyPattern::shift(Key::F(10))),
-            None,
-            "shift-F10 is the context menu's"
-        );
+        assert_eq!(MenuKey::of_stroke(&KeyPattern::key(Key::F(10))), Some(MenuKey::Bar));
+        assert_eq!(MenuKey::of_stroke(&KeyPattern::option(Key::Char('F'))), Some(MenuKey::Access('f')));
+        assert_eq!(MenuKey::of_stroke(&KeyPattern::option(Key::Char('3'))), Some(MenuKey::Access('3')));
+        assert_eq!(MenuKey::of_stroke(&KeyPattern::shift(Key::F(10))), None, "shift-F10 is the context menu's");
         assert_eq!(MenuKey::of_stroke(&KeyPattern::control(Key::F(10))), None);
-        assert_eq!(
-            MenuKey::of_stroke(&KeyPattern::key(Key::Char('f'))),
-            None,
-            "a bare letter is typing"
-        );
-        let control_alt = KeyPattern {
-            option: true,
-            ..KeyPattern::control(Key::Char('f'))
-        };
-        assert_eq!(
-            MenuKey::of_stroke(&control_alt),
-            None,
-            "Ctrl+Alt is a chord, AltGr on some layouts"
-        );
+        assert_eq!(MenuKey::of_stroke(&KeyPattern::key(Key::Char('f'))), None, "a bare letter is typing");
+        let control_alt = KeyPattern { option: true, ..KeyPattern::control(Key::Char('f')) };
+        assert_eq!(MenuKey::of_stroke(&control_alt), None, "Ctrl+Alt is a chord, AltGr on some layouts");
         assert_eq!(MenuKey::of_stroke(&KeyPattern::option(Key::Enter)), None);
     }
 
     #[test]
     fn alt_tapped_alone_is_a_tap_and_alt_held_for_a_chord_is_not() {
         use crate::action::Modifiers;
-        let alt = Modifiers {
-            option: true,
-            ..Modifiers::NONE
-        };
+        let alt = Modifiers { option: true, ..Modifiers::NONE };
         let alt_shift = Modifiers { shift: true, ..alt };
         let mut tap = AltTap::default();
         assert!(!tap.modifiers(Modifiers::NONE, alt));
-        assert!(
-            tap.modifiers(alt, Modifiers::NONE),
-            "down and up, nothing between: a tap"
-        );
-        assert!(
-            !tap.modifiers(alt, Modifiers::NONE),
-            "the release is spent once"
-        );
+        assert!(tap.modifiers(alt, Modifiers::NONE), "down and up, nothing between: a tap");
+        assert!(!tap.modifiers(alt, Modifiers::NONE), "the release is spent once");
 
         assert!(!tap.modifiers(Modifiers::NONE, alt));
         tap.interrupted();
-        assert!(
-            !tap.modifiers(alt, Modifiers::NONE),
-            "Alt+F held a stroke between: a chord"
-        );
+        assert!(!tap.modifiers(alt, Modifiers::NONE), "Alt+F held a stroke between: a chord");
 
         assert!(!tap.modifiers(Modifiers::NONE, alt));
         assert!(!tap.modifiers(alt, alt_shift));
         assert!(!tap.modifiers(alt_shift, alt));
-        assert!(
-            !tap.modifiers(alt, Modifiers::NONE),
-            "shift joined it: not a tap"
-        );
+        assert!(!tap.modifiers(alt, Modifiers::NONE), "shift joined it: not a tap");
 
-        assert!(
-            !tap.modifiers(Modifiers::SHIFT, alt_shift),
-            "Alt pressed over shift is no tap either"
-        );
+        assert!(!tap.modifiers(Modifiers::SHIFT, alt_shift), "Alt pressed over shift is no tap either");
         assert!(!tap.modifiers(alt_shift, Modifiers::NONE));
     }
+
 }

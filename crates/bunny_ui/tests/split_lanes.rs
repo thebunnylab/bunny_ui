@@ -8,10 +8,7 @@ use bunny_ui::layout::{Proposal, Size};
 use bunny_ui::prelude::*;
 use bunny_ui::runtime::Runtime;
 
-const SIZE: Size = Size {
-    width: 600.0,
-    height: 300.0,
-};
+const SIZE: Size = Size { width: 600.0, height: 300.0 };
 
 fn lane_a() -> impl View<Arity = bunny_ui::view::Single> {
     text!("the surface").on_click(|| {}).id("surface")
@@ -31,9 +28,7 @@ struct Room {
 impl Component for Room {
     fn body(self) -> impl View {
         let open = self.dock_open.get();
-        hsplit(self.seam.binding(), lane_a(), lane_b())
-            .min_sizes(100.0, 100.0)
-            .hide_trailing(!open)
+        hsplit(self.seam.binding(), lane_a(), lane_b()).min_sizes(100.0, 100.0).hide_trailing(!open)
     }
 }
 
@@ -53,11 +48,7 @@ fn a_hidden_trailing_lane_gives_the_leading_one_the_whole_room() {
     let split = hsplit(seam.binding(), text!("alone"), text!("the dock")).hide_trailing(true);
     let shown = runtime.display_frame(&split, SIZE);
     let alone = Runtime::new().display_frame(&text!("alone"), SIZE);
-    assert_eq!(
-        shown.as_slice(),
-        alone.as_slice(),
-        "the leading lane alone is the whole picture"
-    );
+    assert_eq!(shown.as_slice(), alone.as_slice(), "the leading lane alone is the whole picture");
 }
 
 #[test]
@@ -67,11 +58,7 @@ fn a_hidden_leading_lane_gives_the_trailing_one_the_whole_room() {
     let split = hsplit(seam.binding(), text!("the dock"), text!("alone")).hide_leading(true);
     let shown = runtime.display_frame(&split, SIZE);
     let alone = Runtime::new().display_frame(&text!("alone"), SIZE);
-    assert_eq!(
-        shown.as_slice(),
-        alone.as_slice(),
-        "the trailing lane alone is the whole picture"
-    );
+    assert_eq!(shown.as_slice(), alone.as_slice(), "the trailing lane alone is the whole picture");
 }
 
 #[test]
@@ -82,30 +69,13 @@ fn a_lane_keeps_its_place_while_the_other_hides_and_returns() {
     let room = Room { seam, dock_open };
     let _ = runtime.display_frame(&room, SIZE);
     let surface = hit_path(&runtime, &room, "[surface]").expect("the surface is a hit");
-    assert!(
-        hit_path(&runtime, &room, "[dock]").is_some(),
-        "the dock shows"
-    );
+    assert!(hit_path(&runtime, &room, "[dock]").is_some(), "the dock shows");
     dock_open.set(false);
     let _ = runtime.display_frame(&room, SIZE);
-    assert_eq!(
-        hit_path(&runtime, &room, "[surface]").as_deref(),
-        Some(surface.as_str()),
-        "the surface stayed where it was"
-    );
-    assert!(
-        hit_path(&runtime, &room, "[dock]").is_none(),
-        "the dock is gone"
-    );
+    assert_eq!(hit_path(&runtime, &room, "[surface]").as_deref(), Some(surface.as_str()), "the surface stayed where it was");
+    assert!(hit_path(&runtime, &room, "[dock]").is_none(), "the dock is gone");
     dock_open.set(true);
     let _ = runtime.display_frame(&room, SIZE);
-    assert_eq!(
-        hit_path(&runtime, &room, "[surface]").as_deref(),
-        Some(surface.as_str()),
-        "the surface is still the same lane"
-    );
-    assert!(
-        hit_path(&runtime, &room, "[dock]").is_some(),
-        "the dock came back"
-    );
+    assert_eq!(hit_path(&runtime, &room, "[surface]").as_deref(), Some(surface.as_str()), "the surface is still the same lane");
+    assert!(hit_path(&runtime, &room, "[dock]").is_some(), "the dock came back");
 }

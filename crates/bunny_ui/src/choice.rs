@@ -61,11 +61,7 @@ impl<T> Choice<T> {
     /// A choice of `value`, shown as `label`. A pair `(value, "label")`
     /// is a choice too, and is the short form.
     pub fn new(value: T, label: impl Into<Arc<str>>) -> Self {
-        Self {
-            value,
-            label: label.into(),
-            disabled: false,
-        }
+        Self { value, label: label.into(), disabled: false }
     }
 
     /// A disabled choice is shown and cannot be selected.
@@ -139,24 +135,14 @@ impl<C: View<Arity = Single>> View for Grouped<C> {
         let group = Some(self.spec);
         match out.base_from(mark) {
             // the group rides on the style the content already wears
-            LayoutNode::Styled {
-                hints,
-                action: None,
-                ..
-            } if hints.is_empty() => {
-                hints.address = Some(Address::shared(Address {
-                    group,
-                    ..Address::default()
-                }));
+            LayoutNode::Styled { hints, action: None, .. } if hints.is_empty() => {
+                hints.address = Some(Address::shared(Address { group, ..Address::default() }));
             }
             _ => out.wrap_layout_from(mark, |node| LayoutNode::Styled {
                 props: VisualProps::default().shared(),
                 child: Box::new(node),
                 hints: ElementHints {
-                    address: Some(Address::shared(Address {
-                        group,
-                        ..Address::default()
-                    })),
+                    address: Some(Address::shared(Address { group, ..Address::default() })),
                     ..ElementHints::default()
                 },
                 action: None,
@@ -229,17 +215,10 @@ pub(crate) struct Bar<'a, T: 'static> {
 impl<T: Clone + PartialEq + 'static> Bar<'_, T> {
     pub(crate) fn render(&self, ctx: &Context, out: &mut NodeList) {
         let current = self.selection.wrappedValue();
-        let selected = self
-            .choices
-            .iter()
-            .position(|choice| choice.value == current);
+        let selected = self.choices.iter().position(|choice| choice.value == current);
         let count = self.choices.len().max(1);
         let theme = crate::theme::current();
-        let height = if self.tabs {
-            TAB_HEIGHT
-        } else {
-            SEGMENT_HEIGHT
-        };
+        let height = if self.tabs { TAB_HEIGHT } else { SEGMENT_HEIGHT };
         let members: Vec<_> = self
             .choices
             .iter()
@@ -256,11 +235,7 @@ impl<T: Clone + PartialEq + 'static> Bar<'_, T> {
                     label,
                     move || selection.set(value.clone()),
                     ControlSpec {
-                        kind: if self.tabs {
-                            ControlKind::Tab
-                        } else {
-                            ControlKind::Radio
-                        },
+                        kind: if self.tabs { ControlKind::Tab } else { ControlKind::Radio },
                         checked: Some(on),
                         disabled: self.disabled || choice.disabled,
                         plain: true,
@@ -273,27 +248,12 @@ impl<T: Clone + PartialEq + 'static> Bar<'_, T> {
         // the mark stands in the selected track of a grid with the same
         // tracks; it keeps its place in the tuple, so it is the same view
         // from one selection to the next and the spring carries it there
-        let lead = selected
-            .filter(|index| *index > 0)
-            .map(|index| empty().span(index, 1));
-        let mark = |height: f64| {
-            empty()
-                .frame_max(f64::INFINITY, f64::INFINITY, Alignment::Center)
-                .frame_height(height)
-        };
+        let lead = selected.filter(|index| *index > 0).map(|index| empty().span(index, 1));
+        let mark = |height: f64| empty().frame_max(f64::INFINITY, f64::INFINITY, Alignment::Center).frame_height(height);
         let opacity = if self.disabled { 0.5 } else { 1.0 };
-        let spec = GroupSpec {
-            columns: u8::try_from(count).unwrap_or(u8::MAX),
-            selects: true,
-            leads: false,
-            round: true,
-        };
+        let spec = GroupSpec { columns: u8::try_from(count).unwrap_or(u8::MAX), selects: true, leads: false, round: true };
         if self.tabs {
-            let line = selected.map(|_| {
-                mark(TAB_RULE)
-                    .background_color(theme.accent)
-                    .animated(Spring::snappy())
-            });
+            let line = selected.map(|_| mark(TAB_RULE).background_color(theme.accent).animated(Spring::snappy()));
             let bar = grid(members)
                 .columns(count)
                 .background(UnitPoint::BOTTOM, mark(1.0).background_color(theme.divider))
@@ -329,10 +289,5 @@ where
     T: Clone + PartialEq + 'static,
     O: IntoChoices<T>,
 {
-    Segmented {
-        selection,
-        choices: options.into_choices(),
-        disabled: false,
-        site: crate::provenance::here(),
-    }
+    Segmented { selection, choices: options.into_choices(), disabled: false, site: crate::provenance::here() }
 }

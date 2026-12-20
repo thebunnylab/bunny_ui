@@ -21,34 +21,20 @@ impl World {
         let mut segments = Vec::new();
         self.with(|data| {
             for (id, entity) in data.iter() {
-                let Shape::Model(model) = &entity.spec.shape else {
-                    continue;
-                };
+                let Shape::Model(model) = &entity.spec.shape else { continue };
                 if !data.shown(id) {
                     continue;
                 }
-                let Some(matrix) = data.world_matrix(id) else {
-                    continue;
-                };
+                let Some(matrix) = data.world_matrix(id) else { continue };
                 let mesh = model.mesh.data();
                 let points: Vec<Vec3> = mesh
                     .positions
                     .iter()
-                    .map(|p| {
-                        matrix.transform_point(Vec3 {
-                            x: p[0] as f64,
-                            y: p[1] as f64,
-                            z: p[2] as f64,
-                        })
-                    })
+                    .map(|p| matrix.transform_point(Vec3 { x: p[0] as f64, y: p[1] as f64, z: p[2] as f64 }))
                     .collect();
-                let distances: Vec<f64> =
-                    points.iter().map(|p| plane.signed_distance(*p)).collect();
+                let distances: Vec<f64> = points.iter().map(|p| plane.signed_distance(*p)).collect();
                 for triangle in mesh.indices.as_chunks::<3>().0 {
-                    if let Some(segment) =
-                        cut(triangle
-                            .map(|index| (points[index as usize], distances[index as usize])))
-                    {
+                    if let Some(segment) = cut(triangle.map(|index| (points[index as usize], distances[index as usize]))) {
                         segments.push(segment);
                     }
                 }
@@ -90,34 +76,17 @@ mod tests {
     #[test]
     fn a_cut_through_a_box_is_its_outline() {
         let world = World::new();
-        world
-            .add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::WHITE))
-            .set_position(vec3(5.0, 0.0, -3.0));
+        world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::WHITE)).set_position(vec3(5.0, 0.0, -3.0));
         let lines = world.section_lines(Plane::new(vec3(0.0, 0.25, 0.0), Vec3::Y));
         let length: f64 = lines
             .segments()
             .iter()
-            .map(|[a, b]| {
-                vec3(a[0] as f64, a[1] as f64, a[2] as f64).distance(vec3(
-                    b[0] as f64,
-                    b[1] as f64,
-                    b[2] as f64,
-                ))
-            })
+            .map(|[a, b]| vec3(a[0] as f64, a[1] as f64, a[2] as f64).distance(vec3(b[0] as f64, b[1] as f64, b[2] as f64)))
             .sum();
-        assert!(
-            (length - 4.0).abs() < 1e-5,
-            "the four sides of the square: {length}"
-        );
+        assert!((length - 4.0).abs() < 1e-5, "the four sides of the square: {length}");
         for [a, b] in lines.segments() {
-            assert!(
-                (a[1] - 0.25).abs() < 1e-6 && (b[1] - 0.25).abs() < 1e-6,
-                "on the plane"
-            );
-            assert!(
-                (4.5..=5.5).contains(&a[0]) && (-3.5..=-2.5).contains(&a[2]),
-                "in the world's space"
-            );
+            assert!((a[1] - 0.25).abs() < 1e-6 && (b[1] - 0.25).abs() < 1e-6, "on the plane");
+            assert!((4.5..=5.5).contains(&a[0]) && (-3.5..=-2.5).contains(&a[2]), "in the world's space");
         }
     }
 
@@ -125,25 +94,13 @@ mod tests {
     fn a_plane_that_misses_or_holds_a_face_leaves_nothing_doubled() {
         let world = World::new();
         world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::WHITE));
-        assert!(
-            world
-                .section_lines(Plane::new(vec3(0.0, 3.0, 0.0), Vec3::Y))
-                .segments()
-                .is_empty(),
-            "above the box"
-        );
+        assert!(world.section_lines(Plane::new(vec3(0.0, 3.0, 0.0), Vec3::Y)).segments().is_empty(), "above the box");
         // the plane holds the top face: its outline once, not twice
         let top = world.section_lines(Plane::new(vec3(0.0, 0.5, 0.0), Vec3::Y));
         let length: f64 = top
             .segments()
             .iter()
-            .map(|[a, b]| {
-                vec3(a[0] as f64, a[1] as f64, a[2] as f64).distance(vec3(
-                    b[0] as f64,
-                    b[1] as f64,
-                    b[2] as f64,
-                ))
-            })
+            .map(|[a, b]| vec3(a[0] as f64, a[1] as f64, a[2] as f64).distance(vec3(b[0] as f64, b[1] as f64, b[2] as f64)))
             .sum();
         assert!(length <= 4.0 + 1e-5, "no edge drawn twice: {length}");
     }
@@ -151,14 +108,7 @@ mod tests {
     #[test]
     fn a_hidden_entity_leaves_no_cut() {
         let world = World::new();
-        world
-            .add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::WHITE))
-            .show(false);
-        assert!(
-            world
-                .section_lines(Plane::new(Vec3::ZERO, Vec3::Y))
-                .segments()
-                .is_empty()
-        );
+        world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::WHITE)).show(false);
+        assert!(world.section_lines(Plane::new(Vec3::ZERO, Vec3::Y)).segments().is_empty());
     }
 }

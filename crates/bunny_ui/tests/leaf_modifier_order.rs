@@ -107,23 +107,9 @@ const LONG: &str = "a label that is far too long for the box it was given";
 
 #[test]
 fn a_truncation_written_after_a_frame_truncates() {
-    let inside = painted(
-        &text(LONG)
-            .truncation_mode(Truncation::End)
-            .frame_width(90.0),
-        false,
-    );
-    let outside = painted(
-        &text(LONG)
-            .frame_width(90.0)
-            .truncation_mode(Truncation::End),
-        false,
-    );
-    assert_eq!(
-        text_lines(&inside).len(),
-        1,
-        "a truncated label is one line"
-    );
+    let inside = painted(&text(LONG).truncation_mode(Truncation::End).frame_width(90.0), false);
+    let outside = painted(&text(LONG).frame_width(90.0).truncation_mode(Truncation::End), false);
+    assert_eq!(text_lines(&inside).len(), 1, "a truncated label is one line");
     assert_eq!(
         text_lines(&outside),
         text_lines(&inside),
@@ -134,17 +120,11 @@ fn a_truncation_written_after_a_frame_truncates() {
 #[test]
 fn a_truncation_written_after_padding_truncates() {
     let inside = painted(
-        &text(LONG)
-            .truncation_mode(Truncation::End)
-            .padding()
-            .frame_width(120.0),
+        &text(LONG).truncation_mode(Truncation::End).padding().frame_width(120.0),
         false,
     );
     let outside = painted(
-        &text(LONG)
-            .padding()
-            .truncation_mode(Truncation::End)
-            .frame_width(120.0),
+        &text(LONG).padding().truncation_mode(Truncation::End).frame_width(120.0),
         false,
     );
     assert_eq!(text_lines(&outside), text_lines(&inside));
@@ -153,18 +133,8 @@ fn a_truncation_written_after_padding_truncates() {
 #[test]
 fn a_highlight_written_after_a_frame_paints_the_same_commands() {
     let ink = Color::rgb(200, 40, 40);
-    let inside = painted(
-        &text("needle in hay")
-            .highlight(vec![(0, 6)], ink)
-            .frame_width(200.0),
-        false,
-    );
-    let outside = painted(
-        &text("needle in hay")
-            .frame_width(200.0)
-            .highlight(vec![(0, 6)], ink),
-        false,
-    );
+    let inside = painted(&text("needle in hay").highlight(vec![(0, 6)], ink).frame_width(200.0), false);
+    let outside = painted(&text("needle in hay").frame_width(200.0).highlight(vec![(0, 6)], ink), false);
     assert_eq!(outside, inside);
     let plain = painted(&text("needle in hay").frame_width(200.0), false);
     assert_ne!(inside, plain, "the highlight paints something");
@@ -172,9 +142,7 @@ fn a_highlight_written_after_a_frame_paints_the_same_commands() {
 
 #[test]
 fn recording_sites_keeps_a_text_modifier() {
-    let view = text(LONG)
-        .truncation_mode(Truncation::End)
-        .frame_width(90.0);
+    let view = text(LONG).truncation_mode(Truncation::End).frame_width(90.0);
     let ordinary = painted(&view, false);
     let recorded = painted(&view, true);
     assert_eq!(text_lines(&ordinary).len(), 1);
@@ -247,10 +215,7 @@ fn rows() -> impl View {
 fn a_field_ask_that_reaches_no_field_says_so() {
     let _ = bunny_ui::diagnostics::take_unreached_fields();
     let value = State::new(String::new());
-    let reached = text_field("Name", value.binding())
-        .id("name")
-        .hug_height()
-        .auto_focus();
+    let reached = text_field("Name", value.binding()).id("name").hug_height().auto_focus();
     let runtime = Runtime::new();
     runtime.display_frame(&reached, SIZE);
     assert!(bunny_ui::diagnostics::take_unreached_fields().is_empty());
@@ -277,16 +242,9 @@ fn offset_after_reveal(view: &impl View) -> f64 {
 fn a_hugging_scroll_follows_its_target() {
     // forty 20 pt rows in a 100 pt window: row 30 spans 600–620, and the
     // near edge that reveals it is its bottom
-    let plain = scroll(rows())
-        .scroll_target("row-30")
-        .frame(200.0, 100.0)
-        .id("list");
+    let plain = scroll(rows()).scroll_target("row-30").frame(200.0, 100.0).id("list");
     assert_eq!(offset_after_reveal(&plain), 520.0);
-    let hugging = scroll(rows())
-        .hugging()
-        .scroll_target("row-30")
-        .frame(200.0, 100.0)
-        .id("list");
+    let hugging = scroll(rows()).hugging().scroll_target("row-30").frame(200.0, 100.0).id("list");
     assert_eq!(
         offset_after_reveal(&hugging),
         520.0,

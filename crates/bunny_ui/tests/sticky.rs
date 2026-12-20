@@ -8,10 +8,7 @@ use bunny_ui::anim::Spring;
 use bunny_ui::layout::{DrawCommand, LayoutResult, Proposal, Rect, Size};
 use bunny_ui::prelude::*;
 
-const BOX: Size = Size {
-    width: 300.0,
-    height: 200.0,
-};
+const BOX: Size = Size { width: 300.0, height: 200.0 };
 
 fn panel_ink() -> Color {
     Color::hex(0x95b2e8)
@@ -36,10 +33,7 @@ fn catalogue(detail: impl View<Arity = Single>) -> impl View<Arity = Single> {
 
 /// The detail: an 80 pt panel that sticks 10 pt below the region's top.
 fn detail() -> impl View<Arity = Single> {
-    text("Detail")
-        .frame(100.0, 80.0)
-        .background_color(panel_ink())
-        .sticky(10.0)
+    text("Detail").frame(100.0, 80.0).background_color(panel_ink()).sticky(10.0)
 }
 
 /// The catalogue as a page: a component, so its region has a path and
@@ -58,12 +52,7 @@ impl Component for Modules {
 fn scrolled_to(runtime: &Runtime, view: &impl View, offset: f64) -> LayoutResult {
     runtime.render_stable(view);
     let layout = runtime.layout(view, Proposal::exact(BOX));
-    let path = layout
-        .scrolls
-        .first()
-        .expect("the catalogue scrolls")
-        .path
-        .clone();
+    let path = layout.scrolls.first().expect("the catalogue scrolls").path.clone();
     runtime.set_scroll_offset(&path, Point { x: 0.0, y: offset });
     runtime.render_stable(view);
     runtime.layout(view, Proposal::exact(BOX))
@@ -85,11 +74,7 @@ fn panel(layout: &LayoutResult) -> Rect {
 fn a_sticky_view_keeps_its_slot_until_the_region_carries_it_past_the_line() {
     for (offset, top) in [(0.0, 100.0), (50.0, 50.0), (90.0, 10.0)] {
         let layout = scrolled_to(&Runtime::new(), &Modules, offset);
-        assert_eq!(
-            panel(&layout).origin.y,
-            top,
-            "at offset {offset} the panel is still in its slot"
-        );
+        assert_eq!(panel(&layout).origin.y, top, "at offset {offset} the panel is still in its slot");
     }
 }
 
@@ -98,10 +83,7 @@ fn a_sticky_view_holds_the_line_once_its_slot_has_scrolled_above_it() {
     for offset in [91.0, 250.0, 500.0] {
         let layout = scrolled_to(&Runtime::new(), &Modules, offset);
         let painted = panel(&layout);
-        assert_eq!(
-            painted.origin.y, 10.0,
-            "at offset {offset} the panel holds the line"
-        );
+        assert_eq!(painted.origin.y, 10.0, "at offset {offset} the panel holds the line");
         assert_eq!(painted.size.height, 80.0, "it keeps its own size");
     }
 }
@@ -113,11 +95,7 @@ fn the_containing_row_carries_the_view_away_at_its_bottom_edge() {
     let layout = scrolled_to(&Runtime::new(), &Modules, 650.0);
     let painted = panel(&layout);
     assert_eq!(painted.origin.y, -30.0);
-    assert_eq!(
-        painted.origin.y + painted.size.height,
-        50.0,
-        "released at the row's bottom"
-    );
+    assert_eq!(painted.origin.y + painted.size.height, 50.0, "released at the row's bottom");
 }
 
 #[test]
@@ -137,11 +115,9 @@ impl Component for Catalogue {
     fn body(self) -> impl View {
         let presses = self.presses;
         catalogue(
-            button(text("Install").frame(100.0, 80.0), move || {
-                presses.update(|n| *n += 1)
-            })
-            .id("detail")
-            .sticky(10.0),
+            button(text("Install").frame(100.0, 80.0), move || presses.update(|n| *n += 1))
+                .id("detail")
+                .sticky(10.0),
         )
     }
 }
@@ -149,17 +125,11 @@ impl Component for Catalogue {
 #[test]
 fn presses_reach_the_view_where_it_is_stuck_and_not_its_slot() {
     let runtime = Runtime::new();
-    let view = Catalogue {
-        presses: State::new(0),
-    };
+    let view = Catalogue { presses: State::new(0) };
     // the button is 92 pt tall: at 120 its slot spans -20–72 of the
     // window, and the stuck button 10–102
     let layout = scrolled_to(&runtime, &view, 120.0);
-    let (_, hit) = layout
-        .hits
-        .iter()
-        .find(|(path, _)| path.contains("[detail]"))
-        .expect("the detail is a target");
+    let (_, hit) = layout.hits.iter().find(|(path, _)| path.contains("[detail]")).expect("the detail is a target");
     assert_eq!(hit.origin.y, 10.0, "the hit follows the paint");
     let x = hit.origin.x + hit.size.width / 2.0;
 
@@ -183,14 +153,10 @@ struct Flying;
 impl Component for Flying {
     fn body(self) -> impl View {
         catalogue(
-            vstack!(for_each(
-                vec!["badge"],
-                |id| id.to_string(),
-                |id| text(*id).animated(Spring::smooth())
-            ))
-            .frame(100.0, 80.0)
-            .background_color(panel_ink())
-            .sticky(10.0),
+            vstack!(for_each(vec!["badge"], |id| id.to_string(), |id| text(*id).animated(Spring::smooth())))
+                .frame(100.0, 80.0)
+                .background_color(panel_ink())
+                .sticky(10.0),
         )
     }
 }
@@ -203,9 +169,7 @@ fn a_stuck_views_animated_content_moves_with_it_and_never_flies() {
         .display
         .iter()
         .find_map(|command| match command {
-            DrawCommand::TextLine {
-                origin, content, ..
-            } if content.as_ref() == "badge" => Some(origin.y),
+            DrawCommand::TextLine { origin, content, .. } if content.as_ref() == "badge" => Some(origin.y),
             _ => None,
         })
         .expect("the badge paints");
@@ -214,10 +178,7 @@ fn a_stuck_views_animated_content_moves_with_it_and_never_flies() {
         badge >= painted.origin.y && badge < painted.origin.y + painted.size.height,
         "the badge rides inside the stuck panel: {badge} in {painted:?}"
     );
-    assert!(
-        !runtime.wants_frame(),
-        "the stick is no animation: nothing is in flight"
-    );
+    assert!(!runtime.wants_frame(), "the stick is no animation: nothing is in flight");
 }
 
 #[test]
@@ -235,9 +196,7 @@ fn a_served_page_hands_the_stick_to_the_browser() {
 #[test]
 fn an_exact_interior_gives_the_sticky_view_its_containing_block() {
     let page = bunny_ui::ssr::render(
-        &catalogue(detail())
-            .frame(300.0, 200.0)
-            .layout(bunny_ui::layout::LayoutMode::Exact),
+        &catalogue(detail()).frame(300.0, 200.0).layout(bunny_ui::layout::LayoutMode::Exact),
         BOX,
     );
     // the wrapper: from the slot's top to the row's bottom (100–700), no
@@ -246,8 +205,7 @@ fn an_exact_interior_gives_the_sticky_view_its_containing_block() {
     assert!(page.css.contains("pointer-events:none"), "{}", page.css);
     // the view: in the flow at the top of its block, stuck by the browser
     assert!(
-        page.html
-            .contains("height:80px;pointer-events:auto;position:sticky;top:10px;width:100px"),
+        page.html.contains("height:80px;pointer-events:auto;position:sticky;top:10px;width:100px"),
         "{}",
         page.html
     );

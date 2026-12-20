@@ -18,9 +18,9 @@ pub mod bloom;
 pub mod camera;
 pub mod damage;
 pub mod frame;
+pub mod governor;
 #[cfg(feature = "gltf")]
 pub mod gltf;
-pub mod governor;
 #[cfg(feature = "gltf")]
 pub mod json;
 pub mod material;
@@ -41,19 +41,12 @@ pub mod texture;
 pub mod view;
 pub mod wire;
 
+pub use math::{Aabb, Frustum, Mat4, Plane, Quat, Ray, Transform, Vec2, Vec3, Vec4, vec2, vec3, vec4};
 pub use camera::{Camera, Flight, Lens};
-pub use frame::{
-    Background, Blend, Draw, DrawKind, Grade, Pass, Quality, ShadowDraw, ShadowFrame, WorldFrame,
-    WorldStyle,
-};
 #[cfg(feature = "gltf")]
 pub use gltf::{Asset, AssetNode, GltfError};
-pub use material::{
-    AlphaMode, FloorMap, Light, LineDepth, LineStyle, Material, Model, PointLight, Sun, SunFrame,
-};
-pub use math::{
-    Aabb, Frustum, Mat4, Plane, Quat, Ray, Transform, Vec2, Vec3, Vec4, vec2, vec3, vec4,
-};
+pub use frame::{Background, Blend, Draw, DrawKind, Grade, Pass, Quality, ShadowDraw, ShadowFrame, WorldFrame, WorldStyle};
+pub use material::{AlphaMode, FloorMap, Light, LineDepth, LineStyle, Material, Model, PointLight, Sun, SunFrame};
 pub use mesh::{Lines, Mesh, MeshData};
 pub use motion::Motion;
 pub use orbit::{Orbit, OrbitLimits};

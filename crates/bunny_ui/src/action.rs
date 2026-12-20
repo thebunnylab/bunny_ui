@@ -238,19 +238,12 @@ pub struct Modifiers {
 
 impl Modifiers {
     /// Nothing held.
-    pub const NONE: Modifiers = Modifiers {
-        shift: false,
-        command: false,
-        option: false,
-        control: false,
-    };
+    pub const NONE: Modifiers =
+        Modifiers { shift: false, command: false, option: false, control: false };
 
     /// Shift alone — the one a press used to carry, kept as a name so
     /// the ordinary case reads as a word.
-    pub const SHIFT: Modifiers = Modifiers {
-        shift: true,
-        ..Modifiers::NONE
-    };
+    pub const SHIFT: Modifiers = Modifiers { shift: true, ..Modifiers::NONE };
 
     /// Is anything at all held? A plain press is the common case and
     /// the one a box answers fastest.
@@ -264,10 +257,7 @@ impl From<bool> for Modifiers {
     /// could carry the rest, so every caller that says `false` or
     /// hands over a shift flag keeps meaning what it meant.
     fn from(shift: bool) -> Modifiers {
-        Modifiers {
-            shift,
-            ..Modifiers::NONE
-        }
+        Modifiers { shift, ..Modifiers::NONE }
     }
 }
 
@@ -313,10 +303,7 @@ impl From<KeyPattern> for Stroke {
     /// A stroke that types nothing — what a test spells, and what a
     /// shell answers for a key its platform gives no character for.
     fn from(pattern: KeyPattern) -> Stroke {
-        Stroke {
-            pattern,
-            typed: None,
-        }
+        Stroke { pattern, typed: None }
     }
 }
 
@@ -350,10 +337,7 @@ impl Stroke {
     /// runs, and it arrives as text.
     pub fn new(pattern: KeyPattern, typed: Option<char>) -> Stroke {
         let chord = pattern.command || pattern.control;
-        Stroke {
-            pattern,
-            typed: typed.filter(|typed| !chord && !typed.is_control()),
-        }
+        Stroke { pattern, typed: typed.filter(|typed| !chord && !typed.is_control()) }
     }
 
     /// How the same key would be spelled by what it TYPES — the
@@ -391,79 +375,37 @@ impl Key {
 impl KeyPattern {
     /// The bare key.
     pub const fn key(key: Key) -> KeyPattern {
-        KeyPattern {
-            key,
-            shift: false,
-            command: false,
-            option: false,
-            control: false,
-        }
+        KeyPattern { key, shift: false, command: false, option: false, control: false }
     }
 
     /// Cmd + key.
     pub const fn command(key: Key) -> KeyPattern {
-        KeyPattern {
-            key,
-            shift: false,
-            command: true,
-            option: false,
-            control: false,
-        }
+        KeyPattern { key, shift: false, command: true, option: false, control: false }
     }
 
     /// Shift + key.
     pub const fn shift(key: Key) -> KeyPattern {
-        KeyPattern {
-            key,
-            shift: true,
-            command: false,
-            option: false,
-            control: false,
-        }
+        KeyPattern { key, shift: true, command: false, option: false, control: false }
     }
 
     /// Cmd + Shift + key — a product's second shelf of shortcuts.
     pub const fn command_shift(key: Key) -> KeyPattern {
-        KeyPattern {
-            key,
-            shift: true,
-            command: true,
-            option: false,
-            control: false,
-        }
+        KeyPattern { key, shift: true, command: true, option: false, control: false }
     }
 
     /// Control + key.
     pub const fn control(key: Key) -> KeyPattern {
-        KeyPattern {
-            key,
-            shift: false,
-            command: false,
-            option: false,
-            control: true,
-        }
+        KeyPattern { key, shift: false, command: false, option: false, control: true }
     }
 
     /// Control + Shift + key.
     pub const fn control_shift(key: Key) -> KeyPattern {
-        KeyPattern {
-            key,
-            shift: true,
-            command: false,
-            option: false,
-            control: true,
-        }
+        KeyPattern { key, shift: true, command: false, option: false, control: true }
     }
 
     /// Option (Alt) + key.
     pub const fn option(key: Key) -> KeyPattern {
-        KeyPattern {
-            key,
-            shift: false,
-            command: false,
-            option: true,
-            control: false,
-        }
+        KeyPattern { key, shift: false, command: false, option: true, control: false }
     }
 
     /// A bare Char (no cmd/ctrl) is TYPING: with a field focused, the
@@ -510,10 +452,7 @@ pub struct ContextFrame {
 impl ContextFrame {
     /// A frame answering to one name — what `.key_context(name)` declares.
     pub fn new(ident: &'static str) -> ContextFrame {
-        ContextFrame {
-            idents: vec![ident],
-            facts: Vec::new(),
-        }
+        ContextFrame { idents: vec![ident], facts: Vec::new() }
     }
 
     /// One more name this frame answers to. Saying a name twice is saying
@@ -530,11 +469,7 @@ impl ContextFrame {
     /// the first: a frame states one thing about each key, or a
     /// predicate on it could be true and false at once.
     #[must_use]
-    pub fn fact(
-        mut self,
-        key: &'static str,
-        value: impl Into<std::borrow::Cow<'static, str>>,
-    ) -> ContextFrame {
+    pub fn fact(mut self, key: &'static str, value: impl Into<std::borrow::Cow<'static, str>>) -> ContextFrame {
         let value = value.into();
         match self.facts.iter_mut().find(|(stated, _)| *stated == key) {
             Some(fact) => fact.1 = value,
@@ -560,10 +495,7 @@ impl ContextFrame {
 
     /// The value the frame states for `key`, if it states one.
     pub fn fact_value(&self, key: &str) -> Option<&str> {
-        self.facts
-            .iter()
-            .find(|(stated, _)| *stated == key)
-            .map(|(_, value)| value.as_ref())
+        self.facts.iter().find(|(stated, _)| *stated == key).map(|(_, value)| value.as_ref())
     }
 }
 
@@ -624,16 +556,8 @@ impl ContextLevel {
     /// it. The runtime builds the live one ([`Runtime::context_stack`]).
     ///
     /// [`Runtime::context_stack`]: crate::runtime::Runtime::context_stack
-    pub fn new(
-        frame: std::rc::Rc<ContextFrame>,
-        parent: Option<usize>,
-        on_focus_path: bool,
-    ) -> ContextLevel {
-        ContextLevel {
-            frame,
-            parent,
-            on_focus_path,
-        }
+    pub fn new(frame: std::rc::Rc<ContextFrame>, parent: Option<usize>, on_focus_path: bool) -> ContextLevel {
+        ContextLevel { frame, parent, on_focus_path }
     }
 
     /// What the view declared.
@@ -674,9 +598,7 @@ impl ContextStack {
     /// The level at `index` and its ancestors, innermost first — the
     /// chain a `Parent > Child` predicate walks.
     pub fn ancestry(&self, index: usize) -> impl Iterator<Item = &ContextLevel> + '_ {
-        std::iter::successors(self.levels.get(index), |level| {
-            level.parent.and_then(|parent| self.levels.get(parent))
-        })
+        std::iter::successors(self.levels.get(index), |level| level.parent.and_then(|parent| self.levels.get(parent)))
     }
 }
 
@@ -757,10 +679,7 @@ pub struct KeyPlatform {
 
 impl Default for KeyPlatform {
     fn default() -> KeyPlatform {
-        KeyPlatform {
-            option_types: true,
-            enter_by_text: false,
-        }
+        KeyPlatform { option_types: true, enter_by_text: false }
     }
 }
 
@@ -794,10 +713,7 @@ mod tests {
         assert!(KeyPattern::key(Key::Char('a')).is_text_input());
         assert!(!KeyPattern::command(Key::Char('a')).is_text_input());
         assert!(!KeyPattern::key(Key::Down).is_text_input());
-        let option_a = KeyPattern {
-            option: true,
-            ..KeyPattern::key(Key::Char('a'))
-        };
+        let option_a = KeyPattern { option: true, ..KeyPattern::key(Key::Char('a')) };
         assert!(option_a.is_text_input(), "option composes text on macOS");
     }
 
@@ -810,70 +726,33 @@ mod tests {
             .fact("extension", String::from("rs"))
             .fact("mode", "insert");
         assert_eq!(frame.idents(), ["Editor", "Vim"]);
-        assert_eq!(
-            frame.fact_value("mode"),
-            Some("insert"),
-            "the second value replaced the first"
-        );
+        assert_eq!(frame.fact_value("mode"), Some("insert"), "the second value replaced the first");
         assert_eq!(frame.fact_value("operator"), None);
         assert!(frame.has_ident("Vim") && !frame.has_ident("Terminal"));
-        assert_eq!(
-            frame.to_string(),
-            "Editor Vim mode=insert extension=rs",
-            "in declaration order"
-        );
+        assert_eq!(frame.to_string(), "Editor Vim mode=insert extension=rs", "in declaration order");
     }
 
     #[test]
     fn the_platform_says_whether_option_types() {
         let option_a = KeyPattern::option(Key::Char('a'));
-        assert!(
-            KeyPlatform::default().types(&option_a),
-            "the Mac composes å"
-        );
-        let linux = KeyPlatform {
-            option_types: false,
-            ..KeyPlatform::default()
-        };
-        assert!(
-            !linux.types(&option_a),
-            "Alt and a letter is a menu's key there"
-        );
-        assert!(
-            linux.types(&KeyPattern::key(Key::Char('a'))),
-            "a bare letter still types"
-        );
-        assert!(
-            !linux.types(&KeyPattern::key(Key::Insert)),
-            "a named key never types"
-        );
+        assert!(KeyPlatform::default().types(&option_a), "the Mac composes å");
+        let linux = KeyPlatform { option_types: false, ..KeyPlatform::default() };
+        assert!(!linux.types(&option_a), "Alt and a letter is a menu's key there");
+        assert!(linux.types(&KeyPattern::key(Key::Char('a'))), "a bare letter still types");
+        assert!(!linux.types(&KeyPattern::key(Key::Insert)), "a named key never types");
     }
 
     #[test]
     fn only_the_four_modifiers_are_modifier_keys() {
-        assert!(
-            [Key::Shift, Key::Command, Key::Option, Key::Control]
-                .iter()
-                .all(Key::is_modifier)
-        );
-        assert!(
-            ![Key::Insert, Key::Escape, Key::Char('s'), Key::F(1)]
-                .iter()
-                .any(Key::is_modifier)
-        );
+        assert!([Key::Shift, Key::Command, Key::Option, Key::Control].iter().all(Key::is_modifier));
+        assert!(![Key::Insert, Key::Escape, Key::Char('s'), Key::F(1)].iter().any(Key::is_modifier));
     }
 
     #[test]
     fn a_plain_stroke_holds_no_accelerator() {
         assert!(KeyPattern::key(Key::Enter).is_plain());
-        let shifted = KeyPattern {
-            shift: true,
-            ..KeyPattern::key(Key::Enter)
-        };
+        let shifted = KeyPattern { shift: true, ..KeyPattern::key(Key::Enter) };
         assert!(shifted.is_plain(), "shift types, it does not command");
-        assert!(
-            !KeyPattern::command(Key::Enter).is_plain(),
-            "the app owns the chord"
-        );
+        assert!(!KeyPattern::command(Key::Enter).is_plain(), "the app owns the chord");
     }
 }

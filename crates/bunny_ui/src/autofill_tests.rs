@@ -17,10 +17,7 @@ fn a_thread_without_a_shell_is_told_the_service_is_not_there() {
     let request = pin!(saved_password());
     match poll_once(request) {
         Poll::Ready(Err(error)) => assert_eq!(error, SavedPasswordError::Unsupported),
-        other => panic!(
-            "expected Unsupported at once, got {:?}",
-            other.map(|r| r.map(|_| ()))
-        ),
+        other => panic!("expected Unsupported at once, got {:?}", other.map(|r| r.map(|_| ()))),
     }
 }
 
@@ -53,10 +50,7 @@ fn the_system_is_asked_on_the_first_poll_and_waits_for_the_choice() {
     assert_eq!(asked.get(), 0, "making the future asks nobody");
     assert!(poll_once(request.as_mut()).is_pending(), "the sheet is up");
     assert_eq!(asked.get(), 1);
-    kept.borrow_mut()
-        .take()
-        .expect("the shell kept the answer")
-        .give(Err(SavedPasswordError::Declined));
+    kept.borrow_mut().take().expect("the shell kept the answer").give(Err(SavedPasswordError::Declined));
     match poll_once(request.as_mut()) {
         Poll::Ready(Err(error)) => assert_eq!(error, SavedPasswordError::Declined),
         _ => panic!("the cancel ends the request"),
@@ -87,10 +81,7 @@ fn a_password_never_prints() {
 
 #[test]
 fn every_refusal_says_what_happened() {
-    let failed = SavedPasswordError::Failed {
-        code: 1004,
-        reason: String::from("not associated"),
-    };
+    let failed = SavedPasswordError::Failed { code: 1004, reason: String::from("not associated") };
     assert!(failed.to_string().contains("1004"));
     assert!(failed.to_string().contains("not associated"));
     assert!(!SavedPasswordError::Unsupported.to_string().is_empty());

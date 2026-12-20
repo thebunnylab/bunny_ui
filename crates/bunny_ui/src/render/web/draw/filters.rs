@@ -503,16 +503,8 @@ mod tests {
         // reciprocal of 255: Skia stores that half to the even 4, where 25 stores 22.5 as 22
         for (byte, dimmed) in [(5, 4), (25, 22), (200, 180), (255, 230)] {
             let mut bitmap = square(4, Rgba::opaque(byte, byte, byte), 0);
-            filter_layer(
-                (&mut bitmap, (0, 0)),
-                whole(4),
-                &chain(&[diagonal(0.9, 0.0)], 1),
-            );
-            assert_eq!(
-                bitmap.pixel(1, 1),
-                Some(Rgba::opaque(dimmed, dimmed, dimmed)),
-                "{byte}"
-            );
+            filter_layer((&mut bitmap, (0, 0)), whole(4), &chain(&[diagonal(0.9, 0.0)], 1));
+            assert_eq!(bitmap.pixel(1, 1), Some(Rgba::opaque(dimmed, dimmed, dimmed)), "{byte}");
         }
     }
 

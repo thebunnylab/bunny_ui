@@ -93,12 +93,8 @@ pub struct Corners {
 
 impl Corners {
     /// Four square corners — the plain rectangle.
-    pub const ZERO: Corners = Corners {
-        top_left: 0.0,
-        top_right: 0.0,
-        bottom_right: 0.0,
-        bottom_left: 0.0,
-    };
+    pub const ZERO: Corners =
+        Corners { top_left: 0.0, top_right: 0.0, bottom_right: 0.0, bottom_left: 0.0 };
 
     /// The same radius on all four.
     pub const fn all(radius: Px) -> Corners {
@@ -113,38 +109,22 @@ impl Corners {
     /// Rounds the two TOP corners and leaves the bottom square — the
     /// first band of a stack.
     pub const fn top(radius: Px) -> Corners {
-        Corners {
-            top_left: radius,
-            top_right: radius,
-            ..Corners::ZERO
-        }
+        Corners { top_left: radius, top_right: radius, ..Corners::ZERO }
     }
 
     /// Rounds the two BOTTOM corners — the last band of a stack.
     pub const fn bottom(radius: Px) -> Corners {
-        Corners {
-            bottom_right: radius,
-            bottom_left: radius,
-            ..Corners::ZERO
-        }
+        Corners { bottom_right: radius, bottom_left: radius, ..Corners::ZERO }
     }
 
     /// Rounds the two LEFT corners — the first cell of a row.
     pub const fn left(radius: Px) -> Corners {
-        Corners {
-            top_left: radius,
-            bottom_left: radius,
-            ..Corners::ZERO
-        }
+        Corners { top_left: radius, bottom_left: radius, ..Corners::ZERO }
     }
 
     /// Rounds the two RIGHT corners — the last cell of a row.
     pub const fn right(radius: Px) -> Corners {
-        Corners {
-            top_right: radius,
-            bottom_right: radius,
-            ..Corners::ZERO
-        }
+        Corners { top_right: radius, bottom_right: radius, ..Corners::ZERO }
     }
 
     /// Are all four square? The straight rectangle takes the short path
@@ -164,10 +144,7 @@ impl Corners {
 
     /// The largest of the four — the reach a corner loop must cover.
     pub fn max(&self) -> Px {
-        self.top_left
-            .max(self.top_right)
-            .max(self.bottom_right)
-            .max(self.bottom_left)
+        self.top_left.max(self.top_right).max(self.bottom_right).max(self.bottom_left)
     }
 
     /// Each corner cut to the box it rounds: never negative, never more
@@ -228,18 +205,12 @@ pub struct Proposal {
 impl Proposal {
     /// An exact proposal on both axes.
     pub fn exact(size: Size) -> Self {
-        Proposal {
-            width: Some(size.width),
-            height: Some(size.height),
-        }
+        Proposal { width: Some(size.width), height: Some(size.height) }
     }
 
     /// "You decide" on both axes — the child's ideal size.
     pub fn unspecified() -> Self {
-        Proposal {
-            width: None,
-            height: None,
-        }
+        Proposal { width: None, height: None }
     }
 }
 
@@ -329,10 +300,7 @@ impl RowCache {
         // a row never measured stands at the estimate: the starts under
         // the first of them moved with it, and none above it did
         let heights = self.heights.borrow();
-        let unseen = heights
-            .iter()
-            .position(|height| height.is_nan())
-            .unwrap_or(heights.len());
+        let unseen = heights.iter().position(|height| height.is_nan()).unwrap_or(heights.len());
         self.stale_under(unseen);
     }
 
@@ -376,12 +344,7 @@ impl RowCache {
         let summed = self.summed.get().min(offsets.len());
         if summed > dropped {
             let base = offsets[dropped];
-            *offsets = Rc::new(
-                offsets[dropped..summed]
-                    .iter()
-                    .map(|start| start - base)
-                    .collect(),
-            );
+            *offsets = Rc::new(offsets[dropped..summed].iter().map(|start| start - base).collect());
             crate::stats::note_rows_summed(summed - dropped);
             self.summed.set(summed - dropped);
         } else {
@@ -496,11 +459,7 @@ impl RowCache {
 /// A row's height in a list that measures its own: what it measured, or
 /// the estimate for a row never seen.
 fn row_height(heights: &[Px], index: usize, estimate: Px) -> Px {
-    heights
-        .get(index)
-        .copied()
-        .filter(|height| !height.is_nan())
-        .unwrap_or(estimate)
+    heights.get(index).copied().filter(|height| !height.is_nan()).unwrap_or(estimate)
 }
 
 impl std::fmt::Debug for RowCache {
@@ -641,20 +600,10 @@ pub struct Edges {
 
 impl Edges {
     /// No inset on any edge.
-    pub const ZERO: Edges = Edges {
-        top: 0.0,
-        trailing: 0.0,
-        bottom: 0.0,
-        leading: 0.0,
-    };
+    pub const ZERO: Edges = Edges { top: 0.0, trailing: 0.0, bottom: 0.0, leading: 0.0 };
 
     pub fn uniform(amount: Px) -> Self {
-        Edges {
-            top: amount,
-            trailing: amount,
-            bottom: amount,
-            leading: amount,
-        }
+        Edges { top: amount, trailing: amount, bottom: amount, leading: amount }
     }
 
     /// The rect inside these insets — leading is the left edge (no
@@ -662,10 +611,7 @@ impl Edges {
     /// zero side, never a negative one.
     pub fn inset(self, rect: Rect) -> Rect {
         Rect {
-            origin: Point {
-                x: rect.origin.x + self.leading,
-                y: rect.origin.y + self.top,
-            },
+            origin: Point { x: rect.origin.x + self.leading, y: rect.origin.y + self.top },
             size: Size {
                 width: (rect.size.width - self.horizontal()).max(0.0),
                 height: (rect.size.height - self.vertical()).max(0.0),
@@ -811,13 +757,7 @@ impl<'a> FrameStamp<'a> {
         interaction: &'a Interaction,
         carets: &'a HashMap<String, crate::text_input::CaretState>,
     ) -> Self {
-        FrameStamp {
-            interaction,
-            focus: None,
-            carets,
-            caret_visible: true,
-            focus_visible: true,
-        }
+        FrameStamp { interaction, focus: None, carets, caret_visible: true, focus_visible: true }
     }
 }
 
@@ -921,12 +861,7 @@ pub enum LayoutNode {
     /// [`crate::views::Icon::monochrome`].
     /// `turn` is radians clockwise about the glyph's centre — zero for
     /// the upright glyph, which paints the bytes it always did.
-    Icon {
-        symbol: crate::icon::Symbol,
-        resizable: bool,
-        forced: bool,
-        turn: f32,
-    },
+    Icon { symbol: crate::icon::Symbol, resizable: bool, forced: bool, turn: f32 },
     /// A view whose resolved size (`.on_measure`) or frame (`.on_frame`)
     /// goes back to the app.
     ///
@@ -935,15 +870,9 @@ pub enum LayoutNode {
     /// RECORD — the frame lands in [`LayoutResult::frames`] under
     /// `path`, which is the only thing the runtime needs to hand the
     /// size or the frame over. The last segment of the path says which.
-    Measured {
-        path: String,
-        child: Box<LayoutNode>,
-    },
+    Measured { path: String, child: Box<LayoutNode> },
     /// Semantic information with no effect on geometry or paint.
-    Accessible {
-        semantics: crate::accessibility::Semantics,
-        child: Box<LayoutNode>,
-    },
+    Accessible { semantics: crate::accessibility::Semantics, child: Box<LayoutNode> },
     /// Where the child was written (`crate::provenance`): transparent to
     /// measure and place, it records a [`crate::provenance::SitePlacement`]
     /// with the frame it was placed at. Only made while a runtime records
@@ -985,12 +914,7 @@ pub enum LayoutNode {
     /// child wider than the whole width takes a line of its own and is
     /// offered that width, so a long label wraps inside it instead of
     /// overflowing.
-    Flow {
-        spacing: Px,
-        line_spacing: Px,
-        align: CrossAlign,
-        children: Vec<LayoutNode>,
-    },
+    Flow { spacing: Px, line_spacing: Px, align: CrossAlign, children: Vec<LayoutNode> },
     /// Equal-width tracks with sparse placement and per-child spans.
     /// `align` and `vertical` place each child inside its cell.
     Grid {
@@ -1017,12 +941,7 @@ pub enum LayoutNode {
     /// captures its own subtree and what came before, and nothing
     /// else — which is why a sheet belongs where a sheet belongs, over
     /// the scene it is modal to. A plain pile captures nothing.
-    Layered {
-        align: CrossAlign,
-        vertical: CrossAlign,
-        modal: bool,
-        children: Vec<LayoutNode>,
-    },
+    Layered { align: CrossAlign, vertical: CrossAlign, modal: bool, children: Vec<LayoutNode> },
     /// `.overlay(at, view)` — a layer painted OVER the box (or UNDER
     /// it, with `behind`), taking the box's size and giving it NOTHING
     /// back.
@@ -1142,7 +1061,10 @@ pub enum LayoutNode {
     /// PROPOSED (that is what lets one fill a panel), so a card wrapping one
     /// in a `MaxFrame` is a card that is always exactly the cap, whatever is
     /// in it.
-    Hug { axis: Axis, child: Box<LayoutNode> },
+    Hug {
+        axis: Axis,
+        child: Box<LayoutNode>,
+    },
     /// A two-lane split with a user-draggable divider. The position is
     /// APP state — the view renders the binding's value into `at`, the
     /// runtime writes the drag back through a retained closure — and
@@ -1205,11 +1127,7 @@ pub enum LayoutNode {
     /// colors through this spring, keyed by the identity captured at
     /// render (`key` is `None` outside a pass — the scope is inert).
     /// Transparent to geometry; in Dom it lowers to a CSS transition.
-    Animated {
-        key: Option<Rc<str>>,
-        spec: crate::anim::Spring,
-        child: Box<LayoutNode>,
-    },
+    Animated { key: Option<Rc<str>>, spec: crate::anim::Spring, child: Box<LayoutNode> },
     /// Text field — semantic end to end (in Dom it becomes an `<input>`
     /// or a `<textarea>`; in Gpu, chrome + text + caret + selection
     /// from here). Focus, caret, selection and IME composition do NOT
@@ -1287,30 +1205,20 @@ pub enum LayoutNode {
     /// sticks to a tree). Only around a node that cannot carry the
     /// action itself, or already carries one: a stack, a text and a
     /// style hold their own.
-    Interactive {
-        path: Rc<str>,
-        child: Box<LayoutNode>,
-    },
+    Interactive { path: Rc<str>, child: Box<LayoutNode> },
     /// `.hover_group()` — the subtree can paint by THIS box's pointer
     /// state instead of by its own nearest target. The group is hovered
     /// while the hovered target is the group's path or anything under
     /// it, which is what makes the mark inside a chip stay lit when the
     /// pointer finally reaches it (the rule CSS keeps for `:hover`).
-    HoverGroup {
-        path: String,
-        child: Box<LayoutNode>,
-    },
+    HoverGroup { path: String, child: Box<LayoutNode> },
     /// Reference to a retained boundary (skipped by the reconciler);
     /// measure and place resolve ON-THE-FLY against the retention — the
     /// frame's tree is never stitched into a copy. `hints` are what an
     /// `.element(…)` over the boundary says: the reference carries them
     /// itself, where a [`LayoutNode::Hinted`] around it was a box for
     /// every row of a list, each time the list re-ran.
-    BoundaryRef {
-        path: Rc<str>,
-        slot: Rc<crate::reconciler::Slot>,
-        hints: ElementHints,
-    },
+    BoundaryRef { path: Rc<str>, slot: Rc<crate::reconciler::Slot>, hints: ElementHints },
     /// `.rendering(Gpu)`: this subtree insists on the pixel pipeline.
     /// Transparent to geometry everywhere; in Dom mode it becomes a
     /// CANVAS ISLAND — an element our layout positions, filled with the
@@ -1318,18 +1226,12 @@ pub enum LayoutNode {
     /// everything is the pixel pipeline there already. `path` is the
     /// island's identity: a flexible island has no slot to trust, so it
     /// keys the box the browser reports for it by this path.
-    Island {
-        path: Option<String>,
-        child: Box<LayoutNode>,
-    },
+    Island { path: Option<String>, child: Box<LayoutNode> },
     /// `.looping(...)`: the boxes below paint by a repeating clock.
     /// Transparent to geometry — the phase reaches the paint and
     /// nothing else, so a step of the loop repaints the box and the
     /// scene stays byte-identical.
-    Live {
-        spec: crate::anim::Loop,
-        child: Box<LayoutNode>,
-    },
+    Live { spec: crate::anim::Loop, child: Box<LayoutNode> },
     /// `.popover(...)`: the child is the ANCHOR; the overlay does not
     /// descend here. Placement queues it — the pass places every
     /// overlay AFTER the root, so the popover paints on top, its hits
@@ -1383,21 +1285,14 @@ pub enum LayoutNode {
     /// `.window_control(…)`: the child IS one of the window's own
     /// buttons on a scene-drawn title bar. The region wins by design —
     /// the platform activates it, so a press never reaches the scene.
-    ControlRegion {
-        control: WindowControl,
-        child: Box<LayoutNode>,
-    },
+    ControlRegion { control: WindowControl, child: Box<LayoutNode> },
     /// `.tooltip(…)`: hovering the child long enough shows a small
     /// framework-drawn label beside it. Transparent to geometry and to
     /// interaction — the region never steals a hover. The RUNTIME owns
     /// when it shows (the scene stays pointer-invariant); the bubble
     /// itself rides the overlay machinery, so on the desktop it leaves
     /// the window like a popover does.
-    Tooltip {
-        text: Arc<str>,
-        side: Side,
-        child: Box<LayoutNode>,
-    },
+    Tooltip { text: Arc<str>, side: Side, child: Box<LayoutNode> },
     /// `.context_menu(…)`: a right press inside the child offers these
     /// items at the pointer. The RUNTIME owns the open menu (macOS has
     /// no app state for menus and neither do we); the panel rides the
@@ -1415,10 +1310,7 @@ pub enum LayoutNode {
     /// `.on_drag(…)`: pressing the child and moving past the threshold
     /// begins a typed drag. The closure builds the payload AT LIFT —
     /// fresh state, never a stale capture.
-    DragSource {
-        payload: DragBuilder,
-        child: Box<LayoutNode>,
-    },
+    DragSource { payload: DragBuilder, child: Box<LayoutNode> },
     /// `.on_drop(…)`: while a drag of the accepted type is over the
     /// child, the framework rings it; on release the action takes the
     /// value. The runtime finds targets by GEOMETRY — a drop lands
@@ -1448,17 +1340,12 @@ pub enum LayoutNode {
     /// lines become [`DrawCommand::TurnedText`], its fills and edges turn
     /// their rects. The box is the turned one: a label turned a quarter
     /// is as wide as it was tall, so the row beside it makes room.
-    Turned {
-        turn: crate::angle::QuarterTurn,
-        child: Box<LayoutNode>,
-    },
+    Turned { turn: crate::angle::QuarterTurn, child: Box<LayoutNode> },
     /// A class for the ENCLOSING boundary's element, declared from
     /// inside its body — the door a row uses to flip its own `<tr>`
     /// class without its parent hearing. Invisible everywhere: zero
     /// size, no paint, no hit.
-    BoundaryHint {
-        class: Option<crate::bind::ClassSource>,
-    },
+    BoundaryHint { class: Option<crate::bind::ClassSource> },
     /// Element hints for the Dom lowering — a real tag, a class, an
     /// id. Transparent everywhere else, like `.rendering()`: a pixel
     /// target never knows the child was ever going to be a `<tr>`.
@@ -1477,20 +1364,14 @@ pub enum LayoutNode {
     /// emit. `path` is its identity — the address of the events it
     /// answers. On the element lowering it becomes a canvas island by
     /// construction: what the app paints is PIXELS, never elements.
-    Custom {
-        path: String,
-        element: crate::custom::Custom,
-    },
+    Custom { path: String, element: crate::custom::Custom },
     /// The native host (`webview(…)`): a box a PLATFORM view owns. The
     /// framework measures and places it and paints AROUND it, never
     /// over it — the platform composites the view above the scene, and
     /// [`HostPlacement`] is how the shell learns where. It emits no
     /// draw command: the scene keeps the ground, the view lands on
     /// top.
-    Host {
-        path: String,
-        spec: crate::host::HostSpec,
-    },
+    Host { path: String, spec: crate::host::HostSpec },
 }
 
 /// The element hints a node carries itself — a stack, a text, a style,
@@ -2006,9 +1887,7 @@ impl Fit {
     pub(crate) fn same_as(&self, other: &Fit) -> bool {
         let pairs = |a: &[(Size, Fit)], b: &[(Size, Fit)]| {
             a.len() == b.len()
-                && a.iter()
-                    .zip(b)
-                    .all(|((sa, fa), (sb, fb))| sa == sb && fa.same_as(fb))
+                && a.iter().zip(b).all(|((sa, fa), (sb, fb))| sa == sb && fa.same_as(fb))
         };
         match (self.unshared(), other.unshared()) {
             (Fit::Leaf, Fit::Leaf) => true,
@@ -2027,24 +1906,15 @@ impl Fit {
             ) => aa == ab && ra == rb && pairs(ca, cb),
             (Fit::Lines(la, a), Fit::Lines(lb, b)) => la == lb && pairs(a, b),
             (
-                Fit::Virtual {
-                    row_extent: ra,
-                    children: ca,
-                    offsets: oa,
-                },
-                Fit::Virtual {
-                    row_extent: rb,
-                    children: cb,
-                    offsets: ob,
-                },
+                Fit::Virtual { row_extent: ra, children: ca, offsets: oa },
+                Fit::Virtual { row_extent: rb, children: cb, offsets: ob },
             ) => {
                 ra == rb
                     && oa == ob
                     && ca.len() == cb.len()
-                    && ca
-                        .iter()
-                        .zip(cb)
-                        .all(|((ia, sa, fa), (ib, sb, fb))| ia == ib && sa == sb && fa.same_as(fb))
+                    && ca.iter().zip(cb).all(|((ia, sa, fa), (ib, sb, fb))| {
+                        ia == ib && sa == sb && fa.same_as(fb)
+                    })
             }
             (Fit::Wrapped(sa, fa), Fit::Wrapped(sb, fb))
             | (Fit::ScrollContent(sa, fa), Fit::ScrollContent(sb, fb)) => {
@@ -2096,39 +1966,14 @@ pub struct Color {
 }
 
 impl Color {
-    pub const BLACK: Color = Color {
-        r: 20,
-        g: 20,
-        b: 25,
-        a: 255,
-    };
-    pub const WHITE: Color = Color {
-        r: 255,
-        g: 255,
-        b: 255,
-        a: 255,
-    };
-    pub const FILL: Color = Color {
-        r: 200,
-        g: 205,
-        b: 215,
-        a: 255,
-    };
-    pub const OUTLINE: Color = Color {
-        r: 150,
-        g: 155,
-        b: 165,
-        a: 255,
-    };
+    pub const BLACK: Color = Color { r: 20, g: 20, b: 25, a: 255 };
+    pub const WHITE: Color = Color { r: 255, g: 255, b: 255, a: 255 };
+    pub const FILL: Color = Color { r: 200, g: 205, b: 215, a: 255 };
+    pub const OUTLINE: Color = Color { r: 150, g: 155, b: 165, a: 255 };
     /// Default window background — cool off-white, the floor of the one-pencil theme.
     pub const CANVAS: Color = Color::hex(0xF2F3F7);
     /// The scrollbar thumb — a translucent veil (the blending is real).
-    pub const SCROLLBAR: Color = Color {
-        r: 0,
-        g: 0,
-        b: 0,
-        a: 90,
-    };
+    pub const SCROLLBAR: Color = Color { r: 0, g: 0, b: 0, a: 90 };
     /// Border of a focused field.
     pub const FOCUS: Color = Color::hex(0x3B82F6);
     /// Placeholder text.
@@ -2146,22 +1991,12 @@ impl Color {
 
     /// `0xRRGGBB`, alpha 255 — color written the way you read it.
     pub const fn hex(rgb: u32) -> Color {
-        Color {
-            r: (rgb >> 16) as u8,
-            g: (rgb >> 8) as u8,
-            b: rgb as u8,
-            a: 255,
-        }
+        Color { r: (rgb >> 16) as u8, g: (rgb >> 8) as u8, b: rgb as u8, a: 255 }
     }
 
     /// `0xRRGGBBAA` — real-world veils carry alpha for real.
     pub const fn hex_a(rgba: u32) -> Color {
-        Color {
-            r: (rgba >> 24) as u8,
-            g: (rgba >> 16) as u8,
-            b: (rgba >> 8) as u8,
-            a: rgba as u8,
-        }
+        Color { r: (rgba >> 24) as u8, g: (rgba >> 16) as u8, b: (rgba >> 8) as u8, a: rgba as u8 }
     }
 
     /// The same color at another alpha — `0` is clear, `255` solid.
@@ -2188,11 +2023,7 @@ impl std::fmt::Display for Color {
         if self.a == 255 {
             write!(f, "#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
         } else {
-            write!(
-                f,
-                "#{:02X}{:02X}{:02X}{:02X}",
-                self.r, self.g, self.b, self.a
-            )
+            write!(f, "#{:02X}{:02X}{:02X}{:02X}", self.r, self.g, self.b, self.a)
         }
     }
 }
@@ -2226,10 +2057,7 @@ impl UnitPoint {
     /// every anchor, so `TOP_LEADING` parks a badge in the top RIGHT
     /// corner there.
     pub const fn flipped(self) -> UnitPoint {
-        UnitPoint {
-            x: 1.0 - self.x,
-            y: self.y,
-        }
+        UnitPoint { x: 1.0 - self.x, y: self.y }
     }
 
     /// The point in the scene's coordinates.
@@ -2269,12 +2097,7 @@ pub enum Gradient {
         outer: Color,
     },
     /// A ramp along the line from `start` to `end`.
-    Linear {
-        start: UnitPoint,
-        end: UnitPoint,
-        from: Color,
-        to: Color,
-    },
+    Linear { start: UnitPoint, end: UnitPoint, from: Color, to: Color },
 }
 
 impl Gradient {
@@ -2283,14 +2106,7 @@ impl Gradient {
     /// wash named from its leading corner. The colours stay.
     pub fn flipped(self) -> Gradient {
         match self {
-            Gradient::Radial {
-                center,
-                start,
-                end,
-                aspect,
-                inner,
-                outer,
-            } => Gradient::Radial {
+            Gradient::Radial { center, start, end, aspect, inner, outer } => Gradient::Radial {
                 center: center.flipped(),
                 start,
                 end,
@@ -2298,17 +2114,9 @@ impl Gradient {
                 inner,
                 outer,
             },
-            Gradient::Linear {
-                start,
-                end,
-                from,
-                to,
-            } => Gradient::Linear {
-                start: start.flipped(),
-                end: end.flipped(),
-                from,
-                to,
-            },
+            Gradient::Linear { start, end, from, to } => {
+                Gradient::Linear { start: start.flipped(), end: end.flipped(), from, to }
+            }
         }
     }
 
@@ -2326,32 +2134,15 @@ impl Gradient {
 
     /// A ramp from the top edge to the bottom one.
     pub fn linear(from: Color, to: Color) -> Gradient {
-        Gradient::Linear {
-            start: UnitPoint::TOP,
-            end: UnitPoint::BOTTOM,
-            from,
-            to,
-        }
+        Gradient::Linear { start: UnitPoint::TOP, end: UnitPoint::BOTTOM, from, to }
     }
 
     /// Moves a radial gradient's centre (a linear one keeps its line).
     pub fn center(self, center: UnitPoint) -> Gradient {
         match self {
-            Gradient::Radial {
-                start,
-                end,
-                aspect,
-                inner,
-                outer,
-                ..
-            } => Gradient::Radial {
-                center,
-                start,
-                end,
-                aspect,
-                inner,
-                outer,
-            },
+            Gradient::Radial { start, end, aspect, inner, outer, .. } => {
+                Gradient::Radial { center, start, end, aspect, inner, outer }
+            }
             other => other,
         }
     }
@@ -2359,20 +2150,9 @@ impl Gradient {
     /// The two radii of a radial gradient, in px.
     pub fn radius(self, start: Px, end: Px) -> Gradient {
         match self {
-            Gradient::Radial {
-                center,
-                aspect,
-                inner,
-                outer,
-                ..
-            } => Gradient::Radial {
-                center,
-                start,
-                end: Some(end),
-                aspect,
-                inner,
-                outer,
-            },
+            Gradient::Radial { center, aspect, inner, outer, .. } => {
+                Gradient::Radial { center, start, end: Some(end), aspect, inner, outer }
+            }
             other => other,
         }
     }
@@ -2386,21 +2166,9 @@ impl Gradient {
     /// through `.clipped()`, which cuts every paint anyway.
     pub fn aspect(self, aspect: f64) -> Gradient {
         match self {
-            Gradient::Radial {
-                center,
-                start,
-                end,
-                inner,
-                outer,
-                ..
-            } => Gradient::Radial {
-                center,
-                start,
-                end,
-                aspect,
-                inner,
-                outer,
-            },
+            Gradient::Radial { center, start, end, inner, outer, .. } => {
+                Gradient::Radial { center, start, end, aspect, inner, outer }
+            }
             other => other,
         }
     }
@@ -2409,12 +2177,7 @@ impl Gradient {
     /// rings).
     pub fn direction(self, start: UnitPoint, end: UnitPoint) -> Gradient {
         match self {
-            Gradient::Linear { from, to, .. } => Gradient::Linear {
-                start,
-                end,
-                from,
-                to,
-            },
+            Gradient::Linear { from, to, .. } => Gradient::Linear { start, end, from, to },
             other => other,
         }
     }
@@ -2424,14 +2187,7 @@ impl Gradient {
     /// only evaluate).
     pub fn resolve(self, rect: Rect) -> GradientPaint {
         match self {
-            Gradient::Radial {
-                center,
-                start,
-                end,
-                aspect,
-                inner,
-                outer,
-            } => {
+            Gradient::Radial { center, start, end, aspect, inner, outer } => {
                 let center = center.resolve(rect);
                 let reach = end.unwrap_or_else(|| corner_reach(center, rect));
                 GradientPaint::Radial {
@@ -2443,12 +2199,7 @@ impl Gradient {
                     outer,
                 }
             }
-            Gradient::Linear {
-                start,
-                end,
-                from,
-                to,
-            } => GradientPaint::Linear {
+            Gradient::Linear { start, end, from, to } => GradientPaint::Linear {
                 start: start.resolve(rect),
                 end: end.resolve(rect),
                 from,
@@ -2469,20 +2220,8 @@ fn corner_reach(center: Point, rect: Rect) -> Px {
 /// carries.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum GradientPaint {
-    Radial {
-        center: Point,
-        start: Px,
-        end: Px,
-        aspect: f64,
-        inner: Color,
-        outer: Color,
-    },
-    Linear {
-        start: Point,
-        end: Point,
-        from: Color,
-        to: Color,
-    },
+    Radial { center: Point, start: Px, end: Px, aspect: f64, inner: Color, outer: Color },
+    Linear { start: Point, end: Point, from: Color, to: Color },
 }
 
 impl GradientPaint {
@@ -2490,29 +2229,14 @@ impl GradientPaint {
     /// shaders repeat.
     pub fn at(&self, point: Point) -> Color {
         match *self {
-            GradientPaint::Radial {
-                center,
-                start,
-                end,
-                aspect,
-                inner,
-                outer,
-            } => {
+            GradientPaint::Radial { center, start, end, aspect, inner, outer } => {
                 // the ellipse is a circle in a Y-scaled space: at the
                 // point (0, end·aspect) the division lands on `end`
-                let distance = (point.x - center.x).hypot((point.y - center.y) / aspect);
-                mix(
-                    inner,
-                    outer,
-                    ((distance - start) / (end - start)).clamp(0.0, 1.0),
-                )
+                let distance =
+                    (point.x - center.x).hypot((point.y - center.y) / aspect);
+                mix(inner, outer, ((distance - start) / (end - start)).clamp(0.0, 1.0))
             }
-            GradientPaint::Linear {
-                start,
-                end,
-                from,
-                to,
-            } => {
+            GradientPaint::Linear { start, end, from, to } => {
                 let (dx, dy) = (end.x - start.x, end.y - start.y);
                 let length = dx * dx + dy * dy;
                 if length <= 0.0 {
@@ -2526,73 +2250,34 @@ impl GradientPaint {
 
     /// The same ramp in device pixels — the rasterizers work there.
     pub fn scaled(self, factor: f64) -> GradientPaint {
-        let scale = |point: Point| Point {
-            x: point.x * factor,
-            y: point.y * factor,
-        };
+        let scale = |point: Point| Point { x: point.x * factor, y: point.y * factor };
         match self {
-            GradientPaint::Radial {
-                center,
-                start,
-                end,
-                aspect,
-                inner,
-                outer,
-            } => GradientPaint::Radial {
-                center: scale(center),
-                start: start * factor,
-                end: end * factor,
-                aspect,
-                inner,
-                outer,
-            },
-            GradientPaint::Linear {
-                start,
-                end,
-                from,
-                to,
-            } => GradientPaint::Linear {
-                start: scale(start),
-                end: scale(end),
-                from,
-                to,
-            },
+            GradientPaint::Radial { center, start, end, aspect, inner, outer } => {
+                GradientPaint::Radial {
+                    center: scale(center),
+                    start: start * factor,
+                    end: end * factor,
+                    aspect,
+                    inner,
+                    outer,
+                }
+            }
+            GradientPaint::Linear { start, end, from, to } => {
+                GradientPaint::Linear { start: scale(start), end: scale(end), from, to }
+            }
         }
     }
 
     /// Shifted into another surface's coordinates.
     pub(crate) fn shifted(self, dx: Px, dy: Px) -> GradientPaint {
-        let shift = |point: Point| Point {
-            x: point.x + dx,
-            y: point.y + dy,
-        };
+        let shift = |point: Point| Point { x: point.x + dx, y: point.y + dy };
         match self {
-            GradientPaint::Radial {
-                center,
-                start,
-                end,
-                aspect,
-                inner,
-                outer,
-            } => GradientPaint::Radial {
-                center: shift(center),
-                start,
-                end,
-                aspect,
-                inner,
-                outer,
-            },
-            GradientPaint::Linear {
-                start,
-                end,
-                from,
-                to,
-            } => GradientPaint::Linear {
-                start: shift(start),
-                end: shift(end),
-                from,
-                to,
-            },
+            GradientPaint::Radial { center, start, end, aspect, inner, outer } => {
+                GradientPaint::Radial { center: shift(center), start, end, aspect, inner, outer }
+            }
+            GradientPaint::Linear { start, end, from, to } => {
+                GradientPaint::Linear { start: shift(start), end: shift(end), from, to }
+            }
         }
     }
 }
@@ -2682,12 +2367,7 @@ impl Glass {
     /// blur over nearly-legible content, a displacement about one and a
     /// half times its band, saturation above one, and no fringe.
     pub const TUNED_BLUR: Px = 8.0;
-    pub const TUNED_TINT: Color = Color {
-        r: 255,
-        g: 255,
-        b: 255,
-        a: 51,
-    };
+    pub const TUNED_TINT: Color = Color { r: 255, g: 255, b: 255, a: 51 };
     pub const TUNED_REFRACTION: (Px, Px) = (16.0, 24.0);
     pub const TUNED_HIGHLIGHT: (Color, Px, f64) = (Color::WHITE, 2.0, 0.9);
     pub const TUNED_SATURATION: f64 = 1.5;
@@ -2714,12 +2394,7 @@ impl Glass {
     pub const fn clear() -> Glass {
         Glass {
             blur: Some(4.0),
-            tint: Some(Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 26,
-            }),
+            tint: Some(Color { r: 255, g: 255, b: 255, a: 26 }),
             refraction: Some((12.0, 28.0)),
             ..Glass::regular()
         }
@@ -2730,12 +2405,7 @@ impl Glass {
     pub const fn frosted() -> Glass {
         Glass {
             blur: Some(24.0),
-            tint: Some(Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 61,
-            }),
+            tint: Some(Color { r: 255, g: 255, b: 255, a: 61 }),
             refraction: Some((0.0, 0.0)),
             ..Glass::regular()
         }
@@ -2790,9 +2460,7 @@ impl Glass {
     /// with a place in the pane, flipped across it.
     pub fn flipped(self) -> Glass {
         Glass {
-            spot: self
-                .spot
-                .map(|(center, radius, alpha)| (center.flipped(), radius, alpha)),
+            spot: self.spot.map(|(center, radius, alpha)| (center.flipped(), radius, alpha)),
             ..self
         }
     }
@@ -2868,8 +2536,7 @@ impl Glass {
     /// every rasterizer consumes (the CPU resolves in f64; the shaders
     /// only evaluate).
     pub fn resolve(self, rect: Rect) -> GlassPaint {
-        let (refraction_band, refraction_amount) =
-            self.refraction.unwrap_or(Glass::TUNED_REFRACTION);
+        let (refraction_band, refraction_amount) = self.refraction.unwrap_or(Glass::TUNED_REFRACTION);
         let (highlight, highlight_band, highlight_intensity) =
             self.highlight.unwrap_or(Glass::TUNED_HIGHLIGHT);
         let smaller = rect.size.width.min(rect.size.height);
@@ -2985,10 +2652,7 @@ impl GlassPaint {
     /// Shifted into another surface's coordinates.
     pub(crate) fn shifted(self, dx: Px, dy: Px) -> GlassPaint {
         GlassPaint {
-            spot_center: Point {
-                x: self.spot_center.x + dx,
-                y: self.spot_center.y + dy,
-            },
+            spot_center: Point { x: self.spot_center.x + dx, y: self.spot_center.y + dy },
             ..self
         }
     }
@@ -3203,9 +2867,7 @@ impl VisualProps {
                 return;
             }
             let newest = looks.newest;
-            if looks.held[newest]
-                .as_ref()
-                .is_some_and(|look| Rc::ptr_eq(look, held))
+            if looks.held[newest].as_ref().is_some_and(|look| Rc::ptr_eq(look, held))
                 && Rc::strong_count(held) == 2
             {
                 looks.held[newest] = None;
@@ -3234,11 +2896,7 @@ struct Looks {
 
 impl Looks {
     fn find(&self, props: &VisualProps) -> Option<Rc<VisualProps>> {
-        self.held
-            .iter()
-            .flatten()
-            .find(|look| ***look == *props)
-            .cloned()
+        self.held.iter().flatten().find(|look| ***look == *props).cloned()
     }
 
     fn keep(&mut self, look: &Rc<VisualProps>) {
@@ -3486,11 +3144,7 @@ pub enum DrawCommand {
     /// `corner_radius: Corners::ZERO` = plain rectangle (the usual
     /// straight path). Four numbers, so a band of a bigger figure can
     /// round only the corners that end it.
-    FillRect {
-        rect: Rect,
-        color: Color,
-        corner_radius: Corners,
-    },
+    FillRect { rect: Rect, color: Color, corner_radius: Corners },
     /// Returns the shape a `FillRect` covers to the GROUND of the surface:
     /// everything painted there so far is taken away, by `opacity`. The
     /// ground is whatever is behind the scene — the canvas on an opaque
@@ -3501,49 +3155,27 @@ pub enum DrawCommand {
     ///
     /// It carries no colour of its own, so a fade scales its `opacity`:
     /// a view at zero takes nothing away.
-    Knockout {
-        rect: Rect,
-        corner_radius: Corners,
-        opacity: f64,
-    },
+    Knockout { rect: Rect, corner_radius: Corners, opacity: f64 },
     /// A two-stop ramp inside the rounded rect — the same shape a
     /// `FillRect` covers, with the color resolved per pixel.
-    Gradient {
-        rect: Rect,
-        paint: GradientPaint,
-        corner_radius: Corners,
-    },
+    Gradient { rect: Rect, paint: GradientPaint, corner_radius: Corners },
     /// The liquid-glass pane: it READS the pixels the commands before
     /// it left behind, blurs them, bends them through the rounded lens
     /// and lays the tint over the result. The only command that reads
     /// what it paints on, which is why it must keep its place in paint
     /// order — a pane moved earlier shows a scene that did not exist
     /// yet.
-    Backdrop {
-        rect: Rect,
-        glass: GlassPaint,
-        corner_radius: Corners,
-    },
+    Backdrop { rect: Rect, glass: GlassPaint, corner_radius: Corners },
     /// A soft halo OUTSIDE the rounded rect: alpha falls off
     /// quadratically from the edge over `radius` px. `corner_radius`
     /// makes the halo follow the corners — including the little notch
     /// BEHIND a rounded corner, which belongs to the shadow, not to the
     /// backdrop.
-    Shadow {
-        rect: Rect,
-        radius: Px,
-        color: Color,
-        corner_radius: Corners,
-    },
+    Shadow { rect: Rect, radius: Px, color: Color, corner_radius: Corners },
     /// A border painted INWARD from the edge, `width` logical px —
     /// it follows `corner_radius` around the corners (an anti-aliased
     /// ring; `0.0` = the four straight bars).
-    StrokeRect {
-        rect: Rect,
-        color: Color,
-        width: Px,
-        corner_radius: Corners,
-    },
+    StrokeRect { rect: Rect, color: Color, width: Px, corner_radius: Corners },
     /// One already-wrapped line of text. `origin` is the TOP-left of the
     /// line box (the engine converts to baseline internally); `font` is
     /// the effective inherited font. The painted span is
@@ -3582,11 +3214,7 @@ pub enum DrawCommand {
     /// command carries identity, never pixels (equality is the source
     /// key — cheap for the damage diff). `placement` says where those
     /// pixels land against the device grid.
-    Image {
-        rect: Rect,
-        source: ImageSource,
-        placement: ImagePlacement,
-    },
+    Image { rect: Rect, source: ImageSource, placement: ImagePlacement },
     /// From here to the paired [`DrawCommand::PopClip`], every draw is
     /// cut to this box — the rect INTERSECTS whatever clip is already
     /// open (each consumer keeps that stack), and `corner_radius` bends
@@ -3594,10 +3222,7 @@ pub enum DrawCommand {
     /// command was born as). The rect arrives in the pushing node's OWN
     /// coordinates: a curve has no corner left after somebody else's
     /// intersection, so the composition lives where the stacks live.
-    PushClip {
-        rect: Rect,
-        corner_radius: Corners,
-    },
+    PushClip { rect: Rect, corner_radius: Corners },
     PopClip,
     /// One picture under an affine map and a group opacity: a layer a
     /// compositor turns, scales and fades without painting it again.
@@ -3642,10 +3267,7 @@ impl WebBackdrop {
     /// The same backdrop `dx`, `dy` further on.
     pub fn moved(&self, dx: Px, dy: Px) -> WebBackdrop {
         let shift = |rect: Rect| Rect {
-            origin: Point {
-                x: rect.origin.x + dx,
-                y: rect.origin.y + dy,
-            },
+            origin: Point { x: rect.origin.x + dx, y: rect.origin.y + dy },
             size: rect.size,
         };
         WebBackdrop {
@@ -3657,39 +3279,12 @@ impl WebBackdrop {
 }
 
 /// One step of a [`WebBackdrop`]'s chain.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WebFilter {
     /// A Gaussian blur of this standard deviation, in logical px.
     Blur(f64),
     /// A color matrix over straight channels in 0..=1, rows of five.
     Matrix([f32; 20]),
-    /// The page draws over the pixels themselves, with its own raster; it is
-    /// the only step of its chain, and the backdrop's clip is not applied.
-    Over(WebOver),
-}
-
-/// What a page draws over the pixels a [`WebFilter::Over`] hands it:
-/// called with the device pixels the window starts at, past the corner of
-/// the backdrop's `rect` at the scale it is drawn (whole when the page sits
-/// on the device grid), the window's width and height in device pixels, that
-/// scale, and the window's premultiplied RGBA rows; it answers rows of the
-/// same size. Two are equal only when they are the same drawing.
-#[derive(Clone)]
-pub struct WebOver(pub Arc<WebOverDraw>);
-
-/// The drawing of a [`WebOver`].
-pub type WebOverDraw = dyn Fn((f64, f64), (u32, u32), f64, &[u8]) -> Vec<u8> + Send + Sync;
-
-impl PartialEq for WebOver {
-    fn eq(&self, other: &WebOver) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl std::fmt::Debug for WebOver {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.write_str("WebOver")
-    }
 }
 
 /// Two commands are equal when they paint alike. Every kind compares
@@ -3705,80 +3300,34 @@ impl PartialEq for DrawCommand {
         // exhaustive over `self`: a new kind of command must say what its
         // equality is
         match self {
-            FillRect {
-                rect,
-                color,
-                corner_radius,
-            } => matches!(other,
+            FillRect { rect, color, corner_radius } => matches!(other,
                 FillRect { rect: r, color: c, corner_radius: k } if rect == r && color == c && corner_radius == k),
-            Knockout {
-                rect,
-                corner_radius,
-                opacity,
-            } => matches!(other,
+            Knockout { rect, corner_radius, opacity } => matches!(other,
                 Knockout { rect: r, corner_radius: k, opacity: o }
                     if rect == r && corner_radius == k && opacity == o),
-            Gradient {
-                rect,
-                paint,
-                corner_radius,
-            } => matches!(other,
+            Gradient { rect, paint, corner_radius } => matches!(other,
                 Gradient { rect: r, paint: p, corner_radius: k } if rect == r && paint == p && corner_radius == k),
-            Backdrop {
-                rect,
-                glass,
-                corner_radius,
-            } => matches!(other,
+            Backdrop { rect, glass, corner_radius } => matches!(other,
                 Backdrop { rect: r, glass: g, corner_radius: k } if rect == r && glass == g && corner_radius == k),
-            Shadow {
-                rect,
-                radius,
-                color,
-                corner_radius,
-            } => matches!(other,
+            Shadow { rect, radius, color, corner_radius } => matches!(other,
                 Shadow { rect: r, radius: d, color: c, corner_radius: k }
                     if rect == r && radius == d && color == c && corner_radius == k),
-            StrokeRect {
-                rect,
-                color,
-                width,
-                corner_radius,
-            } => matches!(other,
+            StrokeRect { rect, color, width, corner_radius } => matches!(other,
                 StrokeRect { rect: r, color: c, width: w, corner_radius: k }
                     if rect == r && color == c && width == w && corner_radius == k),
-            TextLine {
-                origin,
-                content,
-                range,
-                color,
-                font,
-            } => matches!(other,
+            TextLine { origin, content, range, color, font } => matches!(other,
                 TextLine { origin: o, content: t, range: g, color: c, font: f }
                     if origin == o && color == c && font == f
                         && ((Arc::ptr_eq(content, t) && range == g)
                             || content[range.0..range.1] == t[g.0..g.1])),
-            TurnedText {
-                pivot,
-                content,
-                range,
-                color,
-                font,
-                turn,
-            } => matches!(other,
+            TurnedText { pivot, content, range, color, font, turn } => matches!(other,
                 TurnedText { pivot: o, content: t, range: g, color: c, font: f, turn: q }
                     if pivot == o && color == c && font == f && turn == q
                         && ((Arc::ptr_eq(content, t) && range == g)
                             || content[range.0..range.1] == t[g.0..g.1])),
-            Image {
-                rect,
-                source,
-                placement,
-            } => matches!(other,
+            Image { rect, source, placement } => matches!(other,
                 Image { rect: r, source: s, placement: p } if rect == r && source == s && placement == p),
-            PushClip {
-                rect,
-                corner_radius,
-            } => matches!(other,
+            PushClip { rect, corner_radius } => matches!(other,
                 PushClip { rect: r, corner_radius: k } if rect == r && corner_radius == k),
             PopClip => matches!(other, PopClip),
             Sprite {
@@ -3831,11 +3380,7 @@ impl Quiet {
     pub(crate) fn of_all(nodes: &[LayoutNode]) -> Quiet {
         let mut held = Vec::new();
         if nodes.iter().all(|node| node.collect_quiet(&mut held)) {
-            if held.is_empty() {
-                Quiet::Yes
-            } else {
-                Quiet::While(held.into())
-            }
+            if held.is_empty() { Quiet::Yes } else { Quiet::While(held.into()) }
         } else {
             Quiet::No
         }
@@ -3849,11 +3394,7 @@ impl LayoutNode {
     fn collect_quiet(&self, held: &mut Vec<Rc<crate::reconciler::Slot>>) -> bool {
         // Keyboard navigation must retain controls beyond the visible band.
         // Their draw commands can be culled, but their placement cannot.
-        if self
-            .carried_hints()
-            .and_then(ElementHints::control)
-            .is_some_and(|state| state.enabled)
-        {
+        if self.carried_hints().and_then(ElementHints::control).is_some_and(|state| state.enabled) {
             return false;
         }
         match self {
@@ -3914,9 +3455,9 @@ impl LayoutNode {
     /// else would be walked to find out, which is the work being saved.
     fn quiet_now(&self) -> bool {
         match self {
-            LayoutNode::Boundary {
-                children, quiet, ..
-            } => quiet.get_or_init(|| Quiet::of_all(children)).holds(),
+            LayoutNode::Boundary { children, quiet, .. } => {
+                quiet.get_or_init(|| Quiet::of_all(children)).holds()
+            }
             // a hinted reference answers as the wrapper it stands for
             // did: a hint is no memory, and the placement goes ahead
             LayoutNode::BoundaryRef { slot, hints, .. } => hints.is_empty() && slot.quiet_now(),
@@ -3966,8 +3507,7 @@ impl DrawCommand {
     pub(crate) fn may_reach(&self, clip: Rect) -> bool {
         let (x0, y0) = (clip.origin.x, clip.origin.y);
         let (x1, y1) = (x0 + clip.size.width, y0 + clip.size.height);
-        let hits =
-            |bx0: Px, by0: Px, bx1: Px, by1: Px| bx0 < x1 && bx1 > x0 && by0 < y1 && by1 > y0;
+        let hits = |bx0: Px, by0: Px, bx1: Px, by1: Px| bx0 < x1 && bx1 > x0 && by0 < y1 && by1 > y0;
         let around = |rect: &Rect, reach: Px| {
             hits(
                 rect.origin.x - reach,
@@ -3985,37 +3525,23 @@ impl DrawCommand {
             DrawCommand::WebBackdrop(web) => around(&web.rect, 0.0),
             DrawCommand::StrokeRect { rect, width, .. } => around(rect, (width / 2.0).max(1.0)),
             DrawCommand::Shadow { rect, radius, .. } => around(rect, radius.max(1.0)),
-            DrawCommand::TextLine { origin, font, .. } => hits(
-                origin.x - 1.0,
-                origin.y - 1.0,
-                Px::INFINITY,
-                origin.y + font.size * 3.0,
-            ),
+            DrawCommand::TextLine { origin, font, .. } => {
+                hits(origin.x - 1.0, origin.y - 1.0, Px::INFINITY, origin.y + font.size * 3.0)
+            }
             // the same reach, turned: without end the way the line reads,
             // three sizes either side of its baseline
-            DrawCommand::TurnedText {
-                pivot, font, turn, ..
-            } => {
+            DrawCommand::TurnedText { pivot, font, turn, .. } => {
                 let across = font.size * 3.0;
                 match turn {
-                    crate::angle::QuarterTurn::Clockwise => hits(
-                        pivot.x - across,
-                        pivot.y - 1.0,
-                        pivot.x + across,
-                        Px::INFINITY,
-                    ),
-                    crate::angle::QuarterTurn::Half => hits(
-                        Px::NEG_INFINITY,
-                        pivot.y - across,
-                        pivot.x + 1.0,
-                        pivot.y + across,
-                    ),
-                    crate::angle::QuarterTurn::Counterclockwise => hits(
-                        pivot.x - across,
-                        Px::NEG_INFINITY,
-                        pivot.x + across,
-                        pivot.y + 1.0,
-                    ),
+                    crate::angle::QuarterTurn::Clockwise => {
+                        hits(pivot.x - across, pivot.y - 1.0, pivot.x + across, Px::INFINITY)
+                    }
+                    crate::angle::QuarterTurn::Half => {
+                        hits(Px::NEG_INFINITY, pivot.y - across, pivot.x + 1.0, pivot.y + across)
+                    }
+                    crate::angle::QuarterTurn::Counterclockwise => {
+                        hits(pivot.x - across, Px::NEG_INFINITY, pivot.x + across, pivot.y + 1.0)
+                    }
                 }
             }
             DrawCommand::Sprite {
@@ -4031,103 +3557,59 @@ impl DrawCommand {
     /// moving its box would not move its ramp.
     pub(crate) fn translated(&self, by: Point) -> Option<DrawCommand> {
         let moved = |rect: &Rect| Rect {
-            origin: Point {
-                x: rect.origin.x + by.x,
-                y: rect.origin.y + by.y,
-            },
+            origin: Point { x: rect.origin.x + by.x, y: rect.origin.y + by.y },
             size: rect.size,
         };
         Some(match self {
-            DrawCommand::FillRect {
-                rect,
-                color,
-                corner_radius,
-            } => DrawCommand::FillRect {
+            DrawCommand::FillRect { rect, color, corner_radius } => DrawCommand::FillRect {
                 rect: moved(rect),
                 color: *color,
                 corner_radius: *corner_radius,
             },
-            DrawCommand::Knockout {
-                rect,
-                corner_radius,
-                opacity,
-            } => DrawCommand::Knockout {
+            DrawCommand::Knockout { rect, corner_radius, opacity } => DrawCommand::Knockout {
                 rect: moved(rect),
                 corner_radius: *corner_radius,
                 opacity: *opacity,
             },
-            DrawCommand::Shadow {
-                rect,
-                radius,
-                color,
-                corner_radius,
-            } => DrawCommand::Shadow {
+            DrawCommand::Shadow { rect, radius, color, corner_radius } => DrawCommand::Shadow {
                 rect: moved(rect),
                 radius: *radius,
                 color: *color,
                 corner_radius: *corner_radius,
             },
-            DrawCommand::StrokeRect {
-                rect,
-                color,
-                width,
-                corner_radius,
-            } => DrawCommand::StrokeRect {
-                rect: moved(rect),
-                color: *color,
-                width: *width,
-                corner_radius: *corner_radius,
-            },
-            DrawCommand::TextLine {
-                origin,
-                content,
-                range,
-                color,
-                font,
-            } => DrawCommand::TextLine {
-                origin: Point {
-                    x: origin.x + by.x,
-                    y: origin.y + by.y,
-                },
-                content: Arc::clone(content),
-                range: *range,
-                color: *color,
-                font: *font,
-            },
-            DrawCommand::TurnedText {
-                pivot,
-                content,
-                range,
-                color,
-                font,
-                turn,
-            } => DrawCommand::TurnedText {
-                pivot: Point {
-                    x: pivot.x + by.x,
-                    y: pivot.y + by.y,
-                },
-                content: Arc::clone(content),
-                range: *range,
-                color: *color,
-                font: *font,
-                turn: *turn,
-            },
-            DrawCommand::Image {
-                rect,
-                source,
-                placement,
-            } => DrawCommand::Image {
-                rect: moved(rect),
-                source: source.clone(),
-                placement: *placement,
-            },
-            DrawCommand::PushClip {
-                rect,
-                corner_radius,
-            } => DrawCommand::PushClip {
-                rect: moved(rect),
-                corner_radius: *corner_radius,
-            },
+            DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
+                DrawCommand::StrokeRect {
+                    rect: moved(rect),
+                    color: *color,
+                    width: *width,
+                    corner_radius: *corner_radius,
+                }
+            }
+            DrawCommand::TextLine { origin, content, range, color, font } => {
+                DrawCommand::TextLine {
+                    origin: Point { x: origin.x + by.x, y: origin.y + by.y },
+                    content: Arc::clone(content),
+                    range: *range,
+                    color: *color,
+                    font: *font,
+                }
+            }
+            DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
+                DrawCommand::TurnedText {
+                    pivot: Point { x: pivot.x + by.x, y: pivot.y + by.y },
+                    content: Arc::clone(content),
+                    range: *range,
+                    color: *color,
+                    font: *font,
+                    turn: *turn,
+                }
+            }
+            DrawCommand::Image { rect, source, placement } => {
+                DrawCommand::Image { rect: moved(rect), source: source.clone(), placement: *placement }
+            }
+            DrawCommand::PushClip { rect, corner_radius } => {
+                DrawCommand::PushClip { rect: moved(rect), corner_radius: *corner_radius }
+            }
             DrawCommand::PopClip => DrawCommand::PopClip,
             DrawCommand::Sprite {
                 rect,
@@ -4373,9 +3855,7 @@ impl DisplayList {
                 // it has no colour to fade: what fades is how much of the
                 // scene under it is taken away, so a view at zero leaves
                 // that scene whole
-                DrawCommand::Knockout {
-                    opacity: strength, ..
-                } => *strength *= opacity,
+                DrawCommand::Knockout { opacity: strength, .. } => *strength *= opacity,
                 DrawCommand::Gradient { paint, .. } => match paint {
                     GradientPaint::Radial { inner, outer, .. } => {
                         fade(inner);
@@ -4420,26 +3900,14 @@ impl DisplayList {
                 QuarterTurn::Half => (w - x, h - y),
                 QuarterTurn::Counterclockwise => (y, w - x),
             };
-            Point {
-                x: x + o.x,
-                y: y + o.y,
-            }
+            Point { x: x + o.x, y: y + o.y }
         };
         let rect = |r: Rect| {
             let a = point(r.origin);
-            let b = point(Point {
-                x: r.origin.x + r.size.width,
-                y: r.origin.y + r.size.height,
-            });
+            let b = point(Point { x: r.origin.x + r.size.width, y: r.origin.y + r.size.height });
             Rect {
-                origin: Point {
-                    x: a.x.min(b.x),
-                    y: a.y.min(b.y),
-                },
-                size: Size {
-                    width: (a.x - b.x).abs(),
-                    height: (a.y - b.y).abs(),
-                },
+                origin: Point { x: a.x.min(b.x), y: a.y.min(b.y) },
+                size: Size { width: (a.x - b.x).abs(), height: (a.y - b.y).abs() },
             }
         };
         // a corner goes where the turn takes it
@@ -4465,51 +3933,27 @@ impl DisplayList {
         };
         for command in &mut self.commands[from..] {
             *command = match std::mem::replace(command, DrawCommand::PopClip) {
-                DrawCommand::FillRect {
-                    rect: r,
-                    color,
-                    corner_radius,
-                } => DrawCommand::FillRect {
-                    rect: rect(r),
-                    color,
-                    corner_radius: corners(corner_radius),
-                },
-                DrawCommand::Knockout {
-                    rect: r,
-                    corner_radius,
-                    opacity,
-                } => DrawCommand::Knockout {
+                DrawCommand::FillRect { rect: r, color, corner_radius } => {
+                    DrawCommand::FillRect { rect: rect(r), color, corner_radius: corners(corner_radius) }
+                }
+                DrawCommand::Knockout { rect: r, corner_radius, opacity } => DrawCommand::Knockout {
                     rect: rect(r),
                     corner_radius: corners(corner_radius),
                     opacity,
                 },
-                DrawCommand::StrokeRect {
-                    rect: r,
-                    color,
-                    width,
-                    corner_radius,
-                } => DrawCommand::StrokeRect {
+                DrawCommand::StrokeRect { rect: r, color, width, corner_radius } => DrawCommand::StrokeRect {
                     rect: rect(r),
                     color,
                     width,
                     corner_radius: corners(corner_radius),
                 },
-                DrawCommand::Shadow {
-                    rect: r,
-                    radius,
-                    color,
-                    corner_radius,
-                } => DrawCommand::Shadow {
+                DrawCommand::Shadow { rect: r, radius, color, corner_radius } => DrawCommand::Shadow {
                     rect: rect(r),
                     radius,
                     color,
                     corner_radius: corners(corner_radius),
                 },
-                DrawCommand::Backdrop {
-                    rect: r,
-                    glass,
-                    corner_radius,
-                } => DrawCommand::Backdrop {
+                DrawCommand::Backdrop { rect: r, glass, corner_radius } => DrawCommand::Backdrop {
                     rect: rect(r),
                     glass,
                     corner_radius: corners(corner_radius),
@@ -4521,55 +3965,22 @@ impl DisplayList {
                     clip: web.clip.map(|(clip, radii)| (rect(clip), radii)),
                     filters: web.filters.clone(),
                 })),
-                DrawCommand::Gradient {
-                    rect: r,
-                    paint,
-                    corner_radius,
-                } => DrawCommand::Gradient {
+                DrawCommand::Gradient { rect: r, paint, corner_radius } => DrawCommand::Gradient {
                     rect: rect(r),
                     paint: match paint {
-                        GradientPaint::Linear {
-                            start,
-                            end,
-                            from,
-                            to,
-                        } => GradientPaint::Linear {
-                            start: point(start),
-                            end: point(end),
-                            from,
-                            to,
-                        },
-                        GradientPaint::Radial {
-                            center,
-                            start,
-                            end,
-                            aspect,
-                            inner,
-                            outer,
-                        } => GradientPaint::Radial {
-                            center: point(center),
-                            start,
-                            end,
-                            aspect,
-                            inner,
-                            outer,
-                        },
+                        GradientPaint::Linear { start, end, from, to } => {
+                            GradientPaint::Linear { start: point(start), end: point(end), from, to }
+                        }
+                        GradientPaint::Radial { center, start, end, aspect, inner, outer } => {
+                            GradientPaint::Radial { center: point(center), start, end, aspect, inner, outer }
+                        }
                     },
                     corner_radius: corners(corner_radius),
                 },
-                DrawCommand::TextLine {
-                    origin,
-                    content,
-                    range,
-                    color,
-                    font,
-                } => {
+                DrawCommand::TextLine { origin, content, range, color, font } => {
                     let rise = ascent(&content[range.0..range.1], &font);
                     DrawCommand::TurnedText {
-                        pivot: point(Point {
-                            x: origin.x,
-                            y: origin.y + rise,
-                        }),
+                        pivot: point(Point { x: origin.x, y: origin.y + rise }),
                         content,
                         range,
                         color,
@@ -4577,32 +3988,15 @@ impl DisplayList {
                         turn,
                     }
                 }
-                DrawCommand::TurnedText {
-                    pivot,
-                    content,
-                    range,
-                    color,
-                    font,
-                    turn: inner,
-                } => {
+                DrawCommand::TurnedText { pivot, content, range, color, font, turn: inner } => {
                     let pivot = point(pivot);
                     match inner.then(turn) {
-                        Some(turn) => DrawCommand::TurnedText {
-                            pivot,
-                            content,
-                            range,
-                            color,
-                            font,
-                            turn,
-                        },
+                        Some(turn) => DrawCommand::TurnedText { pivot, content, range, color, font, turn },
                         // two turns that make a whole stand the line up again
                         None => {
                             let rise = ascent(&content[range.0..range.1], &font);
                             DrawCommand::TextLine {
-                                origin: Point {
-                                    x: pivot.x,
-                                    y: pivot.y - rise,
-                                },
+                                origin: Point { x: pivot.x, y: pivot.y - rise },
                                 content,
                                 range,
                                 color,
@@ -4611,38 +4005,24 @@ impl DisplayList {
                         }
                     }
                 }
-                DrawCommand::Image {
-                    rect: r,
-                    source,
-                    placement,
-                } => DrawCommand::Image {
+                DrawCommand::Image { rect: r, source, placement } => DrawCommand::Image {
                     rect: rect(r),
                     placement,
                     source: match source {
-                        crate::image_engine::ImageSource::Symbol {
-                            symbol,
-                            color,
-                            forced,
-                            turn: spun,
-                            ..
-                        } => crate::image_engine::ImageSource::symbol_turned(
-                            symbol,
-                            color,
-                            forced,
-                            crate::angle::Angle::radians(
-                                f64::from(spun) + turn.angle().as_radians(),
-                            ),
-                        ),
+                        crate::image_engine::ImageSource::Symbol { symbol, color, forced, turn: spun, .. } => {
+                            crate::image_engine::ImageSource::symbol_turned(
+                                symbol,
+                                color,
+                                forced,
+                                crate::angle::Angle::radians(f64::from(spun) + turn.angle().as_radians()),
+                            )
+                        }
                         other => other,
                     },
                 },
-                DrawCommand::PushClip {
-                    rect: r,
-                    corner_radius,
-                } => DrawCommand::PushClip {
-                    rect: rect(r),
-                    corner_radius: corners(corner_radius),
-                },
+                DrawCommand::PushClip { rect: r, corner_radius } => {
+                    DrawCommand::PushClip { rect: rect(r), corner_radius: corners(corner_radius) }
+                }
                 DrawCommand::PopClip => DrawCommand::PopClip,
                 DrawCommand::Sprite {
                     rect: r,
@@ -4678,10 +4058,7 @@ impl DisplayList {
     /// balanced by construction: the subtree closes what it opens.
     pub fn translated_slice(&self, range: (usize, usize), dx: Px, dy: Px) -> DisplayList {
         let shift_rect = |rect: Rect| Rect {
-            origin: Point {
-                x: rect.origin.x + dx,
-                y: rect.origin.y + dy,
-            },
+            origin: Point { x: rect.origin.x + dx, y: rect.origin.y + dy },
             size: rect.size,
         };
         let commands = self
@@ -4691,40 +4068,16 @@ impl DisplayList {
             .iter()
             .cloned()
             .map(|command| match command {
-                DrawCommand::FillRect {
-                    rect,
-                    color,
-                    corner_radius,
-                } => DrawCommand::FillRect {
-                    rect: shift_rect(rect),
-                    color,
-                    corner_radius,
-                },
-                DrawCommand::Knockout {
-                    rect,
-                    corner_radius,
-                    opacity,
-                } => DrawCommand::Knockout {
-                    rect: shift_rect(rect),
-                    corner_radius,
-                    opacity,
-                },
-                DrawCommand::StrokeRect {
-                    rect,
-                    color,
-                    width,
-                    corner_radius,
-                } => DrawCommand::StrokeRect {
-                    rect: shift_rect(rect),
-                    color,
-                    width,
-                    corner_radius,
-                },
-                DrawCommand::Backdrop {
-                    rect,
-                    glass,
-                    corner_radius,
-                } => DrawCommand::Backdrop {
+                DrawCommand::FillRect { rect, color, corner_radius } => {
+                    DrawCommand::FillRect { rect: shift_rect(rect), color, corner_radius }
+                }
+                DrawCommand::Knockout { rect, corner_radius, opacity } => {
+                    DrawCommand::Knockout { rect: shift_rect(rect), corner_radius, opacity }
+                }
+                DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
+                    DrawCommand::StrokeRect { rect: shift_rect(rect), color, width, corner_radius }
+                }
+                DrawCommand::Backdrop { rect, glass, corner_radius } => DrawCommand::Backdrop {
                     rect: shift_rect(rect),
                     glass: glass.shifted(dx, dy),
                     corner_radius,
@@ -4732,76 +4085,39 @@ impl DisplayList {
                 DrawCommand::WebBackdrop(web) => {
                     DrawCommand::WebBackdrop(Arc::new(web.moved(dx, dy)))
                 }
-                DrawCommand::Gradient {
-                    rect,
-                    paint,
-                    corner_radius,
-                } => DrawCommand::Gradient {
+                DrawCommand::Gradient { rect, paint, corner_radius } => DrawCommand::Gradient {
                     rect: shift_rect(rect),
                     paint: paint.shifted(dx, dy),
                     corner_radius,
                 },
-                DrawCommand::Shadow {
-                    rect,
-                    radius,
-                    color,
-                    corner_radius,
-                } => DrawCommand::Shadow {
-                    rect: shift_rect(rect),
-                    radius,
-                    color,
-                    corner_radius,
-                },
-                DrawCommand::TextLine {
-                    origin,
-                    content,
-                    range,
-                    color,
-                    font,
-                } => DrawCommand::TextLine {
-                    origin: Point {
-                        x: origin.x + dx,
-                        y: origin.y + dy,
-                    },
-                    content,
-                    range,
-                    color,
-                    font,
-                },
-                DrawCommand::TurnedText {
-                    pivot,
-                    content,
-                    range,
-                    color,
-                    font,
-                    turn,
-                } => DrawCommand::TurnedText {
-                    pivot: Point {
-                        x: pivot.x + dx,
-                        y: pivot.y + dy,
-                    },
-                    content,
-                    range,
-                    color,
-                    font,
-                    turn,
-                },
-                DrawCommand::Image {
-                    rect,
-                    source,
-                    placement,
-                } => DrawCommand::Image {
-                    rect: shift_rect(rect),
-                    source,
-                    placement,
-                },
-                DrawCommand::PushClip {
-                    rect,
-                    corner_radius,
-                } => DrawCommand::PushClip {
-                    rect: shift_rect(rect),
-                    corner_radius,
-                },
+                DrawCommand::Shadow { rect, radius, color, corner_radius } => {
+                    DrawCommand::Shadow { rect: shift_rect(rect), radius, color, corner_radius }
+                }
+                DrawCommand::TextLine { origin, content, range, color, font } => {
+                    DrawCommand::TextLine {
+                        origin: Point { x: origin.x + dx, y: origin.y + dy },
+                        content,
+                        range,
+                        color,
+                        font,
+                    }
+                }
+                DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
+                    DrawCommand::TurnedText {
+                        pivot: Point { x: pivot.x + dx, y: pivot.y + dy },
+                        content,
+                        range,
+                        color,
+                        font,
+                        turn,
+                    }
+                }
+                DrawCommand::Image { rect, source, placement } => {
+                    DrawCommand::Image { rect: shift_rect(rect), source, placement }
+                }
+                DrawCommand::PushClip { rect, corner_radius } => {
+                    DrawCommand::PushClip { rect: shift_rect(rect), corner_radius }
+                }
                 DrawCommand::PopClip => DrawCommand::PopClip,
                 DrawCommand::Sprite {
                     rect,
@@ -4858,20 +4174,18 @@ impl DisplayList {
                 if *mark > index {
                     break;
                 }
-                commands.push(DrawCommand::Image {
-                    rect: *rect,
-                    source: source.clone(),
-                    placement: ImagePlacement::Pixel,
-                });
+                commands.push(DrawCommand::Image { rect: *rect, source: source.clone(), placement: ImagePlacement::Pixel });
                 next.next();
             }
             commands.push(command.clone());
         }
-        commands.extend(next.map(|(_, rect, source)| DrawCommand::Image {
-            rect: *rect,
-            source: source.clone(),
-            placement: ImagePlacement::Pixel,
-        }));
+        commands.extend(
+            next.map(|(_, rect, source)| DrawCommand::Image {
+                rect: *rect,
+                source: source.clone(),
+                placement: ImagePlacement::Pixel,
+            }),
+        );
         DisplayList { commands }
     }
 }
@@ -5105,10 +4419,7 @@ impl DialogSpec {
     pub fn titled(title: impl Into<Arc<str>>) -> Self {
         Self {
             title: title.into(),
-            min: Size {
-                width: 320.0,
-                height: 240.0,
-            },
+            min: Size { width: 320.0, height: 240.0 },
             open: None,
             chrome: DialogChrome::Native,
             geometry: None,
@@ -5152,9 +4463,7 @@ impl DialogSpec {
     /// system bar — the app's own header carries the window's
     /// controls, and macOS places the native lights at `(x, y)`.
     pub fn scene_lights(mut self, x: Px, y: Px) -> Self {
-        self.chrome = DialogChrome::Scene {
-            lights: Point { x, y },
-        };
+        self.chrome = DialogChrome::Scene { lights: Point { x, y } };
         self
     }
 }
@@ -5335,10 +4644,7 @@ impl DropPoint {
     /// Physical: the left edge is zero whichever way the target reads.
     pub fn fraction(&self) -> (Px, Px) {
         let axis = |value: Px, extent: Px| if extent > 0.0 { value / extent } else { 0.0 };
-        (
-            axis(self.local.x, self.size.width),
-            axis(self.local.y, self.size.height),
-        )
+        (axis(self.local.x, self.size.width), axis(self.local.y, self.size.height))
     }
 
     /// [`DropPoint::fraction`] counted from the LEADING edge: `0.0` where
@@ -5347,11 +4653,7 @@ impl DropPoint {
     /// this, so dropping before the first chip means the same both ways.
     pub fn leading_fraction(&self) -> (Px, Px) {
         let (x, y) = self.fraction();
-        if self.direction.is_rtl() {
-            (1.0 - x, y)
-        } else {
-            (x, y)
-        }
+        if self.direction.is_rtl() { (1.0 - x, y) } else { (x, y) }
     }
 }
 
@@ -5529,11 +4831,7 @@ pub fn line_of(lines: &[(usize, usize)], byte: usize) -> usize {
     // the lines run in order, so their ends do: the first end that
     // reaches the byte is found by halving, not by walking a note
     let row = lines.partition_point(|&(_, end)| end < byte);
-    if row < lines.len() {
-        row
-    } else {
-        lines.len().saturating_sub(1)
-    }
+    if row < lines.len() { row } else { lines.len().saturating_sub(1) }
 }
 
 /// The widths a note asks for when its parent proposes none. A short
@@ -5548,11 +4846,7 @@ fn note_natural_width(sample: &str, env: &LayoutEnv<'_>) -> Px {
     }
     sample
         .split('\n')
-        .map(|paragraph| {
-            env.cache
-                .get_or_measure(paragraph, &env.font, env.text)
-                .width
-        })
+        .map(|paragraph| env.cache.get_or_measure(paragraph, &env.font, env.text).width)
         .fold(0.0, Px::max)
 }
 
@@ -5882,8 +5176,7 @@ impl Placement {
     }
 
     fn can_reveal_focus(&self, frame: Rect) -> bool {
-        !frame.is_empty()
-            && (!self.region_stack.is_empty() || self.accessible_bounds(frame).is_some())
+        !frame.is_empty() && (!self.region_stack.is_empty() || self.accessible_bounds(frame).is_some())
     }
 
     fn accessible_bounds(&self, frame: Rect) -> Option<Rect> {
@@ -5897,13 +5190,11 @@ impl Placement {
         }
     }
 
+
     /// A placement seeded with an inherited ink — an island placed
     /// LOCALLY still paints with the foreground its subtree sits in.
     pub(crate) fn with_ink(ink: Color) -> Placement {
-        Placement {
-            foreground: vec![ink],
-            ..Placement::default()
-        }
+        Placement { foreground: vec![ink], ..Placement::default() }
     }
 
     /// [`Placement::with_ink`] with the Dom capture riding — the
@@ -5912,10 +5203,7 @@ impl Placement {
     pub(crate) fn with_capture(size: Size, ink: Color) -> Placement {
         Placement {
             foreground: vec![ink],
-            accessibility_viewport: Some(Rect {
-                origin: Point::default(),
-                size,
-            }),
+            accessibility_viewport: Some(Rect { origin: Point::default(), size }),
             dom: Some(crate::dom::DomCapture::new(size)),
             keep_unseen: true,
             ..Placement::default()
@@ -5948,11 +5236,7 @@ impl Placement {
         let room = self.containing.last().map_or(0.0, |block| {
             (block.origin.y + block.size.height) - (slot.origin.y + slot.size.height)
         });
-        if wanted > 0.0 {
-            wanted.min(room).max(0.0)
-        } else {
-            0.0
-        }
+        if wanted > 0.0 { wanted.min(room).max(0.0) } else { 0.0 }
     }
 
     /// A draw command joins the display list — unless this pass skips
@@ -6034,9 +5318,7 @@ impl Placement {
             };
             let slot = crate::image_engine::FeedKey::effect(self.effects);
             self.effects += 1;
-            if let Some(image) =
-                crate::blur::paint(&layer, &beneath, scope.radius, viewport, env, slot)
-            {
+            if let Some(image) = crate::blur::paint(&layer, &beneath, scope.radius, viewport, env, slot) {
                 self.draw(image);
             }
             if let Some(host) = self.hosts.get_mut(scope.hosts + index) {
@@ -6082,10 +5364,9 @@ impl Placement {
         if self.keep_unseen {
             return false;
         }
-        let hidden = self
-            .clip
-            .last()
-            .is_some_and(|clip| bottom <= clip.origin.y || top >= clip.origin.y + clip.size.height);
+        let hidden = self.clip.last().is_some_and(|clip| {
+            bottom <= clip.origin.y || top >= clip.origin.y + clip.size.height
+        });
         if hidden {
             crate::stats::note_unseen();
         }
@@ -6104,10 +5385,9 @@ impl Placement {
     /// strictly narrowing, never a second semantics.
     fn push_clip(&mut self, rect: Rect, corner_radius: impl Into<Corners>) {
         let clipped = match self.clip.last() {
-            Some(top) => rect.intersection(*top).unwrap_or(Rect {
-                origin: rect.origin,
-                size: Size::default(),
-            }),
+            Some(top) => rect
+                .intersection(*top)
+                .unwrap_or(Rect { origin: rect.origin, size: Size::default() }),
             None => rect,
         };
         // an EMPTY clip shows nothing, and says so once: everything under
@@ -6143,13 +5423,7 @@ impl Placement {
     /// included: a hidden box is hidden by design, not by the glass.
     fn push_hidden(&mut self, at: Point) {
         self.muted += 1;
-        self.push_clip(
-            Rect {
-                origin: at,
-                size: Size::default(),
-            },
-            Corners::default(),
-        );
+        self.push_clip(Rect { origin: at, size: Size::default() }, Corners::default());
     }
 
     fn pop_hidden(&mut self) {
@@ -6181,10 +5455,7 @@ impl Rect {
     /// point a mark or a label stands on.
     pub fn around(center: Point, width: Px, height: Px) -> Rect {
         Rect {
-            origin: Point {
-                x: center.x - width * 0.5,
-                y: center.y - height * 0.5,
-            },
+            origin: Point { x: center.x - width * 0.5, y: center.y - height * 0.5 },
             size: Size { width, height },
         }
     }
@@ -6209,10 +5480,7 @@ impl Rect {
         let y1 = (self.origin.y + self.size.height).min(other.origin.y + other.size.height);
         (x1 > x0 && y1 > y0).then_some(Rect {
             origin: Point { x: x0, y: y0 },
-            size: Size {
-                width: x1 - x0,
-                height: y1 - y0,
-            },
+            size: Size { width: x1 - x0, height: y1 - y0 },
         })
     }
 }
@@ -6262,6 +5530,7 @@ impl Frames {
             .filter(|(path, _)| path.ends_with(MEASURE_SEGMENT) || path.ends_with(FRAME_SEGMENT))
             .map(|(path, frame)| (&**path, frame))
     }
+
 
     /// The exact frame for the path (the first one, if repeated).
     pub fn get(&self, path: &str) -> Option<Rect> {
@@ -6445,32 +5714,13 @@ impl SafeFrame {
         let (window_left, window_top) = (self.window.origin.x, self.window.origin.y);
         let window_right = window_left + self.window.size.width;
         let window_bottom = window_top + self.window.size.height;
-        let left = if touches(left, safe_left) {
-            window_left
-        } else {
-            left
-        };
-        let top = if touches(top, safe_top) {
-            window_top
-        } else {
-            top
-        };
-        let right = if touches(right, safe_right) {
-            window_right
-        } else {
-            right
-        };
-        let bottom = if touches(bottom, safe_bottom) {
-            window_bottom
-        } else {
-            bottom
-        };
+        let left = if touches(left, safe_left) { window_left } else { left };
+        let top = if touches(top, safe_top) { window_top } else { top };
+        let right = if touches(right, safe_right) { window_right } else { right };
+        let bottom = if touches(bottom, safe_bottom) { window_bottom } else { bottom };
         Rect {
             origin: Point { x: left, y: top },
-            size: Size {
-                width: (right - left).max(0.0),
-                height: (bottom - top).max(0.0),
-            },
+            size: Size { width: (right - left).max(0.0), height: (bottom - top).max(0.0) },
         }
     }
 }
@@ -6502,15 +5752,10 @@ pub(crate) fn layout_placing(
     keep_unseen: bool,
 ) -> LayoutResult {
     let inner = Proposal {
-        width: proposal
-            .width
-            .map(|width| (width - insets.horizontal()).max(0.0)),
-        height: proposal
-            .height
-            .map(|height| (height - insets.vertical()).max(0.0)),
+        width: proposal.width.map(|width| (width - insets.horizontal()).max(0.0)),
+        height: proposal.height.map(|height| (height - insets.vertical()).max(0.0)),
     };
-    let (size, fit) =
-        crate::stats::time(crate::stats::Stage::Measure, || root.measure(inner, &env));
+    let (size, fit) = crate::stats::time(crate::stats::Stage::Measure, || root.measure(inner, &env));
     // the root stands at the leading inset — the right one in a scene
     // that reads right to left, where a root wider than the window
     // spills LEFT, as a left-to-right one spills right
@@ -6518,13 +5763,7 @@ pub(crate) fn layout_placing(
         Some(width) if env.rtl() => insets.leading + (width - size.width),
         _ => insets.leading,
     };
-    let safe = Rect {
-        origin: Point {
-            x: root_x,
-            y: insets.top,
-        },
-        size,
-    };
+    let safe = Rect { origin: Point { x: root_x, y: insets.top }, size };
     // the window: the proposal where it was proposed, the root's answer
     // plus the insets where it was open
     let window = Rect {
@@ -6538,13 +5777,8 @@ pub(crate) fn layout_placing(
     // of every scroll clip. Their default container is the WINDOW's
     // safe rect (the proposal), never the root's answer — a small scene
     // must not shrink the room a popover positions in.
-    let container = Rect {
-        origin: Point {
-            x: insets.leading,
-            y: insets.top,
-        },
-        size: insets.inset(window).size,
-    };
+    let container =
+        Rect { origin: Point { x: insets.leading, y: insets.top }, size: insets.inset(window).size };
     let mut out = Placement {
         keep_unseen,
         accessibility_viewport: Some(window),
@@ -6552,9 +5786,7 @@ pub(crate) fn layout_placing(
         ..Placement::default()
     };
     out.safe = (insets != Edges::ZERO).then_some(SafeFrame { window, safe });
-    crate::stats::time(crate::stats::Stage::Place, || {
-        root.place(safe, &fit, &env, &mut out)
-    });
+    crate::stats::time(crate::stats::Stage::Place, || root.place(safe, &fit, &env, &mut out));
     place_overlays(container, &env, &mut out);
     if crate::paranoid::on(crate::paranoid::SEEN) {
         // the claim of the cut: the list is the FULL list with what no
@@ -6573,11 +5805,7 @@ pub(crate) fn layout_placing(
         root.place(safe, &fit, &env, &mut other);
         place_overlays(container, &env, &mut other);
         crate::stats::restore(counted);
-        let (full, cut) = if keep_unseen {
-            (&out, &other)
-        } else {
-            (&other, &out)
-        };
+        let (full, cut) = if keep_unseen { (&out, &other) } else { (&other, &out) };
         assert_seen_placement(full, cut);
     }
     let thumbs = lift_thumbs(&mut out, &env);
@@ -6586,9 +5814,7 @@ pub(crate) fn layout_placing(
         size,
         accessibility: out.accessibility,
         sites: out.sites,
-        focus_order: out.focus_order,
-        focus_floor: out.focus_floor,
-        focus_scope: out.focus_scope,
+        focus_order: out.focus_order, focus_floor: out.focus_floor, focus_scope: out.focus_scope,
         focus_groups: out.focus_groups,
         frames: out.frames,
         display: out.display,
@@ -6627,17 +5853,10 @@ fn assert_seen_placement(full: &Placement, cut: &Placement) {
     // ones nested in it: the cut's frames are the full placement's, in
     // order, with some left out — never one moved, never one invented
     let mut all = full.frames.entries.iter();
-    let frames_agree = cut
-        .frames
-        .entries
-        .iter()
-        .all(|kept| all.any(|entry| entry == kept));
+    let frames_agree = cut.frames.entries.iter().all(|kept| all.any(|entry| entry == kept));
     // …and a hover group off the glass is not asked whether it paints a
     // hover nobody can give it
-    let groups_agree = cut
-        .sensitive_groups
-        .iter()
-        .all(|group| full.sensitive_groups.contains(group));
+    let groups_agree = cut.sensitive_groups.iter().all(|group| full.sensitive_groups.contains(group));
     assert!(
         full.hits == cut.hits
             && frames_agree
@@ -6729,11 +5948,7 @@ fn lift_thumbs(out: &mut Placement, env: &LayoutEnv<'_>) -> Vec<Thumb> {
         .iter()
         .filter(|&&at| at < end)
         .filter_map(|&at| match &commands[at] {
-            DrawCommand::FillRect {
-                rect,
-                color,
-                corner_radius,
-            } => {
+            DrawCommand::FillRect { rect, color, corner_radius } => {
                 let pixels = snap(*rect);
                 let vertical = rect.size.height >= rect.size.width;
                 let (along, across) = if vertical {
@@ -6757,18 +5972,12 @@ fn lift_thumbs(out: &mut Placement, env: &LayoutEnv<'_>) -> Vec<Thumb> {
         })
         .collect();
     let customs = &out.customs;
-    let carved = |index: usize| {
-        customs
-            .iter()
-            .any(|custom| index >= custom.slice.0 && index < custom.slice.1)
-    };
+    let carved =
+        |index: usize| customs.iter().any(|custom| index >= custom.slice.0 && index < custom.slice.1);
     let mut clips: Vec<(Rect, Corners)> = Vec::new();
     for (index, command) in commands.iter().enumerate() {
         match command {
-            DrawCommand::PushClip {
-                rect,
-                corner_radius,
-            } => {
+            DrawCommand::PushClip { rect, corner_radius } => {
                 clips.push((*rect, *corner_radius));
                 continue;
             }
@@ -6784,15 +5993,10 @@ fn lift_thumbs(out: &mut Placement, env: &LayoutEnv<'_>) -> Vec<Thumb> {
             // whole inside the clip and clear of every curve over it
             let open = || {
                 clip.is_none_or(|clip| rect_within(thumb, clip))
-                    && clips
-                        .iter()
-                        .all(|(rect, corners)| clear_of_corners(thumb, *rect, *corners))
+                    && clips.iter().all(|(rect, corners)| clear_of_corners(thumb, *rect, *corners))
             };
             if index == candidate.at {
-                let one = candidate
-                    .ground
-                    .as_ref()
-                    .is_some_and(|runs| runs.len() == 1);
+                let one = candidate.ground.as_ref().is_some_and(|runs| runs.len() == 1);
                 candidate.clear = one && open() && !carved(index);
                 continue;
             }
@@ -6819,23 +6023,13 @@ fn lift_thumbs(out: &mut Placement, env: &LayoutEnv<'_>) -> Vec<Thumb> {
             // under it: a fill across its whole width paints a stretch of
             // its length; anything else mixes what it stands on
             let crossed = match command {
-                DrawCommand::FillRect {
-                    rect,
-                    color,
-                    corner_radius,
-                } if clips
-                    .iter()
-                    .all(|(rect, corners)| clear_of_corners(thumb, *rect, *corners))
-                    && clear_of_corners(thumb, *rect, *corner_radius) =>
+                DrawCommand::FillRect { rect, color, corner_radius }
+                    if clips.iter().all(|(rect, corners)| clear_of_corners(thumb, *rect, *corners))
+                        && clear_of_corners(thumb, *rect, *corner_radius) =>
                 {
                     let fill = snap(*rect);
                     let fill = match clip.map(snap) {
-                        Some(cut) => (
-                            fill.0.max(cut.0),
-                            fill.1.max(cut.1),
-                            fill.2.min(cut.2),
-                            fill.3.min(cut.3),
-                        ),
+                        Some(cut) => (fill.0.max(cut.0), fill.1.max(cut.1), fill.2.min(cut.2), fill.3.min(cut.3)),
                         None => fill,
                     };
                     let (along, across) = if candidate.vertical {
@@ -6882,10 +6076,7 @@ fn lift_thumbs(out: &mut Placement, env: &LayoutEnv<'_>) -> Vec<Thumb> {
         .map(|candidate| Thumb {
             rect: candidate.rect,
             color: blend(
-                candidate
-                    .ground
-                    .and_then(|runs| runs.first().map(|run| run.2))
-                    .unwrap_or(floor),
+                candidate.ground.and_then(|runs| runs.first().map(|run| run.2)).unwrap_or(floor),
                 candidate.color,
             ),
             radius: candidate.radius,
@@ -6914,13 +6105,8 @@ fn cover_islands(out: &mut Placement, env: &LayoutEnv<'_>) {
         .filter(|(_, custom)| custom.is_island())
         .map(|(index, custom)| (index, custom.slice.1, custom.shown()))
         .collect();
-    let Some(first) = islands.iter().map(|(_, after, _)| *after).min() else {
-        return;
-    };
-    let window_end = out
-        .overlays
-        .first()
-        .map_or(out.display.len(), |overlay| overlay.display.0);
+    let Some(first) = islands.iter().map(|(_, after, _)| *after).min() else { return };
+    let window_end = out.overlays.first().map_or(out.display.len(), |overlay| overlay.display.0);
     let mut clips: Vec<Option<Rect>> = Vec::new();
     for (index, command) in out.display.iter().enumerate().take(window_end) {
         match command {
@@ -6935,9 +6121,7 @@ fn cover_islands(out: &mut Placement, env: &LayoutEnv<'_>) {
                 clips.pop();
             }
             _ if index >= first => {
-                let Some(reach) = painted_reach(command, env) else {
-                    continue;
-                };
+                let Some(reach) = painted_reach(command, env) else { continue };
                 let reach = match clips.last() {
                     Some(top) => match top.and_then(|top| top.intersection(reach)) {
                         Some(reach) => reach,
@@ -6947,8 +6131,7 @@ fn cover_islands(out: &mut Placement, env: &LayoutEnv<'_>) {
                 };
                 let customs = &mut out.customs;
                 islands.retain(|&(owner, after, shown)| {
-                    let hit = index >= after
-                        && shown.intersection(reach).is_some_and(|hit| !hit.is_empty());
+                    let hit = index >= after && shown.intersection(reach).is_some_and(|hit| !hit.is_empty());
                     customs[owner].covered |= hit;
                     !hit
                 });
@@ -6969,14 +6152,8 @@ fn cover_islands(out: &mut Placement, env: &LayoutEnv<'_>) {
 /// and a glyph that overhangs its advance.
 fn painted_reach(command: &DrawCommand, env: &LayoutEnv<'_>) -> Option<Rect> {
     let around = |rect: &Rect, reach: Px| Rect {
-        origin: Point {
-            x: rect.origin.x - reach,
-            y: rect.origin.y - reach,
-        },
-        size: Size {
-            width: rect.size.width + 2.0 * reach,
-            height: rect.size.height + 2.0 * reach,
-        },
+        origin: Point { x: rect.origin.x - reach, y: rect.origin.y - reach },
+        size: Size { width: rect.size.width + 2.0 * reach, height: rect.size.height + 2.0 * reach },
     };
     match command {
         DrawCommand::FillRect { rect, .. }
@@ -6989,43 +6166,18 @@ fn painted_reach(command: &DrawCommand, env: &LayoutEnv<'_>) -> Option<Rect> {
         // of anti-aliasing is the floor of both, as the damage diff keeps it
         DrawCommand::StrokeRect { rect, width, .. } => Some(around(rect, (width / 2.0).max(1.0))),
         DrawCommand::Shadow { rect, radius, .. } => Some(around(rect, radius.max(1.0))),
-        DrawCommand::Sprite {
-            rect, transform, ..
-        } => Some(around(&transform.bounds(*rect), 1.0)),
-        DrawCommand::TextLine {
-            origin,
-            content,
-            range,
-            font,
-            ..
-        } => {
-            let metrics = env
-                .cache
-                .get_or_measure(&content[range.0..range.1], font, env.text);
+        DrawCommand::Sprite { rect, transform, .. } => Some(around(&transform.bounds(*rect), 1.0)),
+        DrawCommand::TextLine { origin, content, range, font, .. } => {
+            let metrics = env.cache.get_or_measure(&content[range.0..range.1], font, env.text);
             Some(Rect {
-                origin: Point {
-                    x: origin.x,
-                    y: origin.y - 1.0,
-                },
-                size: Size {
-                    width: metrics.width + 1.0,
-                    height: metrics.height() + 2.0,
-                },
+                origin: Point { x: origin.x, y: origin.y - 1.0 },
+                size: Size { width: metrics.width + 1.0, height: metrics.height() + 2.0 },
             })
         }
         // a turned line reads away from its pivot in any of three
         // directions: the point of slack goes all the way round
-        DrawCommand::TurnedText {
-            pivot,
-            content,
-            range,
-            font,
-            turn,
-            ..
-        } => {
-            let metrics = env
-                .cache
-                .get_or_measure(&content[range.0..range.1], font, env.text);
+        DrawCommand::TurnedText { pivot, content, range, font, turn, .. } => {
+            let metrics = env.cache.get_or_measure(&content[range.0..range.1], font, env.text);
             Some(around(&turn.line_box(*pivot, &metrics), 1.0))
         }
         DrawCommand::PushClip { .. } | DrawCommand::PopClip => None,
@@ -7046,11 +6198,7 @@ fn paint_runs(runs: &mut Vec<(i64, i64, Color)>, from: i64, to: i64, ink: Color)
         if start < low {
             painted.push((start, low, under));
         }
-        painted.push((
-            low,
-            high,
-            if ink.a == 255 { ink } else { blend(under, ink) },
-        ));
+        painted.push((low, high, if ink.a == 255 { ink } else { blend(under, ink) }));
         if high < end {
             painted.push((high, end, under));
         }
@@ -7073,41 +6221,19 @@ fn reaches(command: &DrawCommand, target: Rect, env: &LayoutEnv<'_>) -> bool {
         return false;
     }
     match command {
-        DrawCommand::TextLine {
-            origin,
-            content,
-            range,
-            font,
-            ..
-        } => {
-            let metrics = env
-                .cache
-                .get_or_measure(&content[range.0..range.1], font, env.text);
+        DrawCommand::TextLine { origin, content, range, font, .. } => {
+            let metrics = env.cache.get_or_measure(&content[range.0..range.1], font, env.text);
             // two points of slack each way: measure and raster round apart
             let ink = Rect {
-                origin: Point {
-                    x: origin.x - 2.0,
-                    y: origin.y - 2.0,
-                },
-                size: Size {
-                    width: metrics.width + 4.0,
-                    height: metrics.height() + 4.0,
-                },
+                origin: Point { x: origin.x - 2.0, y: origin.y - 2.0 },
+                size: Size { width: metrics.width + 4.0, height: metrics.height() + 4.0 },
             };
             ink.intersection(target).is_some()
         }
-        DrawCommand::StrokeRect {
-            rect,
-            width,
-            corner_radius,
-            ..
-        } => {
+        DrawCommand::StrokeRect { rect, width, corner_radius, .. } => {
             let inset = width / 2.0 + 1.0;
             let inner = Rect {
-                origin: Point {
-                    x: rect.origin.x + inset,
-                    y: rect.origin.y + inset,
-                },
+                origin: Point { x: rect.origin.x + inset, y: rect.origin.y + inset },
                 size: Size {
                     width: rect.size.width - 2.0 * inset,
                     height: rect.size.height - 2.0 * inset,
@@ -7125,15 +6251,8 @@ fn reaches(command: &DrawCommand, target: Rect, env: &LayoutEnv<'_>) -> bool {
 /// alpha, rounded to the byte — the scene's own pixel.
 fn blend(ground: Color, over: Color) -> Color {
     let alpha = over.a as u32;
-    let mix = |under: u8, ink: u8| {
-        ((ink as u32 * alpha + under as u32 * (255 - alpha) + 127) / 255) as u8
-    };
-    Color {
-        r: mix(ground.r, over.r),
-        g: mix(ground.g, over.g),
-        b: mix(ground.b, over.b),
-        a: 255,
-    }
+    let mix = |under: u8, ink: u8| ((ink as u32 * alpha + under as u32 * (255 - alpha) + 127) / 255) as u8;
+    Color { r: mix(ground.r, over.r), g: mix(ground.g, over.g), b: mix(ground.b, over.b), a: 255 }
 }
 
 /// Is `inner` whole inside `outer`?
@@ -7153,20 +6272,8 @@ fn clear_of_corners(rect: Rect, clip: Rect, corners: Corners) -> bool {
     let (left, top) = (clip.origin.x, clip.origin.y);
     let (right, bottom) = (left + clip.size.width, top + clip.size.height);
     let squares = [
-        (
-            corners.top_left,
-            left,
-            top,
-            left + corners.top_left,
-            top + corners.top_left,
-        ),
-        (
-            corners.top_right,
-            right - corners.top_right,
-            top,
-            right,
-            top + corners.top_right,
-        ),
+        (corners.top_left, left, top, left + corners.top_left, top + corners.top_left),
+        (corners.top_right, right - corners.top_right, top, right, top + corners.top_right),
         (
             corners.bottom_right,
             right - corners.bottom_right,
@@ -7174,13 +6281,7 @@ fn clear_of_corners(rect: Rect, clip: Rect, corners: Corners) -> bool {
             right,
             bottom,
         ),
-        (
-            corners.bottom_left,
-            left,
-            bottom - corners.bottom_left,
-            left + corners.bottom_left,
-            bottom,
-        ),
+        (corners.bottom_left, left, bottom - corners.bottom_left, left + corners.bottom_left, bottom),
     ];
     let (x0, y0) = (rect.origin.x, rect.origin.y);
     let (x1, y1) = (x0 + rect.size.width, y0 + rect.size.height);
@@ -7206,32 +6307,18 @@ pub fn layout_dom(
         keep_unseen: true,
         ..Placement::default()
     };
-    root.place(
-        Rect {
-            origin: Point::default(),
-            size,
-        },
-        &fit,
-        &env,
-        &mut out,
-    );
+    root.place(Rect { origin: Point::default(), size }, &fit, &env, &mut out);
     // the capture is still open at the root here, so every popover
     // mounts as the root's LAST child — outside every scroll element,
     // stacked on top by document order: the portal, by construction
     place_overlays(window_bounds(proposal, size), &env, &mut out);
-    let scene = out
-        .dom
-        .take()
-        .expect("the capture stays for the whole walk")
-        .finish();
+    let scene = out.dom.take().expect("the capture stays for the whole walk").finish();
     (
         LayoutResult {
             size,
             accessibility: out.accessibility,
             sites: out.sites,
-            focus_order: out.focus_order,
-            focus_floor: out.focus_floor,
-            focus_scope: out.focus_scope,
+        focus_order: out.focus_order, focus_floor: out.focus_floor, focus_scope: out.focus_scope,
             focus_groups: out.focus_groups,
             frames: out.frames,
             display: out.display,
@@ -7242,7 +6329,7 @@ pub fn layout_dom(
             customs: out.customs,
             hosts: out.hosts,
             misses: out.misses,
-            hover_sensitive: out.hover_sensitive,
+                hover_sensitive: out.hover_sensitive,
             sensitive_groups: out.sensitive_groups,
             overlays: out.overlays,
             modal_floor: out.modal_floor,
@@ -7286,10 +6373,7 @@ fn image_size(
                 (None, None) => 1.0,
             }
             .max(0.0);
-            Size {
-                width: width * scale,
-                height: height * scale,
-            }
+            Size { width: width * scale, height: height * scale }
         }
         // cover (`Fill`) and plain stretch both answer the box EXACTLY;
         // an open axis falls back to the intrinsic length
@@ -7380,11 +6464,7 @@ fn anchored_frame(anchor: Rect, side: Side, size: Size, container: Rect) -> Rect
                 Side::Leading => anchor.origin.x - container.origin.x,
             }
         };
-        if room(side) >= room(side.opposite()) {
-            side
-        } else {
-            side.opposite()
-        }
+        if room(side) >= room(side.opposite()) { side } else { side.opposite() }
     };
     let origin = origin_for(chosen);
     let clamp = |value: Px, low: Px, high: Px| value.min(high).max(low);
@@ -7679,29 +6759,13 @@ fn tooltip_node(text: Arc<str>) -> LayoutNode {
             background: Some(Color { a: 242, ..theme.fg }),
             foreground: Some(theme.canvas),
             corner_radius: Some(Corners::all(5.0)),
-            shadow: Some((
-                10.0,
-                Color {
-                    r: 0,
-                    g: 0,
-                    b: 0,
-                    a: 90,
-                },
-            )),
-            font: FontPatch {
-                size: Some(11.0),
-                ..FontPatch::default()
-            },
+            shadow: Some((10.0, Color { r: 0, g: 0, b: 0, a: 90 })),
+            font: FontPatch { size: Some(11.0), ..FontPatch::default() },
             ..VisualProps::default()
         }
         .shared(),
         child: Box::new(LayoutNode::Padding {
-            edges: Edges {
-                top: 3.0,
-                trailing: 7.0,
-                bottom: 4.0,
-                leading: 7.0,
-            },
+            edges: Edges { top: 3.0, trailing: 7.0, bottom: 4.0, leading: 7.0 },
             child: Box::new(LayoutNode::Text {
                 content: text.into(),
                 highlights: None,
@@ -7724,10 +6788,7 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
         // the overlay reads the way its anchor did, not the way the root
         // does: a popover of a right-to-left island lays out from the
         // right inside a scene that reads from the left
-        let env = &LayoutEnv {
-            direction: queued.direction,
-            ..*env
-        };
+        let env = &LayoutEnv { direction: queued.direction, ..*env };
         let proposal = Proposal {
             width: Some(container.size.width),
             height: Some(container.size.height),
@@ -7782,17 +6843,10 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
             // (the reader may drag an alert; nothing resizes one), and
             // a first open centres it like the sheet it degrades to.
             (None, OverlaySurface::Alert(spec)) => {
-                let (natural, _) = queued.node.measure(
-                    Proposal {
-                        width: Some(spec.width),
-                        height: None,
-                    },
-                    env,
-                );
-                let size = Size {
-                    width: spec.width,
-                    height: natural.height,
-                };
+                let (natural, _) = queued
+                    .node
+                    .measure(Proposal { width: Some(spec.width), height: None }, env);
+                let size = Size { width: spec.width, height: natural.height };
                 let held = env
                     .dialog_frames
                     .and_then(|frames| frames.get(&queued.path));
@@ -7828,8 +6882,7 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
             (None, Some(side)) => anchored_frame(queued.anchor, side, size, container),
             (None, None) => Rect {
                 origin: Point {
-                    x: room.origin.x
-                        + align_offset(room.size.width, size.width, CrossAlign::Center),
+                    x: room.origin.x + align_offset(room.size.width, size.width, CrossAlign::Center),
                     y: room.origin.y
                         + align_offset(room.size.height, size.height, CrossAlign::Center),
                 },
@@ -7840,9 +6893,7 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
         let (floor, scope) = (out.focus_floor, out.focus_scope.take());
         out.focus_floor = out.focus_order.len();
         out.focus_scope = Some(Rc::from(queued.path.as_str()));
-        let accessibility_surface = out
-            .accessibility_surface
-            .replace(Rc::from(queued.path.as_str()));
+        let accessibility_surface = out.accessibility_surface.replace(Rc::from(queued.path.as_str()));
         let accessibility_viewport = out.accessibility_viewport.replace(frame);
         let popover_anchor =
             std::mem::replace(&mut out.popover_anchor, queued.side.map(|_| queued.anchor));
@@ -7872,32 +6923,20 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
     // runtime will close it, and its rows highlight from the stamp
     if let Some(open) = env.stamp.interaction.menu.clone() {
         // the panel reads the way the region it opened from does
-        let env = &LayoutEnv {
-            direction: open.direction,
-            ..*env
-        };
+        let env = &LayoutEnv { direction: open.direction, ..*env };
         let node = menu_node(&open, env);
         // natural width, floored at the house minimum; the height is
         // the rows' own
         let (natural, _) = node.measure(
-            Proposal {
-                width: None,
-                height: Some(container.size.height),
-            },
+            Proposal { width: None, height: Some(container.size.height) },
             env,
         );
         let size = Size {
-            width: natural
-                .width
-                .max(crate::theme::menu_look().min_width)
-                .min(container.size.width),
+            width: natural.width.max(crate::theme::menu_look().min_width).min(container.size.width),
             height: natural.height.min(container.size.height),
         };
         let (_, fit) = node.measure(
-            Proposal {
-                width: Some(size.width),
-                height: Some(size.height),
-            },
+            Proposal { width: Some(size.width), height: Some(size.height) },
             env,
         );
         let frame = menu_frame(open.at, size, container, env.rtl());
@@ -7906,10 +6945,7 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
         let end = out.display.len();
         out.overlays.push(OverlayPlacement {
             path: MENU_PATH.to_string(),
-            anchor: Rect {
-                origin: open.at,
-                size: Size::default(),
-            },
+            anchor: Rect { origin: open.at, size: Size::default() },
             frame,
             display: (start, end),
             anchor_visible: true,
@@ -7928,15 +6964,8 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
         let (size, fit) = node.measure(proposal, env);
         // off the pointer's trailing side: the right, or the left in a
         // right-to-left scene, so the hand never covers the label
-        let x = if env.rtl() {
-            live.at.x - 14.0 - size.width
-        } else {
-            live.at.x + 14.0
-        };
-        let at = Point {
-            x,
-            y: live.at.y + 16.0,
-        };
+        let x = if env.rtl() { live.at.x - 14.0 - size.width } else { live.at.x + 14.0 };
+        let at = Point { x, y: live.at.y + 16.0 };
         let clamp = |value: Px, low: Px, high: Px| value.min(high).max(low);
         let frame = Rect {
             origin: Point {
@@ -7958,10 +6987,7 @@ fn place_overlays(viewport: Rect, env: &LayoutEnv<'_>, out: &mut Placement) {
         let end = out.display.len();
         out.overlays.push(OverlayPlacement {
             path: DRAG_LABEL_PATH.to_string(),
-            anchor: Rect {
-                origin: live.at,
-                size: Size::default(),
-            },
+            anchor: Rect { origin: live.at, size: Size::default() },
             frame,
             display: (start, end),
             anchor_visible: true,
@@ -8002,10 +7028,7 @@ fn cover_rect(frame: Rect, intrinsic: Option<(u32, u32)>) -> Option<Rect> {
         return None;
     }
     let scale = (frame.size.width / width).max(frame.size.height / height);
-    let size = Size {
-        width: width * scale,
-        height: height * scale,
-    };
+    let size = Size { width: width * scale, height: height * scale };
     Some(Rect {
         origin: Point {
             x: frame.origin.x + (frame.size.width - size.width) / 2.0,
@@ -8019,11 +7042,7 @@ impl LayoutNode {
     /// A boundary is as flexible as its one child — and a reference to a
     /// retained boundary answers what its tree answers, so the lowering
     /// that keeps the answer with a group asks here too.
-    pub(crate) fn boundary_is_flexible(
-        children: &[LayoutNode],
-        axis: Axis,
-        enclosing_main: Option<Axis>,
-    ) -> bool {
+    pub(crate) fn boundary_is_flexible(children: &[LayoutNode], axis: Axis, enclosing_main: Option<Axis>) -> bool {
         children.len() == 1 && children[0].is_flexible(axis, enclosing_main)
     }
 
@@ -8053,13 +7072,12 @@ impl LayoutNode {
                     Axis::Horizontal => axes.horizontal(),
                 };
                 travels || child.is_flexible(axis, enclosing_main)
-            }
+            },
             // Flexible so the waterfall OFFERS it the room; it answers with
             // less when its child needs less, and the surplus goes back.
-            LayoutNode::Hug {
-                axis: hugging,
-                child,
-            } => axis == *hugging || child.is_flexible(axis, enclosing_main),
+            LayoutNode::Hug { axis: hugging, child } => {
+                axis == *hugging || child.is_flexible(axis, enclosing_main)
+            }
             // a field takes the offered width (like the real TextField),
             // and a many-line one takes the offered HEIGHT: `.frame_height`
             // then sizes the BOX, instead of centring one line in a hole
@@ -8074,16 +7092,10 @@ impl LayoutNode {
             // Only along the row that HOLDS it. In a column its width is
             // the cross axis, and taking the leftover there would
             // stretch a short label out to the widest sibling.
-            LayoutNode::Text {
-                truncation: Some(_),
-                ..
-            } => axis == Axis::Horizontal && enclosing_main == Some(Axis::Horizontal),
-            LayoutNode::MaxFrame {
-                max_width,
-                max_height,
-                child,
-                ..
-            } => match axis {
+            LayoutNode::Text { truncation: Some(_), .. } => {
+                axis == Axis::Horizontal && enclosing_main == Some(Axis::Horizontal)
+            }
+            LayoutNode::MaxFrame { max_width, max_height, child, .. } => match axis {
                 Axis::Horizontal => {
                     max_width.is_infinite() || child.is_flexible(axis, enclosing_main)
                 }
@@ -8093,12 +7105,7 @@ impl LayoutNode {
             },
             // it fills what it is proposed — flexible by definition
             LayoutNode::FlexFrame { .. } => true,
-            LayoutNode::Frame {
-                width,
-                height,
-                child,
-                ..
-            } => match axis {
+            LayoutNode::Frame { width, height, child, .. } => match axis {
                 Axis::Horizontal => width.is_none() && child.is_flexible(axis, enclosing_main),
                 Axis::Vertical => height.is_none() && child.is_flexible(axis, enclosing_main),
             },
@@ -8139,12 +7146,10 @@ impl LayoutNode {
             LayoutNode::Flow { .. } | LayoutNode::Grid { .. } => axis == Axis::Horizontal,
             // a layer pile has no main axis of its own — the question
             // passes through it unchanged
-            LayoutNode::Layered { children, .. } => children
-                .iter()
-                .any(|child| child.is_flexible(axis, enclosing_main)),
-            LayoutNode::Boundary { children, .. } => {
-                Self::boundary_is_flexible(children, axis, enclosing_main)
+            LayoutNode::Layered { children, .. } => {
+                children.iter().any(|child| child.is_flexible(axis, enclosing_main))
             }
+            LayoutNode::Boundary { children, .. } => Self::boundary_is_flexible(children, axis, enclosing_main),
             // a probe is not a box: it answers for its child in every
             // direction, or measuring a view would change it
             LayoutNode::Spanned { child, .. }
@@ -8161,9 +7166,7 @@ impl LayoutNode {
             LayoutNode::Host { .. } => true,
             // skipped boundary: the flexibility is the retained tree's
             LayoutNode::BoundaryRef { slot, .. } => slot.with_layout(|layout| {
-                layout
-                    .map(|node| node.is_flexible(axis, enclosing_main))
-                    .unwrap_or(false)
+                layout.map(|node| node.is_flexible(axis, enclosing_main)).unwrap_or(false)
             }),
             _ => false,
         }
@@ -8203,10 +7206,7 @@ impl LayoutNode {
     /// stack's every child on every pass, and this keeps its answer as
     /// cheap as a wrapper chain instead of a walk down nested stacks.
     pub(crate) fn pins_rows(children: &[LayoutNode]) -> bool {
-        !children.is_empty()
-            && children
-                .iter()
-                .all(|child| child.placed_directly().is_some())
+        !children.is_empty() && children.iter().all(|child| child.placed_directly().is_some())
     }
 
     /// [`LayoutNode::placed_at`] without the pile rule: the position on
@@ -8278,17 +7278,9 @@ impl LayoutNode {
     /// pays nothing.
     fn first_baseline(&self, env: &LayoutEnv<'_>) -> Option<Px> {
         match self {
-            LayoutNode::Text {
-                content,
-                highlights,
-                ..
-            } => {
+            LayoutNode::Text { content, highlights, .. } => {
                 let content = content.get();
-                Some(paragraph::first_baseline(
-                    &content,
-                    highlights.as_deref(),
-                    env,
-                ))
+                Some(paragraph::first_baseline(&content, highlights.as_deref(), env))
             }
             LayoutNode::Field { inset, .. } => {
                 let metrics = env.cache.get_or_measure("0", &env.font, env.text);
@@ -8355,24 +7347,14 @@ impl LayoutNode {
 
     pub(crate) fn measure(&self, proposal: Proposal, env: &LayoutEnv<'_>) -> (Size, Fit) {
         match self {
-            LayoutNode::Text {
-                content,
-                highlights,
-                truncation,
-                ..
-            } => {
+            LayoutNode::Text { content, highlights, truncation, .. } => {
                 // REAL word wrapping, with the engine's measurements —
                 // the width goes into the cache key (probe mode);
                 // truncation turns soft wrapping off: one line per hard
                 // line, always
                 let content = content.get();
-                let size = paragraph::measure_text(
-                    &content,
-                    highlights.as_deref(),
-                    *truncation,
-                    proposal,
-                    env,
-                );
+                let size =
+                    paragraph::measure_text(&content, highlights.as_deref(), *truncation, proposal, env);
                 (size, Fit::Leaf)
             }
 
@@ -8384,15 +7366,7 @@ impl LayoutNode {
                 (size, Fit::Leaf)
             }
 
-            LayoutNode::Field {
-                path,
-                content: held,
-                placeholder,
-                multiline,
-                secret,
-                inset,
-                ..
-            } => {
+            LayoutNode::Field { path, content: held, placeholder, multiline, secret, inset, .. } => {
                 let inset = field_inset(inset.as_deref());
                 let (across, down) = (inset.leading + inset.trailing, inset.top + inset.bottom);
                 let shown;
@@ -8402,11 +7376,7 @@ impl LayoutNode {
                 } else {
                     held
                 };
-                let sample: &str = if content.is_empty() {
-                    placeholder
-                } else {
-                    content
-                };
+                let sample: &str = if content.is_empty() { placeholder } else { content };
                 // the allocation the sample lives in, when it is one: the
                 // field's kept lines are then found by pointer
                 let shared = if content.is_empty() {
@@ -8428,9 +7398,8 @@ impl LayoutNode {
                         .unwrap_or_else(|| note_natural_width(sample, env) + across);
                     let height = proposal.height.unwrap_or_else(|| {
                         let inner = (width - across).max(1.0);
-                        let lines = env
-                            .cache
-                            .field_lines(path, sample, shared, &env.font, inner, env.text);
+                        let lines =
+                            env.cache.field_lines(path, sample, shared, &env.font, inner, env.text);
                         lines.len() as Px * line_h + down
                     });
                     (Size { width, height }, Fit::Leaf)
@@ -8438,13 +7407,7 @@ impl LayoutNode {
                     let metrics = env.cache.get_or_measure(sample, &env.font, env.text);
                     let width = proposal.width.unwrap_or(metrics.width + across);
                     let line_h = env.line_height.unwrap_or(metrics.height());
-                    (
-                        Size {
-                            width,
-                            height: line_h + down,
-                        },
-                        Fit::Leaf,
-                    )
+                    (Size { width, height: line_h + down }, Fit::Leaf)
                 }
             }
 
@@ -8474,17 +7437,10 @@ impl LayoutNode {
                 Fit::Leaf,
             ),
 
-            LayoutNode::Image {
-                source,
-                resizable,
-                fit,
-            } => {
+            LayoutNode::Image { source, resizable, fit } => {
                 let size = match source {
                     // the print-parity stub keeps the old rigid box
-                    None => Size {
-                        width: 40.0,
-                        height: 40.0,
-                    },
+                    None => Size { width: 40.0, height: 40.0 },
                     Some(source) => {
                         let intrinsic = intrinsic_of(env.images, source);
                         // a size that is not known yet arrives later, with
@@ -8501,10 +7457,7 @@ impl LayoutNode {
             LayoutNode::Icon { resizable, .. } => {
                 // a synchronous square — no decode, no reflow, ever
                 let side = crate::icon::natural_size(&env.font) as u32;
-                (
-                    image_size(Some((side, side)), *resizable, None, proposal),
-                    Fit::Leaf,
-                )
+                (image_size(Some((side, side)), *resizable, None, proposal), Fit::Leaf)
             }
 
             // the child's geometry IS the node's — a sheet floats over
@@ -8567,53 +7520,35 @@ impl LayoutNode {
             LayoutNode::Turned { turn, child } => {
                 let swaps = turn.swaps_axes();
                 let inner = if swaps {
-                    Proposal {
-                        width: proposal.height,
-                        height: proposal.width,
-                    }
+                    Proposal { width: proposal.height, height: proposal.width }
                 } else {
                     proposal
                 };
                 let (upright, fit) = child.measure(inner, env);
                 let size = if swaps {
-                    Size {
-                        width: upright.height,
-                        height: upright.width,
-                    }
+                    Size { width: upright.height, height: upright.width }
                 } else {
                     upright
                 };
                 (size, Fit::Wrapped(upright, Box::new(fit)))
             }
 
-            LayoutNode::Stack {
-                axis,
-                spacing,
-                children,
-                ..
-            } => measure_stack(*axis, *spacing, children, proposal, env),
-
-            LayoutNode::Grid {
-                columns,
-                spacing,
-                row_spacing,
-                align,
-                vertical,
-                children,
-            } => grid::Tracks {
-                columns: (*columns).max(1),
-                gap: *spacing,
-                row_gap: *row_spacing,
-                align: *align,
-                vertical: *vertical,
+            LayoutNode::Stack { axis, spacing, children, .. } => {
+                measure_stack(*axis, *spacing, children, proposal, env)
             }
-            .measure(children, proposal, env),
-            LayoutNode::Flow {
-                spacing,
-                line_spacing,
-                children,
-                ..
-            } => measure_flow(*spacing, *line_spacing, children, proposal, env),
+
+            LayoutNode::Grid { columns, spacing, row_spacing, align, vertical, children } => {
+                grid::Tracks {
+                    columns: (*columns).max(1),
+                    gap: *spacing,
+                    row_gap: *row_spacing,
+                    align: *align,
+                    vertical: *vertical,
+                }.measure(children, proposal, env)
+            }
+            LayoutNode::Flow { spacing, line_spacing, children, .. } => {
+                measure_flow(*spacing, *line_spacing, children, proposal, env)
+            }
 
             LayoutNode::VirtualStack {
                 row_extent,
@@ -8656,14 +7591,9 @@ impl LayoutNode {
                     let starts = cache.offsets(*count);
                     let mut owed = 0.0;
                     for (index, size, _) in &measured {
-                        let Some(before) = cache.record(*index, size.height) else {
-                            continue;
-                        };
+                        let Some(before) = cache.record(*index, size.height) else { continue };
                         cache_moved = true;
-                        if starts
-                            .get(*index)
-                            .is_some_and(|start| *start < offset - SETTLED)
-                        {
+                        if starts.get(*index).is_some_and(|start| *start < offset - SETTLED) {
                             owed += size.height - before;
                         }
                     }
@@ -8709,10 +7639,7 @@ impl LayoutNode {
                         }
                         let total = *offsets.last().expect("offsets carry the total");
                         (
-                            Size {
-                                width,
-                                height: total,
-                            },
+                            Size { width, height: total },
                             Fit::Virtual {
                                 row_extent: 0.0,
                                 children: measured,
@@ -8731,10 +7658,7 @@ impl LayoutNode {
                             .unwrap_or(*row_extent)
                             .max(0.0);
                         (
-                            Size {
-                                width,
-                                height: row * *count as Px,
-                            },
+                            Size { width, height: row * *count as Px },
                             Fit::Virtual {
                                 row_extent: row,
                                 children: measured,
@@ -8751,10 +7675,7 @@ impl LayoutNode {
                 // and the layer negotiates against the RESOLVED box, so
                 // a `Fill` inside it takes exactly what the base took
                 let (layer_size, layer_fit) = layer.measure(Proposal::exact(size), env);
-                (
-                    size,
-                    Fit::Children(vec![(size, base_fit), (layer_size, layer_fit)]),
-                )
+                (size, Fit::Children(vec![(size, base_fit), (layer_size, layer_fit)]))
             }
 
             LayoutNode::Layered { children, .. } => {
@@ -8803,8 +7724,9 @@ impl LayoutNode {
             }
 
             LayoutNode::Padding { edges, child } => {
-                let inset =
-                    |length: Option<Px>, total: Px| length.map(|length| (length - total).max(0.0));
+                let inset = |length: Option<Px>, total: Px| {
+                    length.map(|length| (length - total).max(0.0))
+                };
                 let (child_size, fit) = child.measure(
                     Proposal {
                         width: inset(proposal.width, edges.horizontal()),
@@ -8819,12 +7741,7 @@ impl LayoutNode {
                 (size, Fit::Wrapped(child_size, Box::new(fit)))
             }
 
-            LayoutNode::Frame {
-                width,
-                height,
-                child,
-                ..
-            } => {
+            LayoutNode::Frame { width, height, child, .. } => {
                 let (child_size, fit) = child.measure(
                     Proposal {
                         width: width.or(proposal.width),
@@ -8839,12 +7756,7 @@ impl LayoutNode {
                 (size, Fit::Wrapped(child_size, Box::new(fit)))
             }
 
-            LayoutNode::MaxFrame {
-                max_width,
-                max_height,
-                child,
-                ..
-            } => {
+            LayoutNode::MaxFrame { max_width, max_height, child, .. } => {
                 let cap = |proposed: Option<Px>, max: Px| match proposed {
                     Some(length) => Some(length.min(max)),
                     None if max.is_finite() => Some(max),
@@ -8872,12 +7784,7 @@ impl LayoutNode {
                 (size, Fit::Wrapped(child_size, Box::new(fit)))
             }
 
-            LayoutNode::FlexFrame {
-                min_width,
-                min_height,
-                child,
-                ..
-            } => {
+            LayoutNode::FlexFrame { min_width, min_height, child, .. } => {
                 // proposed: the proposal, floored; unproposed: the floor
                 // itself — a zero floor hugs the content on that axis
                 let floor = |proposed: Option<Px>, min: Px| match proposed {
@@ -8924,23 +7831,13 @@ impl LayoutNode {
                 (size, Fit::Wrapped(child_size, Box::new(fit)))
             }
 
-            LayoutNode::Scroll {
-                axes, fill, child, ..
-            } => {
+            LayoutNode::Scroll { axes, fill, child, .. } => {
                 // the scrolling axes stay OPEN — the content takes its
                 // natural extent there and the region travels through it
                 let (content, fit) = child.measure(
                     Proposal {
-                        width: if axes.horizontal() {
-                            None
-                        } else {
-                            proposal.width
-                        },
-                        height: if axes.vertical() {
-                            None
-                        } else {
-                            proposal.height
-                        },
+                        width: if axes.horizontal() { None } else { proposal.width },
+                        height: if axes.vertical() { None } else { proposal.height },
                     },
                     env,
                 );
@@ -8958,25 +7855,11 @@ impl LayoutNode {
                         || (axes.vertical() && content.height < size.height))
                 {
                     let again = Proposal {
-                        width: if axes.horizontal() {
-                            Some(content.width.max(size.width))
-                        } else {
-                            proposal.width
-                        },
-                        height: if axes.vertical() {
-                            Some(content.height.max(size.height))
-                        } else {
-                            proposal.height
-                        },
+                        width: if axes.horizontal() { Some(content.width.max(size.width)) } else { proposal.width },
+                        height: if axes.vertical() { Some(content.height.max(size.height)) } else { proposal.height },
                     };
                     let (grown, fit) = child.measure(again, env);
-                    (
-                        Size {
-                            width: grown.width.max(content.width),
-                            height: grown.height.max(content.height),
-                        },
-                        fit,
-                    )
+                    (Size { width: grown.width.max(content.width), height: grown.height.max(content.height) }, fit)
                 } else {
                     (content, fit)
                 };
@@ -8987,16 +7870,8 @@ impl LayoutNode {
                 // document.
                 let content = if *fill {
                     Size {
-                        width: if axes.horizontal() {
-                            content.width.max(size.width)
-                        } else {
-                            content.width
-                        },
-                        height: if axes.vertical() {
-                            content.height.max(size.height)
-                        } else {
-                            content.height
-                        },
+                        width: if axes.horizontal() { content.width.max(size.width) } else { content.width },
+                        height: if axes.vertical() { content.height.max(size.height) } else { content.height },
                     }
                 } else {
                     content
@@ -9004,28 +7879,14 @@ impl LayoutNode {
                 (size, Fit::ScrollContent(content, Box::new(fit)))
             }
 
-            LayoutNode::Split {
-                axis,
-                unit,
-                at,
-                min_a,
-                min_b,
-                trailing,
-                children,
-                ..
-            } => measure_split(
-                *axis,
-                *unit,
-                at.value(),
-                *min_a,
-                *min_b,
-                *trailing,
-                children,
-                proposal,
-                env,
-            ),
+            LayoutNode::Split { axis, unit, at, min_a, min_b, trailing, children, .. } => {
+                measure_split(
+                    *axis, *unit, at.value(), *min_a, *min_b, *trailing, children, proposal, env,
+                )
+            }
 
-            LayoutNode::Interactive { child, .. } | LayoutNode::HoverGroup { child, .. } => {
+            LayoutNode::Interactive { child, .. }
+            | LayoutNode::HoverGroup { child, .. } => {
                 let (size, fit) = child.measure(proposal, env);
                 (size, Fit::Wrapped(size, Box::new(fit)))
             }
@@ -9083,7 +7944,8 @@ impl LayoutNode {
                     let (size, fit) = children[0].measure(proposal, env);
                     (size, Fit::Children(vec![(size, fit)]))
                 } else {
-                    let (size, fit) = measure_stack(Axis::Vertical, 0.0, children, proposal, env);
+                    let (size, fit) =
+                        measure_stack(Axis::Vertical, 0.0, children, proposal, env);
                     (size, fit)
                 }
             }
@@ -9099,14 +7961,8 @@ impl LayoutNode {
             // new entry (no kept answer), and clears the answers of the
             // boundaries above it, whose size may hang on its own.
             LayoutNode::BoundaryRef { path, slot, .. } => {
-                let key = MeasureKey {
-                    proposal,
-                    font: env.font,
-                    line_height: env.line_height,
-                };
-                crate::reconciler::measure_retained(slot, path, key, |node| {
-                    node.measure(proposal, env)
-                })
+                let key = MeasureKey { proposal, font: env.font, line_height: env.line_height };
+                crate::reconciler::measure_retained(slot, path, key, |node| node.measure(proposal, env))
             }
         }
     }
@@ -9120,30 +7976,17 @@ impl LayoutNode {
         let shift = match self {
             LayoutNode::Styled { props, .. } => props
                 .sticky
-                .filter(|_| {
-                    out.dom
-                        .as_ref()
-                        .is_none_or(crate::dom::DomCapture::in_canvas)
-                })
+                .filter(|_| out.dom.as_ref().is_none_or(crate::dom::DomCapture::in_canvas))
                 .map_or(0.0, |inset| out.stuck(frame, inset)),
             _ => 0.0,
         };
         let stuck = shift > 0.0;
-        let frame = Rect {
-            origin: Point {
-                x: frame.origin.x,
-                y: frame.origin.y + shift,
-            },
-            size: frame.size,
-        };
+        let frame = Rect { origin: Point { x: frame.origin.x, y: frame.origin.y + shift }, size: frame.size };
         if stuck {
             // springs below anchor to the box that moved: the stick
             // carries them 1:1, as scrolling does, and never flies them
             let anchor = out.anchors.last().copied().unwrap_or_default();
-            out.anchors.push(Point {
-                x: anchor.x,
-                y: anchor.y + shift,
-            });
+            out.anchors.push(Point { x: anchor.x, y: anchor.y + shift });
         }
         let holds = self.holds_siblings();
         if holds {
@@ -9156,22 +7999,14 @@ impl LayoutNode {
         let semantic_start = out.accessibility.len();
         let control = self.carried_hints().and_then(ElementHints::control);
         // the focus stops this node's subtree adds are one group
-        let group = self
-            .carried_hints()
-            .and_then(ElementHints::group)
-            .map(|spec| (spec, out.focus_order.len()));
+        let group = self.carried_hints().and_then(ElementHints::group).map(|spec| (spec, out.focus_order.len()));
         let target = self.carried_action();
         if let (Some(state), Some(path)) = (control, target)
-            && state.enabled
-            && out.can_reveal_focus(frame)
+            && state.enabled && out.can_reveal_focus(frame)
         {
             out.focus_order.push(FocusStop {
-                path: Rc::clone(path),
-                frame,
-                region: out
-                    .scrolls
-                    .iter()
-                    .rposition(|region| Some(&region.path) == out.region_stack.last()),
+                path: Rc::clone(path), frame,
+                region: out.scrolls.iter().rposition(|region| Some(&region.path) == out.region_stack.last()),
                 control: Some(state),
             });
         }
@@ -9179,48 +8014,28 @@ impl LayoutNode {
         // target an `Interactive` around it was, at its own frame
         match target.filter(|_| control.is_none_or(|state| state.enabled)) {
             Some(path) => {
-                place_target(path, frame, env, out, |out| {
-                    self.place_node(frame, fit, env, out)
-                });
+                place_target(path, frame, env, out, |out| self.place_node(frame, fit, env, out));
             }
             None => self.place_node(frame, fit, env, out),
         }
         if let Some((spec, start)) = group
             && out.focus_order.len() > start
         {
-            out.focus_groups.push(FocusGroup {
-                start,
-                end: out.focus_order.len(),
-                spec,
-                rtl: env.rtl(),
-            });
+            out.focus_groups.push(FocusGroup { start, end: out.focus_order.len(), spec, rtl: env.rtl() });
         }
         // the ring is for the reader who travels by keys: a control the
         // mouse pressed holds focus and shows none, as in a browser
         if let (Some(state), Some(path)) = (control, target)
-            && state.enabled
-            && env.stamp.focus == Some(path.as_ref())
-            && env.stamp.focus_visible
+            && state.enabled && env.stamp.focus == Some(path.as_ref()) && env.stamp.focus_visible
         {
             out.draw(DrawCommand::StrokeRect {
-                rect: frame,
-                color: crate::theme::current().focus,
-                width: 2.0,
+                rect: frame, color: crate::theme::current().focus, width: 2.0,
                 corner_radius: Corners::all(6.0),
             });
         }
-        if env.accessibility
-            && let Some(semantics) = self
-                .carried_hints()
-                .and_then(|hints| hints.semantics.as_ref())
-        {
+        if env.accessibility && let Some(semantics) = self.carried_hints().and_then(|hints| hints.semantics.as_ref()) {
             let bounds = out.accessible_bounds(frame);
-            semantics.collect(
-                semantic_start,
-                bounds,
-                &out.accessibility_surface,
-                &mut out.accessibility,
-            );
+            semantics.collect(semantic_start, bounds, &out.accessibility_surface, &mut out.accessibility);
         }
         out.passive -= u32::from(passive);
         if holds {
@@ -9260,27 +8075,12 @@ impl LayoutNode {
                 child.place(frame, fit, env, out);
                 if env.accessibility {
                     let bounds = out.accessible_bounds(frame);
-                    semantics.collect(
-                        start,
-                        bounds,
-                        &out.accessibility_surface,
-                        &mut out.accessibility,
-                    );
+                    semantics.collect(start, bounds, &out.accessibility_surface, &mut out.accessibility);
                 }
             }
             // the record is the whole job: the child is placed at exactly
             // the frame this node was given, under this site as its parent
-            (
-                LayoutNode::Sited {
-                    site,
-                    mounted,
-                    reading,
-                    kind,
-                    modifier,
-                    child,
-                },
-                _,
-            ) => {
+            (LayoutNode::Sited { site, mounted, reading, kind, modifier, child }, _) => {
                 let index = u32::try_from(out.sites.len()).unwrap_or(u32::MAX);
                 out.sites.push(crate::provenance::SitePlacement {
                     index,
@@ -9298,21 +8098,9 @@ impl LayoutNode {
                 out.site_stack.pop();
             }
             // visual leaves: the draw list is born here
-            (
-                LayoutNode::Text {
-                    content,
-                    highlights,
-                    truncation,
-                    ..
-                },
-                Fit::Leaf,
-            ) => {
+            (LayoutNode::Text { content, highlights, truncation, .. }, Fit::Leaf) => {
                 let content = content.get();
-                let color = out
-                    .foreground
-                    .last()
-                    .copied()
-                    .unwrap_or_else(|| crate::theme::current().fg);
+                let color = out.foreground.last().copied().unwrap_or_else(|| crate::theme::current().fg);
                 if let Some(dom) = out.dom.as_mut() {
                     // the WHOLE content, unwrapped: the browser re-breaks
                     // lines inside the same box with the same measures
@@ -9374,11 +8162,7 @@ impl LayoutNode {
                             frame,
                         );
                     }
-                    out.draw(DrawCommand::Image {
-                        rect: frame,
-                        source,
-                        placement: ImagePlacement::Pixel,
-                    });
+                    out.draw(DrawCommand::Image { rect: frame, source, placement: ImagePlacement::Pixel });
                 }
             }
 
@@ -9409,16 +8193,10 @@ impl LayoutNode {
                             expanded: None,
                             range: None,
                             path: Rc::from(path.as_str()),
-                            role: if *secret {
-                                crate::accessibility::Role::PasswordField
-                            } else {
-                                crate::accessibility::Role::TextField
-                            },
+                            role: if *secret { crate::accessibility::Role::PasswordField } else { crate::accessibility::Role::TextField },
                             label: Arc::clone(label.as_ref().unwrap_or(placeholder)),
                             value: (!*secret).then(|| Arc::clone(content)),
-                            bounds: Some(bounds),
-                            surface: out.accessibility_surface.clone(),
-                            multiline: *multiline,
+                            bounds: Some(bounds), surface: out.accessibility_surface.clone(), multiline: *multiline,
                         });
                     }
                 }
@@ -9448,7 +8226,11 @@ impl LayoutNode {
                     // and the THEME chrome rides the node's style (the
                     // same tokens the pixel paint below reads)
                     let theme = crate::theme::current();
-                    let color = out.foreground.last().copied().unwrap_or(theme.fg);
+                    let color = out
+                        .foreground
+                        .last()
+                        .copied()
+                        .unwrap_or(theme.fg);
                     if let Some(dom) = out.dom.as_mut() {
                         dom.leaf_styled(
                             crate::dom::DomKind::Field(Box::new(crate::dom::DomField {
@@ -9469,7 +8251,8 @@ impl LayoutNode {
                             crate::dom::DomLook {
                                 background: (!*bare).then_some(theme.field),
                                 border: (!*bare).then_some((theme.field_border, 1.0)),
-                                corner_radius: (!*bare).then_some(Corners::all(FIELD_RADIUS)),
+                                corner_radius: (!*bare)
+                                    .then_some(Corners::all(FIELD_RADIUS)),
                                 focus_border: (!*bare).then_some(theme.focus),
                                 placeholder_color: Some(theme.placeholder),
                                 ..crate::dom::DomLook::default()
@@ -9482,12 +8265,8 @@ impl LayoutNode {
                 // string outside the editor) — the tree never carried any
                 // of this
                 let focused = env.stamp.focus == Some(path.as_str());
-                let state = env
-                    .stamp
-                    .carets
-                    .get(path.as_str())
-                    .copied()
-                    .unwrap_or_default();
+                let state =
+                    env.stamp.carets.get(path.as_str()).copied().unwrap_or_default();
                 // the caret and the selection index the string the app
                 // HOLDS; what is drawn is the string the field SHOWS.
                 // The two agree character by character, and this is the
@@ -9515,11 +8294,7 @@ impl LayoutNode {
                 let theme = crate::theme::current();
                 // a bare field paints no ground of its own: the caller's
                 // background is the ground, and a grid cell has none
-                let radius = if *bare {
-                    Corners::ZERO
-                } else {
-                    Corners::all(FIELD_RADIUS)
-                };
+                let radius = if *bare { Corners::ZERO } else { Corners::all(FIELD_RADIUS) };
                 if !*bare {
                     out.draw(DrawCommand::FillRect {
                         rect: frame,
@@ -9529,11 +8304,7 @@ impl LayoutNode {
                 }
                 // the placeholder walks the SAME path as the real text:
                 // same origin, same font, same breaks — only the ink drops
-                let sample: &Arc<str> = if content.is_empty() {
-                    placeholder
-                } else {
-                    content
-                };
+                let sample: &Arc<str> = if content.is_empty() { placeholder } else { content };
                 // a many-line field asks a PROBE for the line height
                 // instead of measuring a whole note as one line; a
                 // one-line field measures what it draws, as it always did
@@ -9550,24 +8321,13 @@ impl LayoutNode {
                 let inner = (frame.size.width - inset.leading - inset.trailing).max(0.0);
                 let inner_h = (frame.size.height - inset.top - inset.bottom).max(0.0);
                 // the leading inset is on the side the scene reads from
-                let inset_left = if env.rtl() {
-                    inset.trailing
-                } else {
-                    inset.leading
-                };
+                let inset_left = if env.rtl() { inset.trailing } else { inset.leading };
                 // one shape, one loop: the one-line field is the field
                 // whose list of lines has one entry
                 let single = [(0usize, sample.len())];
                 let broken;
                 let lines: &[(usize, usize)] = if multiline {
-                    broken = env.cache.field_lines(
-                        path,
-                        sample,
-                        Some(sample),
-                        &env.font,
-                        inner,
-                        env.text,
-                    );
+                    broken = env.cache.field_lines(path, sample, Some(sample), &env.font, inner, env.text);
                     &broken
                 } else {
                     &single
@@ -9579,11 +8339,8 @@ impl LayoutNode {
                 // against THIS frame: a field that widens never leaves
                 // a gap after the last glyph. A wrapped field has
                 // nothing to give sideways, so it only ever rolls down
-                let overflow_x = if multiline {
-                    0.0
-                } else {
-                    (metrics.width - inner).max(0.0)
-                };
+                let overflow_x =
+                    if multiline { 0.0 } else { (metrics.width - inner).max(0.0) };
                 let overflow_y = (lines.len() as Px * line_h - inner_h).max(0.0);
                 let scroll = env.scroll_offsets.get(path).copied().unwrap_or_default();
                 let offset = Point {
@@ -9595,23 +8352,15 @@ impl LayoutNode {
                     y: frame.origin.y + inset.top - offset.y,
                 };
                 let run = Rect {
-                    origin: Point {
-                        x: frame.origin.x + inset_left,
-                        y: frame.origin.y + inset.top,
-                    },
-                    size: Size {
-                        width: inner,
-                        height: inner_h,
-                    },
+                    origin: Point { x: frame.origin.x + inset_left, y: frame.origin.y + inset.top },
+                    size: Size { width: inner, height: inner_h },
                 };
                 // everything the field writes is cut by its own box:
                 // a string longer than the field stops at the border
                 // instead of painting over the neighbour
                 out.push_clip(frame, if *bare { 0.0 } else { FIELD_RADIUS });
                 let width_of = |from: usize, to: usize| {
-                    env.cache
-                        .get_or_measure(&sample[from..to], &env.font, env.text)
-                        .width
+                    env.cache.get_or_measure(&sample[from..to], &env.font, env.text).width
                 };
                 // where a line starts and which way it reads: anchored by
                 // the SCENE, read by its first letter. A left-to-right line
@@ -9630,11 +8379,7 @@ impl LayoutNode {
                         return (text_origin.x, 0.0, false);
                     }
                     let line_w = width_of(start, end);
-                    (
-                        field_run_x(run, offset.x, line_w, env.text_align, anchor_rtl, line_rtl),
-                        line_w,
-                        line_rtl,
-                    )
+                    (field_run_x(run, offset.x, line_w, env.text_align, anchor_rtl, line_rtl), line_w, line_rtl)
                 };
                 let color = if content.is_empty() {
                     theme.placeholder
@@ -9650,8 +8395,7 @@ impl LayoutNode {
                 let first = if line_h > 0.0 {
                     let before = ((paint_bottom - line_h) / line_h).ceil().max(0.0) as usize;
                     (((frame.origin.y - text_origin.y) / line_h).floor().max(0.0) as usize)
-                        .saturating_sub(1)
-                        .saturating_sub(before)
+                        .saturating_sub(1).saturating_sub(before)
                 } else {
                     0
                 };
@@ -9719,10 +8463,7 @@ impl LayoutNode {
                             sample,
                             (start, end),
                             highlights.as_deref().filter(|_| !content.is_empty()),
-                            Point {
-                                x: line_x,
-                                y: y + leading,
-                            },
+                            Point { x: line_x, y: y + leading },
                             color,
                             env,
                             out,
@@ -9865,11 +8606,7 @@ impl LayoutNode {
                 if !*bare {
                     out.draw(DrawCommand::StrokeRect {
                         rect: frame,
-                        color: if focused {
-                            theme.focus
-                        } else {
-                            theme.field_border
-                        },
+                        color: if focused { theme.focus } else { theme.field_border },
                         width: 1.0,
                         corner_radius: radius,
                     });
@@ -9898,12 +8635,8 @@ impl LayoutNode {
                 });
                 if out.can_reveal_focus(frame) {
                     out.focus_order.push(FocusStop {
-                        path: Rc::from(path.as_str()),
-                        frame,
-                        region: out
-                            .scrolls
-                            .iter()
-                            .rposition(|region| Some(&region.path) == out.region_stack.last()),
+                        path: Rc::from(path.as_str()), frame,
+                        region: out.scrolls.iter().rposition(|region| Some(&region.path) == out.region_stack.last()),
                         control: None,
                     });
                 }
@@ -9966,12 +8699,8 @@ impl LayoutNode {
                     && !element.element().leaves_keyboard();
                 if focusable {
                     out.focus_order.push(FocusStop {
-                        path: Rc::from(path.as_str()),
-                        frame,
-                        region: out
-                            .scrolls
-                            .iter()
-                            .rposition(|region| Some(&region.path) == out.region_stack.last()),
+                        path: Rc::from(path.as_str()), frame,
+                        region: out.scrolls.iter().rposition(|region| Some(&region.path) == out.region_stack.last()),
                         control: None,
                     });
                 }
@@ -9981,16 +8710,10 @@ impl LayoutNode {
                 // from it. No clip above means all of the box shows;
                 // a clip that misses the box means none of it does.
                 let window = out.current_clip().map_or(
-                    Rect {
-                        origin: Point::ZERO,
-                        size: frame.size,
-                    },
+                    Rect { origin: Point::ZERO, size: frame.size },
                     |clip| {
                         clip.intersection(frame).map_or(
-                            Rect {
-                                origin: Point::ZERO,
-                                size: Size::default(),
-                            },
+                            Rect { origin: Point::ZERO, size: Size::default() },
                             |clip| Rect {
                                 origin: Point {
                                     x: clip.origin.x - frame.origin.x,
@@ -10007,7 +8730,9 @@ impl LayoutNode {
                 // box without identity holds the still frame.
                 let phase = match env.live {
                     Some(spec) if !path.is_empty() => match env.animator {
-                        Some(animator) => animator.borrow_mut().resolve_phase(path, spec),
+                        Some(animator) => {
+                            animator.borrow_mut().resolve_phase(path, spec)
+                        }
                         None => spec.quantise(spec.still),
                     },
                     Some(spec) => spec.quantise(spec.still),
@@ -10021,9 +8746,9 @@ impl LayoutNode {
                 let placed = if path.is_empty() {
                     None
                 } else {
-                    let visible = out
-                        .current_clip()
-                        .map_or(Some(frame), |clip| frame.intersection(clip));
+                    let visible = out.current_clip().map_or(Some(frame), |clip| {
+                        frame.intersection(clip)
+                    });
                     if let Some(visible) = visible.filter(|_| pointer) {
                         out.hits.push((path.to_string(), visible));
                     }
@@ -10046,9 +8771,7 @@ impl LayoutNode {
                             anchor: out.popover_anchor,
                         });
                         Some(out.customs.len() - 1)
-                    } else {
-                        None
-                    }
+                    } else { None }
                 };
                 // what the app paints is PIXELS: on the element lowering
                 // the box becomes a canvas island, and the island slices
@@ -10115,118 +8838,101 @@ impl LayoutNode {
                 let unseen = out.muted > 0;
                 let painted_from = out.display.len();
                 let replayed = unseen && kept.is_some();
-                let replayed = replayed
-                    || kept.is_some_and(|version| {
-                        let theme = crate::theme::version();
-                        let fresh = |picture: &Picture| {
-                            picture.version == version
-                                && picture.size == frame.size
-                                && picture.scale == env.scale
-                                && picture.font == env.font
-                                && picture.ink == ink
-                                && picture.theme == theme
-                                && picture.touch == env.touch
-                        };
-                        let known = PICTURES.with(|pictures| {
-                            pictures
-                                .borrow()
-                                .get(path.as_str())
-                                .filter(|picture| fresh(picture))
-                                .map(|picture| picture.commands.clone())
-                        });
-                        let commands = match known {
-                            Some(commands) => commands,
-                            None => {
-                                // painted WHOLE, at the origin: the kept picture
-                                // serves every place the box is scrolled to
-                                let whole = crate::custom::PaintCtx {
-                                    frame: Rect {
-                                        origin: Point::ZERO,
-                                        size: frame.size,
-                                    },
-                                    visible: Rect {
-                                        origin: Point::ZERO,
-                                        size: frame.size,
-                                    },
-                                    metrics: crate::custom::Metrics::new(
-                                        env.text, env.cache, env.font,
-                                    ),
-                                    focused: false,
-                                    caret_visible: false,
-                                    phase: 0.0,
-                                    scale: env.scale,
-                                    touch: env.touch,
-                                    overlay_layered: layered,
-                                    direction: env.direction,
-                                    anchor: out.popover_anchor.map(|anchor| Rect {
-                                        origin: Point {
-                                            x: anchor.origin.x - frame.origin.x,
-                                            y: anchor.origin.y - frame.origin.y,
-                                        },
-                                        size: anchor.size,
-                                    }),
-                                };
-                                let mut recorded = DisplayList::default();
-                                let mut painter = crate::custom::Painter::new(
-                                    &mut recorded,
-                                    Point::ZERO,
-                                    env.font,
-                                    ink,
-                                );
-                                crate::stats::note_paint();
-                                motor::identity::begin_paint(path.as_str());
-                                element.element().paint(&whole, &mut painter);
-                                motor::identity::end_paint();
-                                let movable = recorded
-                                    .iter()
-                                    .all(|command| command.translated(Point::ZERO).is_some());
-                                let commands: Option<Rc<[DrawCommand]>> =
-                                    movable.then(|| recorded.commands.into());
-                                PICTURES.with(|pictures| {
-                                    let mut pictures = pictures.borrow_mut();
-                                    if pictures.len() >= KEPT_PICTURES {
-                                        pictures.clear();
-                                    }
-                                    pictures.insert(
-                                        path.clone(),
-                                        Picture {
-                                            version,
-                                            size: frame.size,
-                                            scale: env.scale,
-                                            font: env.font,
-                                            ink,
-                                            theme,
-                                            touch: env.touch,
-                                            commands: commands.clone(),
-                                        },
-                                    );
-                                });
-                                commands
-                            }
-                        };
-                        match commands {
-                            Some(commands) => {
-                                crate::stats::note_picture_replayed();
-                                for command in commands.iter() {
-                                    if let Some(placed) = command.translated(frame.origin) {
-                                        out.display.push(placed);
-                                    }
-                                }
-                                true
-                            }
-                            // it paints what cannot be moved: the old road
-                            None => false,
-                        }
+                let replayed = replayed || kept.is_some_and(|version| {
+                    let theme = crate::theme::version();
+                    let fresh = |picture: &Picture| {
+                        picture.version == version
+                            && picture.size == frame.size
+                            && picture.scale == env.scale
+                            && picture.font == env.font
+                            && picture.ink == ink
+                            && picture.theme == theme
+                            && picture.touch == env.touch
+                    };
+                    let known = PICTURES.with(|pictures| {
+                        pictures.borrow().get(path.as_str()).filter(|picture| fresh(picture)).map(
+                            |picture| picture.commands.clone(),
+                        )
                     });
+                    let commands = match known {
+                        Some(commands) => commands,
+                        None => {
+                            // painted WHOLE, at the origin: the kept picture
+                            // serves every place the box is scrolled to
+                            let whole = crate::custom::PaintCtx {
+                                frame: Rect { origin: Point::ZERO, size: frame.size },
+                                visible: Rect { origin: Point::ZERO, size: frame.size },
+                                metrics: crate::custom::Metrics::new(env.text, env.cache, env.font),
+                                focused: false,
+                                caret_visible: false,
+                                phase: 0.0,
+                                scale: env.scale,
+                                touch: env.touch,
+                                overlay_layered: layered,
+                                direction: env.direction,
+                                anchor: out.popover_anchor.map(|anchor| Rect {
+                                    origin: Point {
+                                        x: anchor.origin.x - frame.origin.x,
+                                        y: anchor.origin.y - frame.origin.y,
+                                    },
+                                    size: anchor.size,
+                                }),
+                            };
+                            let mut recorded = DisplayList::default();
+                            let mut painter = crate::custom::Painter::new(
+                                &mut recorded,
+                                Point::ZERO,
+                                env.font,
+                                ink,
+                            );
+                            crate::stats::note_paint();
+                            motor::identity::begin_paint(path.as_str());
+                            element.element().paint(&whole, &mut painter);
+                            motor::identity::end_paint();
+                            let movable =
+                                recorded.iter().all(|command| command.translated(Point::ZERO).is_some());
+                            let commands: Option<Rc<[DrawCommand]>> =
+                                movable.then(|| recorded.commands.into());
+                            PICTURES.with(|pictures| {
+                                let mut pictures = pictures.borrow_mut();
+                                if pictures.len() >= KEPT_PICTURES {
+                                    pictures.clear();
+                                }
+                                pictures.insert(
+                                    path.clone(),
+                                    Picture {
+                                        version,
+                                        size: frame.size,
+                                        scale: env.scale,
+                                        font: env.font,
+                                        ink,
+                                        theme,
+                                        touch: env.touch,
+                                        commands: commands.clone(),
+                                    },
+                                );
+                            });
+                            commands
+                        }
+                    };
+                    match commands {
+                        Some(commands) => {
+                            crate::stats::note_picture_replayed();
+                            for command in commands.iter() {
+                                if let Some(placed) = command.translated(frame.origin) {
+                                    out.display.push(placed);
+                                }
+                            }
+                            true
+                        }
+                        // it paints what cannot be moved: the old road
+                        None => false,
+                    }
+                });
                 if !replayed {
                     let mut scratch = std::mem::take(&mut out.unseen);
-                    let target = if unseen {
-                        &mut scratch
-                    } else {
-                        &mut out.display
-                    };
-                    let mut painter =
-                        crate::custom::Painter::new(target, frame.origin, env.font, ink);
+                    let target = if unseen { &mut scratch } else { &mut out.display };
+                    let mut painter = crate::custom::Painter::new(target, frame.origin, env.font, ink);
                     crate::stats::note_paint();
                     motor::identity::begin_paint(path.as_str());
                     element.element().paint(&ctx, &mut painter);
@@ -10287,10 +8993,7 @@ impl LayoutNode {
                                 },
                                 size: shown.size,
                             },
-                            visible: Rect {
-                                origin: Point::ZERO,
-                                size: shown.size,
-                            },
+                            visible: Rect { origin: Point::ZERO, size: shown.size },
                             region: out.region_stack.last().cloned(),
                             font: env.font,
                             ink,
@@ -10314,16 +9017,10 @@ impl LayoutNode {
                 // shell clips the platform view by it, so a host
                 // inside a scroll region never escapes it
                 let window = out.current_clip().map_or(
-                    Rect {
-                        origin: Point::ZERO,
-                        size: frame.size,
-                    },
+                    Rect { origin: Point::ZERO, size: frame.size },
                     |clip| {
                         clip.intersection(frame).map_or(
-                            Rect {
-                                origin: Point::ZERO,
-                                size: Size::default(),
-                            },
+                            Rect { origin: Point::ZERO, size: Size::default() },
                             |clip| Rect {
                                 origin: Point {
                                     x: clip.origin.x - frame.origin.x,
@@ -10353,15 +9050,7 @@ impl LayoutNode {
                 // platform composites the view above it
             }
 
-            (
-                LayoutNode::Sheet {
-                    path,
-                    content,
-                    child,
-                    surface,
-                },
-                Fit::Wrapped(_, fit),
-            ) => {
+            (LayoutNode::Sheet { path, content, child, surface }, Fit::Wrapped(_, fit)) => {
                 child.place(frame, fit, env, out);
                 // the line the modal draws: everything recorded from
                 // here on is ABOVE it, and the walk back stops at the
@@ -10391,16 +9080,7 @@ impl LayoutNode {
                 });
             }
 
-            (
-                LayoutNode::Anchored {
-                    path,
-                    side,
-                    focus,
-                    overlay,
-                    child,
-                },
-                Fit::Wrapped(_, fit),
-            ) => {
+            (LayoutNode::Anchored { path, side, focus, overlay, child }, Fit::Wrapped(_, fit)) => {
                 child.place(frame, fit, env, out);
                 // the REAL anchor: un-shift the in-flight animation
                 // (the popover never chases a sliding row — the same
@@ -10443,17 +9123,11 @@ impl LayoutNode {
                 // swapped back, at the same corner; what it painted then
                 // turns into the frame it was given
                 let size = if turn.swaps_axes() {
-                    Size {
-                        width: frame.size.height,
-                        height: frame.size.width,
-                    }
+                    Size { width: frame.size.height, height: frame.size.width }
                 } else {
                     frame.size
                 };
-                let upright = Rect {
-                    origin: frame.origin,
-                    size,
-                };
+                let upright = Rect { origin: frame.origin, size };
                 if let Some(dom) = out.dom.as_mut() {
                     dom.open_turned(frame, size, *turn);
                 }
@@ -10535,14 +9209,7 @@ impl LayoutNode {
                 child.place(frame, fit, env, out);
             }
 
-            (
-                LayoutNode::ContextSource {
-                    items,
-                    on_click,
-                    child,
-                },
-                Fit::Wrapped(_, fit),
-            ) => {
+            (LayoutNode::ContextSource { items, on_click, child }, Fit::Wrapped(_, fit)) => {
                 // outer before inner: the innermost menu wins the press
                 if let Some(rect) = clip_of(out, frame) {
                     out.menus.push(MenuRegion {
@@ -10559,23 +9226,12 @@ impl LayoutNode {
                 // outer before inner: what the hand lifts is the
                 // innermost thing under it, never the card around it
                 if let Some(rect) = clip_of(out, frame) {
-                    out.drag_sources.push(DragSourceRegion {
-                        payload: payload.clone(),
-                        rect,
-                    });
+                    out.drag_sources.push(DragSourceRegion { payload: payload.clone(), rect });
                 }
                 child.place(frame, fit, env, out);
             }
 
-            (
-                LayoutNode::DropTarget {
-                    accepts,
-                    action,
-                    over,
-                    child,
-                },
-                Fit::Wrapped(_, fit),
-            ) => {
+            (LayoutNode::DropTarget { accepts, action, over, child }, Fit::Wrapped(_, fit)) => {
                 let region = clip_of(out, frame);
                 // the ROUTE is recorded before the descent, so the
                 // vector runs outer to inner and the runtime's reverse
@@ -10669,11 +9325,7 @@ impl LayoutNode {
                             out.push_clip(frame, 0.0);
                             out.draw(DrawCommand::Image {
                                 rect,
-                                source: if env.mirrors() {
-                                    source.mirrored()
-                                } else {
-                                    source.clone()
-                                },
+                                source: if env.mirrors() { source.mirrored() } else { source.clone() },
                                 placement: ImagePlacement::Pixel,
                             });
                             out.pop_clip();
@@ -10683,26 +9335,14 @@ impl LayoutNode {
                         // to flip with the scene
                         out.draw(DrawCommand::Image {
                             rect: frame,
-                            source: if env.mirrors() {
-                                source.mirrored()
-                            } else {
-                                source.clone()
-                            },
+                            source: if env.mirrors() { source.mirrored() } else { source.clone() },
                             placement: ImagePlacement::Pixel,
                         });
                     }
                 }
             },
 
-            (
-                LayoutNode::Icon {
-                    symbol,
-                    forced,
-                    turn,
-                    ..
-                },
-                Fit::Leaf,
-            ) => {
+            (LayoutNode::Icon { symbol, forced, turn, .. }, Fit::Leaf) => {
                 // the ink is the INHERITED one, the same line Text
                 // reads — .foreground_color and the hover/press inks
                 // reach a glyph with zero new API
@@ -10732,10 +9372,7 @@ impl LayoutNode {
                             x: frame.origin.x + (frame.size.width - side) / 2.0,
                             y: frame.origin.y + (frame.size.height - side) / 2.0,
                         },
-                        size: Size {
-                            width: side,
-                            height: side,
-                        },
+                        size: Size { width: side, height: side },
                     };
                     let glyph = match (*forced, *turn) {
                         (true, 0.0) => ImageSource::symbol_forced(*symbol, color),
@@ -10751,11 +9388,7 @@ impl LayoutNode {
                     // when its view said so; its identity carries the flip
                     out.draw(DrawCommand::Image {
                         rect,
-                        source: if env.mirrors() {
-                            glyph.mirrored()
-                        } else {
-                            glyph
-                        },
+                        source: if env.mirrors() { glyph.mirrored() } else { glyph },
                         placement: ImagePlacement::Pixel,
                     });
                 }
@@ -10781,62 +9414,28 @@ impl LayoutNode {
                 }
                 .place(children, frame, fit, env, out);
             }
-            (
-                LayoutNode::Stack {
-                    axis,
-                    spacing,
-                    align,
-                    children,
-                    ..
-                },
-                Fit::Children(fits),
-            ) => {
+            (LayoutNode::Stack { axis, spacing, align, children, .. }, Fit::Children(fits)) => {
                 place_stack(*axis, *spacing, *align, children, frame, fits, env, out);
             }
 
             (
-                LayoutNode::Flow {
-                    spacing,
-                    line_spacing,
-                    align,
-                    children,
-                },
+                LayoutNode::Flow { spacing, line_spacing, align, children },
                 Fit::Lines(lines, fits),
             ) => {
-                place_flow(
-                    *spacing,
-                    *line_spacing,
-                    *align,
-                    children,
-                    frame,
-                    lines,
-                    fits,
-                    env,
-                    out,
-                );
+                place_flow(*spacing, *line_spacing, *align, children, frame, lines, fits, env, out);
             }
 
             (
-                LayoutNode::Split {
-                    path,
-                    axis,
-                    unit,
-                    min_a,
-                    min_b,
-                    trailing,
-                    children,
-                    ..
-                },
+                LayoutNode::Split { path, axis, unit, min_a, min_b, trailing, children, .. },
                 Fit::Children(fits),
             ) => {
                 // the seam's metrics, read before the fits move into
                 // the placing loop
                 let lane_main = |index: usize| {
-                    fits.get(index)
-                        .map_or(0.0, |(size, _): &(Size, Fit)| match axis {
-                            Axis::Horizontal => size.width,
-                            Axis::Vertical => size.height,
-                        })
+                    fits.get(index).map_or(0.0, |(size, _): &(Size, Fit)| match axis {
+                        Axis::Horizontal => size.width,
+                        Axis::Vertical => size.height,
+                    })
                 };
                 let seam_center = lane_main(0) + lane_main(1) / 2.0;
                 // what the lanes share: a fractional drag divides by
@@ -10850,24 +9449,12 @@ impl LayoutNode {
                 for (child, (size, fit)) in children.iter().zip(fits) {
                     let (origin, lane) = match axis {
                         Axis::Horizontal => (
-                            Point {
-                                x: leading_x(frame, cursor, size.width, rtl),
-                                y: frame.origin.y,
-                            },
-                            Size {
-                                width: size.width,
-                                height: frame.size.height,
-                            },
+                            Point { x: leading_x(frame, cursor, size.width, rtl), y: frame.origin.y },
+                            Size { width: size.width, height: frame.size.height },
                         ),
                         Axis::Vertical => (
-                            Point {
-                                x: frame.origin.x,
-                                y: frame.origin.y + cursor,
-                            },
-                            Size {
-                                width: frame.size.width,
-                                height: size.height,
-                            },
+                            Point { x: frame.origin.x, y: frame.origin.y + cursor },
+                            Size { width: frame.size.width, height: size.height },
                         ),
                     };
                     child.place(Rect { origin, size: lane }, fit, env, out);
@@ -10891,20 +9478,14 @@ impl LayoutNode {
                                 },
                                 y: frame.origin.y,
                             },
-                            size: Size {
-                                width: SPLIT_GRIP,
-                                height: frame.size.height,
-                            },
+                            size: Size { width: SPLIT_GRIP, height: frame.size.height },
                         },
                         Axis::Vertical => Rect {
                             origin: Point {
                                 x: frame.origin.x,
                                 y: frame.origin.y + center - SPLIT_GRIP / 2.0,
                             },
-                            size: Size {
-                                width: frame.size.width,
-                                height: SPLIT_GRIP,
-                            },
+                            size: Size { width: frame.size.width, height: SPLIT_GRIP },
                         },
                     }
                 };
@@ -10924,15 +9505,7 @@ impl LayoutNode {
                 });
             }
 
-            (
-                LayoutNode::Overlay {
-                    at,
-                    behind,
-                    layer,
-                    child,
-                },
-                Fit::Children(fits),
-            ) => {
+            (LayoutNode::Overlay { at, behind, layer, child }, Fit::Children(fits)) => {
                 let (base_size, base_fit) = (fits[0].0, &fits[0].1);
                 let (layer_size, layer_fit) = (fits[1].0, &fits[1].1);
                 // a layer that FILLED the measured box follows the real
@@ -10940,11 +9513,7 @@ impl LayoutNode {
                 // more room than it asked for, and a rule that crossed
                 // the box must still cross it
                 let stretch = |axis_layer: Px, axis_base: Px, axis_frame: Px| {
-                    if axis_layer >= axis_base {
-                        axis_frame
-                    } else {
-                        axis_layer
-                    }
+                    if axis_layer >= axis_base { axis_frame } else { axis_layer }
                 };
                 let size = Size {
                     width: stretch(layer_size.width, base_size.width, frame.size.width),
@@ -10982,15 +9551,7 @@ impl LayoutNode {
                 }
             }
 
-            (
-                LayoutNode::Layered {
-                    align,
-                    vertical,
-                    modal,
-                    children,
-                },
-                Fit::Children(fits),
-            ) => {
+            (LayoutNode::Layered { align, vertical, modal, children }, Fit::Children(fits)) => {
                 for (index, (child, (size, fit))) in children.iter().zip(fits).enumerate() {
                     // a modal pile draws its line here: everything
                     // recorded from now on is ABOVE, and the walk back
@@ -11041,40 +9602,15 @@ impl LayoutNode {
                     x: leading_x(frame, edges.leading, child_size.width, env.rtl()),
                     y: frame.origin.y + edges.top,
                 };
-                child.place(
-                    Rect {
-                        origin,
-                        size: *child_size,
-                    },
-                    fit,
-                    env,
-                    out,
-                );
+                child.place(Rect { origin, size: *child_size }, fit, env, out);
             }
 
-            (
-                LayoutNode::Frame {
-                    align,
-                    vertical,
-                    child,
-                    ..
-                },
-                Fit::Wrapped(child_size, fit),
-            ) => {
+            (LayoutNode::Frame { align, vertical, child, .. }, Fit::Wrapped(child_size, fit)) => {
                 let origin = Point {
                     x: align_x(frame, child_size.width, *align, env.rtl()),
-                    y: frame.origin.y
-                        + align_offset(frame.size.height, child_size.height, *vertical),
+                    y: frame.origin.y + align_offset(frame.size.height, child_size.height, *vertical),
                 };
-                child.place(
-                    Rect {
-                        origin,
-                        size: *child_size,
-                    },
-                    fit,
-                    env,
-                    out,
-                );
+                child.place(Rect { origin, size: *child_size }, fit, env, out);
             }
 
             (LayoutNode::Hug { child, .. }, Fit::Wrapped(_, fit)) => {
@@ -11083,48 +9619,15 @@ impl LayoutNode {
                 child.place(frame, fit, env, out);
             }
 
-            (
-                LayoutNode::MaxFrame {
-                    align,
-                    vertical,
-                    child,
-                    ..
-                },
-                Fit::Wrapped(child_size, fit),
-            )
-            | (
-                LayoutNode::FlexFrame {
-                    align,
-                    vertical,
-                    child,
-                    ..
-                },
-                Fit::Wrapped(child_size, fit),
-            ) => {
+            (LayoutNode::MaxFrame { align, vertical, child, .. }, Fit::Wrapped(child_size, fit))
+            | (LayoutNode::FlexFrame { align, vertical, child, .. }, Fit::Wrapped(child_size, fit)) => {
                 let x = align_x(frame, child_size.width, *align, env.rtl());
-                let y =
-                    frame.origin.y + align_offset(frame.size.height, child_size.height, *vertical);
-                child.place(
-                    Rect {
-                        origin: Point { x, y },
-                        size: *child_size,
-                    },
-                    fit,
-                    env,
-                    out,
-                );
+                let y = frame.origin.y + align_offset(frame.size.height, child_size.height, *vertical);
+                child.place(Rect { origin: Point { x, y }, size: *child_size }, fit, env, out);
             }
 
             (
-                LayoutNode::Scroll {
-                    path,
-                    target,
-                    axes,
-                    commanded,
-                    indicators,
-                    child,
-                    ..
-                },
+                LayoutNode::Scroll { path, target, axes, commanded, indicators, child, .. },
                 Fit::ScrollContent(content, fit),
             ) => {
                 // per-axis travel over SNAPPED values: "scrollable by
@@ -11138,10 +9641,8 @@ impl LayoutNode {
                     .unwrap_or_default();
                 // content that shrank re-clamps here — the retained
                 // offset never leaves the region in no man's land
-                let offset = Point {
-                    x: raw.x.clamp(0.0, max_x),
-                    y: raw.y.clamp(0.0, max_y),
-                };
+                let offset =
+                    Point { x: raw.x.clamp(0.0, max_x), y: raw.y.clamp(0.0, max_y) };
                 out.push_clip(frame, 0.0);
                 // the offset counts from the content's LEADING edge: zero
                 // shows its start, which right to left is its right end
@@ -11161,18 +9662,13 @@ impl LayoutNode {
                 // a virtual child reports misses against THIS region,
                 // and its measured geometry is snapshot material
                 let (row_extent, row_offsets) = match fit.unshared() {
-                    Fit::Virtual {
-                        row_extent,
-                        offsets,
-                        ..
-                    } => (Some(*row_extent), offsets.clone()),
+                    Fit::Virtual { row_extent, offsets, .. } => {
+                        (Some(*row_extent), offsets.clone())
+                    }
                     _ => (None, None),
                 };
                 if let Some(path) = path {
-                    let parent = out
-                        .scrolls
-                        .iter()
-                        .rposition(|region| Some(&region.path) == out.region_stack.last());
+                    let parent = out.scrolls.iter().rposition(|region| Some(&region.path) == out.region_stack.last());
                     out.region_stack.push(path.clone());
                     // BEFORE the child, which puts the regions in the
                     // paint order every other list here already keeps:
@@ -11215,20 +9711,14 @@ impl LayoutNode {
                     );
                     dom.open(
                         crate::dom::DomKind::Content,
-                        Rect {
-                            origin: frame.origin,
-                            size: *content,
-                        },
+                        Rect { origin: frame.origin, size: *content },
                         content_origin,
                     );
                 }
                 // a sticky box inside holds its line against THIS
                 // viewport when the region travels up and down, and its
                 // content is the block of a box that sits in it directly
-                let content_box = Rect {
-                    origin: content_origin,
-                    size: *content,
-                };
+                let content_box = Rect { origin: content_origin, size: *content };
                 let port = axes.vertical();
                 if port {
                     out.ports.push(frame);
@@ -11256,10 +9746,7 @@ impl LayoutNode {
                     ScrollIndicators::Hidden => path.as_deref().is_some_and(|path| {
                         let interaction = env.stamp.interaction;
                         interaction.scrolling.iter().any(|moving| moving == path)
-                            || interaction
-                                .thumb_drag
-                                .as_ref()
-                                .is_some_and(|drag| drag.path == path)
+                            || interaction.thumb_drag.as_ref().is_some_and(|drag| drag.path == path)
                     }),
                 };
                 if shows && max_y > 0.0 && axes.vertical() {
@@ -11298,10 +9785,7 @@ impl LayoutNode {
                     text_align: props.text_align.or(env.text_align),
                     direction: props.direction.unwrap_or(env.direction),
                     flips: props.flips.unwrap_or(env.flips),
-                    anim: env.anim.map(|scope| AnimScope {
-                        colors: false,
-                        ..scope
-                    }),
+                    anim: env.anim.map(|scope| AnimScope { colors: false, ..scope }),
                     ..*env
                 };
                 // `.hidden()`: the box keeps its place and shows no pixel.
@@ -11331,27 +9815,16 @@ impl LayoutNode {
                 // lays it out, which is where CSS releases it
                 let sticky = props
                     .sticky
-                    .filter(|top| {
-                        top.is_finite() && out.dom.as_ref().is_some_and(|dom| !dom.in_canvas())
-                    })
+                    .filter(|top| top.is_finite() && out.dom.as_ref().is_some_and(|dom| !dom.in_canvas()))
                     .map(|top| {
-                        let bottom = out
-                            .containing
-                            .last()
-                            .map_or(frame.origin.y + frame.size.height, |block| {
-                                block.origin.y + block.size.height
-                            });
+                        let bottom = out.containing.last().map_or(frame.origin.y + frame.size.height, |block| {
+                            block.origin.y + block.size.height
+                        });
                         let block = Rect {
                             origin: frame.origin,
-                            size: Size {
-                                width: frame.size.width,
-                                height: (bottom - frame.origin.y).max(frame.size.height),
-                            },
+                            size: Size { width: frame.size.width, height: (bottom - frame.origin.y).max(frame.size.height) },
                         };
-                        let stick = crate::dom::DomSticky {
-                            top: top as f32,
-                            takes_pointer: out.passive == 0,
-                        };
+                        let stick = crate::dom::DomSticky { top: top as f32, takes_pointer: out.passive == 0 };
                         (block, stick)
                     });
                 if let Some(dom) = out.dom.as_mut() {
@@ -11369,15 +9842,8 @@ impl LayoutNode {
                 // a layer would take them all at once
                 let fade_from = out.display.len();
                 #[cfg(feature = "canvas")]
-                let blur = props
-                    .blur
-                    .filter(|_| out.dom.as_ref().is_none_or(|dom| dom.in_canvas()))
-                    .map(|radius| BlurScope {
-                        radius,
-                        display: fade_from,
-                        customs: out.customs.len(),
-                        hosts: out.hosts.len(),
-                    });
+                let blur = props.blur.filter(|_| out.dom.as_ref().is_none_or(|dom| dom.in_canvas()))
+                    .map(|radius| BlurScope { radius, display: fade_from, customs: out.customs.len(), hosts: out.hosts.len() });
                 #[cfg(not(feature = "canvas"))]
                 let blur: Option<()> = None;
                 let old_thumbs = out.thumb_layers;
@@ -11419,21 +9885,14 @@ impl LayoutNode {
                     out.panes.push(out.captures);
                     out.draw(DrawCommand::Backdrop {
                         rect: frame,
-                        glass: GlassPaint {
-                            shares,
-                            ..glass.resolve(frame)
-                        },
+                        glass: GlassPaint { shares, ..glass.resolve(frame) },
                         corner_radius: props.corner_radius.unwrap_or_default(),
                     });
                 }
                 // a box that follows a GROUP paints by the ancestor's
                 // pointer, not by the target it belongs to — the mark
                 // inside a chip lights when the CHIP is hovered
-                let stack = if props.from_group {
-                    &out.groups
-                } else {
-                    &out.pointer
-                };
+                let stack = if props.from_group { &out.groups } else { &out.pointer };
                 let (hovered, pressed) = stack.last().copied().unwrap_or((false, false));
                 // this box is WHY a hover there is a new picture: the
                 // frame's pointer re-read lays out again for such a
@@ -11484,11 +9943,7 @@ impl LayoutNode {
                 // px here — the shaders only evaluate
                 if let Some(gradient) = props.gradient {
                     // its anchors are named from the leading side
-                    let gradient = if env.rtl() {
-                        gradient.flipped()
-                    } else {
-                        gradient
-                    };
+                    let gradient = if env.rtl() { gradient.flipped() } else { gradient };
                     out.draw(DrawCommand::Gradient {
                         rect: frame,
                         paint: gradient.resolve(frame),
@@ -11505,11 +9960,7 @@ impl LayoutNode {
                     if rounded {
                         out.push_clip(frame, corners);
                     }
-                    out.draw(DrawCommand::Image {
-                        rect: frame,
-                        source,
-                        placement: ImagePlacement::Pixel,
-                    });
+                    out.draw(DrawCommand::Image { rect: frame, source, placement: ImagePlacement::Pixel });
                     if rounded {
                         out.pop_clip();
                     }
@@ -11551,17 +10002,8 @@ impl LayoutNode {
                     match props.border_style.and_then(|style| {
                         crate::shapes::border_source(frame.size, color, width, style, corner_radius)
                     }) {
-                        Some(source) => out.draw(DrawCommand::Image {
-                            rect: frame,
-                            source,
-                            placement: ImagePlacement::Pixel,
-                        }),
-                        None => out.draw(DrawCommand::StrokeRect {
-                            rect: frame,
-                            color,
-                            width,
-                            corner_radius,
-                        }),
+                        Some(source) => out.draw(DrawCommand::Image { rect: frame, source, placement: ImagePlacement::Pixel }),
+                        None => out.draw(DrawCommand::StrokeRect { rect: frame, color, width, corner_radius }),
                     }
                 }
                 // the veil closes the box. In ELEMENT mode the browser
@@ -11586,10 +10028,7 @@ impl LayoutNode {
                     out.keep_unseen = old_keep;
                     #[cfg(feature = "canvas")]
                     {
-                        let viewport = env
-                            .overlay_bounds
-                            .or(out.accessibility_viewport)
-                            .unwrap_or(frame);
+                        let viewport = env.overlay_bounds.or(out.accessibility_viewport).unwrap_or(frame);
                         out.blur_from(scope, viewport, &env);
                     }
                     #[cfg(not(feature = "canvas"))]
@@ -11617,14 +10056,12 @@ impl LayoutNode {
                 let painted = match env.animator {
                     Some(animator) => {
                         let anchor = out.anchors.last().copied().unwrap_or_default();
-                        let rel = (frame.origin.x - anchor.x, frame.origin.y - anchor.y);
+                        let rel =
+                            (frame.origin.x - anchor.x, frame.origin.y - anchor.y);
                         let (x, y) = animator
                             .borrow_mut()
                             .resolve_origin(key.as_ref(), *spec, rel);
-                        Point {
-                            x: anchor.x + x,
-                            y: anchor.y + y,
-                        }
+                        Point { x: anchor.x + x, y: anchor.y + y }
                     }
                     None => frame.origin,
                 };
@@ -11644,10 +10081,7 @@ impl LayoutNode {
                     dom.arm_transition(spec.response, spec.damping);
                 }
                 child.place(
-                    Rect {
-                        origin: painted,
-                        size: frame.size,
-                    },
+                    Rect { origin: painted, size: frame.size },
                     fit,
                     &env,
                     out,
@@ -11660,10 +10094,7 @@ impl LayoutNode {
             (LayoutNode::Live { spec, child }, Fit::Wrapped(_, fit)) => {
                 // the clock opens for the subtree: the custom boxes
                 // below resolve their phase against it at paint time
-                let env = LayoutEnv {
-                    live: Some(*spec),
-                    ..*env
-                };
+                let env = LayoutEnv { live: Some(*spec), ..*env };
                 child.place(frame, fit, &env, out);
             }
 
@@ -11673,7 +10104,7 @@ impl LayoutNode {
                 // between open and close). Pixel targets place through:
                 // everything is the pixel pipeline there already.
                 if out.dom.is_some() {
-                    let start = out.display.len();
+                        let start = out.display.len();
                     if let Some(dom) = out.dom.as_mut() {
                         dom.open_canvas(frame, start, true);
                     }
@@ -11694,9 +10125,9 @@ impl LayoutNode {
                 let under = |target: &Option<String>| {
                     target.as_deref().is_some_and(|target| {
                         target == path
-                            || target
-                                .strip_prefix(path.as_str())
-                                .is_some_and(|rest| rest.starts_with('/'))
+                            || target.strip_prefix(path.as_str()).is_some_and(|rest| {
+                                rest.starts_with('/')
+                            })
                     })
                 };
                 let hovered = under(&env.stamp.interaction.hovered);
@@ -11720,20 +10151,12 @@ impl LayoutNode {
             }
 
             (LayoutNode::Interactive { path, child }, Fit::Wrapped(_, fit)) => {
-                place_target(path, frame, env, out, |out| {
-                    child.place(frame, fit, env, out)
-                });
+                place_target(path, frame, env, out, |out| child.place(frame, fit, env, out));
             }
 
             (
-                LayoutNode::VirtualStack {
-                    count, children, ..
-                },
-                Fit::Virtual {
-                    row_extent,
-                    children: fits,
-                    offsets,
-                },
+                LayoutNode::VirtualStack { count, children, .. },
+                Fit::Virtual { row_extent, children: fits, offsets },
             ) => {
                 let start_of = |index: usize| -> Px {
                     match &offsets {
@@ -11751,15 +10174,7 @@ impl LayoutNode {
                         x: leading_x(frame, 0.0, size.width, env.rtl()),
                         y: frame.origin.y + start_of(*index),
                     };
-                    child.place(
-                        Rect {
-                            origin,
-                            size: *size,
-                        },
-                        fit,
-                        env,
-                        out,
-                    );
+                    child.place(Rect { origin, size: *size }, fit, env, out);
                 }
                 // the window miss, both directions: a VISIBLE row that
                 // does not exist (the wheel outran the buffer), or a
@@ -11794,7 +10209,8 @@ impl LayoutNode {
                             ((clip_bottom / row_extent).ceil() as usize).min(*count),
                         ),
                     };
-                    let uncovered = (top..bottom).any(|index| !materialized.contains(&index));
+                    let uncovered =
+                        (top..bottom).any(|index| !materialized.contains(&index));
                     let rows_in_view = bottom.saturating_sub(top).max(1);
                     let fat = materialized.len() > (3 * rows_in_view + 4) * 2;
                     if (uncovered || fat)
@@ -11845,9 +10261,7 @@ impl LayoutNode {
                     // measure from the same origin, so a flight above
                     // never bends the captured interior
                     dom.open(
-                        crate::dom::DomKind::Group {
-                            path: Rc::clone(path),
-                        },
+                        crate::dom::DomKind::Group { path: Rc::clone(path) },
                         real,
                         real.origin,
                     );
@@ -11997,14 +10411,8 @@ fn measure_split(
     env: &LayoutEnv<'_>,
 ) -> (Size, Fit) {
     let lane = |main: Option<Px>| match axis {
-        Axis::Horizontal => Proposal {
-            width: main,
-            height: proposal.height,
-        },
-        Axis::Vertical => Proposal {
-            width: proposal.width,
-            height: main,
-        },
+        Axis::Horizontal => Proposal { width: main, height: proposal.height },
+        Axis::Vertical => Proposal { width: proposal.width, height: main },
     };
     let main = |size: &Size| match axis {
         Axis::Horizontal => size.width,
@@ -12052,14 +10460,8 @@ fn measure_split(
     }
     .unwrap_or_else(|| cross(&a_size).max(cross(&divider_size)).max(cross(&b_size)));
     let lane_size = |lane_main: Px| match axis {
-        Axis::Horizontal => Size {
-            width: lane_main,
-            height: cross_extent,
-        },
-        Axis::Vertical => Size {
-            width: cross_extent,
-            height: lane_main,
-        },
+        Axis::Horizontal => Size { width: lane_main, height: cross_extent },
+        Axis::Vertical => Size { width: cross_extent, height: lane_main },
     };
 
     let main_sum = a_lane + thickness + b_lane;
@@ -12126,14 +10528,8 @@ fn measure_stack(
     env: &LayoutEnv<'_>,
 ) -> (Size, Fit) {
     let cross_proposal = |main: Option<Px>| match axis {
-        Axis::Vertical => Proposal {
-            width: proposal.width,
-            height: main,
-        },
-        Axis::Horizontal => Proposal {
-            width: main,
-            height: proposal.height,
-        },
+        Axis::Vertical => Proposal { width: proposal.width, height: main },
+        Axis::Horizontal => Proposal { width: main, height: proposal.height },
     };
     let main = |size: &Size| match axis {
         Axis::Vertical => size.height,
@@ -12225,16 +10621,10 @@ fn measure_stack(
                     measured[index] = children[index].measure(cross_proposal(Some(share)), env);
                 }
                 let took = |index: &usize| main(&measured[*index].0);
-                let under: Vec<usize> = pool
-                    .iter()
-                    .copied()
-                    .filter(|index| took(index) < share - SETTLED)
-                    .collect();
+                let under: Vec<usize> =
+                    pool.iter().copied().filter(|index| took(index) < share - SETTLED).collect();
                 let retired = if under.is_empty() {
-                    pool.iter()
-                        .copied()
-                        .filter(|index| took(index) > share + SETTLED)
-                        .collect()
+                    pool.iter().copied().filter(|index| took(index) > share + SETTLED).collect()
                 } else {
                     under
                 };
@@ -12280,14 +10670,14 @@ fn measure_stack(
         // nothing here to win — two panes that take whatever they are
         // given are naturals of nothing and never reach the probe.
         let quota = budget / pool.len() as Px;
-        let wants_more = pool
-            .iter()
-            .any(|&index| main(&measured[index].0) > quota + SETTLED);
+        let wants_more = pool.iter().any(|&index| main(&measured[index].0) > quota + SETTLED);
         if pool.len() > 1 && wants_more {
-            let (bounded, fillers): (Vec<usize>, Vec<usize>) = pool.iter().partition(|&&index| {
-                let offer = main(&measured[index].0) + 1.0;
-                main(&children[index].measure(cross_proposal(Some(offer)), env).0) < offer - SETTLED
-            });
+            let (bounded, fillers): (Vec<usize>, Vec<usize>) =
+                pool.iter().partition(|&&index| {
+                    let offer = main(&measured[index].0) + 1.0;
+                    main(&children[index].measure(cross_proposal(Some(offer)), env).0)
+                        < offer - SETTLED
+                });
             // The bounded contend for the whole budget among themselves,
             // and whatever they leave is the fillers'. When their ideals
             // fit, each gets what it asked for; when they do not, the
@@ -12335,14 +10725,8 @@ fn measure_stack(
         let settled = main(&measured[index].0);
         measured[index] = child.measure(
             match axis {
-                Axis::Vertical => Proposal {
-                    width: Some(cross_max),
-                    height: Some(settled),
-                },
-                Axis::Horizontal => Proposal {
-                    width: Some(settled),
-                    height: Some(cross_max),
-                },
+                Axis::Vertical => Proposal { width: Some(cross_max), height: Some(settled) },
+                Axis::Horizontal => Proposal { width: Some(settled), height: Some(cross_max) },
             },
             env,
         );
@@ -12361,26 +10745,14 @@ fn measure_stack(
     // list a chart's marks come from. It is as big as what it places,
     // the way the layers it hands them to are ([`LayoutNode::pins_rows`])
     let size = if LayoutNode::pins_rows(children) {
-        children
-            .iter()
-            .zip(&measured)
-            .fold(Size::default(), |acc, (child, (size, _))| {
-                let at = child.placed_at().unwrap_or(Point::ZERO);
-                Size {
-                    width: acc.width.max(at.x + size.width),
-                    height: acc.height.max(at.y + size.height),
-                }
-            })
+        children.iter().zip(&measured).fold(Size::default(), |acc, (child, (size, _))| {
+            let at = child.placed_at().unwrap_or(Point::ZERO);
+            Size { width: acc.width.max(at.x + size.width), height: acc.height.max(at.y + size.height) }
+        })
     } else {
         match axis {
-            Axis::Vertical => Size {
-                width: cross_max,
-                height: main_sum,
-            },
-            Axis::Horizontal => Size {
-                width: main_sum,
-                height: cross_max,
-            },
+            Axis::Vertical => Size { width: cross_max, height: main_sum },
+            Axis::Horizontal => Size { width: main_sum, height: cross_max },
         }
     };
     (size, Fit::Children(measured))
@@ -12401,22 +10773,13 @@ fn measure_flow(
     env: &LayoutEnv<'_>,
 ) -> (Size, Fit) {
     let limit = proposal.width.unwrap_or(Px::INFINITY);
-    let natural = Proposal {
-        width: None,
-        height: None,
-    };
+    let natural = Proposal { width: None, height: None };
     let measured: Vec<(Size, Fit)> = children
         .iter()
         .map(|child| {
             let (size, fit) = child.measure(natural, env);
             if size.width > limit + SETTLED {
-                child.measure(
-                    Proposal {
-                        width: Some(limit),
-                        height: None,
-                    },
-                    env,
-                )
+                child.measure(Proposal { width: Some(limit), height: None }, env)
             } else {
                 (size, fit)
             }
@@ -12448,13 +10811,7 @@ fn measure_flow(
     if measured.is_empty() {
         lines.clear();
     }
-    (
-        Size {
-            width: widest,
-            height,
-        },
-        Fit::Lines(lines, measured),
-    )
+    (Size { width: widest, height }, Fit::Lines(lines, measured))
 }
 
 /// The flow's place: the measured lines, top to bottom from the frame's
@@ -12474,9 +10831,7 @@ fn place_flow(
     let mut top = frame.origin.y;
     for (line, &start) in lines.iter().enumerate() {
         let end = lines.get(line + 1).copied().unwrap_or(fits.len());
-        let height = fits[start..end]
-            .iter()
-            .fold(0.0, |tallest: Px, (size, _)| tallest.max(size.height));
+        let height = fits[start..end].iter().fold(0.0, |tallest: Px, (size, _)| tallest.max(size.height));
         // each line reads from the leading edge, like a row
         let mut along = 0.0;
         for index in start..end {
@@ -12488,10 +10843,7 @@ fn place_flow(
                 align => align_offset(height, size.height, align),
             };
             let x = leading_x(frame, along, size.width, env.rtl());
-            let at = Rect {
-                origin: Point { x, y: top + offset },
-                size: *size,
-            };
+            let at = Rect { origin: Point { x, y: top + offset }, size: *size };
             let child = &children[index];
             if out.leaves_unplaced(at) && child.quiet_now() {
                 child.record_unplaced(at, env, out);
@@ -12516,14 +10868,12 @@ fn emit_editor_line(
     env: &LayoutEnv<'_>,
     out: &mut Placement,
 ) {
-    let native = highlights
-        .filter(|marks| !marks.inks.is_empty())
-        .and_then(|marks| {
-            let geometry =
-                env.cache
-                    .get_or_geometry(&content[line.0..line.1], &env.font, env.text)?;
-            Some((marks, geometry, out.current_clip()?))
-        });
+    let native = highlights.filter(|marks| !marks.inks.is_empty()).and_then(|marks| {
+        let geometry = env
+            .cache
+            .get_or_geometry(&content[line.0..line.1], &env.font, env.text)?;
+        Some((marks, geometry, out.current_clip()?))
+    });
     let Some((marks, geometry, clip)) = native else {
         paragraph::emit_text_runs(content, line, highlights, origin, base_color, env, out);
         return;
@@ -12608,11 +10958,7 @@ fn align_offset(room: Px, child: Px, align: CrossAlign) -> Px {
 /// line, a split's lanes and a virtual row — a direction is a branch
 /// here, never a pass over what was placed.
 fn leading_x(frame: Rect, along: Px, width: Px, rtl: bool) -> Px {
-    if rtl {
-        frame.origin.x + frame.size.width - along - width
-    } else {
-        frame.origin.x + along
-    }
+    if rtl { frame.origin.x + frame.size.width - along - width } else { frame.origin.x + along }
 }
 
 /// [`align_offset`] on the one axis where leading has a side. The RECT
@@ -12622,11 +10968,7 @@ fn leading_x(frame: Rect, along: Px, width: Px, rtl: bool) -> Px {
 /// hugs the left; `Center` stays put while it fits.
 fn align_x(frame: Rect, width: Px, align: CrossAlign, rtl: bool) -> Px {
     let offset = align_offset(frame.size.width, width, align);
-    if rtl {
-        frame.origin.x + frame.size.width - width - offset
-    } else {
-        frame.origin.x + offset
-    }
+    if rtl { frame.origin.x + frame.size.width - width - offset } else { frame.origin.x + offset }
 }
 
 /// How many whole lines fit in the room, of the `lines` there are.
@@ -12649,10 +10991,7 @@ fn rows_that_fit(lines: usize, advance: Px, room: Option<Px>) -> usize {
 
 fn truncate_to_width(content: &str, mode: Truncation, width: Px, env: &LayoutEnv<'_>) -> String {
     let fits = |candidate: &str| {
-        env.cache
-            .get_or_measure(candidate, &env.font, env.text)
-            .width
-            <= width
+        env.cache.get_or_measure(candidate, &env.font, env.text).width <= width
     };
     match mode {
         Truncation::End => {
@@ -12692,11 +11031,7 @@ fn truncate_to_width(content: &str, mode: Truncation, width: Px, env: &LayoutEnv
                 let mut grew = false;
                 let head_next = next(head);
                 if head_next <= tail
-                    && fits(&format!(
-                        "{}{ELLIPSIS}{}",
-                        &content[..head_next],
-                        &content[tail..]
-                    ))
+                    && fits(&format!("{}{ELLIPSIS}{}", &content[..head_next], &content[tail..]))
                 {
                     head = head_next;
                     grew = true;
@@ -12737,12 +11072,8 @@ const FIELD_PAD_V: Px = 5.0;
 /// The inset every field keeps between its edge and its text unless the
 /// caller names another ([`crate::views::TextField::content_inset`]) —
 /// the padding the browser's glue mirrors for its own `<input>`.
-pub const FIELD_INSET: Edges = Edges {
-    top: FIELD_PAD_V,
-    trailing: FIELD_PAD_H,
-    bottom: FIELD_PAD_V,
-    leading: FIELD_PAD_H,
-};
+pub const FIELD_INSET: Edges =
+    Edges { top: FIELD_PAD_V, trailing: FIELD_PAD_H, bottom: FIELD_PAD_V, leading: FIELD_PAD_H };
 
 /// A field node's inset: its own, or the house's.
 fn field_inset(inset: Option<&Edges>) -> Edges {
@@ -12769,9 +11100,7 @@ fn draw_scrollbar(
     if track <= 0.0 {
         return;
     }
-    let thumb_h = ((frame.size.height / content_h) * track)
-        .max(SCROLLBAR_MIN)
-        .min(track);
+    let thumb_h = ((frame.size.height / content_h) * track).max(SCROLLBAR_MIN).min(track);
     let travel = track - thumb_h;
     let thumb_y = frame.origin.y + SCROLLBAR_INSET + travel * (offset_y / max_y);
     let thumb_x = if rtl {
@@ -12780,14 +11109,8 @@ fn draw_scrollbar(
         frame.origin.x + frame.size.width - SCROLLBAR_INSET - SCROLLBAR_W
     };
     out.draw_thumb(Rect {
-        origin: Point {
-            x: thumb_x,
-            y: thumb_y,
-        },
-        size: Size {
-            width: SCROLLBAR_W,
-            height: thumb_h,
-        },
+        origin: Point { x: thumb_x, y: thumb_y },
+        size: Size { width: SCROLLBAR_W, height: thumb_h },
     });
     // the grab band, over the paint and pushed AFTER the content: the
     // reverse hit walk finds it first, and the thumb is draggable
@@ -12798,10 +11121,7 @@ fn draw_scrollbar(
                 x: (thumb_x + SCROLLBAR_W / 2.0 - SCROLLBAR_GRAB / 2.0).max(frame.origin.x),
                 y: thumb_y,
             },
-            size: Size {
-                width: SCROLLBAR_GRAB,
-                height: thumb_h,
-            },
+            size: Size { width: SCROLLBAR_GRAB, height: thumb_h },
         };
         if let Some(visible) = clip_of(out, band) {
             out.hits.push((format!("{path}/#thumb-v"), visible));
@@ -12839,9 +11159,7 @@ fn draw_scrollbar_h(
     if track <= 0.0 {
         return;
     }
-    let thumb_w = ((frame.size.width / content_w) * track)
-        .max(SCROLLBAR_MIN)
-        .min(track);
+    let thumb_w = ((frame.size.width / content_w) * track).max(SCROLLBAR_MIN).min(track);
     let travel = track - thumb_w;
     let along = travel * (offset_x / max_x);
     let thumb_x = if rtl {
@@ -12851,14 +11169,8 @@ fn draw_scrollbar_h(
     };
     let thumb_y = frame.origin.y + frame.size.height - SCROLLBAR_INSET - SCROLLBAR_W;
     out.draw_thumb(Rect {
-        origin: Point {
-            x: thumb_x,
-            y: thumb_y,
-        },
-        size: Size {
-            width: thumb_w,
-            height: SCROLLBAR_W,
-        },
+        origin: Point { x: thumb_x, y: thumb_y },
+        size: Size { width: thumb_w, height: SCROLLBAR_W },
     });
     if let Some(path) = path {
         let band = Rect {
@@ -12866,10 +11178,7 @@ fn draw_scrollbar_h(
                 x: thumb_x,
                 y: (thumb_y + SCROLLBAR_W / 2.0 - SCROLLBAR_GRAB / 2.0).max(frame.origin.y),
             },
-            size: Size {
-                width: thumb_w,
-                height: SCROLLBAR_GRAB,
-            },
+            size: Size { width: thumb_w, height: SCROLLBAR_GRAB },
         };
         if let Some(visible) = clip_of(out, band) {
             out.hits.push((format!("{path}/#thumb-h"), visible));
@@ -12939,7 +11248,8 @@ fn place_stack(
     // baseline — text by its ascent, a baselineless box by its bottom
     // edge (its baseline IS its bottom, the SwiftUI rule). Computed
     // only when asked; the other alignments pay nothing.
-    let baselines: Option<Vec<Px>> = (align == CrossAlign::Baseline && axis == Axis::Horizontal)
+    let baselines: Option<Vec<Px>> = (align == CrossAlign::Baseline
+        && axis == Axis::Horizontal)
         .then(|| {
             children
                 .iter()
@@ -12991,10 +11301,7 @@ fn place_stack(
                 y: frame.origin.y + cross_offset(frame.size.height, size.height),
             },
         };
-        let at = Rect {
-            origin,
-            size: *size,
-        };
+        let at = Rect { origin, size: *size };
         if out.leaves_unplaced(at) && child.quiet_now() {
             child.record_unplaced(at, env, out);
             crate::stats::note_unplaced();
@@ -13051,21 +11358,11 @@ mod tests {
     }
 
     fn text(chars: usize) -> LayoutNode {
-        LayoutNode::Text {
-            content: crate::bind::TextSource::from("x".repeat(chars)),
-            highlights: None,
-            truncation: None,
-            hints: ElementHints::default(),
-            action: None,
-        }
+        LayoutNode::Text { content: crate::bind::TextSource::from("x".repeat(chars)), highlights: None, truncation: None, hints: ElementHints::default(), action: None }
     }
 
     fn boundary(path: &str, child: LayoutNode) -> LayoutNode {
-        LayoutNode::Boundary {
-            path: Rc::from(path),
-            children: vec![child],
-            quiet: Default::default(),
-        }
+        LayoutNode::Boundary { path: Rc::from(path), children: vec![child], quiet: Default::default() }
     }
 
     // MARK: - Right to left
@@ -13095,10 +11392,7 @@ mod tests {
     }
 
     fn frame_of(result: &LayoutResult, path: &str) -> Rect {
-        result
-            .frames
-            .get(path)
-            .unwrap_or_else(|| panic!("{path} is placed"))
+        result.frames.get(path).unwrap_or_else(|| panic!("{path} is placed"))
     }
 
     /// A row reads from its leading edge: the right one in a right-to-left
@@ -13111,25 +11405,14 @@ mod tests {
             CrossAlign::Center,
             vec![boundary("a", text(2)), boundary("b", text(3))],
         );
-        let proposal = Proposal {
-            width: Some(100.0),
-            height: Some(20.0),
-        };
+        let proposal = Proposal { width: Some(100.0), height: Some(20.0) };
         let ltr = layout(&row, proposal);
         assert_eq!(frame_of(&ltr, "a").origin.x, 0.0);
         assert_eq!(frame_of(&ltr, "b").origin.x, 16.0);
         let rtl = layout_in(&row, proposal, LayoutDirection::RightToLeft);
-        assert_eq!(
-            frame_of(&rtl, "a").origin.x,
-            84.0,
-            "the first child ends at the right edge"
-        );
+        assert_eq!(frame_of(&rtl, "a").origin.x, 84.0, "the first child ends at the right edge");
         assert_eq!(frame_of(&rtl, "b").origin.x, 60.0, "and the row walks left");
-        assert_eq!(
-            frame_of(&rtl, "a").origin.y,
-            frame_of(&ltr, "a").origin.y,
-            "nothing moves vertically"
-        );
+        assert_eq!(frame_of(&rtl, "a").origin.y, frame_of(&ltr, "a").origin.y, "nothing moves vertically");
     }
 
     /// A column's leading edge is its right one in a right-to-left scene:
@@ -13142,40 +11425,16 @@ mod tests {
             CrossAlign::Start,
             vec![fixed("fits", 40.0, 10.0), fixed("wide", 140.0, 10.0)],
         );
-        let proposal = Proposal {
-            width: Some(100.0),
-            height: Some(100.0),
-        };
+        let proposal = Proposal { width: Some(100.0), height: Some(100.0) };
         let ltr = layout(&column, proposal);
         assert_eq!(frame_of(&ltr, "fits").origin.x, 0.0);
-        assert_eq!(
-            frame_of(&ltr, "wide").origin.x,
-            0.0,
-            "a left-to-right column spills right"
-        );
+        assert_eq!(frame_of(&ltr, "wide").origin.x, 0.0, "a left-to-right column spills right");
         let rtl = layout_in(&column, proposal, LayoutDirection::RightToLeft);
+        assert_eq!(frame_of(&rtl, "fits").origin.x, 60.0, "start hugs the right");
+        assert_eq!(frame_of(&rtl, "wide").origin.x, -40.0, "and what does not fit spills left");
+        let end = stack(Axis::Vertical, CrossAlign::End, vec![fixed("fits", 40.0, 10.0)]);
         assert_eq!(
-            frame_of(&rtl, "fits").origin.x,
-            60.0,
-            "start hugs the right"
-        );
-        assert_eq!(
-            frame_of(&rtl, "wide").origin.x,
-            -40.0,
-            "and what does not fit spills left"
-        );
-        let end = stack(
-            Axis::Vertical,
-            CrossAlign::End,
-            vec![fixed("fits", 40.0, 10.0)],
-        );
-        assert_eq!(
-            frame_of(
-                &layout_in(&end, proposal, LayoutDirection::RightToLeft),
-                "fits"
-            )
-            .origin
-            .x,
+            frame_of(&layout_in(&end, proposal, LayoutDirection::RightToLeft), "fits").origin.x,
             60.0,
             "a column as wide as its child has one place for it",
         );
@@ -13185,28 +11444,15 @@ mod tests {
     #[test]
     fn leading_padding_sits_on_the_right_in_rtl() {
         let padded = LayoutNode::Padding {
-            edges: Edges {
-                top: 0.0,
-                trailing: 2.0,
-                bottom: 0.0,
-                leading: 10.0,
-            },
+            edges: Edges { top: 0.0, trailing: 2.0, bottom: 0.0, leading: 10.0 },
             child: Box::new(boundary("inner", text(5))),
         };
         let ltr = layout(&padded, Proposal::unspecified());
         assert_eq!(ltr.size.width, 52.0);
         assert_eq!(frame_of(&ltr, "inner").origin.x, 10.0);
-        let rtl = layout_in(
-            &padded,
-            Proposal::unspecified(),
-            LayoutDirection::RightToLeft,
-        );
+        let rtl = layout_in(&padded, Proposal::unspecified(), LayoutDirection::RightToLeft);
         assert_eq!(rtl.size, ltr.size, "a direction changes no measure");
-        assert_eq!(
-            frame_of(&rtl, "inner").origin.x,
-            2.0,
-            "the trailing inset is the left one"
-        );
+        assert_eq!(frame_of(&rtl, "inner").origin.x, 2.0, "the trailing inset is the left one");
     }
 
     /// A frame's horizontal alignment names a side, and the side follows
@@ -13221,12 +11467,7 @@ mod tests {
             child: Box::new(boundary("n", text(4))),
         };
         let read = |align: CrossAlign, direction: LayoutDirection| {
-            frame_of(
-                &layout_in(&lane(align), Proposal::unspecified(), direction),
-                "n",
-            )
-            .origin
-            .x
+            frame_of(&layout_in(&lane(align), Proposal::unspecified(), direction), "n").origin.x
         };
         use LayoutDirection::{LeftToRight, RightToLeft};
         assert_eq!(read(CrossAlign::Start, LeftToRight), 0.0);
@@ -13247,12 +11488,7 @@ mod tests {
             modal: false,
             children: vec![fixed("wide", 118.0, 10.0), fixed("bar", 2.0, 10.0)],
         };
-        assert_eq!(
-            frame_of(&layout(&pile, Proposal::unspecified()), "bar")
-                .origin
-                .x,
-            0.0
-        );
+        assert_eq!(frame_of(&layout(&pile, Proposal::unspecified()), "bar").origin.x, 0.0);
         let rtl = layout_in(&pile, Proposal::unspecified(), LayoutDirection::RightToLeft);
         assert_eq!(frame_of(&rtl, "bar").origin.x, 116.0);
         assert_eq!(frame_of(&rtl, "wide").origin.x, 0.0);
@@ -13269,30 +11505,13 @@ mod tests {
             child: Box::new(fixed("box", 100.0, 50.0)),
         };
         let read = |at: UnitPoint, direction: LayoutDirection| {
-            frame_of(
-                &layout_in(&badge(at), Proposal::unspecified(), direction),
-                "badge",
-            )
-            .origin
+            frame_of(&layout_in(&badge(at), Proposal::unspecified(), direction), "badge").origin
         };
         use LayoutDirection::{LeftToRight, RightToLeft};
-        assert_eq!(
-            read(UnitPoint::TOP_LEADING, LeftToRight),
-            Point { x: 0.0, y: 0.0 }
-        );
-        assert_eq!(
-            read(UnitPoint::TOP_LEADING, RightToLeft),
-            Point { x: 90.0, y: 0.0 }
-        );
-        assert_eq!(
-            read(UnitPoint::TOP_TRAILING, RightToLeft),
-            Point { x: 0.0, y: 0.0 }
-        );
-        assert_eq!(
-            read(UnitPoint::BOTTOM, RightToLeft),
-            Point { x: 45.0, y: 40.0 },
-            "the middle stays"
-        );
+        assert_eq!(read(UnitPoint::TOP_LEADING, LeftToRight), Point { x: 0.0, y: 0.0 });
+        assert_eq!(read(UnitPoint::TOP_LEADING, RightToLeft), Point { x: 90.0, y: 0.0 });
+        assert_eq!(read(UnitPoint::TOP_TRAILING, RightToLeft), Point { x: 0.0, y: 0.0 });
+        assert_eq!(read(UnitPoint::BOTTOM, RightToLeft), Point { x: 45.0, y: 40.0 }, "the middle stays");
     }
 
     /// A wrapping row starts every line at the leading edge.
@@ -13302,36 +11521,17 @@ mod tests {
             spacing: 0.0,
             line_spacing: 0.0,
             align: CrossAlign::Start,
-            children: vec![
-                boundary("a", text(5)),
-                boundary("b", text(5)),
-                boundary("c", text(5)),
-            ],
+            children: vec![boundary("a", text(5)), boundary("b", text(5)), boundary("c", text(5))],
         };
-        let proposal = Proposal {
-            width: Some(100.0),
-            height: Some(100.0),
-        };
+        let proposal = Proposal { width: Some(100.0), height: Some(100.0) };
         let ltr = layout(&flow, proposal);
         assert_eq!(frame_of(&ltr, "a").origin, Point { x: 0.0, y: 0.0 });
         assert_eq!(frame_of(&ltr, "b").origin, Point { x: 40.0, y: 0.0 });
-        assert_eq!(
-            frame_of(&ltr, "c").origin,
-            Point { x: 0.0, y: 16.0 },
-            "the third wraps"
-        );
+        assert_eq!(frame_of(&ltr, "c").origin, Point { x: 0.0, y: 16.0 }, "the third wraps");
         let rtl = layout_in(&flow, proposal, LayoutDirection::RightToLeft);
-        assert_eq!(
-            frame_of(&rtl, "a").origin,
-            Point { x: 60.0, y: 0.0 },
-            "the first ends at the right edge"
-        );
+        assert_eq!(frame_of(&rtl, "a").origin, Point { x: 60.0, y: 0.0 }, "the first ends at the right edge");
         assert_eq!(frame_of(&rtl, "b").origin, Point { x: 20.0, y: 0.0 });
-        assert_eq!(
-            frame_of(&rtl, "c").origin,
-            Point { x: 60.0, y: 16.0 },
-            "and so does the next line"
-        );
+        assert_eq!(frame_of(&rtl, "c").origin, Point { x: 60.0, y: 16.0 }, "and so does the next line");
     }
 
     /// The mirror of `a_squashed_column_keeps_its_bar_on_the_edge_the_window_counts_from`:
@@ -13350,30 +11550,13 @@ mod tests {
                 child: Box::new(LayoutNode::Fill),
             },
         );
-        let column = stack(
-            Axis::Vertical,
-            CrossAlign::Center,
-            vec![bar, fixed("body", 948.0, 10.0)],
-        );
-        let proposal = Proposal {
-            width: Some(500.0),
-            height: Some(800.0),
-        };
+        let column = stack(Axis::Vertical, CrossAlign::Center, vec![bar, fixed("body", 948.0, 10.0)]);
+        let proposal = Proposal { width: Some(500.0), height: Some(800.0) };
         let result = layout_in(&column, proposal, LayoutDirection::RightToLeft);
-        assert_eq!(
-            result.size.width, 948.0,
-            "the frame is as wide as the body it cannot shrink"
-        );
+        assert_eq!(result.size.width, 948.0, "the frame is as wide as the body it cannot shrink");
         let bar = frame_of(&result, "bar");
-        assert_eq!(
-            bar.origin.x + bar.size.width,
-            500.0,
-            "the bar keeps its right end on the window's"
-        );
-        assert_eq!(
-            bar.origin.x, -448.0,
-            "and loses its left end past the window"
-        );
+        assert_eq!(bar.origin.x + bar.size.width, 500.0, "the bar keeps its right end on the window's");
+        assert_eq!(bar.origin.x, -448.0, "and loses its left end past the window");
     }
 
     /// The structural guard: a scene of rows, columns, paddings, frames,
@@ -13389,21 +11572,12 @@ mod tests {
                 stack(
                     Axis::Horizontal,
                     CrossAlign::Center,
-                    vec![
-                        fixed("r1", 30.0, 10.0),
-                        boundary("r2", text(3)),
-                        fixed("r3", 50.0, 20.0),
-                    ],
+                    vec![fixed("r1", 30.0, 10.0), boundary("r2", text(3)), fixed("r3", 50.0, 20.0)],
                 ),
                 boundary(
                     "pad",
                     LayoutNode::Padding {
-                        edges: Edges {
-                            top: 1.0,
-                            trailing: 3.0,
-                            bottom: 1.0,
-                            leading: 7.0,
-                        },
+                        edges: Edges { top: 1.0, trailing: 3.0, bottom: 1.0, leading: 7.0 },
                         child: Box::new(fixed("padded", 20.0, 10.0)),
                     },
                 ),
@@ -13481,31 +11655,13 @@ mod tests {
             ],
         );
         let width = 300.0;
-        let proposal = Proposal {
-            width: Some(width),
-            height: Some(400.0),
-        };
+        let proposal = Proposal { width: Some(width), height: Some(400.0) };
         let ltr = layout(&scene, proposal);
         let rtl = layout_in(&scene, proposal, LayoutDirection::RightToLeft);
         assert_eq!(ltr.size, rtl.size, "a direction changes no measure");
         let paths = [
-            "r1",
-            "r2",
-            "r3",
-            "pad",
-            "padded",
-            "framed",
-            "f1",
-            "f2",
-            "f3",
-            "f4",
-            "under",
-            "over",
-            "badge",
-            "host",
-            "strip_content",
-            "lane_a",
-            "lane_b",
+            "r1", "r2", "r3", "pad", "padded", "framed", "f1", "f2", "f3", "f4", "under", "over",
+            "badge", "host", "strip_content", "lane_a", "lane_b",
         ];
         for path in paths {
             let (left, right) = (frame_of(&ltr, path), frame_of(&rtl, path));
@@ -13521,10 +11677,7 @@ mod tests {
         assert_eq!(ltr.hits.len(), rtl.hits.len());
         for ((path, left), (twin, right)) in ltr.hits.iter().zip(&rtl.hits) {
             assert_eq!(path, twin);
-            assert!(
-                (right.origin.x - (width - left.origin.x - left.size.width)).abs() < 1e-9,
-                "{path}"
-            );
+            assert!((right.origin.x - (width - left.origin.x - left.size.width)).abs() < 1e-9, "{path}");
         }
     }
 
@@ -13552,33 +11705,15 @@ mod tests {
                 boundary("b", LayoutNode::Spacer),
             ],
         };
-        let proposal = Proposal {
-            width: Some(1200.0),
-            height: Some(700.0),
-        };
+        let proposal = Proposal { width: Some(1200.0), height: Some(700.0) };
         let result = layout_in(&split, proposal, LayoutDirection::RightToLeft);
         let a = frame_of(&result, "a");
-        assert_eq!(
-            (a.origin.x, a.size.width),
-            (940.0, 260.0),
-            "lane A stands at the right"
-        );
+        assert_eq!((a.origin.x, a.size.width), (940.0, 260.0), "lane A stands at the right");
         let b = frame_of(&result, "b");
-        assert_eq!(
-            (b.origin.x, b.size.width),
-            (0.0, 939.0),
-            "lane B takes the rest, from the left"
-        );
-        let (path, grip) = result
-            .hits
-            .last()
-            .expect("the seam registers a grip")
-            .clone();
+        assert_eq!((b.origin.x, b.size.width), (0.0, 939.0), "lane B takes the rest, from the left");
+        let (path, grip) = result.hits.last().expect("the seam registers a grip").clone();
         assert_eq!(path, "seam/#split");
-        assert!(
-            grip.origin.x < 939.5 && 939.5 < grip.origin.x + grip.size.width,
-            "the grip rides the seam"
-        );
+        assert!(grip.origin.x < 939.5 && 939.5 < grip.origin.x + grip.size.width, "the grip rides the seam");
         assert_eq!(result.splits[0].direction, LayoutDirection::RightToLeft);
     }
 
@@ -13602,38 +11737,19 @@ mod tests {
                 child: Box::new(boundary("content", text(40))),
             }),
         };
-        let proposal = Proposal {
-            width: Some(100.0),
-            height: Some(50.0),
-        };
+        let proposal = Proposal { width: Some(100.0), height: Some(50.0) };
         let ltr = layout(&region, proposal);
         assert_eq!(frame_of(&ltr, "content").origin.x, 0.0);
         let rtl = layout_in(&region, proposal, LayoutDirection::RightToLeft);
         let content = frame_of(&rtl, "content");
         assert_eq!(content.size.width, 320.0);
-        assert_eq!(
-            content.origin.x, -220.0,
-            "the content hangs out past the left edge, its start at the right"
-        );
+        assert_eq!(content.origin.x, -220.0, "the content hangs out past the left edge, its start at the right");
         let thumb = |result: &LayoutResult| {
-            result
-                .hits
-                .iter()
-                .find(|(path, _)| path == "strip/#thumb-h")
-                .expect("the thumb is a target")
-                .1
+            result.hits.iter().find(|(path, _)| path == "strip/#thumb-h").expect("the thumb is a target").1
         };
-        assert_eq!(
-            thumb(&ltr).origin.x,
-            SCROLLBAR_INSET,
-            "left to right, the thumb starts at the left"
-        );
+        assert_eq!(thumb(&ltr).origin.x, SCROLLBAR_INSET, "left to right, the thumb starts at the left");
         let mirrored = thumb(&rtl);
-        assert_eq!(
-            mirrored.origin.x + mirrored.size.width,
-            100.0 - SCROLLBAR_INSET,
-            "right to left, at the right"
-        );
+        assert_eq!(mirrored.origin.x + mirrored.size.width, 100.0 - SCROLLBAR_INSET, "right to left, at the right");
         assert_eq!(mirrored.size, thumb(&ltr).size);
         assert_eq!(rtl.scrolls[0].direction, LayoutDirection::RightToLeft);
     }
@@ -13658,10 +11774,7 @@ mod tests {
                 child: Box::new(stack(Axis::Vertical, CrossAlign::Start, rows)),
             }),
         };
-        let proposal = Proposal {
-            width: Some(100.0),
-            height: Some(100.0),
-        };
+        let proposal = Proposal { width: Some(100.0), height: Some(100.0) };
         let bar_x = |result: &LayoutResult| {
             result
                 .display
@@ -13676,14 +11789,8 @@ mod tests {
                 })
                 .expect("the bar paints")
         };
-        assert_eq!(
-            bar_x(&layout(&region, proposal)),
-            100.0 - SCROLLBAR_INSET - SCROLLBAR_W
-        );
-        assert_eq!(
-            bar_x(&layout_in(&region, proposal, LayoutDirection::RightToLeft)),
-            SCROLLBAR_INSET
-        );
+        assert_eq!(bar_x(&layout(&region, proposal)), 100.0 - SCROLLBAR_INSET - SCROLLBAR_W);
+        assert_eq!(bar_x(&layout_in(&region, proposal, LayoutDirection::RightToLeft)), SCROLLBAR_INSET);
     }
 
     /// A line aligned leading hugs the right in a right-to-left scene,
@@ -13698,11 +11805,7 @@ mod tests {
             align: CrossAlign::Start,
             vertical: CrossAlign::Center,
             child: Box::new(LayoutNode::Styled {
-                props: VisualProps {
-                    text_align: align,
-                    ..VisualProps::default()
-                }
-                .shared(),
+                props: VisualProps { text_align: align, ..VisualProps::default() }.shared(),
                 child: Box::new(LayoutNode::Text {
                     content: crate::bind::TextSource::from(content.to_string()),
                     highlights: None,
@@ -13731,35 +11834,11 @@ mod tests {
         // "aa bbbb" wraps into "aa" (16) and "bbbb" (32) in a box the
         // paragraph fills: each line sits on its own width
         assert_eq!(lefts(&words("aa bbbb", None), LeftToRight), [0.0, 0.0]);
-        assert_eq!(
-            lefts(&words("aa bbbb", None), RightToLeft),
-            [24.0, 8.0],
-            "leading hugs the right"
-        );
-        assert_eq!(
-            lefts(
-                &words("aa bbbb", Some(TextAlignment::Trailing)),
-                LeftToRight
-            ),
-            [24.0, 8.0]
-        );
-        assert_eq!(
-            lefts(
-                &words("aa bbbb", Some(TextAlignment::Trailing)),
-                RightToLeft
-            ),
-            [0.0, 0.0],
-            "trailing hugs the left"
-        );
-        assert_eq!(
-            lefts(&words("aa bbbb", Some(TextAlignment::Center)), LeftToRight),
-            [12.0, 4.0]
-        );
-        assert_eq!(
-            lefts(&words("aa bbbb", Some(TextAlignment::Center)), RightToLeft),
-            [12.0, 4.0],
-            "the centre stays"
-        );
+        assert_eq!(lefts(&words("aa bbbb", None), RightToLeft), [24.0, 8.0], "leading hugs the right");
+        assert_eq!(lefts(&words("aa bbbb", Some(TextAlignment::Trailing)), LeftToRight), [24.0, 8.0]);
+        assert_eq!(lefts(&words("aa bbbb", Some(TextAlignment::Trailing)), RightToLeft), [0.0, 0.0], "trailing hugs the left");
+        assert_eq!(lefts(&words("aa bbbb", Some(TextAlignment::Center)), LeftToRight), [12.0, 4.0]);
+        assert_eq!(lefts(&words("aa bbbb", Some(TextAlignment::Center)), RightToLeft), [12.0, 4.0], "the centre stays");
     }
 
     /// A truncated line keeps its end — the ellipsis — on the leading
@@ -13784,9 +11863,9 @@ mod tests {
                 .display
                 .iter()
                 .find_map(|command| match command {
-                    DrawCommand::TextLine {
-                        origin, content, ..
-                    } => Some((origin.x, content.chars().count() as Px * 8.0)),
+                    DrawCommand::TextLine { origin, content, .. } => {
+                        Some((origin.x, content.chars().count() as Px * 8.0))
+                    }
                     _ => None,
                 })
                 .expect("the line paints")
@@ -13810,22 +11889,13 @@ mod tests {
             from: Color::WHITE,
             to: Color::BLACK,
         };
-        let Gradient::Linear { start, end, .. } = ramp.flipped() else {
-            panic!("a ramp stays a ramp")
-        };
+        let Gradient::Linear { start, end, .. } = ramp.flipped() else { panic!("a ramp stays a ramp") };
         assert_eq!((start, end), (UnitPoint::TRAILING, UnitPoint::LEADING));
         let wash = Gradient::radial(Color::WHITE, Color::BLACK);
-        let Gradient::Radial { center, .. } = wash.flipped() else {
-            panic!("a wash stays a wash")
-        };
+        let Gradient::Radial { center, .. } = wash.flipped() else { panic!("a wash stays a wash") };
         assert_eq!(center, UnitPoint::CENTER, "the centre is its own mirror");
-        let glass = Glass::regular()
-            .spot(UnitPoint::TOP_LEADING, 0.5, 0.3)
-            .flipped();
-        assert_eq!(
-            glass.spot.map(|(center, ..)| center),
-            Some(UnitPoint::TOP_TRAILING)
-        );
+        let glass = Glass::regular().spot(UnitPoint::TOP_LEADING, 0.5, 0.3).flipped();
+        assert_eq!(glass.spot.map(|(center, ..)| center), Some(UnitPoint::TOP_TRAILING));
     }
 
     /// A drop's fraction is physical, and its leading fraction counts from
@@ -13834,27 +11904,13 @@ mod tests {
     fn a_drop_names_its_leading_fraction() {
         let point = |direction: LayoutDirection| DropPoint {
             local: Point { x: 20.0, y: 5.0 },
-            size: Size {
-                width: 100.0,
-                height: 10.0,
-            },
+            size: Size { width: 100.0, height: 10.0 },
             direction,
         };
         assert_eq!(point(LayoutDirection::LeftToRight).fraction(), (0.2, 0.5));
-        assert_eq!(
-            point(LayoutDirection::LeftToRight).leading_fraction(),
-            (0.2, 0.5)
-        );
-        assert_eq!(
-            point(LayoutDirection::RightToLeft).fraction(),
-            (0.2, 0.5),
-            "the hand is where it is"
-        );
-        assert_eq!(
-            point(LayoutDirection::RightToLeft).leading_fraction(),
-            (0.8, 0.5),
-            "and far from the start"
-        );
+        assert_eq!(point(LayoutDirection::LeftToRight).leading_fraction(), (0.2, 0.5));
+        assert_eq!(point(LayoutDirection::RightToLeft).fraction(), (0.2, 0.5), "the hand is where it is");
+        assert_eq!(point(LayoutDirection::RightToLeft).leading_fraction(), (0.8, 0.5), "and far from the start");
     }
 
     /// A highlighted segment of a right-to-left line sits where its
@@ -13866,11 +11922,7 @@ mod tests {
         // the second letter lit
         let node = LayoutNode::Text {
             content: crate::bind::TextSource::from("שלום"),
-            highlights: Some(Rc::new(TextMarks::of_inks([InkSpan {
-                start: 2,
-                end: 4,
-                color: Color::WHITE,
-            }]))),
+            highlights: Some(Rc::new(TextMarks::of_inks([InkSpan { start: 2, end: 4, color: Color::WHITE }]))),
             truncation: None,
             hints: ElementHints::default(),
             action: None,
@@ -13898,26 +11950,14 @@ mod tests {
             Axis::Vertical,
             CrossAlign::Start,
             vec![
-                stack(
-                    Axis::Horizontal,
-                    CrossAlign::Center,
-                    vec![boundary("a", text(2)), boundary("b", text(3))],
-                ),
+                stack(Axis::Horizontal, CrossAlign::Center, vec![boundary("a", text(2)), boundary("b", text(3))]),
                 LayoutNode::Padding {
-                    edges: Edges {
-                        top: 1.0,
-                        trailing: 3.0,
-                        bottom: 1.0,
-                        leading: 7.0,
-                    },
+                    edges: Edges { top: 1.0, trailing: 3.0, bottom: 1.0, leading: 7.0 },
                     child: Box::new(boundary("c", text(4))),
                 },
             ],
         );
-        let proposal = Proposal {
-            width: Some(100.0),
-            height: Some(100.0),
-        };
+        let proposal = Proposal { width: Some(100.0), height: Some(100.0) };
         let plain = layout(&scene, proposal);
         let spelled = layout_in(&scene, proposal, LayoutDirection::LeftToRight);
         assert_eq!(plain.display.as_slice(), spelled.display.as_slice());
@@ -13981,10 +12021,7 @@ mod tests {
         // and a settled list sums nothing to hand them out again
         let _ = crate::stats::take();
         let settled = cache.offsets(count);
-        assert!(
-            Rc::ptr_eq(&settled, &cache.offsets(count)),
-            "the same starts, not a copy"
-        );
+        assert!(Rc::ptr_eq(&settled, &cache.offsets(count)), "the same starts, not a copy");
         assert_eq!(crate::stats::take().rows_summed, 0);
     }
 
@@ -14002,13 +12039,7 @@ mod tests {
             hints: ElementHints::default(),
             action: None,
         };
-        let result = layout(
-            &root,
-            Proposal {
-                width: Some(200.0),
-                height: Some(100.0),
-            },
-        );
+        let result = layout(&root, Proposal { width: Some(200.0), height: Some(100.0) });
 
         assert_eq!(result.size.height, 100.0);
         assert_eq!(result.frames.get("top").unwrap().origin.y, 0.0);
@@ -14045,18 +12076,9 @@ mod tests {
             hints: ElementHints::default(),
             action: None,
         };
-        let result = layout(
-            &row,
-            Proposal {
-                width: Some(1280.0),
-                height: Some(174.0),
-            },
-        );
+        let result = layout(&row, Proposal { width: Some(1280.0), height: Some(174.0) });
 
-        assert_eq!(
-            result.size.height, 280.0,
-            "the row is as tall as the rail it cannot shrink"
-        );
+        assert_eq!(result.size.height, 280.0, "the row is as tall as the rail it cannot shrink");
         let body = result.frames.get("body").unwrap();
         assert_eq!(body.size.height, 280.0, "the body takes the row it is in");
         assert_eq!(body.origin.y, 0.0, "and starts where the row starts");
@@ -14102,18 +12124,9 @@ mod tests {
             hints: ElementHints::default(),
             action: None,
         };
-        let result = layout(
-            &column,
-            Proposal {
-                width: Some(500.0),
-                height: Some(800.0),
-            },
-        );
+        let result = layout(&column, Proposal { width: Some(500.0), height: Some(800.0) });
 
-        assert_eq!(
-            result.size.width, 948.0,
-            "the frame is as wide as the body it cannot shrink"
-        );
+        assert_eq!(result.size.width, 948.0, "the frame is as wide as the body it cannot shrink");
         let bar = result.frames.get("bar").unwrap();
         assert_eq!(bar.origin.x, 0.0, "the bar stays on the leading edge");
         assert_eq!(bar.size.width, 948.0, "and takes the frame's own width");
@@ -14144,18 +12157,9 @@ mod tests {
                 ),
             ],
         };
-        let result = layout(
-            &pile,
-            Proposal {
-                width: Some(1280.0),
-                height: Some(240.0),
-            },
-        );
+        let result = layout(&pile, Proposal { width: Some(1280.0), height: Some(240.0) });
 
-        assert_eq!(
-            result.size.height, 372.0,
-            "the pile is as tall as the frame in it"
-        );
+        assert_eq!(result.size.height, 372.0, "the pile is as tall as the frame in it");
         let wash = result.frames.get("wash").unwrap();
         assert_eq!(wash.size.height, 372.0, "the wash takes the pile");
         assert_eq!(wash.origin.y, 0.0, "and starts where the pile starts");
@@ -14191,13 +12195,7 @@ mod tests {
             hints: ElementHints::default(),
             action: None,
         };
-        let result = layout(
-            &root,
-            Proposal {
-                width: Some(1280.0),
-                height: Some(800.0),
-            },
-        );
+        let result = layout(&root, Proposal { width: Some(1280.0), height: Some(800.0) });
 
         assert_eq!(result.size.height, 800.0);
         assert_eq!(result.frames.get("bar").unwrap().size.height, 40.0);
@@ -14241,13 +12239,7 @@ mod tests {
             hints: ElementHints::default(),
             action: None,
         };
-        let result = layout(
-            &root,
-            Proposal {
-                width: Some(1200.0),
-                height: Some(700.0),
-            },
-        );
+        let result = layout(&root, Proposal { width: Some(1200.0), height: Some(700.0) });
 
         assert_eq!(result.frames.get("panel").unwrap().size.width, 260.0);
         assert_eq!(result.frames.get("line").unwrap().size.width, 1.0);
@@ -14261,12 +12253,7 @@ mod tests {
     /// Equal fillers centre the switcher by construction; the question is
     /// the window narrower than twice the leading content.
     fn three_regions(width: Px) -> LayoutResult {
-        let leaf = |width: Px| LayoutNode::Leaf {
-            size: Size {
-                width,
-                height: 20.0,
-            },
-        };
+        let leaf = |width: Px| LayoutNode::Leaf { size: Size { width, height: 20.0 } };
         let row = |children: Vec<LayoutNode>| LayoutNode::Stack {
             axis: Axis::Horizontal,
             spacing: 0.0,
@@ -14280,13 +12267,7 @@ mod tests {
             boundary("switcher", leaf(100.0)),
             boundary("trail", row(vec![LayoutNode::Spacer, leaf(150.0)])),
         ]);
-        layout(
-            &bar,
-            Proposal {
-                width: Some(width),
-                height: Some(40.0),
-            },
-        )
+        layout(&bar, Proposal { width: Some(width), height: Some(40.0) })
     }
 
     #[test]
@@ -14305,10 +12286,7 @@ mod tests {
         assert_eq!(narrow.frames.get("lead").unwrap().size.width, 300.0);
         assert_eq!(narrow.frames.get("switcher").unwrap().origin.x, 300.0);
         assert_eq!(narrow.frames.get("trail").unwrap().size.width, 200.0);
-        assert_eq!(
-            narrow.size.width, 600.0,
-            "nothing is pushed past the window's edge"
-        );
+        assert_eq!(narrow.size.width, 600.0, "nothing is pushed past the window's edge");
     }
 
     #[test]
@@ -14345,13 +12323,7 @@ mod tests {
             hints: ElementHints::default(),
             action: None,
         };
-        let result = layout(
-            &root,
-            Proposal {
-                width: Some(500.0),
-                height: Some(100.0),
-            },
-        );
+        let result = layout(&root, Proposal { width: Some(500.0), height: Some(100.0) });
         assert_eq!(result.frames.get("lane").unwrap().size.width, 300.0);
         assert_eq!(result.frames.get("rest").unwrap().size.width, 200.0);
         assert_eq!(result.size.width, 500.0);
@@ -14369,12 +12341,7 @@ mod tests {
                 .map(|(index, width)| {
                     boundary(
                         &format!("chip{index}"),
-                        LayoutNode::Leaf {
-                            size: Size {
-                                width: *width,
-                                height: 20.0,
-                            },
-                        },
+                        LayoutNode::Leaf { size: Size { width: *width, height: 20.0 } },
                     )
                 })
                 .collect(),
@@ -14383,78 +12350,29 @@ mod tests {
 
     #[test]
     fn a_flow_goes_down_a_line_when_the_next_chip_does_not_fit() {
-        let result = layout(
-            &chips(&[100.0, 80.0, 120.0]),
-            Proposal {
-                width: Some(250.0),
-                height: None,
-            },
-        );
+        let result = layout(&chips(&[100.0, 80.0, 120.0]), Proposal { width: Some(250.0), height: None });
         let at = |name: &str| result.frames.get(name).unwrap().origin;
         assert_eq!(at("chip0"), Point { x: 0.0, y: 0.0 });
-        assert_eq!(
-            at("chip1"),
-            Point { x: 106.0, y: 0.0 },
-            "the chips of a line stand spacing apart"
-        );
-        assert_eq!(
-            at("chip2"),
-            Point { x: 0.0, y: 24.0 },
-            "and the next line the line spacing below"
-        );
-        assert_eq!(
-            result.size,
-            Size {
-                width: 186.0,
-                height: 44.0
-            },
-            "the widest line, both lines tall"
-        );
+        assert_eq!(at("chip1"), Point { x: 106.0, y: 0.0 }, "the chips of a line stand spacing apart");
+        assert_eq!(at("chip2"), Point { x: 0.0, y: 24.0 }, "and the next line the line spacing below");
+        assert_eq!(result.size, Size { width: 186.0, height: 44.0 }, "the widest line, both lines tall");
     }
 
     #[test]
     fn a_flow_offered_nothing_is_one_line() {
-        let result = layout(
-            &chips(&[100.0, 80.0, 120.0]),
-            Proposal {
-                width: None,
-                height: None,
-            },
-        );
-        assert_eq!(
-            result.size,
-            Size {
-                width: 312.0,
-                height: 20.0
-            }
-        );
-        assert_eq!(
-            result.frames.get("chip2").unwrap().origin,
-            Point { x: 192.0, y: 0.0 }
-        );
+        let result = layout(&chips(&[100.0, 80.0, 120.0]), Proposal { width: None, height: None });
+        assert_eq!(result.size, Size { width: 312.0, height: 20.0 });
+        assert_eq!(result.frames.get("chip2").unwrap().origin, Point { x: 192.0, y: 0.0 });
     }
 
     #[test]
     fn a_chip_wider_than_the_flow_takes_a_line_of_its_own() {
-        let result = layout(
-            &chips(&[40.0, 300.0, 40.0]),
-            Proposal {
-                width: Some(250.0),
-                height: None,
-            },
-        );
+        let result = layout(&chips(&[40.0, 300.0, 40.0]), Proposal { width: Some(250.0), height: None });
         let at = |name: &str| result.frames.get(name).unwrap().origin;
         assert_eq!(at("chip0"), Point { x: 0.0, y: 0.0 });
         assert_eq!(at("chip1"), Point { x: 0.0, y: 24.0 }, "alone on its line");
-        assert_eq!(
-            at("chip2"),
-            Point { x: 0.0, y: 48.0 },
-            "and nothing joins it there"
-        );
-        assert_eq!(
-            result.size.width, 300.0,
-            "a chip that cannot shrink overflows by exactly itself"
-        );
+        assert_eq!(at("chip2"), Point { x: 0.0, y: 48.0 }, "and nothing joins it there");
+        assert_eq!(result.size.width, 300.0, "a chip that cannot shrink overflows by exactly itself");
     }
 
     #[test]
@@ -14470,48 +12388,19 @@ mod tests {
                 spacing: 8.0,
                 align: CrossAlign::Start,
                 children: vec![
-                    boundary(
-                        "heading",
-                        LayoutNode::Leaf {
-                            size: Size {
-                                width: 90.0,
-                                height: 16.0,
-                            },
-                        },
-                    ),
+                    boundary("heading", LayoutNode::Leaf { size: Size { width: 90.0, height: 16.0 } }),
                     boundary("chips", chips(&[110.0, 130.0, 90.0])),
-                    boundary(
-                        "below",
-                        LayoutNode::Leaf {
-                            size: Size {
-                                width: 60.0,
-                                height: 16.0,
-                            },
-                        },
-                    ),
+                    boundary("below", LayoutNode::Leaf { size: Size { width: 60.0, height: 16.0 } }),
                 ],
                 hints: ElementHints::default(),
                 action: None,
             }),
         };
-        let result = layout(
-            &rail,
-            Proposal {
-                width: Some(800.0),
-                height: Some(600.0),
-            },
-        );
+        let result = layout(&rail, Proposal { width: Some(800.0), height: Some(600.0) });
         let chips = result.frames.get("chips").unwrap();
         assert_eq!(chips.size.height, 44.0, "two lines inside the rail");
-        assert_eq!(
-            result.frames.get("chip2").unwrap().origin.y,
-            chips.origin.y + 24.0
-        );
-        assert_eq!(
-            result.frames.get("below").unwrap().origin.y,
-            chips.origin.y + 44.0 + 8.0,
-            "and the column makes room"
-        );
+        assert_eq!(result.frames.get("chip2").unwrap().origin.y, chips.origin.y + 24.0);
+        assert_eq!(result.frames.get("below").unwrap().origin.y, chips.origin.y + 44.0 + 8.0, "and the column makes room");
     }
 
     #[test]
@@ -14550,30 +12439,17 @@ mod tests {
             hints: ElementHints::default(),
             action: None,
         };
-        let width_of =
-            |result: &LayoutResult, name: &str| result.frames.get(name).unwrap().size.width;
+        let width_of = |result: &LayoutResult, name: &str| result.frames.get(name).unwrap().size.width;
 
         // room for everyone: the fillers split what the cap leaves
-        let roomy = layout(
-            &root,
-            Proposal {
-                width: Some(900.0),
-                height: Some(100.0),
-            },
-        );
+        let roomy = layout(&root, Proposal { width: Some(900.0), height: Some(100.0) });
         assert_eq!(width_of(&roomy, "capped"), 100.0);
         assert_eq!(width_of(&roomy, "lane"), 400.0);
         assert_eq!(width_of(&roomy, "spacer"), 400.0);
 
         // tight: the fillers' equal 200 is under the floor, so the lane
         // keeps its 320 and the spacer is what pays
-        let tight = layout(
-            &root,
-            Proposal {
-                width: Some(500.0),
-                height: Some(100.0),
-            },
-        );
+        let tight = layout(&root, Proposal { width: Some(500.0), height: Some(100.0) });
         assert_eq!(width_of(&tight, "capped"), 100.0);
         assert_eq!(width_of(&tight, "lane"), 320.0);
         assert_eq!(width_of(&tight, "spacer"), 80.0);
@@ -14585,12 +12461,7 @@ mod tests {
         // the same tree twice: as a Layered, a flexible child makes the
         // whole thing flexible; as an Overlay, the layer is not asked
         let rule = LayoutNode::Spacer;
-        let chip = LayoutNode::Leaf {
-            size: Size {
-                width: 60.0,
-                height: 20.0,
-            },
-        };
+        let chip = LayoutNode::Leaf { size: Size { width: 60.0, height: 20.0 } };
         let layered = LayoutNode::Layered {
             modal: false,
             align: CrossAlign::Center,
@@ -14622,22 +12493,14 @@ mod tests {
             spacing: 0.0,
             align: CrossAlign::Center,
             children: vec![
-                LayoutNode::Leaf {
-                    size: Size {
-                        width: 40.0,
-                        height: 20.0,
-                    },
-                },
+                LayoutNode::Leaf { size: Size { width: 40.0, height: 20.0 } },
                 child,
             ],
             hints: ElementHints::default(),
             action: None,
         };
         let bare = row(LayoutNode::Spacer);
-        assert!(
-            bare.is_flexible(Axis::Horizontal, None),
-            "the row spreads sideways"
-        );
+        assert!(bare.is_flexible(Axis::Horizontal, None), "the row spreads sideways");
         assert!(
             !bare.is_flexible(Axis::Vertical, None),
             "and never takes the leftover height — what page::push worked around"
@@ -14692,24 +12555,14 @@ mod tests {
                 boundary("b", LayoutNode::Spacer),
             ],
         };
-        let result = layout(
-            &split(260.0),
-            Proposal {
-                width: Some(1200.0),
-                height: Some(700.0),
-            },
-        );
+        let result = layout(&split(260.0), Proposal { width: Some(1200.0), height: Some(700.0) });
 
         assert_eq!(result.frames.get("a").unwrap().size.width, 260.0);
         assert_eq!(result.frames.get("b").unwrap().size.width, 939.0);
         assert_eq!(result.frames.get("b").unwrap().origin.x, 261.0);
         // the grip band rides the seam, wider than the hairline, and is
         // the TOPMOST hit there
-        let (path, grip) = result
-            .hits
-            .last()
-            .expect("the seam registers a grip")
-            .clone();
+        let (path, grip) = result.hits.last().expect("the seam registers a grip").clone();
         assert_eq!(path, "seam/#split");
         assert_eq!(grip.size.width, SPLIT_GRIP);
         assert!(grip.origin.x < 260.5 && 260.5 < grip.origin.x + grip.size.width);
@@ -14718,21 +12571,9 @@ mod tests {
         assert_eq!(result.splits[0].min_b, 100.0);
 
         // the clamps hold at both ends
-        let low = layout(
-            &split(0.0),
-            Proposal {
-                width: Some(1200.0),
-                height: Some(700.0),
-            },
-        );
+        let low = layout(&split(0.0), Proposal { width: Some(1200.0), height: Some(700.0) });
         assert_eq!(low.frames.get("a").unwrap().size.width, 100.0);
-        let high = layout(
-            &split(9999.0),
-            Proposal {
-                width: Some(1200.0),
-                height: Some(700.0),
-            },
-        );
+        let high = layout(&split(9999.0), Proposal { width: Some(1200.0), height: Some(700.0) });
         assert_eq!(high.frames.get("a").unwrap().size.width, 1099.0);
     }
 
@@ -14768,10 +12609,7 @@ mod tests {
                         boundary("b", LayoutNode::Spacer),
                     ],
                 },
-                Proposal {
-                    width: Some(width),
-                    height: Some(700.0),
-                },
+                Proposal { width: Some(width), height: Some(700.0) },
             )
         };
 
@@ -14830,10 +12668,7 @@ mod tests {
                         boundary("b", LayoutNode::Spacer),
                     ],
                 },
-                Proposal {
-                    width: Some(width),
-                    height: Some(700.0),
-                },
+                Proposal { width: Some(width), height: Some(700.0) },
             );
             (
                 result.frames.get("a").unwrap().size.width,
@@ -14884,13 +12719,7 @@ mod tests {
                 boundary("bottom", LayoutNode::Spacer),
             ],
         };
-        let result = layout(
-            &split,
-            Proposal {
-                width: Some(400.0),
-                height: Some(700.0),
-            },
-        );
+        let result = layout(&split, Proposal { width: Some(400.0), height: Some(700.0) });
 
         assert_eq!(result.frames.get("top").unwrap().size.height, 300.0);
         assert_eq!(result.frames.get("bottom").unwrap().size.height, 399.0);
@@ -14898,11 +12727,7 @@ mod tests {
         // both lanes take the full width — the seam only cuts one axis
         assert_eq!(result.frames.get("top").unwrap().size.width, 400.0);
         // the grip band rides the seam horizontally now
-        let (path, grip) = result
-            .hits
-            .last()
-            .expect("the seam registers a grip")
-            .clone();
+        let (path, grip) = result.hits.last().expect("the seam registers a grip").clone();
         assert_eq!(path, "seam/#split");
         assert_eq!(grip.size.height, SPLIT_GRIP);
         assert!(grip.origin.y < 300.5 && 300.5 < grip.origin.y + grip.size.height);
@@ -14919,13 +12744,7 @@ mod tests {
             vertical: CrossAlign::Center,
             child: Box::new(boundary("row", LayoutNode::Spacer)),
         };
-        let result = layout(
-            &root,
-            Proposal {
-                width: Some(300.0),
-                height: Some(600.0),
-            },
-        );
+        let result = layout(&root, Proposal { width: Some(300.0), height: Some(600.0) });
 
         assert_eq!(result.size.height, 22.0);
         assert_eq!(result.size.width, 300.0);
@@ -14946,12 +12765,7 @@ mod tests {
             child: Box::new(boundary(path, text(chars))),
         };
         let read = |node: LayoutNode, path: &str| {
-            layout(&node, Proposal::unspecified())
-                .frames
-                .get(path)
-                .unwrap()
-                .origin
-                .x
+            layout(&node, Proposal::unspecified()).frames.get(path).unwrap().origin.x
         };
 
         assert_eq!(read(lane("short", 4, CrossAlign::Start), "short"), 0.0);
@@ -14962,8 +12776,9 @@ mod tests {
 
         // and the trailing edge is the number column: the last character
         // lands on the lane's right edge whatever the value measures
-        let right =
-            |chars: usize| read(lane("n", chars, CrossAlign::End), "n") + chars as f64 * 8.0;
+        let right = |chars: usize| {
+            read(lane("n", chars, CrossAlign::End), "n") + chars as f64 * 8.0
+        };
         assert_eq!(right(3), 132.0);
         assert_eq!(right(7), 132.0);
     }
@@ -14981,13 +12796,7 @@ mod tests {
         };
         let result = layout(&root, Proposal::unspecified());
 
-        assert_eq!(
-            result.size,
-            Size {
-                width: 100.0,
-                height: 40.0
-            }
-        );
+        assert_eq!(result.size, Size { width: 100.0, height: 40.0 });
         let inner = result.frames.get("inner").unwrap();
         assert_eq!(inner.origin, Point { x: 30.0, y: 12.0 });
     }
@@ -15045,24 +12854,14 @@ mod tests {
             hints: ElementHints::default(),
             action: None,
         };
-        let result = layout(
-            &root,
-            Proposal {
-                width: Some(400.0),
-                height: Some(300.0),
-            },
-        );
+        let result = layout(&root, Proposal { width: Some(400.0), height: Some(300.0) });
 
         let header = result.frames.get("header").unwrap();
         let region = result.frames.get("region").unwrap();
         let content = result.frames.get("content").unwrap();
 
         assert_eq!(header.size.height, LINE_H);
-        assert_eq!(
-            region.size.height,
-            300.0 - LINE_H,
-            "the region takes what was left"
-        );
+        assert_eq!(region.size.height, 300.0 - LINE_H, "the region takes what was left");
         assert!(
             content.size.height > region.size.height,
             "the content overflows on the inside — that is what scrolls: {} > {}",
@@ -15079,13 +12878,7 @@ mod tests {
         };
         let result = layout(&root, Proposal::unspecified());
 
-        assert_eq!(
-            result.size,
-            Size {
-                width: 60.0,
-                height: 36.0
-            }
-        );
+        assert_eq!(result.size, Size { width: 60.0, height: 36.0 });
         let inner = result.frames.get("inner").unwrap();
         assert_eq!(inner.origin, Point { x: 10.0, y: 10.0 });
     }
@@ -15100,13 +12893,7 @@ mod tests {
             child: Box::new(text(5)),
         };
         let result = layout(&root, Proposal::unspecified());
-        assert_eq!(
-            result.size,
-            Size {
-                width: 100.0,
-                height: LINE_H
-            }
-        );
+        assert_eq!(result.size, Size { width: 100.0, height: LINE_H });
     }
 
     #[test]
@@ -15115,17 +12902,12 @@ mod tests {
         // px, resolved once, here
         let frame = Rect {
             origin: Point { x: 10.0, y: 20.0 },
-            size: Size {
-                width: 100.0,
-                height: 40.0,
-            },
+            size: Size { width: 100.0, height: 40.0 },
         };
         let inner = Color::hex(0xFF0000);
         let outer = Color::hex(0x0000FF);
         match Gradient::radial(inner, outer).resolve(frame) {
-            GradientPaint::Radial {
-                center, start, end, ..
-            } => {
+            GradientPaint::Radial { center, start, end, .. } => {
                 assert_eq!(center, Point { x: 60.0, y: 40.0 }, "the centre of the box");
                 assert_eq!(start, 0.0);
                 // the default reach is the farthest corner
@@ -15219,7 +13001,7 @@ mod tests {
                 dialog_frames: None,
                 scale: 1.0,
                 touch: false,
-                accessibility: false,
+            accessibility: false,
             },
         )
     }
@@ -15233,20 +13015,9 @@ mod tests {
             vertical: CrossAlign::Center,
             child: Box::new(text(5)),
         };
-        let size = measure_with_defaults(
-            &fill,
-            Proposal {
-                width: Some(300.0),
-                height: Some(500.0),
-            },
-        );
-        assert_eq!(
-            size,
-            Size {
-                width: 300.0,
-                height: LINE_H
-            }
-        );
+        let size =
+            measure_with_defaults(&fill, Proposal { width: Some(300.0), height: Some(500.0) });
+        assert_eq!(size, Size { width: 300.0, height: LINE_H });
     }
 
     #[test]
@@ -15258,37 +13029,13 @@ mod tests {
             vertical: CrossAlign::Center,
             child: Box::new(text(5)),
         };
-        let wide = measure_with_defaults(
-            &lane,
-            Proposal {
-                width: Some(300.0),
-                height: Some(50.0),
-            },
-        );
+        let wide = measure_with_defaults(&lane, Proposal { width: Some(300.0), height: Some(50.0) });
         assert_eq!(wide.width, 300.0, "fills what is proposed");
-        let narrow = measure_with_defaults(
-            &lane,
-            Proposal {
-                width: Some(100.0),
-                height: Some(50.0),
-            },
-        );
+        let narrow = measure_with_defaults(&lane, Proposal { width: Some(100.0), height: Some(50.0) });
         assert_eq!(narrow.width, 150.0, "never below the floor");
-        let open = measure_with_defaults(
-            &lane,
-            Proposal {
-                width: None,
-                height: None,
-            },
-        );
-        assert_eq!(
-            open.width, 150.0,
-            "unproposed, it IS the floor — not its content"
-        );
-        assert_eq!(
-            open.height, LINE_H,
-            "a zero floor hugs the content on that axis"
-        );
+        let open = measure_with_defaults(&lane, Proposal { width: None, height: None });
+        assert_eq!(open.width, 150.0, "unproposed, it IS the floor — not its content");
+        assert_eq!(open.height, LINE_H, "a zero floor hugs the content on that axis");
     }
 
     #[test]
@@ -15319,85 +13066,44 @@ mod tests {
             touch: false,
             accessibility: false,
         };
-        let region = |width: Px| {
-            LayoutNode::Scroll {
-                commanded: None,
-                axes: crate::layout::ScrollAxes::Horizontal,
-                fill: true,
-                indicators: crate::layout::ScrollIndicators::Visible,
-                path: Some("table".to_string()),
-                target: None,
-                child: Box::new(LayoutNode::FlexFrame {
-                    min_width: 100.0,
-                    min_height: 0.0,
-                    align: CrossAlign::Start,
-                    vertical: CrossAlign::Center,
-                    child: Box::new(text(5)),
-                }),
-            }
-            .measure(
-                Proposal {
-                    width: Some(width),
-                    height: Some(50.0),
-                },
-                &env(),
-            )
-        };
+        let region = |width: Px| LayoutNode::Scroll {
+            commanded: None,
+            axes: crate::layout::ScrollAxes::Horizontal,
+            fill: true,
+            indicators: crate::layout::ScrollIndicators::Visible,
+            path: Some("table".to_string()),
+            target: None,
+            child: Box::new(LayoutNode::FlexFrame {
+                min_width: 100.0,
+                min_height: 0.0,
+                align: CrossAlign::Start,
+                vertical: CrossAlign::Center,
+                child: Box::new(text(5)),
+            }),
+        }
+        .measure(Proposal { width: Some(width), height: Some(50.0) }, &env());
         let (_, fit) = region(300.0);
-        let Fit::ScrollContent(content, _) = fit else {
-            panic!("a region's fit")
-        };
-        assert_eq!(
-            content.width, 300.0,
-            "the content was laid out AT the region, not merely placed under it"
-        );
+        let Fit::ScrollContent(content, _) = fit else { panic!("a region's fit") };
+        assert_eq!(content.width, 300.0, "the content was laid out AT the region, not merely placed under it");
         let (_, fit) = region(60.0);
-        let Fit::ScrollContent(content, _) = fit else {
-            panic!("a region's fit")
-        };
-        assert_eq!(
-            content.width, 100.0,
-            "narrower than the floor, the content keeps its floor and travels"
-        );
+        let Fit::ScrollContent(content, _) = fit else { panic!("a region's fit") };
+        assert_eq!(content.width, 100.0, "narrower than the floor, the content keeps its floor and travels");
     }
 
     #[test]
     fn text_wraps_against_the_proposed_width() {
-        let size = measure_with_defaults(
-            &text(100),
-            Proposal {
-                width: Some(100.0),
-                height: None,
-            },
-        );
+        let size =
+            measure_with_defaults(&text(100), Proposal { width: Some(100.0), height: None });
         // 100 chars with no space in 100px: hard-break by whole CHAR —
         // 12 per line (96px ≤ 100) → 9 lines (real wrapping does not
         // split characters the way the old average math did)
-        assert_eq!(
-            size,
-            Size {
-                width: 100.0,
-                height: 144.0
-            }
-        );
+        assert_eq!(size, Size { width: 100.0, height: 144.0 });
     }
 
     #[test]
     fn words_wrap_at_spaces_never_mid_word() {
-        let node = LayoutNode::Text {
-            content: crate::bind::TextSource::from("aa bb cc"),
-            highlights: None,
-            truncation: None,
-            hints: ElementHints::default(),
-            action: None,
-        };
-        let result = layout(
-            &node,
-            Proposal {
-                width: Some(40.0),
-                height: None,
-            },
-        );
+        let node = LayoutNode::Text { content: crate::bind::TextSource::from("aa bb cc"), highlights: None, truncation: None, hints: ElementHints::default(), action: None };
+        let result = layout(&node, Proposal { width: Some(40.0), height: None });
 
         // "aa bb" (40px) fits; "cc" goes down whole — never an orphan "c"
         assert_eq!(result.size.height, 2.0 * LINE_H);
@@ -15405,9 +13111,7 @@ mod tests {
             .display
             .iter()
             .filter_map(|command| match command {
-                DrawCommand::TextLine { content, range, .. } => {
-                    Some(content[range.0..range.1].to_string())
-                }
+                DrawCommand::TextLine { content, range, .. } => Some(content[range.0..range.1].to_string()),
                 _ => None,
             })
             .collect();
@@ -15419,11 +13123,7 @@ mod tests {
         let hot = Color::hex(0xFF0000);
         let node = LayoutNode::Text {
             content: crate::bind::TextSource::from("abcdef"),
-            highlights: Some(Rc::new(TextMarks::of_inks([InkSpan {
-                start: 2,
-                end: 4,
-                color: hot,
-            }]))),
+            highlights: Some(Rc::new(TextMarks::of_inks([InkSpan { start: 2, end: 4, color: hot }]))),
             truncation: None,
             hints: ElementHints::default(),
             action: None,
@@ -15434,13 +13134,9 @@ mod tests {
             .display
             .iter()
             .filter_map(|command| match command {
-                DrawCommand::TextLine {
-                    content,
-                    range,
-                    color,
-                    origin,
-                    ..
-                } => Some((content[range.0..range.1].to_string(), *color, origin.x)),
+                DrawCommand::TextLine { content, range, color, origin, .. } => {
+                    Some((content[range.0..range.1].to_string(), *color, origin.x))
+                }
                 _ => None,
             })
             .collect();
@@ -15463,40 +13159,20 @@ mod tests {
         let node = LayoutNode::Text {
             content: crate::bind::TextSource::from("aa bb cc"),
             highlights: Some(Rc::new(TextMarks::of_inks([
-                InkSpan {
-                    start: 3,
-                    end: 5,
-                    color: hot,
-                },
-                InkSpan {
-                    start: 6,
-                    end: 8,
-                    color: hot,
-                },
+                InkSpan { start: 3, end: 5, color: hot },
+                InkSpan { start: 6, end: 8, color: hot },
             ]))),
             truncation: None,
             hints: ElementHints::default(),
             action: None,
         };
-        let result = layout(
-            &node,
-            Proposal::exact(Size {
-                width: 40.0,
-                height: 100.0,
-            }),
-        );
+        let result = layout(&node, Proposal::exact(Size { width: 40.0, height: 100.0 }));
 
         let hot_runs: Vec<(String, Px, Px)> = result
             .display
             .iter()
             .filter_map(|command| match command {
-                DrawCommand::TextLine {
-                    content,
-                    range,
-                    color,
-                    origin,
-                    ..
-                } if *color == hot => {
+                DrawCommand::TextLine { content, range, color, origin, .. } if *color == hot => {
                     Some((content[range.0..range.1].to_string(), origin.x, origin.y))
                 }
                 _ => None,
@@ -15522,21 +13198,13 @@ mod tests {
                 hints: ElementHints::default(),
                 action: None,
             };
-            let result = layout(
-                &node,
-                Proposal {
-                    width: Some(40.0),
-                    height: None,
-                },
-            );
+            let result = layout(&node, Proposal { width: Some(40.0), height: None });
             assert_eq!(result.size.height, LINE_H, "truncation never wraps a line");
             result
                 .display
                 .iter()
                 .find_map(|command| match command {
-                    DrawCommand::TextLine { content, range, .. } => {
-                        Some(content[range.0..range.1].to_string())
-                    }
+                    DrawCommand::TextLine { content, range, .. } => Some(content[range.0..range.1].to_string()),
                     _ => None,
                 })
                 .unwrap()
@@ -15549,20 +13217,8 @@ mod tests {
 
     #[test]
     fn a_word_longer_than_the_line_hard_breaks() {
-        let node = LayoutNode::Text {
-            content: crate::bind::TextSource::from("aaaaaaaaaa"),
-            highlights: None,
-            truncation: None,
-            hints: ElementHints::default(),
-            action: None,
-        };
-        let result = layout(
-            &node,
-            Proposal {
-                width: Some(40.0),
-                height: None,
-            },
-        );
+        let node = LayoutNode::Text { content: crate::bind::TextSource::from("aaaaaaaaaa"), highlights: None, truncation: None, hints: ElementHints::default(), action: None };
+        let result = layout(&node, Proposal { width: Some(40.0), height: None });
 
         // 10 chars of 8px in 40px: 5 per line
         assert_eq!(result.size.height, 2.0 * LINE_H);
@@ -15570,9 +13226,7 @@ mod tests {
             .display
             .iter()
             .filter_map(|command| match command {
-                DrawCommand::TextLine { content, range, .. } => {
-                    Some(content[range.0..range.1].to_string())
-                }
+                DrawCommand::TextLine { content, range, .. } => Some(content[range.0..range.1].to_string()),
                 _ => None,
             })
             .collect();
@@ -15580,12 +13234,7 @@ mod tests {
     }
 
     fn styled(props: VisualProps, child: LayoutNode) -> LayoutNode {
-        LayoutNode::Styled {
-            props: Rc::new(props),
-            child: Box::new(child),
-            hints: ElementHints::default(),
-            action: None,
-        }
+        LayoutNode::Styled { props: Rc::new(props), child: Box::new(child), hints: ElementHints::default(), action: None }
     }
 
     fn rows(count: usize) -> LayoutNode {
@@ -15621,30 +13270,15 @@ mod tests {
     /// appends.
     #[test]
     fn host_pixels_land_at_their_marks_inside_the_clip_open_there() {
-        let clip = Rect {
-            origin: Point::ZERO,
-            size: Size {
-                width: 100.0,
-                height: 100.0,
-            },
-        };
+        let clip = Rect { origin: Point::ZERO, size: Size { width: 100.0, height: 100.0 } };
         let mut list = DisplayList::default();
-        list.push(DrawCommand::PushClip {
-            rect: clip,
-            corner_radius: Corners::ZERO,
-        });
+        list.push(DrawCommand::PushClip { rect: clip, corner_radius: Corners::ZERO });
         // a host stood here (mark 1): nothing of its own is painted
         list.push(DrawCommand::PopClip);
-        list.push(DrawCommand::PushClip {
-            rect: clip,
-            corner_radius: Corners::ZERO,
-        });
+        list.push(DrawCommand::PushClip { rect: clip, corner_radius: Corners::ZERO });
         // and another here (mark 3)
         list.push(DrawCommand::PopClip);
-        let picture = |key: u64| ImageSource::Bytes {
-            key,
-            bytes: Rc::from(Vec::<u8>::new()),
-        };
+        let picture = |key: u64| ImageSource::Bytes { key, bytes: Rc::from(Vec::<u8>::new()) };
         let spliced = list.with_host_pixels(&[
             (9, clip, picture(3)),
             (3, clip, picture(2)),
@@ -15653,21 +13287,12 @@ mod tests {
         let keys: Vec<Option<u64>> = spliced
             .iter()
             .map(|command| match command {
-                DrawCommand::Image {
-                    source: ImageSource::Bytes { key, .. },
-                    ..
-                } => Some(*key),
+                DrawCommand::Image { source: ImageSource::Bytes { key, .. }, .. } => Some(*key),
                 _ => None,
             })
             .collect();
-        assert_eq!(
-            keys,
-            vec![None, Some(1), None, None, Some(2), None, Some(3)]
-        );
-        assert!(matches!(
-            spliced.as_slice()[0],
-            DrawCommand::PushClip { .. }
-        ));
+        assert_eq!(keys, vec![None, Some(1), None, None, Some(2), None, Some(3)]);
+        assert!(matches!(spliced.as_slice()[0], DrawCommand::PushClip { .. }));
         assert!(matches!(spliced.as_slice()[2], DrawCommand::PopClip));
     }
 
@@ -15681,21 +13306,10 @@ mod tests {
             vertical: CrossAlign::Center,
             children: vec![
                 host("page"),
-                LayoutNode::Leaf {
-                    size: Size {
-                        width: 50.0,
-                        height: 50.0,
-                    },
-                },
+                LayoutNode::Leaf { size: Size { width: 50.0, height: 50.0 } },
             ],
         };
-        let result = layout(
-            &pile,
-            Proposal {
-                width: Some(300.0),
-                height: Some(200.0),
-            },
-        );
+        let result = layout(&pile, Proposal { width: Some(300.0), height: Some(200.0) });
         assert_eq!(result.hosts.len(), 1);
         let floor = result.modal_floor.expect("a modal pile draws its line");
         assert_eq!(floor.hosts, 1, "the page is below it");
@@ -15707,22 +13321,14 @@ mod tests {
     /// around it.
     #[test]
     fn a_host_reports_its_box_and_paints_nothing() {
-        let result = layout(
-            &host("pane"),
-            Proposal {
-                width: Some(300.0),
-                height: Some(200.0),
-            },
-        );
+        let result =
+            layout(&host("pane"), Proposal { width: Some(300.0), height: Some(200.0) });
         assert_eq!(result.hosts.len(), 1);
         let placed = &result.hosts[0];
         assert_eq!(placed.path, "pane");
         let full = Rect {
             origin: Point::ZERO,
-            size: Size {
-                width: 300.0,
-                height: 200.0,
-            },
+            size: Size { width: 300.0, height: 200.0 },
         };
         assert_eq!(placed.frame, full);
         // no clip above: the window is the whole box, box-local
@@ -15742,24 +13348,13 @@ mod tests {
             spacing: 0.0,
             align: CrossAlign::Start,
             children: vec![
-                LayoutNode::Leaf {
-                    size: Size {
-                        width: 100.0,
-                        height: 50.0,
-                    },
-                },
+                LayoutNode::Leaf { size: Size { width: 100.0, height: 50.0 } },
                 host("pane"),
             ],
             hints: ElementHints::default(),
             action: None,
         };
-        let result = layout(
-            &root,
-            Proposal {
-                width: Some(300.0),
-                height: Some(200.0),
-            },
-        );
+        let result = layout(&root, Proposal { width: Some(300.0), height: Some(200.0) });
         let placed = &result.hosts[0];
         assert_eq!(placed.frame.origin.x, 100.0);
         assert_eq!(placed.frame.size.width, 200.0);
@@ -15771,13 +13366,7 @@ mod tests {
     /// its space.
     #[test]
     fn a_host_without_identity_mounts_nothing() {
-        let result = layout(
-            &host(""),
-            Proposal {
-                width: Some(10.0),
-                height: Some(10.0),
-            },
-        );
+        let result = layout(&host(""), Proposal { width: Some(10.0), height: Some(10.0) });
         assert!(result.hosts.is_empty());
     }
 
@@ -15825,21 +13414,12 @@ mod tests {
             // 3 rows of 16 = 48, well under the 200 on offer.
             child: Box::new(rows(3)),
         };
-        let offer = Proposal {
-            width: Some(100.0),
-            height: Some(200.0),
-        };
+        let offer = Proposal { width: Some(100.0), height: Some(200.0) };
 
         let (plain, _) = region().measure(offer, &env());
-        assert_eq!(
-            plain.height, 200.0,
-            "a plain region fills what it was offered"
-        );
+        assert_eq!(plain.height, 200.0, "a plain region fills what it was offered");
 
-        let hugging = LayoutNode::Hug {
-            axis: Axis::Vertical,
-            child: Box::new(region()),
-        };
+        let hugging = LayoutNode::Hug { axis: Axis::Vertical, child: Box::new(region()) };
         let (hugged, _) = hugging.measure(offer, &env());
         assert_eq!(hugged.height, 48.0, "a hugging one stops at its content");
 
@@ -15863,23 +13443,14 @@ mod tests {
         // while it measured its whole content.
         let mut out = Placement::default();
         tall.place(
-            Rect {
-                origin: Point { x: 0.0, y: 0.0 },
-                size: capped,
-            },
+            Rect { origin: Point { x: 0.0, y: 0.0 }, size: capped },
             &fit,
             &env(),
             &mut out,
         );
         assert_eq!(out.scrolls.len(), 1);
-        assert_eq!(
-            out.scrolls[0].frame.size.height, 200.0,
-            "the viewport is the cap"
-        );
-        assert_eq!(
-            out.scrolls[0].content.height, 640.0,
-            "…and the content is the document"
-        );
+        assert_eq!(out.scrolls[0].frame.size.height, 200.0, "the viewport is the cap");
+        assert_eq!(out.scrolls[0].content.height, 640.0, "…and the content is the document");
     }
 
     #[test]
@@ -15923,18 +13494,12 @@ mod tests {
         };
         let result = layout_with(
             &root,
-            Proposal::exact(Size {
-                width: 100.0,
-                height: 100.0,
-            }),
+            Proposal::exact(Size { width: 100.0, height: 100.0 }),
             env,
         );
 
         assert_eq!(result.scrolls.len(), 1);
-        assert_eq!(
-            result.scrolls[0].content.height, 160.0,
-            "the real content stays in the region"
-        );
+        assert_eq!(result.scrolls[0].content.height, 160.0, "the real content stays in the region");
         assert_eq!(
             result.frames.get("row0").unwrap().origin.y,
             -40.0,
@@ -15975,13 +13540,7 @@ mod tests {
                 action: None,
             }),
         };
-        let result = layout(
-            &root,
-            Proposal::exact(Size {
-                width: 100.0,
-                height: 24.0,
-            }),
-        );
+        let result = layout(&root, Proposal::exact(Size { width: 100.0, height: 24.0 }));
 
         assert!(result.hits.iter().any(|(path, _)| path == "inside"));
         let half = result
@@ -16008,10 +13567,7 @@ mod tests {
             target: None,
             child: Box::new(rows(count)),
         };
-        let viewport = Proposal::exact(Size {
-            width: 100.0,
-            height: 100.0,
-        });
+        let viewport = Proposal::exact(Size { width: 100.0, height: 100.0 });
         let thumb_of = |result: &LayoutResult| {
             result.display.iter().find_map(|command| match command {
                 DrawCommand::FillRect { rect, color, .. } if *color == Color::SCROLLBAR => {
@@ -16046,11 +13602,7 @@ mod tests {
         let result = layout(&root, Proposal::unspecified());
 
         let commands: Vec<_> = result.display.iter().collect();
-        assert_eq!(
-            commands.len(),
-            3,
-            "background, text, border — in this order"
-        );
+        assert_eq!(commands.len(), 3, "background, text, border — in this order");
         assert!(matches!(
             commands[0],
             DrawCommand::FillRect { color, corner_radius, .. }
@@ -16066,14 +13618,8 @@ mod tests {
 
     #[test]
     fn nested_styles_do_not_duplicate_the_child_measure_tree() {
-        let proposal = Proposal::exact(Size {
-            width: 320.0,
-            height: 240.0,
-        });
-        for child in [
-            text(8),
-            stack(Axis::Vertical, CrossAlign::Start, vec![text(3), text(7)]),
-        ] {
+        let proposal = Proposal::exact(Size { width: 320.0, height: 240.0 });
+        for child in [text(8), stack(Axis::Vertical, CrossAlign::Start, vec![text(3), text(7)])] {
             let (size, fit) = measure_fit_with_defaults(&child, proposal);
             let original = layout(&child, proposal);
             let mut wrapped = child;
@@ -16081,15 +13627,10 @@ mod tests {
                 wrapped = styled(VisualProps::default(), wrapped);
                 let (styled_size, styled_fit) = measure_fit_with_defaults(&wrapped, proposal);
                 assert_eq!(styled_size, size);
-                assert!(
-                    styled_fit.same_as(&fit),
-                    "transparent styles must reuse the child's fit, not allocate another boxed tree"
-                );
-                assert_eq!(
-                    layout(&wrapped, proposal).display.as_slice(),
-                    original.display.as_slice(),
-                    "removing measure wrappers cannot change placement or pixels"
-                );
+                assert!(styled_fit.same_as(&fit),
+                    "transparent styles must reuse the child's fit, not allocate another boxed tree");
+                assert_eq!(layout(&wrapped, proposal).display.as_slice(), original.display.as_slice(),
+                    "removing measure wrappers cannot change placement or pixels");
             }
         }
     }
@@ -16118,10 +13659,7 @@ mod tests {
         let outer = Color::hex(0x00AA00);
         let inner = Color::hex(0xAA0000);
         let root = styled(
-            VisualProps {
-                foreground: Some(outer),
-                ..VisualProps::default()
-            },
+            VisualProps { foreground: Some(outer), ..VisualProps::default() },
             LayoutNode::Stack {
                 axis: Axis::Vertical,
                 spacing: 0.0,
@@ -16129,10 +13667,7 @@ mod tests {
                 children: vec![
                     text(3),
                     styled(
-                        VisualProps {
-                            foreground: Some(inner),
-                            ..VisualProps::default()
-                        },
+                        VisualProps { foreground: Some(inner), ..VisualProps::default() },
                         text(3),
                     ),
                 ],
@@ -16170,10 +13705,8 @@ mod tests {
             )),
         };
         let idle = Interaction::default();
-        let hovering = Interaction {
-            hovered: Some("button".to_string()),
-            ..Interaction::default()
-        };
+        let hovering =
+            Interaction { hovered: Some("button".to_string()), ..Interaction::default() };
         let cold = layout_with_pointer(&node, Proposal::unspecified(), &idle);
         let hot = layout_with_pointer(&node, Proposal::unspecified(), &hovering);
 
@@ -16220,10 +13753,7 @@ mod tests {
         };
         let states = [
             Interaction::default(),
-            Interaction {
-                hovered: Some("button".to_string()),
-                ..Interaction::default()
-            },
+            Interaction { hovered: Some("button".to_string()), ..Interaction::default() },
             Interaction {
                 hovered: Some("button".to_string()),
                 pressed: Some("button".to_string()),
@@ -16234,11 +13764,7 @@ mod tests {
             let a = layout_with_pointer(&wrapped, Proposal::unspecified(), state);
             let b = layout_with_pointer(&carried, Proposal::unspecified(), state);
             assert_eq!(a.hits, b.hits, "the same target");
-            assert_eq!(
-                format!("{:?}", a.display),
-                format!("{:?}", b.display),
-                "the same paint"
-            );
+            assert_eq!(format!("{:?}", a.display), format!("{:?}", b.display), "the same paint");
         }
     }
 
@@ -16281,50 +13807,19 @@ mod tests {
             .aspect(260.0 / 560.0);
         let frame = Rect {
             origin: Point { x: 0.0, y: 0.0 },
-            size: Size {
-                width: 1120.0,
-                height: 520.0,
-            },
+            size: Size { width: 1120.0, height: 520.0 },
         };
         let paint = wash.resolve(frame);
         // the far color lands at BOTH ends of the ellipse: 560 across,
         // 260 down — and the 70% stop rides both axes
         let far = Color::hex(0x0000FF);
-        assert_eq!(
-            paint.at(Point {
-                x: 560.0 + 560.0,
-                y: 260.0
-            }),
-            far
-        );
-        assert_eq!(
-            paint.at(Point {
-                x: 560.0,
-                y: 260.0 + 260.0
-            }),
-            far
-        );
+        assert_eq!(paint.at(Point { x: 560.0 + 560.0, y: 260.0 }), far);
+        assert_eq!(paint.at(Point { x: 560.0, y: 260.0 + 260.0 }), far);
         let near = Color::hex(0xFF0000);
-        assert_eq!(
-            paint.at(Point {
-                x: 560.0 + 391.0,
-                y: 260.0
-            }),
-            near,
-            "inside the stop"
-        );
-        assert_eq!(
-            paint.at(Point {
-                x: 560.0,
-                y: 260.0 + 181.0
-            }),
-            near,
-            "70% of 260 is 182"
-        );
+        assert_eq!(paint.at(Point { x: 560.0 + 391.0, y: 260.0 }), near, "inside the stop");
+        assert_eq!(paint.at(Point { x: 560.0, y: 260.0 + 181.0 }), near, "70% of 260 is 182");
         // aspect 1 is the circle it always was
-        let circle = Gradient::radial(near, far)
-            .radius(0.0, 100.0)
-            .resolve(frame);
+        let circle = Gradient::radial(near, far).radius(0.0, 100.0).resolve(frame);
         match circle {
             GradientPaint::Radial { aspect, .. } => assert_eq!(aspect, 1.0),
             other => panic!("a radial, not {other:?}"),
@@ -16339,19 +13834,13 @@ mod tests {
     const CHECK_GLYPH: crate::icon::Glyph = crate::icon::Glyph {
         draws: &[crate::icon::Draw {
             paint: crate::icon::Paint::Stroke { width: 2.0 },
-            path: CHECK_PATH,
-            tint: None,
+            path: CHECK_PATH, tint: None,
         }],
     };
     const CHECK: crate::icon::Symbol = crate::icon::Symbol::new("test.check", &CHECK_GLYPH);
 
     fn icon_node(resizable: bool) -> LayoutNode {
-        LayoutNode::Icon {
-            symbol: CHECK,
-            resizable,
-            forced: false,
-            turn: 0.0,
-        }
+        LayoutNode::Icon { symbol: CHECK, resizable, forced: false, turn: 0.0 }
     }
 
     #[test]
@@ -16360,44 +13849,26 @@ mod tests {
         // number the house wrote by hand before the symbol existed
         assert_eq!(
             layout(&icon_node(false), Proposal::unspecified()).size,
-            Size {
-                width: 16.0,
-                height: 16.0
-            }
+            Size { width: 16.0, height: 16.0 }
         );
         // a font patch on the way down moves it, like a character
         let big = styled(
             VisualProps {
-                font: FontPatch {
-                    size: Some(20.0),
-                    ..FontPatch::default()
-                },
+                font: FontPatch { size: Some(20.0), ..FontPatch::default() },
                 ..VisualProps::default()
             },
             icon_node(false),
         );
         assert_eq!(
             layout(&big, Proposal::unspecified()).size,
-            Size {
-                width: 25.0,
-                height: 25.0
-            }
+            Size { width: 25.0, height: 25.0 }
         );
         // rigid: a proposal cannot squeeze a glyph
         let squeezed = layout(
             &icon_node(false),
-            Proposal {
-                width: Some(100.0),
-                height: Some(100.0),
-            },
+            Proposal { width: Some(100.0), height: Some(100.0) },
         );
-        assert_eq!(
-            squeezed.size,
-            Size {
-                width: 16.0,
-                height: 16.0
-            }
-        );
+        assert_eq!(squeezed.size, Size { width: 16.0, height: 16.0 });
     }
 
     #[test]
@@ -16412,10 +13883,7 @@ mod tests {
         };
         assert_eq!(
             layout(&node, Proposal::unspecified()).size,
-            Size {
-                width: 24.0,
-                height: 24.0
-            }
+            Size { width: 24.0, height: 24.0 }
         );
     }
 
@@ -16423,10 +13891,7 @@ mod tests {
     fn an_icon_takes_the_inherited_ink_in_its_key() {
         let ink = Color::hex(0x336699);
         let root = styled(
-            VisualProps {
-                foreground: Some(ink),
-                ..VisualProps::default()
-            },
+            VisualProps { foreground: Some(ink), ..VisualProps::default() },
             icon_node(false),
         );
         let result = layout(&root, Proposal::unspecified());
@@ -16442,10 +13907,7 @@ mod tests {
         // the tint rides the identity — the damage diff sees an ink
         // flip without ever looking at pixels
         assert_eq!(sources[0].key(), ImageSource::symbol(CHECK, ink).key());
-        assert_ne!(
-            sources[0].key(),
-            ImageSource::symbol(CHECK, Color::hex(0x000000)).key()
-        );
+        assert_ne!(sources[0].key(), ImageSource::symbol(CHECK, Color::hex(0x000000)).key());
     }
 
     /// `.monochrome()` carries the FORCED reading down to the paint:
@@ -16454,16 +13916,8 @@ mod tests {
     fn a_monochrome_icon_asks_for_the_forced_reading() {
         let ink = Color::hex(0x8957E5);
         let root = styled(
-            VisualProps {
-                foreground: Some(ink),
-                ..VisualProps::default()
-            },
-            LayoutNode::Icon {
-                symbol: CHECK,
-                resizable: false,
-                forced: true,
-                turn: 0.0,
-            },
+            VisualProps { foreground: Some(ink), ..VisualProps::default() },
+            LayoutNode::Icon { symbol: CHECK, resizable: false, forced: true, turn: 0.0 },
         );
         let result = layout(&root, Proposal::unspecified());
         let source = result
@@ -16501,10 +13955,7 @@ mod tests {
             rect,
             Rect {
                 origin: Point { x: 10.0, y: 0.0 },
-                size: Size {
-                    width: 20.0,
-                    height: 20.0
-                }
+                size: Size { width: 20.0, height: 20.0 }
             }
         );
     }
@@ -16514,11 +13965,7 @@ mod tests {
         // .corner_radius + .clipped fuse into ONE node — the cut takes
         // the radius without being handed it, in either order
         let dressed = styled(
-            VisualProps {
-                clip: true,
-                corner_radius: Some(Corners::all(6.0)),
-                ..VisualProps::default()
-            },
+            VisualProps { clip: true, corner_radius: Some(Corners::all(6.0)), ..VisualProps::default() },
             text(3),
         );
         let result = layout(&dressed, Proposal::unspecified());
@@ -16526,10 +13973,7 @@ mod tests {
             .display
             .iter()
             .find_map(|command| match command {
-                DrawCommand::PushClip {
-                    rect,
-                    corner_radius,
-                } => Some((*rect, *corner_radius)),
+                DrawCommand::PushClip { rect, corner_radius } => Some((*rect, *corner_radius)),
                 _ => None,
             })
             .expect("the cut is pushed");
@@ -16541,13 +13985,7 @@ mod tests {
             .count();
         assert_eq!(pops, 1, "balanced by construction");
         // without a radius: the plain rect cut of always
-        let plain = styled(
-            VisualProps {
-                clip: true,
-                ..VisualProps::default()
-            },
-            text(3),
-        );
+        let plain = styled(VisualProps { clip: true, ..VisualProps::default() }, text(3));
         let result = layout(&plain, Proposal::unspecified());
         assert!(result.display.iter().any(|command| matches!(
             command,
@@ -16570,20 +14008,11 @@ mod tests {
                 ..VisualProps::default()
             },
             styled(
-                VisualProps {
-                    background: Some(Color::hex(0xAA2211)),
-                    ..VisualProps::default()
-                },
+                VisualProps { background: Some(Color::hex(0xAA2211)), ..VisualProps::default() },
                 text(3),
             ),
         );
-        let result = layout(
-            &island,
-            Proposal {
-                width: Some(40.0),
-                height: Some(24.0),
-            },
-        );
+        let result = layout(&island, Proposal { width: Some(40.0), height: Some(24.0) });
         // paint order: island fill, PUSH, child fill, POP, border
         let kinds: Vec<&str> = result
             .display

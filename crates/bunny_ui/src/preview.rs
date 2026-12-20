@@ -51,10 +51,7 @@ impl<V: View> Preview<V> {
     /// `view` under the default traits: light, sized to fit, the
     /// runtime's locale.
     pub fn new(view: V) -> Self {
-        Self {
-            view,
-            traits: Traits::default(),
-        }
+        Self { view, traits: Traits::default() }
     }
 
     /// The view and the traits, apart.
@@ -211,14 +208,8 @@ impl Traits {
     pub fn variants(&self) -> Vec<Traits> {
         match self.scheme {
             Scheme::Both => vec![
-                Traits {
-                    scheme: Scheme::Light,
-                    ..self.clone()
-                },
-                Traits {
-                    scheme: Scheme::Dark,
-                    ..self.clone()
-                },
+                Traits { scheme: Scheme::Light, ..self.clone() },
+                Traits { scheme: Scheme::Dark, ..self.clone() },
             ],
             Scheme::Light | Scheme::Dark => vec![self.clone()],
         }
@@ -254,8 +245,7 @@ impl Traits {
     /// The proposal a scene lays the view out under: exact for a size or
     /// a device, unspecified when the view sizes itself.
     pub fn proposal(&self) -> Proposal {
-        self.frame()
-            .map_or_else(Proposal::unspecified, Proposal::exact)
+        self.frame().map_or_else(Proposal::unspecified, Proposal::exact)
     }
 
     /// The size class in effect: the pinned one, else the device's, else
@@ -268,9 +258,7 @@ impl Traits {
 
     /// The device scale in effect: the pinned one, else the device's, else 1.
     pub fn resolved_scale(&self) -> Px {
-        self.scale
-            .or_else(|| self.device().map(Device::scale))
-            .unwrap_or(1.0)
+        self.scale.or_else(|| self.device().map(Device::scale)).unwrap_or(1.0)
     }
 
     /// The safe area in effect: the pinned one, else the device's, else none.
@@ -358,26 +346,11 @@ impl Device {
     /// The frame, in logical pixels, portrait.
     pub const fn frame(self) -> Size {
         match self {
-            Device::IPhone16 => Size {
-                width: 393.0,
-                height: 852.0,
-            },
-            Device::IPhone16ProMax => Size {
-                width: 440.0,
-                height: 956.0,
-            },
-            Device::IPadPro11 => Size {
-                width: 834.0,
-                height: 1210.0,
-            },
-            Device::Pixel9 => Size {
-                width: 412.0,
-                height: 923.0,
-            },
-            Device::MacWindow => Size {
-                width: 1024.0,
-                height: 768.0,
-            },
+            Device::IPhone16 => Size { width: 393.0, height: 852.0 },
+            Device::IPhone16ProMax => Size { width: 440.0, height: 956.0 },
+            Device::IPadPro11 => Size { width: 834.0, height: 1210.0 },
+            Device::Pixel9 => Size { width: 412.0, height: 923.0 },
+            Device::MacWindow => Size { width: 1024.0, height: 768.0 },
         }
     }
 
@@ -394,24 +367,11 @@ impl Device {
     /// notch above, the home indicator or the gesture bar below.
     pub const fn safe_area(self) -> Edges {
         match self {
-            Device::IPhone16 | Device::IPhone16ProMax => Edges {
-                top: 59.0,
-                trailing: 0.0,
-                bottom: 34.0,
-                leading: 0.0,
-            },
-            Device::IPadPro11 => Edges {
-                top: 24.0,
-                trailing: 0.0,
-                bottom: 20.0,
-                leading: 0.0,
-            },
-            Device::Pixel9 => Edges {
-                top: 24.0,
-                trailing: 0.0,
-                bottom: 24.0,
-                leading: 0.0,
-            },
+            Device::IPhone16 | Device::IPhone16ProMax => {
+                Edges { top: 59.0, trailing: 0.0, bottom: 34.0, leading: 0.0 }
+            }
+            Device::IPadPro11 => Edges { top: 24.0, trailing: 0.0, bottom: 20.0, leading: 0.0 },
+            Device::Pixel9 => Edges { top: 24.0, trailing: 0.0, bottom: 24.0, leading: 0.0 },
             Device::MacWindow => Edges::ZERO,
         }
     }
@@ -447,21 +407,13 @@ mod tests {
         assert_eq!(traits.direction, Some(LayoutDirection::RightToLeft));
         assert_eq!(traits.size_class, Some(SizeClass::Compact));
         assert_eq!(traits.scale, Some(2.0));
-        assert_eq!(
-            traits.resolved_theme(),
-            Theme::light(),
-            "an explicit theme wins over the scheme"
-        );
+        assert_eq!(traits.resolved_theme(), Theme::light(), "an explicit theme wins over the scheme");
         assert_eq!(traits.frame(), Some(Device::IPhone16.frame()));
         assert_eq!(traits.proposal(), Proposal::exact(Device::IPhone16.frame()));
         assert_eq!(traits.resolved_safe_area(), Device::IPhone16.safe_area());
         let (_, traits) = preview.size_that_fits().into_parts();
         assert_eq!(traits.proposal(), Proposal::unspecified());
-        assert_eq!(
-            traits.resolved_scale(),
-            2.0,
-            "a pinned scale outlives the device"
-        );
+        assert_eq!(traits.resolved_scale(), 2.0, "a pinned scale outlives the device");
         assert_eq!(traits.resolved_safe_area(), Edges::ZERO);
     }
 
@@ -494,11 +446,7 @@ mod tests {
     fn every_device_has_a_portrait_frame_and_its_class() {
         for device in Device::ALL {
             let frame = device.frame();
-            assert!(
-                frame.width < frame.height || device == Device::MacWindow,
-                "{}",
-                device.name()
-            );
+            assert!(frame.width < frame.height || device == Device::MacWindow, "{}", device.name());
             assert!(device.scale() >= 2.0);
             assert_eq!(
                 device.size_class() == SizeClass::Compact,

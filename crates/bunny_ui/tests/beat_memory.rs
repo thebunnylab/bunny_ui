@@ -93,11 +93,7 @@ impl Component for Tabs {
                 .id("first-tab"),
             )
         } else {
-            Either::Second(
-                text_field("Other", self.other.binding())
-                    .id("other")
-                    .id("second-tab"),
-            )
+            Either::Second(text_field("Other", self.other.binding()).id("other").id("second-tab"))
         }
     }
 }
@@ -126,17 +122,9 @@ fn a_summoned_query_does_not_take_the_keys_again_when_its_tab_returns() {
     // the shortcut: the query takes the keyboard, its text selected
     assert_eq!(tabs.find.ring(), 1);
     runtime.display_frame(&tabs, SIZE);
-    assert!(
-        holds(&runtime, "find-query"),
-        "the ring summoned the query: {:?}",
-        runtime.focused()
-    );
+    assert!(holds(&runtime, "find-query"), "the ring summoned the query: {:?}", runtime.focused());
     assert!(runtime.key(EditCommand::Insert("x".into())).applied);
-    assert_eq!(
-        tabs.query.get(),
-        "x",
-        "selected whole, so the key replaced it"
-    );
+    assert_eq!(tabs.query.get(), "x", "selected whole, so the key replaced it");
 
     // the reader goes back to the document, then away and back
     assert!(runtime.focus_named("editor"));
@@ -154,10 +142,7 @@ fn a_summoned_query_does_not_take_the_keys_again_when_its_tab_returns() {
     // the shortcut again is a new intent
     assert_eq!(tabs.find.ring(), 2);
     runtime.display_frame(&tabs, SIZE);
-    assert!(
-        holds(&runtime, "find-query"),
-        "a new ring summons the query again"
-    );
+    assert!(holds(&runtime, "find-query"), "a new ring summons the query again");
 }
 
 #[test]
@@ -173,10 +158,7 @@ fn a_ring_nobody_answered_is_still_pending_on_return() {
     assert!(!holds(&runtime, "find-query"));
 
     show(&runtime, &tabs, 0);
-    assert!(
-        holds(&runtime, "find-query"),
-        "the field answers the pending ring when it appears"
-    );
+    assert!(holds(&runtime, "find-query"), "the field answers the pending ring when it appears");
 }
 
 /// Two fields wear one beat.
@@ -190,12 +172,8 @@ struct Pair {
 impl Component for Pair {
     fn body(self) -> impl View {
         vstack!(
-            text_field("First", self.first.binding())
-                .focus_on(self.summon)
-                .id("first"),
-            text_field("Second", self.second.binding())
-                .focus_on(self.summon)
-                .id("second"),
+            text_field("First", self.first.binding()).focus_on(self.summon).id("first"),
+            text_field("Second", self.second.binding()).focus_on(self.summon).id("second"),
         )
     }
 }
@@ -211,19 +189,12 @@ fn two_fields_wearing_one_beat_answer_a_ring_once() {
     runtime.display_frame(&pair, SIZE);
     pair.summon.ring();
     runtime.display_frame(&pair, SIZE);
-    assert!(
-        holds(&runtime, "first"),
-        "the first field in reading order answers"
-    );
+    assert!(holds(&runtime, "first"), "the first field in reading order answers");
 
     assert!(runtime.blur());
     for _ in 0..3 {
         runtime.display_frame(&pair, SIZE);
-        assert_eq!(
-            runtime.focused(),
-            None,
-            "the second field does not answer a ring already answered"
-        );
+        assert_eq!(runtime.focused(), None, "the second field does not answer a ring already answered");
     }
 }
 

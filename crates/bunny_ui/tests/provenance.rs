@@ -11,22 +11,12 @@ use bunny_ui_core as bunny_ui;
 fn page() -> impl UnaryView {
     let line = line!();
     let _ = line;
-    vstack!(
-        text!("Hello").padding(),
-        button(text("Go"), || {}).padding_length(4.0),
-    )
-    .spacing(8.0)
+    vstack!(text!("Hello").padding(), button(text("Go"), || {}).padding_length(4.0),).spacing(8.0)
 }
 
 fn commands(runtime: &Runtime, view: &impl View) -> Vec<String> {
     runtime
-        .layout(
-            view,
-            Proposal::exact(Size {
-                width: 320.0,
-                height: 200.0,
-            }),
-        )
+        .layout(view, Proposal::exact(Size { width: 320.0, height: 200.0 }))
         .display
         .as_slice()
         .iter()
@@ -47,10 +37,7 @@ fn recording_off_leaves_no_sites_and_the_same_display_list() {
     assert!(!watched.sites().is_empty(), "recording on fills the table");
     assert_eq!(before, after, "the wrappers are transparent to paint");
     watched.record_sites(false);
-    assert!(
-        watched.sites().is_empty(),
-        "turning it off clears the table"
-    );
+    assert!(watched.sites().is_empty(), "turning it off clears the table");
 }
 
 /// On, every builder and modifier of the page is there with the line the
@@ -62,13 +49,7 @@ fn recording_on_sites_every_builder_and_modifier_at_the_apps_line() {
     runtime.record_sites(true);
     let page_line = line!() + 3; // `page()` is defined above; its vstack! sits on one line
     let _ = page_line;
-    let _ = runtime.layout(
-        &page(),
-        Proposal::exact(Size {
-            width: 320.0,
-            height: 200.0,
-        }),
-    );
+    let _ = runtime.layout(&page(), Proposal::exact(Size { width: 320.0, height: 200.0 }));
     let sites: Vec<SitePlacement> = runtime.sites();
     let names: Vec<(String, Option<u32>)> = sites
         .iter()
@@ -96,9 +77,7 @@ fn recording_on_sites_every_builder_and_modifier_at_the_apps_line() {
     );
     let this_file = file!();
     let vstack_line = sites[0].site;
-    let Site::Caller(location) = vstack_line else {
-        panic!("a builder's site is its caller")
-    };
+    let Site::Caller(location) = vstack_line else { panic!("a builder's site is its caller") };
     assert!(location.file().ends_with("provenance.rs"), "{location}");
     assert_eq!(location.file(), this_file);
     // every site of the page is on the one line `page()` writes
@@ -115,10 +94,7 @@ fn recording_on_sites_every_builder_and_modifier_at_the_apps_line() {
         if let Some(parent) = placement.parent {
             let outer = &sites[parent as usize].frame;
             let inner = &placement.frame;
-            assert!(
-                inner.origin.x >= outer.origin.x - 0.01 && inner.origin.y >= outer.origin.y - 0.01,
-                "{placement:?} outside {outer:?}"
-            );
+            assert!(inner.origin.x >= outer.origin.x - 0.01 && inner.origin.y >= outer.origin.y - 0.01, "{placement:?} outside {outer:?}");
         }
     }
 }
@@ -134,11 +110,7 @@ fn a_folded_modifier_keeps_both_sites_and_the_geometry() {
     watched.record_sites(true);
     let after = commands(&watched, &folded());
     assert_eq!(before, after);
-    let paddings = watched
-        .sites()
-        .iter()
-        .filter(|p| p.modifier == Some("padding"))
-        .count();
+    let paddings = watched.sites().iter().filter(|p| p.modifier == Some("padding")).count();
     assert_eq!(paddings, 2);
 }
 
@@ -154,26 +126,10 @@ fn sites_under_a_component_carry_its_path() {
     }
     let runtime = Runtime::new();
     runtime.record_sites(true);
-    let _ = runtime.layout(
-        &vstack!(Card),
-        Proposal::exact(Size {
-            width: 100.0,
-            height: 100.0,
-        }),
-    );
+    let _ = runtime.layout(&vstack!(Card), Proposal::exact(Size { width: 100.0, height: 100.0 }));
     let sites = runtime.sites();
-    let inner = sites
-        .iter()
-        .find(|p| p.kind == NodeKind::Text)
-        .expect("the card's text");
-    assert!(
-        inner
-            .path
-            .as_deref()
-            .is_some_and(|path| path.contains("Card")),
-        "{:?}",
-        inner.path
-    );
+    let inner = sites.iter().find(|p| p.kind == NodeKind::Text).expect("the card's text");
+    assert!(inner.path.as_deref().is_some_and(|path| path.contains("Card")), "{:?}", inner.path);
 }
 
 #[test]

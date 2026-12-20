@@ -124,12 +124,7 @@ pub struct Dash {
 impl Dash {
     /// `on` of ink then `off` of air, from the start, with butt ends.
     pub const fn new(on: f32, off: f32) -> Dash {
-        Dash {
-            on,
-            off,
-            phase: 0.0,
-            cap: Cap::Butt,
-        }
+        Dash { on, off, phase: 0.0, cap: Cap::Butt }
     }
 
     /// Starts the walk this far into the pattern — the knob that makes
@@ -194,12 +189,7 @@ pub fn turned(path: &[Verb], radians: f64, about: (f64, f64)) -> Vec<Verb> {
 /// learn a new paint (the preview wire is frozen), and how a box's
 /// border, whose sides each fit their own rhythm, becomes ONE path.
 pub fn undashed(path: &[Verb], width: f32, dash: Dash) -> (Vec<Verb>, Paint) {
-    let one = vector::Placing {
-        scale: 1.0,
-        dx: 0.0,
-        dy: 0.0,
-        spin: vector::Spin::NONE,
-    };
+    let one = vector::Placing { scale: 1.0, dx: 0.0, dy: 0.0, spin: vector::Spin::NONE };
     let flat = vector::flatten(path, one);
     let runs = vector::dash_runs(&flat, dash.on as f64, dash.off as f64, dash.phase as f64);
     let (contours, paint) = match dash.cap {
@@ -211,20 +201,14 @@ pub fn undashed(path: &[Verb], width: f32, dash: Dash) -> (Vec<Verb>, Paint) {
     };
     let mut verbs = Vec::new();
     for (points, sealed) in contours.contours() {
-        let Some(&(x, y)) = points.first() else {
-            continue;
-        };
+        let Some(&(x, y)) = points.first() else { continue };
         verbs.push(Verb::Move(x as f32, y as f32));
         // a dot is a pen put down and lifted on one point — SVG strokes
         // it, and so does the house
         if points.len() == 1 {
             verbs.push(Verb::Line(x as f32, y as f32));
         }
-        verbs.extend(
-            points[1..]
-                .iter()
-                .map(|&(x, y)| Verb::Line(x as f32, y as f32)),
-        );
+        verbs.extend(points[1..].iter().map(|&(x, y)| Verb::Line(x as f32, y as f32)));
         if sealed {
             verbs.push(Verb::Close);
         }
@@ -235,23 +219,15 @@ pub fn undashed(path: &[Verb], width: f32, dash: Dash) -> (Vec<Verb>, Paint) {
 /// How long a verb table is, walked the way the house flattens it — the
 /// length a dash pattern is fitted to.
 pub(crate) fn length(path: &[Verb]) -> f64 {
-    let one = vector::Placing {
-        scale: 1.0,
-        dx: 0.0,
-        dy: 0.0,
-        spin: vector::Spin::NONE,
-    };
+    let one = vector::Placing { scale: 1.0, dx: 0.0, dy: 0.0, spin: vector::Spin::NONE };
     vector::flatten(path, one)
         .contours()
         .map(|(points, sealed)| {
-            let open: f64 = points
-                .windows(2)
-                .map(|pair| (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1))
-                .sum();
+            let open: f64 = points.windows(2).map(|pair| {
+                (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1)
+            }).sum();
             match (sealed, points.first(), points.last()) {
-                (true, Some(first), Some(last)) => {
-                    open + (first.0 - last.0).hypot(first.1 - last.1)
-                }
+                (true, Some(first), Some(last)) => open + (first.0 - last.0).hypot(first.1 - last.1),
                 _ => open,
             }
         })
@@ -358,11 +334,7 @@ impl Symbol {
     /// The name is hashed ONCE, at compile time. Nothing hashes while
     /// a frame runs.
     pub const fn new(name: &'static str, glyph: &'static Glyph) -> Symbol {
-        Symbol {
-            key: fnv1a(SYMBOL_TAG, name.as_bytes()),
-            name,
-            glyph,
-        }
+        Symbol { key: fnv1a(SYMBOL_TAG, name.as_bytes()), name, glyph }
     }
 }
 
@@ -614,13 +586,7 @@ pub(crate) fn raster_trace(
             cache.retain(|_, entry| entry.used > cutoff);
         }
         let raster = Rc::new(rasterize_trace(path, paint, ink, box_size, width, height));
-        cache.insert(
-            (key, width, height),
-            Trace {
-                raster: Rc::clone(&raster),
-                used: now,
-            },
-        );
+        cache.insert((key, width, height), Trace { raster: Rc::clone(&raster), used: now });
         Some(raster)
     })
 }
@@ -642,12 +608,7 @@ fn rasterize_trace(
     } else {
         height as f64 / box_size.1 as f64
     };
-    let placing = vector::Placing {
-        scale,
-        dx: 0.0,
-        dy: 0.0,
-        spin: vector::Spin::NONE,
-    };
+    let placing = vector::Placing { scale, dx: 0.0, dy: 0.0, spin: vector::Spin::NONE };
     let mut mask = vector::Mask::new(width, height);
     let flat = vector::flatten(path, placing);
     paint_into(&mut mask, &flat, paint, scale);
@@ -669,11 +630,7 @@ fn rasterize_trace(
             paint_ramp(&mask, paint, scale, &mut rgba, width, height);
         }
     }
-    ImageRaster {
-        width,
-        height,
-        rgba,
-    }
+    ImageRaster { width, height, rgba }
 }
 
 /// One glyph, rasterized: the [`ICON_GRID`] square scales onto the
@@ -716,11 +673,7 @@ fn rasterize(
         union.clear();
     };
     for draw in glyph.draws {
-        let ink = if forced {
-            color
-        } else {
-            draw.tint.unwrap_or(color)
-        };
+        let ink = if forced { color } else { draw.tint.unwrap_or(color) };
         if run_color.is_some() && run_color != Some(ink) {
             flush(&mut union, &mut run_color, &mut rgba);
         }
@@ -731,11 +684,7 @@ fn rasterize(
         union.merge_max(&scratch);
     }
     flush(&mut union, &mut run_color, &mut rgba);
-    ImageRaster {
-        width,
-        height,
-        rgba,
-    }
+    ImageRaster { width, height, rgba }
 }
 
 /// Lays one ink over a finished coverage mask. The rounding is the
@@ -774,9 +723,7 @@ fn paint_covered(
     height: usize,
     ink: impl Fn(usize, usize) -> Color,
 ) {
-    let Some((x0, y0, x1, y1)) = mask.dirty() else {
-        return;
-    };
+    let Some((x0, y0, x1, y1)) = mask.dirty() else { return };
     debug_assert!(x1 <= width && y1 <= height);
     for y in y0..y1 {
         for x in x0..x1 {
@@ -831,21 +778,11 @@ mod tests {
         Verb::Line(4.0, 20.0),
         Verb::Close,
     ];
-    const SQUARE_GLYPH: Glyph = Glyph {
-        draws: &[Draw {
-            paint: Paint::Fill(Rule::NonZero),
-            path: SQUARE_PATH,
-            tint: None,
-        }],
-    };
+    const SQUARE_GLYPH: Glyph =
+        Glyph { draws: &[Draw { paint: Paint::Fill(Rule::NonZero), path: SQUARE_PATH, tint: None }] };
     const SQUARE: Symbol = Symbol::new("test.square", &SQUARE_GLYPH);
 
-    const INK: Color = Color {
-        r: 20,
-        g: 40,
-        b: 60,
-        a: 255,
-    };
+    const INK: Color = Color { r: 20, g: 40, b: 60, a: 255 };
 
     #[test]
     fn a_symbol_key_is_stable_and_tagged() {
@@ -866,20 +803,11 @@ mod tests {
         let same = crate::image_engine::ImageSource::symbol(SQUARE, INK);
         let white = crate::image_engine::ImageSource::symbol(
             SQUARE,
-            Color {
-                r: 255,
-                g: 255,
-                b: 255,
-                a: 255,
-            },
+            Color { r: 255, g: 255, b: 255, a: 255 },
         );
         assert_eq!(black.key(), same.key());
         assert_ne!(black.key(), white.key(), "a re-tint IS a new identity");
-        assert_ne!(
-            black.key(),
-            SQUARE.key,
-            "the tinted key leaves the bare one"
-        );
+        assert_ne!(black.key(), SQUARE.key, "the tinted key leaves the bare one");
     }
 
     const LINE: &[Verb] = &[Verb::Move(0.0, 5.0), Verb::Line(20.0, 5.0)];
@@ -891,10 +819,7 @@ mod tests {
 
     #[test]
     fn a_dashed_pen_inks_its_dashes_and_lifts_between() {
-        let dashed = Paint::Dashed {
-            width: 2.0,
-            dash: Dash::new(4.0, 4.0),
-        };
+        let dashed = Paint::Dashed { width: 2.0, dash: Dash::new(4.0, 4.0) };
         assert_eq!(trace_alpha(dashed, 1, 4), 255, "inside the first dash");
         assert_eq!(trace_alpha(dashed, 5, 4), 0, "the air after it");
         assert_eq!(trace_alpha(dashed, 9, 4), 255, "the second dash");
@@ -904,29 +829,13 @@ mod tests {
 
     #[test]
     fn a_butt_end_stops_where_a_round_one_reaches_past() {
-        let butt = Paint::Dashed {
-            width: 2.0,
-            dash: Dash::new(4.0, 4.0),
-        };
-        let round = Paint::Dashed {
-            width: 2.0,
-            dash: Dash::new(4.0, 4.0).cap(Cap::Round),
-        };
-        let square = Paint::Dashed {
-            width: 2.0,
-            dash: Dash::new(4.0, 4.0).cap(Cap::Square),
-        };
+        let butt = Paint::Dashed { width: 2.0, dash: Dash::new(4.0, 4.0) };
+        let round = Paint::Dashed { width: 2.0, dash: Dash::new(4.0, 4.0).cap(Cap::Round) };
+        let square = Paint::Dashed { width: 2.0, dash: Dash::new(4.0, 4.0).cap(Cap::Square) };
         // the pixel just past the first dash's end
         assert_eq!(trace_alpha(butt, 4, 4), 0, "a butt end stops at four");
-        assert!(
-            trace_alpha(round, 4, 4) > 100,
-            "a round end reaches half a pen past"
-        );
-        assert_eq!(
-            trace_alpha(square, 4, 4),
-            255,
-            "a square end covers the next pen's half"
-        );
+        assert!(trace_alpha(round, 4, 4) > 100, "a round end reaches half a pen past");
+        assert_eq!(trace_alpha(square, 4, 4), 255, "a square end covers the next pen's half");
     }
 
     #[test]
@@ -938,13 +847,7 @@ mod tests {
             Verb::Line(4.0, 14.0),
             Verb::Close,
         ];
-        const BAR_GLYPH: Glyph = Glyph {
-            draws: &[Draw {
-                paint: Paint::Fill(Rule::NonZero),
-                path: BAR,
-                tint: None,
-            }],
-        };
+        const BAR_GLYPH: Glyph = Glyph { draws: &[Draw { paint: Paint::Fill(Rule::NonZero), path: BAR, tint: None }] };
         let at = |raster: &ImageRaster, x: usize, y: usize| raster.rgba[(y * 24 + x) * 4 + 3];
         let upright = rasterize(&BAR_GLYPH, INK, false, 0.0, 24, 24);
         assert_eq!(at(&upright, 6, 12), 255);
@@ -953,35 +856,18 @@ mod tests {
         assert_eq!(at(&quarter, 6, 12), 0, "the bar left the row");
         assert_eq!(at(&quarter, 12, 6), 255, "and stands in the column");
         // a turn of zero is the bytes it always was
-        assert_eq!(
-            upright.rgba,
-            rasterize(&BAR_GLYPH, INK, false, 0.0, 24, 24).rgba
-        );
+        assert_eq!(upright.rgba, rasterize(&BAR_GLYPH, INK, false, 0.0, 24, 24).rgba);
     }
 
     #[test]
     fn a_dash_lowers_to_the_geometry_every_reader_knows() {
         let (verbs, paint) = undashed(LINE, 2.0, Dash::new(3.0, 2.0));
-        assert_eq!(
-            paint,
-            Paint::Fill(Rule::NonZero),
-            "flat ends are outlines under a fill"
-        );
-        let closes = verbs
-            .iter()
-            .filter(|verb| matches!(verb, Verb::Close))
-            .count();
+        assert_eq!(paint, Paint::Fill(Rule::NonZero), "flat ends are outlines under a fill");
+        let closes = verbs.iter().filter(|verb| matches!(verb, Verb::Close)).count();
         assert_eq!(closes, 4, "dashes at 0, 5, 10 and 15 on a line of twenty");
         let (verbs, paint) = undashed(LINE, 2.0, Dash::new(0.0, 5.0).cap(Cap::Round));
-        assert_eq!(
-            paint,
-            Paint::Stroke { width: 2.0 },
-            "round dots ride the round pen"
-        );
-        let moves = verbs
-            .iter()
-            .filter(|verb| matches!(verb, Verb::Move(..)))
-            .count();
+        assert_eq!(paint, Paint::Stroke { width: 2.0 }, "round dots ride the round pen");
+        let moves = verbs.iter().filter(|verb| matches!(verb, Verb::Move(..))).count();
         assert_eq!(moves, 5, "a dot every five, both ends included");
         // the length a rhythm is fitted to
         assert!((length(LINE) - 20.0).abs() < 1e-9);
@@ -1023,12 +909,7 @@ mod tests {
     /// one re-tints with the symbol — the two live in one glyph.
     #[test]
     fn a_tinted_draw_keeps_its_palette() {
-        const ORANGE: Color = Color {
-            r: 0xF7,
-            g: 0x8C,
-            b: 0x3C,
-            a: 255,
-        };
+        const ORANGE: Color = Color { r: 0xF7, g: 0x8C, b: 0x3C, a: 255 };
         const LEFT: &[Verb] = &[
             Verb::Move(2.0, 2.0),
             Verb::Line(11.0, 2.0),
@@ -1045,44 +926,18 @@ mod tests {
         ];
         const TWO_TONE: Glyph = Glyph {
             draws: &[
-                Draw {
-                    paint: Paint::Fill(Rule::NonZero),
-                    path: LEFT,
-                    tint: Some(ORANGE),
-                },
-                Draw {
-                    paint: Paint::Fill(Rule::NonZero),
-                    path: RIGHT,
-                    tint: None,
-                },
+                Draw { paint: Paint::Fill(Rule::NonZero), path: LEFT, tint: Some(ORANGE) },
+                Draw { paint: Paint::Fill(Rule::NonZero), path: RIGHT, tint: None },
             ],
         };
-        let ink = Color {
-            r: 20,
-            g: 40,
-            b: 60,
-            a: 255,
-        };
+        let ink = Color { r: 20, g: 40, b: 60, a: 255 };
         let raster = rasterize(&TWO_TONE, ink, false, 0.0, 24, 24);
         let pixel = |x: usize, y: usize| {
             let at = (y * 24 + x) * 4;
-            [
-                raster.rgba[at],
-                raster.rgba[at + 1],
-                raster.rgba[at + 2],
-                raster.rgba[at + 3],
-            ]
+            [raster.rgba[at], raster.rgba[at + 1], raster.rgba[at + 2], raster.rgba[at + 3]]
         };
-        assert_eq!(
-            pixel(5, 12),
-            [ORANGE.r, ORANGE.g, ORANGE.b, 255],
-            "the crab stays orange"
-        );
-        assert_eq!(
-            pixel(18, 12),
-            [ink.r, ink.g, ink.b, 255],
-            "the plain half takes the ink"
-        );
+        assert_eq!(pixel(5, 12), [ORANGE.r, ORANGE.g, ORANGE.b, 255], "the crab stays orange");
+        assert_eq!(pixel(18, 12), [ink.r, ink.g, ink.b, 255], "the plain half takes the ink");
         assert_eq!(pixel(12, 12)[3], 0, "the gap stays air");
     }
 
@@ -1090,12 +945,7 @@ mod tests {
     /// drawing carries is spent and the whole glyph answers one ink.
     #[test]
     fn a_forced_glyph_spends_its_own_palette() {
-        const ORANGE: Color = Color {
-            r: 0xF7,
-            g: 0x8C,
-            b: 0x3C,
-            a: 255,
-        };
+        const ORANGE: Color = Color { r: 0xF7, g: 0x8C, b: 0x3C, a: 255 };
         const LEFT: &[Verb] = &[
             Verb::Move(2.0, 2.0),
             Verb::Line(11.0, 2.0),
@@ -1112,40 +962,18 @@ mod tests {
         ];
         const TWO_TONE: Glyph = Glyph {
             draws: &[
-                Draw {
-                    paint: Paint::Fill(Rule::NonZero),
-                    path: LEFT,
-                    tint: Some(ORANGE),
-                },
-                Draw {
-                    paint: Paint::Fill(Rule::NonZero),
-                    path: RIGHT,
-                    tint: None,
-                },
+                Draw { paint: Paint::Fill(Rule::NonZero), path: LEFT, tint: Some(ORANGE) },
+                Draw { paint: Paint::Fill(Rule::NonZero), path: RIGHT, tint: None },
             ],
         };
-        let accent = Color {
-            r: 137,
-            g: 87,
-            b: 229,
-            a: 255,
-        };
+        let accent = Color { r: 137, g: 87, b: 229, a: 255 };
         let raster = rasterize(&TWO_TONE, accent, true, 0.0, 24, 24);
         let pixel = |x: usize, y: usize| {
             let at = (y * 24 + x) * 4;
-            [
-                raster.rgba[at],
-                raster.rgba[at + 1],
-                raster.rgba[at + 2],
-                raster.rgba[at + 3],
-            ]
+            [raster.rgba[at], raster.rgba[at + 1], raster.rgba[at + 2], raster.rgba[at + 3]]
         };
         let want = [accent.r, accent.g, accent.b, 255];
-        assert_eq!(
-            pixel(5, 12),
-            want,
-            "the half that named a colour gives it up"
-        );
+        assert_eq!(pixel(5, 12), want, "the half that named a colour gives it up");
         assert_eq!(pixel(18, 12), want, "the plain half is unchanged");
         assert_eq!(pixel(12, 12)[3], 0, "the gap stays air");
     }
@@ -1155,12 +983,7 @@ mod tests {
     /// the house already ships is untouched by the door.
     #[test]
     fn forcing_a_plain_glyph_changes_no_byte() {
-        let ink = Color {
-            r: 20,
-            g: 40,
-            b: 60,
-            a: 255,
-        };
+        let ink = Color { r: 20, g: 40, b: 60, a: 255 };
         let plain = rasterize(&SQUARE_GLYPH, ink, false, 0.0, 24, 24);
         let forced = rasterize(&SQUARE_GLYPH, ink, true, 0.0, 24, 24);
         assert_eq!(plain.rgba, forced.rgba);
@@ -1171,19 +994,10 @@ mod tests {
     /// serve the tree's crab out of a warm tile.
     #[test]
     fn the_forced_reading_is_its_own_identity() {
-        let ink = Color {
-            r: 0x89,
-            g: 0x57,
-            b: 0xE5,
-            a: 255,
-        };
+        let ink = Color { r: 0x89, g: 0x57, b: 0xE5, a: 255 };
         let plain = crate::image_engine::ImageSource::symbol(SQUARE, ink);
         let forced = crate::image_engine::ImageSource::symbol_forced(SQUARE, ink);
-        assert_ne!(
-            plain.key(),
-            forced.key(),
-            "one glyph, two readings, two keys"
-        );
+        assert_ne!(plain.key(), forced.key(), "one glyph, two readings, two keys");
         assert_eq!(
             forced.key(),
             crate::image_engine::ImageSource::symbol_forced(SQUARE, ink).key(),
@@ -1210,13 +1024,8 @@ mod tests {
             Verb::Cubic(12.0 + K, 0.0, 24.0, 12.0 - K, 24.0, 12.0),
             Verb::Close,
         ];
-        const CIRCLE: Glyph = Glyph {
-            draws: &[Draw {
-                paint: Paint::Fill(Rule::NonZero),
-                path: CIRCLE_PATH,
-                tint: None,
-            }],
-        };
+        const CIRCLE: Glyph =
+            Glyph { draws: &[Draw { paint: Paint::Fill(Rule::NonZero), path: CIRCLE_PATH, tint: None }] };
         let side = 48;
         let raster = rasterize(&CIRCLE, INK, false, 0.0, side, side);
         let radius = side as f64 / 2.0;
@@ -1224,7 +1033,8 @@ mod tests {
         for y in 0..side {
             for x in 0..side {
                 // the house corner kernel, radius = half the square
-                let distance = (x as f64 + 0.5 - radius).hypot(y as f64 + 0.5 - radius);
+                let distance =
+                    (x as f64 + 0.5 - radius).hypot(y as f64 + 0.5 - radius);
                 let coverage = (radius - distance + 0.5).clamp(0.0, 1.0);
                 let want = (255.0 * coverage).round() as i32;
                 let got = raster.rgba[(y * side + x) * 4 + 3] as i32;
@@ -1263,24 +1073,15 @@ mod tests {
         // a horizontal pen of 4 units across a 40x12 box: the band is
         // ink, a row well above it is not
         const LINE: &[Verb] = &[Verb::Move(2.0, 6.0), Verb::Line(38.0, 6.0)];
-        let raster = rasterize_trace(
-            LINE,
-            Paint::Stroke { width: 4.0 },
-            Ink::Solid(INK),
-            (40.0, 12.0),
-            40,
-            12,
-        );
+        let raster =
+            rasterize_trace(LINE, Paint::Stroke { width: 4.0 }, Ink::Solid(INK), (40.0, 12.0), 40, 12);
         let alpha = |x: usize, y: usize| raster.rgba[(y * 40 + x) * 4 + 3];
         assert_eq!(alpha(20, 6), 255, "the middle of the band is solid");
         assert_eq!(alpha(20, 0), 0, "three units above it, nothing");
         assert_eq!(alpha(20, 11), 0, "and nothing below it either");
         // the round cap rides PAST the first point by half a pen — which
         // is exactly why the painter pads the box before it rasterizes
-        assert!(
-            (1..255).contains(&alpha(0, 6)),
-            "the cap softens at the edge"
-        );
+        assert!((1..255).contains(&alpha(0, 6)), "the cap softens at the edge");
     }
 
     #[test]
@@ -1296,19 +1097,10 @@ mod tests {
             Verb::Line(0.0, 12.0),
             Verb::Close,
         ];
-        const RED: Color = Color {
-            r: 220,
-            g: 30,
-            b: 30,
-            a: 255,
-        };
-        const BLUE: Color = Color {
-            r: 30,
-            g: 30,
-            b: 220,
-            a: 255,
-        };
-        let ramp = Gradient::linear(RED, BLUE).direction(UnitPoint::LEADING, UnitPoint::TRAILING);
+        const RED: Color = Color { r: 220, g: 30, b: 30, a: 255 };
+        const BLUE: Color = Color { r: 30, g: 30, b: 220, a: 255 };
+        let ramp = Gradient::linear(RED, BLUE)
+            .direction(UnitPoint::LEADING, UnitPoint::TRAILING);
         let fill = Paint::Fill(Rule::NonZero);
         let box_ = (40.0f32, 12.0f32);
 
@@ -1333,25 +1125,16 @@ mod tests {
         let middle = at(&one, 20, 6);
         assert!(left.r > left.b, "the leading edge is red: {left:?}");
         assert!(right.b > right.r, "the trailing edge is blue: {right:?}");
-        assert!(
-            middle.r < left.r && middle.b < right.b,
-            "and the middle mixes: {middle:?}"
-        );
+        assert!(middle.r < left.r && middle.b < right.b, "and the middle mixes: {middle:?}");
 
         // the ORACLE is the ramp's own formula — the one the shaders
         // repeat — read in the coordinates the path was declared in
         let paint = ramp.resolve(Rect {
             origin: Point { x: 0.0, y: 0.0 },
-            size: Size {
-                width: 40.0,
-                height: 12.0,
-            },
+            size: Size { width: 40.0, height: 12.0 },
         });
         for x in [1usize, 9, 20, 31, 38] {
-            let want = paint.at(Point {
-                x: x as f64 + 0.5,
-                y: 6.5,
-            });
+            let want = paint.at(Point { x: x as f64 + 0.5, y: 6.5 });
             let got = at(&one, x, 6);
             assert_eq!((got.r, got.g, got.b), (want.r, want.g, want.b), "at x={x}");
         }
@@ -1362,10 +1145,7 @@ mod tests {
         let two = traced(2);
         assert_eq!(two.width, 80);
         for x in [1usize, 9, 20, 31, 38] {
-            let want = paint.at(Point {
-                x: x as f64 + 0.5,
-                y: 6.5,
-            });
+            let want = paint.at(Point { x: x as f64 + 0.5, y: 6.5 });
             // the physical pixel whose CENTRE is nearest that logical
             // point: 2x + 0 has centre (2x + 0.5) / 2 = x + 0.25
             let got = at(&two, x * 2, 12);
@@ -1379,12 +1159,8 @@ mod tests {
         // a flat ink is untouched: the same path through the old door
         // is byte for byte the raster it always was
         let flat = rasterize_trace(BAND, fill, Ink::Solid(RED), box_, 40, 12);
-        assert!(
-            flat.rgba
-                .chunks(4)
-                .all(|pixel| pixel[3] == 0
-                    || (pixel[0], pixel[1], pixel[2]) == (RED.r, RED.g, RED.b))
-        );
+        assert!(flat.rgba.chunks(4).all(|pixel| pixel[3] == 0
+            || (pixel[0], pixel[1], pixel[2]) == (RED.r, RED.g, RED.b)));
         assert_ne!(flat.rgba, one.rgba, "and a ramp is not a flat fill");
     }
 
@@ -1394,14 +1170,8 @@ mod tests {
         // distance field answers the POINT, so the round cap is the
         // whole mark — and the box the painter pads around it holds it
         const DAB: &[Verb] = &[Verb::Move(6.0, 6.0), Verb::Line(6.0, 6.0)];
-        let raster = rasterize_trace(
-            DAB,
-            Paint::Stroke { width: 8.0 },
-            Ink::Solid(INK),
-            (12.0, 12.0),
-            12,
-            12,
-        );
+        let raster =
+            rasterize_trace(DAB, Paint::Stroke { width: 8.0 }, Ink::Solid(INK), (12.0, 12.0), 12, 12);
         let alpha = |x: usize, y: usize| raster.rgba[(y * 12 + x) * 4 + 3];
         assert_eq!(alpha(6, 6), 255, "the middle is solid");
         assert_eq!(alpha(0, 0), 0, "the corner is outside the disc");
@@ -1419,16 +1189,8 @@ mod tests {
             ImageSource::path(verbs.to_vec(), paint, ink, box_).key()
         };
         let ink = Ink::Solid(INK);
-        assert_eq!(
-            key(A, pen, ink),
-            key(A, pen, ink),
-            "the same drawing, the same key"
-        );
-        assert_ne!(
-            key(A, pen, ink),
-            key(B, pen, ink),
-            "one moved point moves it"
-        );
+        assert_eq!(key(A, pen, ink), key(A, pen, ink), "the same drawing, the same key");
+        assert_ne!(key(A, pen, ink), key(B, pen, ink), "one moved point moves it");
         assert_ne!(
             key(A, pen, ink),
             key(A, Paint::Fill(Rule::NonZero), ink),
@@ -1436,29 +1198,12 @@ mod tests {
         );
         assert_ne!(
             key(A, pen, ink),
-            key(
-                A,
-                pen,
-                Ink::Solid(Color {
-                    r: 200,
-                    g: 10,
-                    b: 10,
-                    a: 255
-                })
-            ),
+            key(A, pen, Ink::Solid(Color { r: 200, g: 10, b: 10, a: 255 })),
             "and so does the ink"
         );
         // and a ramp is a different tile from either of its ends, and
         // from another ramp with the same ends pointing elsewhere
-        let ramp = crate::layout::Gradient::linear(
-            INK,
-            Color {
-                r: 200,
-                g: 10,
-                b: 10,
-                a: 255,
-            },
-        );
+        let ramp = crate::layout::Gradient::linear(INK, Color { r: 200, g: 10, b: 10, a: 255 });
         assert_ne!(key(A, pen, ink), key(A, pen, Ink::Ramp(ramp)));
         assert_ne!(
             key(A, pen, Ink::Ramp(ramp)),
@@ -1478,10 +1223,8 @@ mod tests {
     fn the_control_hull_holds_every_curve() {
         // a cubic that bulges up: the hull answers the CONTROLS, which
         // the curve never leaves
-        const ARC: &[Verb] = &[
-            Verb::Move(0.0, 10.0),
-            Verb::Cubic(0.0, 0.0, 20.0, 0.0, 20.0, 10.0),
-        ];
+        const ARC: &[Verb] =
+            &[Verb::Move(0.0, 10.0), Verb::Cubic(0.0, 0.0, 20.0, 0.0, 20.0, 10.0)];
         assert_eq!(bounds(ARC), Some((0.0, 0.0, 20.0, 10.0)));
         assert_eq!(bounds(&[]), None, "an empty table has no box");
     }

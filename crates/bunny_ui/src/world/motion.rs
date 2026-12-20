@@ -51,23 +51,14 @@ impl Motion {
     pub fn heading(&self) -> Option<Quat> {
         let way = self.to - self.from;
         let flat = Vec3 { y: 0.0, ..way };
-        flat.try_normalized()
-            .map(|direction| Quat::from_arc(Vec3::Z, direction))
+        flat.try_normalized().map(|direction| Quat::from_arc(Vec3::Z, direction))
     }
 
     /// `transform` as the walk leaves it at `time`: the place the walk has
     /// reached, and, when it faces its way, that heading.
     pub fn applied(&self, transform: Transform, time: f64) -> Transform {
-        let rotation = if self.face {
-            self.heading().unwrap_or(transform.rotation)
-        } else {
-            transform.rotation
-        };
-        Transform {
-            translation: self.position(time),
-            rotation,
-            scale: transform.scale,
-        }
+        let rotation = if self.face { self.heading().unwrap_or(transform.rotation) } else { transform.rotation };
+        Transform { translation: self.position(time), rotation, scale: transform.scale }
     }
 }
 
@@ -78,40 +69,17 @@ mod tests {
 
     #[test]
     fn a_walk_goes_at_its_pace_and_stops_where_it_was_sent() {
-        let walk = Motion {
-            from: vec3(0.0, 0.0, 0.0),
-            to: vec3(4.0, 0.0, 0.0),
-            start: 10.0,
-            speed: 2.0,
-            face: true,
-        };
+        let walk = Motion { from: vec3(0.0, 0.0, 0.0), to: vec3(4.0, 0.0, 0.0), start: 10.0, speed: 2.0, face: true };
         assert_eq!(walk.position(9.0), vec3(0.0, 0.0, 0.0), "not yet left");
-        assert_eq!(
-            walk.position(11.0),
-            vec3(2.0, 0.0, 0.0),
-            "halfway after a second"
-        );
+        assert_eq!(walk.position(11.0), vec3(2.0, 0.0, 0.0), "halfway after a second");
         assert!(walk.moving(11.0) && !walk.moving(12.0) && !walk.moving(30.0));
-        assert_eq!(
-            walk.position(30.0),
-            vec3(4.0, 0.0, 0.0),
-            "held where it arrived"
-        );
+        assert_eq!(walk.position(30.0), vec3(4.0, 0.0, 0.0), "held where it arrived");
         // it faces +x: its +Z front turned onto +x
-        let front = walk
-            .heading()
-            .expect("a way across the ground")
-            .rotate(Vec3::Z);
+        let front = walk.heading().expect("a way across the ground").rotate(Vec3::Z);
         assert!((front - Vec3::X).length() < 1e-12, "{front:?}");
         // a walk straight up has no way across the ground to face
-        let climb = Motion {
-            to: vec3(0.0, 3.0, 0.0),
-            ..walk
-        };
+        let climb = Motion { to: vec3(0.0, 3.0, 0.0), ..walk };
         assert!(climb.heading().is_none());
-        assert_eq!(
-            climb.applied(Transform::IDENTITY, 30.0).rotation,
-            Quat::IDENTITY
-        );
+        assert_eq!(climb.applied(Transform::IDENTITY, 30.0).rotation, Quat::IDENTITY);
     }
 }

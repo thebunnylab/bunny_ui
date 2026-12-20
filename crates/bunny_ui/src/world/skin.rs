@@ -91,11 +91,7 @@ impl Skeleton {
                 order.push(node);
             }
         }
-        Skeleton(Rc::new(SkeletonInner {
-            id: next_id(),
-            nodes,
-            order,
-        }))
+        Skeleton(Rc::new(SkeletonInner { id: next_id(), nodes, order }))
     }
 
     pub fn id(&self) -> u64 {
@@ -108,11 +104,7 @@ impl Skeleton {
 
     /// The node named `name`.
     pub fn node(&self, name: &str) -> Option<u32> {
-        self.0
-            .nodes
-            .iter()
-            .position(|node| node.name.as_deref() == Some(name))
-            .map(|at| at as u32)
+        self.0.nodes.iter().position(|node| node.name.as_deref() == Some(name)).map(|at| at as u32)
     }
 
     /// Where every node stands at `time`, in the skeleton's space: the
@@ -138,9 +130,7 @@ impl Skeleton {
         let Some(play) = play else { return local };
         let at = play.clip_time(time);
         for channel in &play.clip.0.channels {
-            let Some(node) = local.get_mut(channel.node as usize) else {
-                continue;
-            };
+            let Some(node) = local.get_mut(channel.node as usize) else { continue };
             match channel.path {
                 Path::Translation => node.translation = channel.vector(at),
                 Path::Scale => node.scale = channel.vector(at),
@@ -149,11 +139,7 @@ impl Skeleton {
         }
         // a fade: the pose it leaves weighs less as the new one takes over
         if let Some((from, seconds)) = &play.from {
-            let share = if *seconds > 0.0 {
-                ((time - play.start) / seconds).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
+            let share = if *seconds > 0.0 { ((time - play.start) / seconds).clamp(0.0, 1.0) } else { 1.0 };
             if share < 1.0 {
                 let before = self.locals(Some(from), time);
                 for (node, old) in local.iter_mut().zip(before) {
@@ -170,12 +156,7 @@ impl Skeleton {
 fn blend(a: Transform, b: Transform, share: f64) -> Transform {
     let mut to = b.rotation;
     if a.rotation.dot(to) < 0.0 {
-        to = Quat {
-            x: -to.x,
-            y: -to.y,
-            z: -to.z,
-            w: -to.w,
-        };
+        to = Quat { x: -to.x, y: -to.y, z: -to.z, w: -to.w };
     }
     let from = a.rotation;
     Transform {
@@ -223,13 +204,7 @@ impl Skin {
         }
         let mut inverse_bind = inverse_bind;
         inverse_bind.resize(joints.len(), Mat4::IDENTITY);
-        Some(Skin(Rc::new(SkinInner {
-            id: next_id(),
-            skeleton,
-            joints,
-            inverse_bind,
-            mesh_from_skeleton: Mat4::IDENTITY,
-        })))
+        Some(Skin(Rc::new(SkinInner { id: next_id(), skeleton, joints, inverse_bind, mesh_from_skeleton: Mat4::IDENTITY })))
     }
 
     /// The same skin, for a mesh that stands at `skeleton_from_mesh` in
@@ -278,19 +253,8 @@ impl Skin {
 /// each of its four joints' rows (from `base` in `palette`) applied to
 /// the point, and without the move to the normal, weighed by the joint's
 /// share in order. A row past the palette's end is the identity's.
-pub(crate) fn skin_vertex(
-    palette: &[Row],
-    base: u32,
-    joints: [u8; 4],
-    weights: [u8; 4],
-    p: [f32; 3],
-    n: [f32; 3],
-) -> ([f32; 3], [f32; 3]) {
-    const IDENTITY: [Row; 3] = [
-        [1.0, 0.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-    ];
+pub(crate) fn skin_vertex(palette: &[Row], base: u32, joints: [u8; 4], weights: [u8; 4], p: [f32; 3], n: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    const IDENTITY: [Row; 3] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
     let mut point = [0.0f32; 3];
     let mut normal = [0.0f32; 3];
     for k in 0..4 {
@@ -342,11 +306,7 @@ impl Channel {
         let next = times.partition_point(|&time| time as f64 <= at).min(last);
         let key = next - 1;
         let (from, to) = (times[key] as f64, times[next] as f64);
-        let share = if to > from && !self.step {
-            (at - from) / (to - from)
-        } else {
-            0.0
-        };
+        let share = if to > from && !self.step { (at - from) / (to - from) } else { 0.0 };
         Some((key, share))
     }
 
@@ -355,13 +315,8 @@ impl Channel {
     }
 
     fn vector(&self, at: f64) -> Vec3 {
-        let Some((key, share)) = self.span(at) else {
-            return Vec3::ZERO;
-        };
-        let point = |key: usize| {
-            self.value(key, 3)
-                .map_or(Vec3::ZERO, |v| vec3(v[0] as f64, v[1] as f64, v[2] as f64))
-        };
+        let Some((key, share)) = self.span(at) else { return Vec3::ZERO };
+        let point = |key: usize| self.value(key, 3).map_or(Vec3::ZERO, |v| vec3(v[0] as f64, v[1] as f64, v[2] as f64));
         let from = point(key);
         if share == 0.0 {
             return from;
@@ -370,16 +325,9 @@ impl Channel {
     }
 
     fn rotation(&self, at: f64) -> Quat {
-        let Some((key, share)) = self.span(at) else {
-            return Quat::IDENTITY;
-        };
+        let Some((key, share)) = self.span(at) else { return Quat::IDENTITY };
         let turn = |key: usize| {
-            self.value(key, 4).map_or(Quat::IDENTITY, |v| Quat {
-                x: v[0] as f64,
-                y: v[1] as f64,
-                z: v[2] as f64,
-                w: v[3] as f64,
-            })
+            self.value(key, 4).map_or(Quat::IDENTITY, |v| Quat { x: v[0] as f64, y: v[1] as f64, z: v[2] as f64, w: v[3] as f64 })
         };
         let from = turn(key);
         if share == 0.0 {
@@ -388,12 +336,7 @@ impl Channel {
         // the short way: q and −q are one rotation
         let mut to = turn(key + 1);
         if from.dot(to) < 0.0 {
-            to = Quat {
-                x: -to.x,
-                y: -to.y,
-                z: -to.z,
-                w: -to.w,
-            };
+            to = Quat { x: -to.x, y: -to.y, z: -to.z, w: -to.w };
         }
         Quat {
             x: from.x + (to.x - from.x) * share,
@@ -435,23 +378,11 @@ impl Clip {
                 !channel.times.is_empty()
                     && channel.values.len() == channel.times.len() * width
                     && channel.times.windows(2).all(|pair| pair[0] < pair[1])
-                    && channel
-                        .times
-                        .iter()
-                        .chain(channel.values.iter())
-                        .all(|value| value.is_finite())
+                    && channel.times.iter().chain(channel.values.iter()).all(|value| value.is_finite())
             })
             .collect();
-        let duration = channels
-            .iter()
-            .filter_map(|channel| channel.times.last())
-            .fold(0.0f64, |end, &time| end.max(time as f64));
-        Clip(Rc::new(ClipInner {
-            id: next_id(),
-            name,
-            duration,
-            channels,
-        }))
+        let duration = channels.iter().filter_map(|channel| channel.times.last()).fold(0.0f64, |end, &time| end.max(time as f64));
+        Clip(Rc::new(ClipInner { id: next_id(), name, duration, channels }))
     }
 
     pub fn id(&self) -> u64 {
@@ -497,20 +428,13 @@ impl Play {
         if !at.is_finite() || duration <= 0.0 {
             return 0.0;
         }
-        if self.looped {
-            at.rem_euclid(duration)
-        } else {
-            at.clamp(0.0, duration)
-        }
+        if self.looped { at.rem_euclid(duration) } else { at.clamp(0.0, duration) }
     }
 
     /// Whether the pose still moves at `time`: a loop always does, a clip
     /// played once until its end, and any play while it fades in.
     pub fn moving(&self, time: f64) -> bool {
-        let fading = self
-            .from
-            .as_ref()
-            .is_some_and(|(_, seconds)| (0.0..*seconds).contains(&(time - self.start)));
+        let fading = self.from.as_ref().is_some_and(|(_, seconds)| (0.0..*seconds).contains(&(time - self.start)));
         if fading {
             return true;
         }
@@ -527,17 +451,10 @@ impl Play {
     /// play this one was still fading from goes once its fade is over.
     pub fn handed_to(&self, next: Play, time: f64, seconds: f64) -> Play {
         let mut leaving = self.clone();
-        if leaving
-            .from
-            .as_ref()
-            .is_some_and(|(_, fade)| time - leaving.start >= *fade)
-        {
+        if leaving.from.as_ref().is_some_and(|(_, fade)| time - leaving.start >= *fade) {
             leaving.from = None;
         }
-        Play {
-            from: Some((Rc::new(leaving), seconds.max(0.0))),
-            ..next
-        }
+        Play { from: Some((Rc::new(leaving), seconds.max(0.0))), ..next }
     }
 }
 
@@ -547,16 +464,8 @@ mod tests {
 
     fn two_bones() -> Skeleton {
         Skeleton::new(vec![
-            SkeletonNode {
-                name: Some("root".into()),
-                parent: None,
-                rest: Transform::IDENTITY,
-            },
-            SkeletonNode {
-                name: Some("arm".into()),
-                parent: Some(0),
-                rest: Transform::from_translation(vec3(0.0, 1.0, 0.0)),
-            },
+            SkeletonNode { name: Some("root".into()), parent: None, rest: Transform::IDENTITY },
+            SkeletonNode { name: Some("arm".into()), parent: Some(0), rest: Transform::from_translation(vec3(0.0, 1.0, 0.0)) },
         ])
     }
 
@@ -565,22 +474,12 @@ mod tests {
         let skeleton = two_bones();
         let pose = skeleton.pose(None, 0.0);
         // inverse binds that undo the rest pose: every vertex stays put
-        let binds = pose
-            .iter()
-            .map(|matrix| matrix.inverse().expect("invertible"))
-            .collect();
+        let binds = pose.iter().map(|matrix| matrix.inverse().expect("invertible")).collect();
         let skin = Skin::new(skeleton.clone(), vec![0, 1], binds).expect("a skin");
         let palette = skin.palette(&pose);
         assert_eq!(palette.len(), 6);
         for joint in palette.chunks(3) {
-            assert_eq!(
-                joint,
-                [
-                    [1.0, 0.0, 0.0, 0.0],
-                    [0.0, 1.0, 0.0, 0.0],
-                    [0.0, 0.0, 1.0, 0.0]
-                ]
-            );
+            assert_eq!(joint, [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]);
         }
         assert_eq!(skeleton.node("arm"), Some(1));
     }
@@ -596,38 +495,15 @@ mod tests {
         };
         let clip = Clip::new(Some("reach".into()), vec![channel(false)]);
         assert_eq!(clip.duration(), 1.0);
-        let play = Play {
-            clip,
-            start: 10.0,
-            speed: 1.0,
-            looped: false,
-            from: None,
-        };
+        let play = Play { clip, start: 10.0, speed: 1.0, looped: false, from: None };
         let pose = two_bones().pose(Some(&play), 10.5);
-        assert_eq!(
-            pose[1].translation_part(),
-            vec3(1.0, 1.0, 0.0),
-            "halfway along x"
-        );
-        let held = Play {
-            clip: Clip::new(None, vec![channel(true)]),
-            start: 10.0,
-            speed: 1.0,
-            looped: false,
-            from: None,
-        };
-        assert_eq!(
-            two_bones().pose(Some(&held), 10.9)[1].translation_part(),
-            vec3(0.0, 1.0, 0.0),
-            "a step key holds"
-        );
+        assert_eq!(pose[1].translation_part(), vec3(1.0, 1.0, 0.0), "halfway along x");
+        let held = Play { clip: Clip::new(None, vec![channel(true)]), start: 10.0, speed: 1.0, looped: false, from: None };
+        assert_eq!(two_bones().pose(Some(&held), 10.9)[1].translation_part(), vec3(0.0, 1.0, 0.0), "a step key holds");
         // once, then still; a loop wraps
         assert!(play.moving(10.5) && !play.moving(11.5));
         assert_eq!(play.clip_time(12.0), 1.0);
-        let looped = Play {
-            looped: true,
-            ..play.clone()
-        };
+        let looped = Play { looped: true, ..play.clone() };
         assert!(looped.moving(12.0));
         assert!((looped.clip_time(12.25) - 0.25).abs() < 1e-12);
     }
@@ -636,58 +512,19 @@ mod tests {
     fn a_crossfade_weighs_both_clips() {
         // two clips that each hold the arm somewhere of their own
         let holding = |at: [f32; 3]| {
-            Clip::new(
-                None,
-                vec![Channel {
-                    node: 1,
-                    path: Path::Translation,
-                    step: false,
-                    times: Rc::from([0.0]),
-                    values: Rc::from(at),
-                }],
-            )
+            Clip::new(None, vec![Channel { node: 1, path: Path::Translation, step: false, times: Rc::from([0.0]), values: Rc::from(at) }])
         };
-        let first = Play {
-            clip: holding([1.0, 0.0, 0.0]),
-            start: 0.0,
-            speed: 1.0,
-            looped: false,
-            from: None,
-        };
-        let second = Play {
-            clip: holding([0.0, 1.0, 0.0]),
-            start: 10.0,
-            speed: 1.0,
-            looped: false,
-            from: None,
-        };
+        let first = Play { clip: holding([1.0, 0.0, 0.0]), start: 0.0, speed: 1.0, looped: false, from: None };
+        let second = Play { clip: holding([0.0, 1.0, 0.0]), start: 10.0, speed: 1.0, looped: false, from: None };
         let fading = first.handed_to(second, 10.0, 2.0);
         let arm = |time: f64| two_bones().pose(Some(&fading), time)[1].translation_part();
-        assert_eq!(
-            arm(10.0),
-            vec3(1.0, 0.0, 0.0),
-            "the old pose at the start of the fade"
-        );
+        assert_eq!(arm(10.0), vec3(1.0, 0.0, 0.0), "the old pose at the start of the fade");
         assert_eq!(arm(11.0), vec3(0.5, 0.5, 0.0), "both, halfway through");
-        assert_eq!(
-            arm(12.5),
-            vec3(0.0, 1.0, 0.0),
-            "the new pose once it is over"
-        );
+        assert_eq!(arm(12.5), vec3(0.0, 1.0, 0.0), "the new pose once it is over");
         assert!(fading.moving(11.0), "a fade asks for frames");
         assert!(!fading.moving(12.5), "a still pose after it asks for none");
         // handing over again once the fade is over drops the first play
-        let third = fading.handed_to(
-            Play {
-                clip: holding([0.0, 0.0, 1.0]),
-                start: 20.0,
-                speed: 1.0,
-                looped: false,
-                from: None,
-            },
-            20.0,
-            1.0,
-        );
+        let third = fading.handed_to(Play { clip: holding([0.0, 0.0, 1.0]), start: 20.0, speed: 1.0, looped: false, from: None }, 20.0, 1.0);
         let (leaving, _) = third.from.as_ref().expect("it fades from the second");
         assert!(leaving.from.is_none(), "the chain of fades stays short");
     }
@@ -696,72 +533,30 @@ mod tests {
     fn a_rotation_takes_the_short_way() {
         let quarter = Quat::from_axis_angle(Vec3::Z, std::f64::consts::FRAC_PI_2);
         // the second key is the same turn written the long way
-        let far = Quat {
-            x: -quarter.x,
-            y: -quarter.y,
-            z: -quarter.z,
-            w: -quarter.w,
-        };
+        let far = Quat { x: -quarter.x, y: -quarter.y, z: -quarter.z, w: -quarter.w };
         let channel = Channel {
             node: 0,
             path: Path::Rotation,
             step: false,
             times: Rc::from([0.0, 1.0]),
-            values: Rc::from([
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                far.x as f32,
-                far.y as f32,
-                far.z as f32,
-                far.w as f32,
-            ]),
+            values: Rc::from([0.0, 0.0, 0.0, 1.0, far.x as f32, far.y as f32, far.z as f32, far.w as f32]),
         };
-        let play = Play {
-            clip: Clip::new(None, vec![channel]),
-            start: 0.0,
-            speed: 1.0,
-            looped: false,
-            from: None,
-        };
+        let play = Play { clip: Clip::new(None, vec![channel]), start: 0.0, speed: 1.0, looped: false, from: None };
         let pose = two_bones().pose(Some(&play), 0.5);
         // an eighth of a turn, not three: the arm leans toward −x
         let arm = pose[1].transform_point(Vec3::ZERO);
-        assert!(
-            (arm.x + std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6
-                && (arm.y - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6,
-            "{arm:?}"
-        );
+        assert!((arm.x + std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6 && (arm.y - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6, "{arm:?}");
     }
 
     #[test]
     fn a_broken_channel_is_left_out_and_a_loop_of_parents_is_cut() {
-        let bad = Channel {
-            node: 0,
-            path: Path::Scale,
-            step: false,
-            times: Rc::from([1.0, 0.5]),
-            values: Rc::from([1.0; 6]),
-        };
+        let bad = Channel { node: 0, path: Path::Scale, step: false, times: Rc::from([1.0, 0.5]), values: Rc::from([1.0; 6]) };
         assert!(Clip::new(None, vec![bad]).channels().is_empty());
         let skeleton = Skeleton::new(vec![
-            SkeletonNode {
-                name: None,
-                parent: Some(1),
-                rest: Transform::IDENTITY,
-            },
-            SkeletonNode {
-                name: None,
-                parent: Some(0),
-                rest: Transform::IDENTITY,
-            },
+            SkeletonNode { name: None, parent: Some(1), rest: Transform::IDENTITY },
+            SkeletonNode { name: None, parent: Some(0), rest: Transform::IDENTITY },
         ]);
-        assert_eq!(
-            skeleton.pose(None, 0.0).len(),
-            2,
-            "a loop poses without hanging"
-        );
+        assert_eq!(skeleton.pose(None, 0.0).len(), 2, "a loop poses without hanging");
         assert!(Skin::new(skeleton, vec![0; MAX_JOINTS + 1], Vec::new()).is_none());
     }
 }

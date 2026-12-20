@@ -111,11 +111,7 @@ pub(crate) fn print_label(label: &str) -> &str {
 
 /// A print node's line, made only when the tree is printed.
 pub(crate) fn print_line(line: impl FnOnce() -> String) -> String {
-    if print_enabled() {
-        line()
-    } else {
-        String::new()
-    }
+    if print_enabled() { line() } else { String::new() }
 }
 
 /// Wraps a node where it stands: the node leaves its slot for `wrap`,
@@ -365,11 +361,7 @@ fn retain_entry<T: Component>(
     // the name is the print's, and only a print reads it: a frame's pass
     // keeps none — a retention built without print is rebuilt before
     // anything prints it ([`crate::runtime::Runtime::render`])
-    let name = if print_enabled() {
-        short_type_name::<T>()
-    } else {
-        ""
-    };
+    let name = if print_enabled() { short_type_name::<T>() } else { "" };
     let slot = crate::reconciler::finish_entry(
         path,
         retained,
@@ -394,10 +386,7 @@ fn retain_entry<T: Component>(
 #[inline(never)]
 fn close_loose<T: Component>(body: NodeList, out: &mut NodeList) {
     let (print_children, layout_children) = body.into_parts();
-    out.push(RenderNode::branch(
-        print_label(short_type_name::<T>()),
-        print_children,
-    ));
+    out.push(RenderNode::branch(print_label(short_type_name::<T>()), print_children));
     out.push_layout(crate::layout::LayoutNode::Boundary {
         path: std::rc::Rc::from(short_type_name::<T>()),
         children: layout_children,
@@ -638,9 +627,9 @@ pub(crate) fn short_type_name<T: ?Sized>() -> &'static str {
 /// positions a body has, so a step down a tuple allocates nothing.
 pub(crate) fn position_segment(position: usize) -> std::borrow::Cow<'static, str> {
     const POSITIONS: [&str; 32] = [
-        "#0", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8", "#9", "#10", "#11", "#12", "#13",
-        "#14", "#15", "#16", "#17", "#18", "#19", "#20", "#21", "#22", "#23", "#24", "#25", "#26",
-        "#27", "#28", "#29", "#30", "#31",
+        "#0", "#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8", "#9", "#10", "#11", "#12", "#13", "#14",
+        "#15", "#16", "#17", "#18", "#19", "#20", "#21", "#22", "#23", "#24", "#25", "#26", "#27",
+        "#28", "#29", "#30", "#31",
     ];
     match POSITIONS.get(position) {
         Some(word) => std::borrow::Cow::Borrowed(word),
@@ -688,9 +677,7 @@ mod tests {
 
     impl<const N: usize> Payload<N> {
         fn new() -> Payload<N> {
-            Payload {
-                states: [(); N].map(|_| State::new(0u64)),
-            }
+            Payload { states: [(); N].map(|_| State::new(0u64)) }
         }
 
         /// A read, so the payload is not weight the compiler may drop.
@@ -710,14 +697,9 @@ mod tests {
     impl<const N: usize> Component for Level<N> {
         fn body(self) -> impl View {
             mark();
-            let deeper = (self.left > 0).then(|| Level {
-                payload: self.payload,
-                left: self.left - 1,
-            });
-            vstack((
-                text(format!("level {} of {}", self.left, self.payload.sum())),
-                deeper,
-            ))
+            let deeper =
+                (self.left > 0).then(|| Level { payload: self.payload, left: self.left - 1 });
+            vstack((text(format!("level {} of {}", self.left, self.payload.sum())), deeper))
         }
     }
 
@@ -731,20 +713,12 @@ mod tests {
             .stack_size(256 * 1024 * 1024)
             .spawn(move || {
                 let runtime = Runtime::new();
-                let root = Level {
-                    payload: Payload::<N>::new(),
-                    left: depth,
-                };
+                let root = Level { payload: Payload::<N>::new(), left: depth };
                 let base = here();
                 BASE.with(|cell| cell.set(base));
                 DEEPEST.with(|cell| cell.set(base));
-                let _ = runtime.settled_layout(
-                    &root,
-                    Proposal::exact(Size {
-                        width: 900.0,
-                        height: 700.0,
-                    }),
-                );
+                let _ = runtime
+                    .settled_layout(&root, Proposal::exact(Size { width: 900.0, height: 700.0 }));
                 let deepest = DEEPEST.with(|cell| cell.get());
                 (base - deepest) / depth
             })
@@ -766,31 +740,13 @@ mod tests {
             view(&mut out);
             (out.layout.len(), out.layout.capacity())
         };
-        assert_eq!(
-            room(
-                &|out| (text("a"), text("b"), text("c"), text("d"), text("e"))
-                    .render_into(&ctx, out)
-            ),
-            (5, 5)
-        );
+        assert_eq!(room(&|out| (text("a"), text("b"), text("c"), text("d"), text("e")).render_into(&ctx, out)), (5, 5));
         assert_eq!(room(&|out| (text("a"),).render_into(&ctx, out)), (1, 1));
-        assert_eq!(
-            room(&|out| (crate::views::empty(),).render_into(&ctx, out)),
-            (0, 0),
-            "nothing arrived: no room made"
-        );
-        let (len, capacity) = room(&|out| {
-            ((text("a"), text("b")), text("c"), text("d"), text("e")).render_into(&ctx, out)
-        });
+        assert_eq!(room(&|out| (crate::views::empty(),).render_into(&ctx, out)), (0, 0), "nothing arrived: no room made");
+        let (len, capacity) = room(&|out| ((text("a"), text("b")), text("c"), text("d"), text("e")).render_into(&ctx, out));
         assert_eq!(len, 5);
-        assert!(
-            capacity >= 5,
-            "a tuple inside a tuple grows past the count it kept: {capacity}"
-        );
-        assert_eq!(
-            room(&|out| vec![text("a"), text("b"), text("c")].render_into(&ctx, out)),
-            (3, 3)
-        );
+        assert!(capacity >= 5, "a tuple inside a tuple grows past the count it kept: {capacity}");
+        assert_eq!(room(&|out| vec![text("a"), text("b"), text("c")].render_into(&ctx, out)), (3, 3));
     }
 
     /// A modifier that folds into the node its base left writes it where
@@ -810,21 +766,13 @@ mod tests {
             out.take_layout()
         };
         let words = |hints: &crate::layout::ElementHints| {
-            let dom_id = hints
-                .address
-                .as_ref()
-                .and_then(|address| address.dom_id.as_deref());
-            [hints.tag.as_deref(), hints.class.as_deref(), dom_id]
-                .map(|word| word.map(str::to_string))
+            let dom_id = hints.address.as_ref().and_then(|address| address.dom_id.as_deref());
+            [hints.tag.as_deref(), hints.class.as_deref(), dom_id].map(|word| word.map(str::to_string))
         };
         let said = |words: [Option<&str>; 3]| words.map(|word| word.map(str::to_string));
 
         let text_hinted = tree(&|out| {
-            text("a")
-                .element("td")
-                .css_class("x")
-                .element("th")
-                .render_into(&ctx, out)
+            text("a").element("td").css_class("x").element("th").render_into(&ctx, out)
         });
         let [LayoutNode::Text { hints, .. }] = text_hinted.as_slice() else {
             panic!("one text: {text_hinted:#?}");
@@ -832,36 +780,16 @@ mod tests {
         assert_eq!(words(hints), said([Some("th"), Some("x"), None]));
 
         let nothing = tree(&|out| crate::views::empty().element("td").render_into(&ctx, out));
-        let [
-            LayoutNode::Stack {
-                children, hints, ..
-            },
-        ] = nothing.as_slice()
-        else {
+        let [LayoutNode::Stack { children, hints, .. }] = nothing.as_slice() else {
             panic!("a box of nothing: {nothing:#?}");
         };
         assert!(children.is_empty());
         assert_eq!(words(hints), said([Some("td"), None, None]));
 
         let hinted = tree(&|out| {
-            text("a")
-                .frame_width(10.0)
-                .element("td")
-                .css_class("x")
-                .element_id("i")
-                .css_class("y")
-                .render_into(&ctx, out)
+            text("a").frame_width(10.0).element("td").css_class("x").element_id("i").css_class("y").render_into(&ctx, out)
         });
-        let [
-            LayoutNode::Hinted {
-                tag,
-                class,
-                dom_id,
-                child,
-                ..
-            },
-        ] = hinted.as_slice()
-        else {
+        let [LayoutNode::Hinted { tag, class, dom_id, child, .. }] = hinted.as_slice() else {
             panic!("one hint around the frame: {hinted:#?}");
         };
         assert!(matches!(**child, LayoutNode::Frame { .. }), "{hinted:#?}");
@@ -880,62 +808,26 @@ mod tests {
         let [LayoutNode::Padding { edges, child }] = padded.as_slice() else {
             panic!("one padding: {padded:#?}");
         };
-        assert_eq!(
-            *edges,
-            Edges {
-                top: 4.0,
-                bottom: 6.0,
-                leading: 1.0,
-                trailing: 1.0
-            }
-        );
+        assert_eq!(*edges, Edges { top: 4.0, bottom: 6.0, leading: 1.0, trailing: 1.0 });
         assert!(matches!(**child, LayoutNode::Text { .. }));
 
-        let (ink, paper) = (
-            crate::layout::Color::hex(0x336699),
-            crate::layout::Color::hex(0x112233),
-        );
-        let styled = tree(&|out| {
-            text("a")
-                .foreground_color(ink)
-                .background_color(paper)
-                .render_into(&ctx, out)
-        });
+        let (ink, paper) = (crate::layout::Color::hex(0x336699), crate::layout::Color::hex(0x112233));
+        let styled = tree(&|out| text("a").foreground_color(ink).background_color(paper).render_into(&ctx, out));
         let [LayoutNode::Styled { props, child, .. }] = styled.as_slice() else {
             panic!("one style: {styled:#?}");
         };
-        assert_eq!(
-            (props.foreground, props.background),
-            (Some(ink), Some(paper))
-        );
+        assert_eq!((props.foreground, props.background), (Some(ink), Some(paper)));
         assert!(matches!(**child, LayoutNode::Text { .. }));
 
         // a style that wears a hint takes the next hint, and nests the
         // next style around it
         let worn = tree(&|out| {
-            text("a")
-                .background_color(paper)
-                .css_class("x")
-                .foreground_color(ink)
-                .render_into(&ctx, out)
+            text("a").background_color(paper).css_class("x").foreground_color(ink).render_into(&ctx, out)
         });
-        let [
-            LayoutNode::Styled {
-                props: outer,
-                child,
-                hints: none,
-                ..
-            },
-        ] = worn.as_slice()
-        else {
+        let [LayoutNode::Styled { props: outer, child, hints: none, .. }] = worn.as_slice() else {
             panic!("a style around a style: {worn:#?}");
         };
-        let LayoutNode::Styled {
-            props: inner,
-            hints,
-            ..
-        } = &**child
-        else {
+        let LayoutNode::Styled { props: inner, hints, .. } = &**child else {
             panic!("a style around a style: {worn:#?}");
         };
         assert!(none.is_empty());
@@ -944,17 +836,11 @@ mod tests {
         assert_eq!(words(hints), said([None, Some("x"), None]));
 
         let siblings = tree(&|out| (text("a"), text("b").element("td")).render_into(&ctx, out));
-        let [
-            LayoutNode::Text { hints: first, .. },
-            LayoutNode::Text { hints: second, .. },
-        ] = siblings.as_slice()
+        let [LayoutNode::Text { hints: first, .. }, LayoutNode::Text { hints: second, .. }] = siblings.as_slice()
         else {
             panic!("two texts: {siblings:#?}");
         };
-        assert!(
-            first.is_empty(),
-            "the sibling before the base is not the base's"
-        );
+        assert!(first.is_empty(), "the sibling before the base is not the base's");
         assert_eq!(words(second), said([Some("td"), None, None]));
     }
 
@@ -1004,12 +890,7 @@ mod tests {
             base.rsplit("::").next().unwrap_or(base)
         }
         fn check<T: ?Sized>() {
-            assert_eq!(
-                short_type_name::<T>(),
-                by_path::<T>(),
-                "{}",
-                std::any::type_name::<T>()
-            );
+            assert_eq!(short_type_name::<T>(), by_path::<T>(), "{}", std::any::type_name::<T>());
         }
         let closure = || 1u8;
         fn named<T>(_: &T) -> (&'static str, &'static str) {

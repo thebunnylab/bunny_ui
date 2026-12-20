@@ -46,12 +46,7 @@ use crate::views::{Text, hstack, spacer};
 
 const CARD_RADIUS: f64 = 10.0;
 /// Around the content of a row.
-const ROW_INSET: Edges = Edges {
-    top: 8.0,
-    bottom: 8.0,
-    leading: 12.0,
-    trailing: 12.0,
-};
+const ROW_INSET: Edges = Edges { top: 8.0, bottom: 8.0, leading: 12.0, trailing: 12.0 };
 /// Between the words of a labeled row and its control.
 const ROW_GAP: f64 = 12.0;
 
@@ -78,10 +73,7 @@ impl<C: View> View for Form<C> {
             if index > 0 {
                 children.push(hairline(theme.divider));
             }
-            children.push(LayoutNode::Padding {
-                edges: ROW_INSET,
-                child: Box::new(row),
-            });
+            children.push(LayoutNode::Padding { edges: ROW_INSET, child: Box::new(row) });
         }
         out.push_layout(LayoutNode::Styled {
             props: VisualProps {
@@ -109,11 +101,7 @@ impl<C: View> View for Form<C> {
 /// inset on the leading side to stand under the words.
 fn hairline(color: crate::layout::Color) -> LayoutNode {
     let line = LayoutNode::Styled {
-        props: VisualProps {
-            background: Some(color),
-            ..VisualProps::default()
-        }
-        .shared(),
+        props: VisualProps { background: Some(color), ..VisualProps::default() }.shared(),
         child: Box::new(LayoutNode::Frame {
             width: None,
             height: Some(1.0),
@@ -124,24 +112,14 @@ fn hairline(color: crate::layout::Color) -> LayoutNode {
                 max_height: f64::INFINITY,
                 align: CrossAlign::Center,
                 vertical: CrossAlign::Center,
-                child: Box::new(LayoutNode::Leaf {
-                    size: Size {
-                        width: 0.0,
-                        height: 0.0,
-                    },
-                }),
+                child: Box::new(LayoutNode::Leaf { size: Size { width: 0.0, height: 0.0 } }),
             }),
         }),
         hints: Default::default(),
         action: None,
     };
     LayoutNode::Padding {
-        edges: Edges {
-            top: 0.0,
-            bottom: 0.0,
-            leading: ROW_INSET.leading,
-            trailing: 0.0,
-        },
+        edges: Edges { top: 0.0, bottom: 0.0, leading: ROW_INSET.leading, trailing: 0.0 },
         child: Box::new(line),
     }
 }
@@ -152,10 +130,7 @@ fn hairline(color: crate::layout::Color) -> LayoutNode {
 /// [The module](self) has what a row is, the keys and the roles.
 #[track_caller]
 pub fn form<C: View>(rows: C) -> Form<C> {
-    Form {
-        rows,
-        site: crate::provenance::here(),
-    }
+    Form { rows, site: crate::provenance::here() }
 }
 
 /// A row that names a control: the words on the leading side and the
@@ -195,9 +170,5 @@ impl<C: View<Arity = Single> + Clone> View for Labeled<C> {
 /// name for assistive technology.
 #[track_caller]
 pub fn labeled<C: View<Arity = Single> + Clone>(label: impl IntoText, control: C) -> Labeled<C> {
-    Labeled {
-        label: label.into_text(),
-        control,
-        site: crate::provenance::here(),
-    }
+    Labeled { label: label.into_text(), control, site: crate::provenance::here() }
 }

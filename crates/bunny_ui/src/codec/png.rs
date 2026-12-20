@@ -3,7 +3,7 @@
 //! 16-bit by its high byte, and the Adam7 interlace as seven passes
 //! of the same road. Everything else answers `None`.
 
-use super::{Image, fits, inflate::inflate_zlib};
+use super::{fits, inflate::inflate_zlib, Image};
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -18,15 +18,8 @@ pub fn header(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// The seven Adam7 passes: start x, start y, step x, step y.
-const ADAM7: [(usize, usize, usize, usize); 7] = [
-    (0, 0, 8, 8),
-    (4, 0, 8, 8),
-    (0, 4, 4, 8),
-    (2, 0, 4, 4),
-    (0, 2, 2, 4),
-    (1, 0, 2, 2),
-    (0, 1, 1, 2),
-];
+const ADAM7: [(usize, usize, usize, usize); 7] =
+    [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
 
 /// What the header says about the samples.
 struct Format {
@@ -52,12 +45,7 @@ impl Format {
         if color == 3 && !matches!(depth, 1 | 2 | 4 | 8) {
             return None;
         }
-        Some(Format {
-            depth,
-            color,
-            channels,
-            sample_bytes: if depth == 16 { 2 } else { 1 },
-        })
+        Some(Format { depth, color, channels, sample_bytes: if depth == 16 { 2 } else { 1 } })
     }
 
     fn bits_per_pixel(&self) -> usize {
@@ -93,14 +81,7 @@ pub fn decode(bytes: &[u8]) -> Option<Image> {
         let kind = &bytes[at + 4..at + 8];
         let payload = bytes.get(at + 8..at + 8 + len)?;
         match kind {
-            b"PLTE" => {
-                palette = payload
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .map(|c| [c[0], c[1], c[2]])
-                    .collect()
-            }
+            b"PLTE" => palette = payload.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect(),
             b"tRNS" => trans = payload.to_vec(),
             b"IDAT" => compressed.extend_from_slice(payload),
             b"IEND" => break,
@@ -112,11 +93,8 @@ pub fn decode(bytes: &[u8]) -> Option<Image> {
     let (width, height) = (width as usize, height as usize);
     let mut rgba = vec![0u8; width * height * 4];
     let mut cursor = 0usize;
-    let passes: &[(usize, usize, usize, usize)] = if interlace == 1 {
-        &ADAM7
-    } else {
-        &[(0, 0, 1, 1)]
-    };
+    let passes: &[(usize, usize, usize, usize)] =
+        if interlace == 1 { &ADAM7 } else { &[(0, 0, 1, 1)] };
     for &(x0, y0, dx, dy) in passes {
         if x0 >= width || y0 >= height {
             continue;
@@ -134,11 +112,7 @@ pub fn decode(bytes: &[u8]) -> Option<Image> {
             }
         }
     }
-    Some(Image {
-        width: width as u32,
-        height: height as u32,
-        rgba,
-    })
+    Some(Image { width: width as u32, height: height as u32, rgba })
 }
 
 /// One pass's rows, unfiltered — the filter byte leads each row and
@@ -163,21 +137,9 @@ fn defilter(
         let start = row * stride;
         for index in 0..stride {
             let x = line[index];
-            let a = if index >= bpp {
-                rows[start + index - bpp]
-            } else {
-                0
-            };
-            let b = if row > 0 {
-                rows[previous_start + index]
-            } else {
-                0
-            };
-            let c = if row > 0 && index >= bpp {
-                rows[previous_start + index - bpp]
-            } else {
-                0
-            };
+            let a = if index >= bpp { rows[start + index - bpp] } else { 0 };
+            let b = if row > 0 { rows[previous_start + index] } else { 0 };
+            let c = if row > 0 && index >= bpp { rows[previous_start + index - bpp] } else { 0 };
             let value = match filter {
                 0 => x,
                 1 => x.wrapping_add(a),
@@ -186,11 +148,7 @@ fn defilter(
                 4 => {
                     let (pa, pb, pc) = {
                         let p = a as i16 + b as i16 - c as i16;
-                        (
-                            (p - a as i16).abs(),
-                            (p - b as i16).abs(),
-                            (p - c as i16).abs(),
-                        )
+                        ((p - a as i16).abs(), (p - b as i16).abs(), (p - c as i16).abs())
                     };
                     let predictor = if pa <= pb && pa <= pc {
                         a
@@ -255,11 +213,7 @@ pub(crate) mod tests {
         for &byte in bytes {
             crc ^= byte as u32;
             for _ in 0..8 {
-                crc = if crc & 1 != 0 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
+                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
             }
         }
         !crc
@@ -280,11 +234,7 @@ pub(crate) mod tests {
     /// inflate still walks the wrapper and the adler tail.
     pub(crate) fn stored_zlib(raw: &[u8]) -> Vec<u8> {
         let mut out = vec![0x78, 0x01];
-        let chunks: Vec<&[u8]> = if raw.is_empty() {
-            vec![&[][..]]
-        } else {
-            raw.chunks(65535).collect()
-        };
+        let chunks: Vec<&[u8]> = if raw.is_empty() { vec![&[][..]] } else { raw.chunks(65535).collect() };
         for (index, block) in chunks.iter().enumerate() {
             let last = index + 1 == chunks.len();
             out.push(u8::from(last));

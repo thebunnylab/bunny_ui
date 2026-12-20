@@ -44,8 +44,8 @@ use motor::view::RenderNode;
 
 use crate::image_engine::ImageSource;
 use crate::layout::{
-    Color, Corners, DisplayList, DrawCommand, ImagePlacement, LayoutNode, Point, Proposal, Px,
-    Rect, Size,
+    Color, Corners, DisplayList, DrawCommand, ImagePlacement, LayoutNode, Point, Proposal, Px, Rect,
+    Size,
 };
 use crate::text_engine::{FontSpec, LineMetrics, MeasureCache, TextEngine};
 use crate::view::{NodeList, Single, View};
@@ -221,11 +221,8 @@ pub trait CustomElement: 'static {
     /// boundary between them can MOVE: an editor's gutter is pinned to the
     /// viewport, so "am I over the gutter" is a question about how far the
     /// region has travelled, not about the box's own x.
-    fn cursor(
-        &self,
-        at: crate::layout::Point,
-        visible: crate::layout::Rect,
-    ) -> Option<crate::layout::Cursor> {
+    fn cursor(&self, at: crate::layout::Point, visible: crate::layout::Rect)
+        -> Option<crate::layout::Cursor> {
         let _ = (at, visible);
         None
     }
@@ -575,8 +572,7 @@ impl PaintCtx<'_> {
     /// horizontal axis, or `None` outside a popover. It may lie past
     /// either edge when the popover was pushed aside to stay on screen.
     pub fn anchor_x(&self) -> Option<Px> {
-        self.anchor
-            .map(|anchor| anchor.origin.x + anchor.size.width / 2.0 - self.frame.origin.x)
+        self.anchor.map(|anchor| anchor.origin.x + anchor.size.width / 2.0 - self.frame.origin.x)
     }
 
     /// Does the scene around the box read right to left?
@@ -590,19 +586,12 @@ impl PaintCtx<'_> {
     /// right-to-left scene — the layout's own rule, offered to a box
     /// that mirrors its chrome by hand.
     pub fn leading_x(&self, along: Px, width: Px) -> Px {
-        if self.rtl() {
-            self.frame.size.width - along - width
-        } else {
-            along
-        }
+        if self.rtl() { self.frame.size.width - along - width } else { along }
     }
 
     /// The whole box in LOCAL coordinates — what a background fills.
     pub fn bounds(&self) -> Rect {
-        Rect {
-            origin: Point::ZERO,
-            size: self.frame.size,
-        }
+        Rect { origin: Point::ZERO, size: self.frame.size }
     }
 
     /// Moves one length onto the screen's pixel grid — the cure for the
@@ -655,26 +644,15 @@ impl<'a> Painter<'a> {
         font: FontSpec,
         ink: Color,
     ) -> Painter<'a> {
-        Painter {
-            display,
-            origin,
-            font,
-            ink,
-        }
+        Painter { display, origin, font, ink }
     }
 
     fn shift(&self, rect: Rect) -> Rect {
-        Rect {
-            origin: self.at(rect.origin),
-            size: rect.size,
-        }
+        Rect { origin: self.at(rect.origin), size: rect.size }
     }
 
     fn at(&self, point: Point) -> Point {
-        Point {
-            x: point.x + self.origin.x,
-            y: point.y + self.origin.y,
-        }
+        Point { x: point.x + self.origin.x, y: point.y + self.origin.y }
     }
 
     fn moved(&self, transform: crate::layout::Affine) -> crate::layout::Affine {
@@ -701,12 +679,7 @@ impl<'a> Painter<'a> {
     /// painter's font and ink: a picture the element keeps and paints
     /// again with [`Painter::draw_list`] while what it shows is the same.
     pub fn recorder<'b>(&self, display: &'b mut DisplayList) -> Painter<'b> {
-        Painter {
-            display,
-            origin: Point { x: 0.0, y: 0.0 },
-            font: self.font,
-            ink: self.ink,
-        }
+        Painter { display, origin: Point { x: 0.0, y: 0.0 }, font: self.font, ink: self.ink }
     }
 
     /// Paints a whole display list here, every command shifted to this
@@ -726,149 +699,51 @@ impl<'a> Painter<'a> {
     ) {
         for command in display.iter() {
             let shifted = match command.clone() {
-                DrawCommand::FillRect {
-                    rect,
-                    color,
-                    corner_radius,
-                } => DrawCommand::FillRect {
-                    rect: self.shift(rect),
-                    color,
-                    corner_radius,
-                },
-                DrawCommand::Knockout {
-                    rect,
-                    corner_radius,
-                    opacity,
-                } => DrawCommand::Knockout {
-                    rect: self.shift(rect),
-                    corner_radius,
-                    opacity,
-                },
-                DrawCommand::Gradient {
-                    rect,
-                    paint,
-                    corner_radius,
-                } => DrawCommand::Gradient {
+                DrawCommand::FillRect { rect, color, corner_radius } => {
+                    DrawCommand::FillRect { rect: self.shift(rect), color, corner_radius }
+                }
+                DrawCommand::Knockout { rect, corner_radius, opacity } => {
+                    DrawCommand::Knockout { rect: self.shift(rect), corner_radius, opacity }
+                }
+                DrawCommand::Gradient { rect, paint, corner_radius } => DrawCommand::Gradient {
                     rect: self.shift(rect),
                     paint: match paint {
-                        crate::layout::GradientPaint::Radial {
-                            center,
-                            start,
-                            end,
-                            aspect,
-                            inner,
-                            outer,
-                        } => crate::layout::GradientPaint::Radial {
-                            center: self.at(center),
-                            start,
-                            end,
-                            aspect,
-                            inner,
-                            outer,
-                        },
-                        crate::layout::GradientPaint::Linear {
-                            start,
-                            end,
-                            from,
-                            to,
-                        } => crate::layout::GradientPaint::Linear {
-                            start: self.at(start),
-                            end: self.at(end),
-                            from,
-                            to,
-                        },
+                        crate::layout::GradientPaint::Radial { center, start, end, aspect, inner, outer } => {
+                            crate::layout::GradientPaint::Radial { center: self.at(center), start, end, aspect, inner, outer }
+                        }
+                        crate::layout::GradientPaint::Linear { start, end, from, to } => {
+                            crate::layout::GradientPaint::Linear { start: self.at(start), end: self.at(end), from, to }
+                        }
                     },
                     corner_radius,
                 },
-                DrawCommand::Backdrop {
-                    rect,
-                    mut glass,
-                    corner_radius,
-                } => {
+                DrawCommand::Backdrop { rect, mut glass, corner_radius } => {
                     glass.spot_center = self.at(glass.spot_center);
-                    DrawCommand::Backdrop {
-                        rect: self.shift(rect),
-                        glass,
-                        corner_radius,
-                    }
+                    DrawCommand::Backdrop { rect: self.shift(rect), glass, corner_radius }
                 }
                 DrawCommand::WebBackdrop(web) => {
                     let to = self.shift(web.rect);
-                    let (dx, dy) = (
-                        to.origin.x - web.rect.origin.x,
-                        to.origin.y - web.rect.origin.y,
-                    );
+                    let (dx, dy) =
+                        (to.origin.x - web.rect.origin.x, to.origin.y - web.rect.origin.y);
                     DrawCommand::WebBackdrop(std::sync::Arc::new(web.moved(dx, dy)))
                 }
-                DrawCommand::Shadow {
-                    rect,
-                    radius,
-                    color,
-                    corner_radius,
-                } => DrawCommand::Shadow {
-                    rect: self.shift(rect),
-                    radius,
-                    color,
-                    corner_radius,
-                },
-                DrawCommand::StrokeRect {
-                    rect,
-                    color,
-                    width,
-                    corner_radius,
-                } => DrawCommand::StrokeRect {
-                    rect: self.shift(rect),
-                    color,
-                    width,
-                    corner_radius,
-                },
-                DrawCommand::TextLine {
-                    origin,
-                    content,
-                    range,
-                    color,
-                    font,
-                } => DrawCommand::TextLine {
-                    origin: self.at(origin),
-                    content,
-                    range,
-                    color,
-                    font,
-                },
-                DrawCommand::TurnedText {
-                    pivot,
-                    content,
-                    range,
-                    color,
-                    font,
-                    turn,
-                } => DrawCommand::TurnedText {
-                    pivot: self.at(pivot),
-                    content,
-                    range,
-                    color,
-                    font,
-                    turn,
-                },
-                DrawCommand::Image {
-                    rect,
-                    source,
-                    placement,
-                } => {
-                    let source = swap(&source).unwrap_or(source);
-                    DrawCommand::Image {
-                        rect: self.shift(rect),
-                        source,
-                        placement,
-                    }
+                DrawCommand::Shadow { rect, radius, color, corner_radius } => {
+                    DrawCommand::Shadow { rect: self.shift(rect), radius, color, corner_radius }
                 }
-                DrawCommand::PushClip {
-                    rect,
-                    corner_radius,
-                } => DrawCommand::PushClip {
-                    rect: self.shift(rect),
-                    corner_radius,
-                },
+                DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
+                    DrawCommand::StrokeRect { rect: self.shift(rect), color, width, corner_radius }
+                }
+                DrawCommand::TextLine { origin, content, range, color, font } => {
+                    DrawCommand::TextLine { origin: self.at(origin), content, range, color, font }
+                }
+                DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
+                    DrawCommand::TurnedText { pivot: self.at(pivot), content, range, color, font, turn }
+                }
+                DrawCommand::Image { rect, source, placement } => {
+                    let source = swap(&source).unwrap_or(source);
+                    DrawCommand::Image { rect: self.shift(rect), source, placement }
+                }
+                DrawCommand::PushClip { rect, corner_radius } => DrawCommand::PushClip { rect: self.shift(rect), corner_radius },
                 DrawCommand::PopClip => DrawCommand::PopClip,
                 DrawCommand::Sprite {
                     rect,
@@ -895,7 +770,12 @@ impl<'a> Painter<'a> {
     /// One number rounds all four; a [`Corners`] rounds the ones it
     /// names — `Corners::top(4.0)` for the first band of a figure that
     /// continues below.
-    pub fn fill_rounded(&mut self, rect: Rect, color: Color, corner_radius: impl Into<Corners>) {
+    pub fn fill_rounded(
+        &mut self,
+        rect: Rect,
+        color: Color,
+        corner_radius: impl Into<Corners>,
+    ) {
         self.display.push(DrawCommand::FillRect {
             rect: self.shift(rect),
             color,
@@ -1105,12 +985,7 @@ impl<'a> Painter<'a> {
     /// `.background_gradient(…)` takes, resolved against THIS rect.
     /// The declaration is proportional, so the ramp an app paints in
     /// its box matches the one the framework paints on a background.
-    pub fn gradient(
-        &mut self,
-        rect: Rect,
-        gradient: crate::layout::Gradient,
-        corner_radius: impl Into<Corners>,
-    ) {
+    pub fn gradient(&mut self, rect: Rect, gradient: crate::layout::Gradient, corner_radius: impl Into<Corners>) {
         let shifted = self.shift(rect);
         self.display.push(DrawCommand::Gradient {
             rect: shifted,
@@ -1132,10 +1007,7 @@ impl<'a> Painter<'a> {
                 x: rect.origin.x + (rect.size.width - side) / 2.0,
                 y: rect.origin.y + (rect.size.height - side) / 2.0,
             },
-            size: Size {
-                width: side,
-                height: side,
-            },
+            size: Size { width: side, height: side },
         };
         self.display.push(DrawCommand::Image {
             rect: self.shift(square),
@@ -1169,10 +1041,7 @@ impl<'a> Painter<'a> {
                 x: rect.origin.x + (rect.size.width - side) / 2.0,
                 y: rect.origin.y + (rect.size.height - side) / 2.0,
             },
-            size: Size {
-                width: side,
-                height: side,
-            },
+            size: Size { width: side, height: side },
         };
         self.display.push(DrawCommand::Image {
             rect: self.shift(square),
@@ -1238,11 +1107,7 @@ impl<'a> Painter<'a> {
             return;
         };
         let corner_radius = corner_radius.into();
-        let image = DrawCommand::Image {
-            rect: self.shift(rect),
-            source,
-            placement: ImagePlacement::Pixel,
-        };
+        let image = DrawCommand::Image { rect: self.shift(rect), source, placement: ImagePlacement::Pixel };
         if corner_radius.uniform() == Some(0.0) {
             self.display.push(image);
         } else {
@@ -1307,10 +1172,7 @@ impl<'a> Painter<'a> {
             },
             crate::icon::Paint::Fill(_) => 1.0,
         };
-        let origin = Point {
-            x: min_x - pad,
-            y: min_y - pad,
-        };
+        let origin = Point { x: min_x - pad, y: min_y - pad };
         let size = Size {
             width: (max_x - min_x) + 2.0 * pad,
             height: (max_y - min_y) + 2.0 * pad,
@@ -1445,11 +1307,7 @@ pub enum ElementEvent {
     /// symbol under a held command underlines and the pointer becomes a
     /// hand, which is how a reader learns a word is a door before
     /// pressing it.
-    PointerMoved {
-        at: Point,
-        pressed: bool,
-        modifiers: crate::action::Modifiers,
-    },
+    PointerMoved { at: Point, pressed: bool, modifiers: crate::action::Modifiers },
     /// `clicks` is the platform's own count — 2 selects a word, 3 a
     /// line, and the box never needs a clock of its own.
     ///
@@ -1457,14 +1315,8 @@ pub enum ElementEvent {
     /// none of them: what command and a click MEAN over this box's
     /// content is the box's own answer, and no gate above it could
     /// give one.
-    PointerDown {
-        at: Point,
-        clicks: u8,
-        modifiers: crate::action::Modifiers,
-    },
-    PointerUp {
-        at: Point,
-    },
+    PointerDown { at: Point, clicks: u8, modifiers: crate::action::Modifiers },
+    PointerUp { at: Point },
     /// The press this box held was taken back before it lifted: a second
     /// finger made it a pinch, the system claimed the touch, the window
     /// lost the hand. Nothing should act on it — a map that walks where
@@ -1473,9 +1325,7 @@ pub enum ElementEvent {
     /// Answer it handled and no `PointerUp` follows. Ignore it and the
     /// box hears the end of its press as `PointerUp`, as it always did,
     /// so a box that ends its drag on the release still ends it.
-    PointerCancelled {
-        at: Point,
-    },
+    PointerCancelled { at: Point },
     /// A press of a button past the primary one: the context button or
     /// the middle one. The left press is `PointerDown`, and a box that
     /// never looks at this arm hears none of them — a secondary press it
@@ -1490,23 +1340,12 @@ pub enum ElementEvent {
     /// runs, and the lift as [`ElementEvent::ButtonUp`] — the middle
     /// button's drag that turns a world. A press that opened a menu
     /// leaves the hand to the menu.
-    ButtonDown {
-        at: Point,
-        button: PointerButton,
-        modifiers: crate::action::Modifiers,
-    },
+    ButtonDown { at: Point, button: PointerButton, modifiers: crate::action::Modifiers },
     /// The pointer moved while a button past the primary one is held,
     /// for the box that took its press.
-    ButtonMoved {
-        at: Point,
-        button: PointerButton,
-        modifiers: crate::action::Modifiers,
-    },
+    ButtonMoved { at: Point, button: PointerButton, modifiers: crate::action::Modifiers },
     /// That button lifted (or the press was taken back): the drag ends.
-    ButtonUp {
-        at: Point,
-        button: PointerButton,
-    },
+    ButtonUp { at: Point, button: PointerButton },
     /// The wheel turned over the box. Ignore it and the scroll region
     /// around the box takes the turn instead.
     ///
@@ -1552,10 +1391,7 @@ pub enum ElementEvent {
     /// (or the selection) and stays MARKED — underlined, not
     /// committed. `caret_utf16` is (location, length) INSIDE the marked
     /// text, the platform's own vocabulary.
-    Marked {
-        text: String,
-        caret_utf16: (usize, usize),
-    },
+    Marked { text: String, caret_utf16: (usize, usize) },
     /// The composition ended: what is marked stands as typed.
     Unmark,
     /// A paste that carries a PICTURE — a screenshot, an image copied
@@ -1575,27 +1411,17 @@ pub enum ElementEvent {
     /// `scale` is the RATIO of this step — 1.0 for none, 2.0 for twice
     /// as far apart — at the point between them, in LOCAL coordinates.
     /// A map zooms around `at`; ignore it and nothing else zooms.
-    Magnify {
-        at: Point,
-        scale: f64,
-    },
+    Magnify { at: Point, scale: f64 },
     /// Two fingers on a touch screen moved together: the point between
     /// them travelled `(dx, dy)` in this step, and `at` is where it is
     /// now. A map slides with them; ignore it and nothing else moves. (A
     /// trackpad's two fingers scroll, as [`ElementEvent::Wheel`].)
-    Pan {
-        at: Point,
-        dx: Px,
-        dy: Px,
-    },
+    Pan { at: Point, dx: Px, dy: Px },
     /// Two fingers turned around the point between them: `radians` of
     /// this step, counter-clockwise on the screen positive — the sense a
     /// trackpad reports. A map turns with them; ignore it and nothing
     /// else turns.
-    Rotate {
-        at: Point,
-        radians: f64,
-    },
+    Rotate { at: Point, radians: f64 },
 }
 
 /// What the platform's input system reads from a focused box.
@@ -1631,11 +1457,7 @@ pub struct Response {
 impl Response {
     /// The box used the event: it stops here.
     pub fn handled() -> Response {
-        Response {
-            handled: true,
-            text: None,
-            rises: false,
-        }
+        Response { handled: true, text: None, rises: false }
     }
 
     /// The box used the event — and lets it RISE: the nearest
@@ -1643,11 +1465,7 @@ impl Response {
     /// A press that positions a caret while the pane takes focus is
     /// one click, not a stolen one.
     pub fn handled_rising() -> Response {
-        Response {
-            handled: true,
-            text: None,
-            rises: true,
-        }
+        Response { handled: true, text: None, rises: true }
     }
 
     /// The box did not use it: the scene takes over.
@@ -1657,11 +1475,7 @@ impl Response {
 
     /// Handled, with text for the clipboard.
     pub fn text(text: impl Into<String>) -> Response {
-        Response {
-            handled: true,
-            text: Some(text.into()),
-            rises: false,
-        }
+        Response { handled: true, text: Some(text.into()), rises: false }
     }
 }
 
@@ -1845,10 +1659,7 @@ impl View for CustomView {
                 self.element.element().accepts_keys(),
             );
         }
-        out.push_layout(LayoutNode::Custom {
-            path,
-            element: self.element.clone(),
-        });
+        out.push_layout(LayoutNode::Custom { path, element: self.element.clone() });
     }
 }
 
@@ -1860,9 +1671,7 @@ impl View for CustomView {
 /// ```
 #[cfg(feature = "canvas")]
 pub fn custom(element: impl CustomElement) -> CustomView {
-    CustomView {
-        element: Custom::new(element),
-    }
+    CustomView { element: Custom::new(element) }
 }
 
 /// A box the app only PAINTS — the short door, for a chart, a sparkline,
@@ -1905,8 +1714,8 @@ mod tests {
     use super::*;
     use crate::layout::{Axis, CrossAlign, DrawCommand, LayoutNode, Proposal};
     use crate::runtime::Runtime;
-    use crate::state_ext::StateExt;
     use crate::text_input::EditCommand;
+    use crate::state_ext::StateExt;
     use crate::view::{Component, Either};
     use motor::state::State;
 
@@ -1919,20 +1728,13 @@ mod tests {
     impl Bar {
         fn new(color: Color) -> (Bar, PaintObservation) {
             let seen = Rc::new(Cell::new(None));
-            (
-                Bar {
-                    color,
-                    seen: Rc::clone(&seen),
-                },
-                seen,
-            )
+            (Bar { color, seen: Rc::clone(&seen) }, seen)
         }
     }
 
     impl CustomElement for Bar {
         fn paint(&self, ctx: &PaintCtx, painter: &mut Painter) {
-            self.seen
-                .set(Some((ctx.visible, painter.font(), painter.ink())));
+            self.seen.set(Some((ctx.visible, painter.font(), painter.ink())));
             painter.fill(ctx.bounds(), self.color);
         }
 
@@ -1942,10 +1744,7 @@ mod tests {
     }
 
     fn node(element: impl CustomElement) -> LayoutNode {
-        LayoutNode::Custom {
-            path: "surface".into(),
-            element: Custom::new(element),
-        }
+        LayoutNode::Custom { path: "surface".into(), element: Custom::new(element) }
     }
 
     fn fills(display: &crate::layout::DisplayList) -> Vec<Rect> {
@@ -1962,21 +1761,12 @@ mod tests {
     fn a_surface_takes_the_room_it_is_offered() {
         let (bar, _) = Bar::new(Color::FILL);
         let result = layout_root(&node(bar), 200.0, 90.0);
-        assert_eq!(
-            result.size,
-            Size {
-                width: 200.0,
-                height: 90.0
-            }
-        );
+        assert_eq!(result.size, Size { width: 200.0, height: 90.0 });
         assert_eq!(
             fills(&result.display),
             vec![Rect {
                 origin: Point::ZERO,
-                size: Size {
-                    width: 200.0,
-                    height: 90.0
-                }
+                size: Size { width: 200.0, height: 90.0 }
             }],
             "the default measure answers the whole proposal"
         );
@@ -2009,27 +1799,16 @@ mod tests {
             display
                 .iter()
                 .filter_map(|command| match command {
-                    DrawCommand::Image {
-                        rect,
-                        source: ImageSource::Feed { generation, .. },
-                        ..
-                    } => Some((*rect, *generation)),
+                    DrawCommand::Image { rect, source: ImageSource::Feed { generation, .. }, .. } => {
+                        Some((*rect, *generation))
+                    }
                     _ => None,
                 })
                 .collect()
         };
-        let size = Size {
-            width: 40.0,
-            height: 30.0,
-        };
-        let bounds = Rect {
-            origin: Point::ZERO,
-            size,
-        };
-        let at = Rect {
-            origin: Point { x: 10.0, y: 20.0 },
-            size,
-        };
+        let size = Size { width: 40.0, height: 30.0 };
+        let bounds = Rect { origin: Point::ZERO, size };
+        let at = Rect { origin: Point { x: 10.0, y: 20.0 }, size };
         let mut display = DisplayList::default();
         let mut kept = DisplayList::default();
         let mut painter = Painter::new(&mut display, at.origin, FontSpec::DEFAULT, Color::FILL);
@@ -2041,16 +1820,8 @@ mod tests {
         painter.draw_list_swapping(&kept, |source| {
             matches!(source, ImageSource::Feed { .. }).then(|| frame(5))
         });
-        assert_eq!(
-            generations(&kept),
-            vec![(bounds, 1)],
-            "the kept picture is recorded at the origin"
-        );
-        assert_eq!(
-            generations(&display),
-            vec![(at, 5)],
-            "and painted at the box with the newest frame"
-        );
+        assert_eq!(generations(&kept), vec![(bounds, 1)], "the kept picture is recorded at the origin");
+        assert_eq!(generations(&display), vec![(at, 5)], "and painted at the box with the newest frame");
         assert_eq!(fills(&display), vec![at]);
     }
 
@@ -2089,10 +1860,7 @@ mod tests {
                 painter.fill(
                     Rect {
                         origin: Point { x: -50.0, y: -50.0 },
-                        size: Size {
-                            width: 500.0,
-                            height: 500.0,
-                        },
+                        size: Size { width: 500.0, height: 500.0 },
                     },
                     Color::FILL,
                 );
@@ -2154,28 +1922,16 @@ mod tests {
         impl Component for Screen {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
-                custom(Bar {
-                    color: Color::FILL,
-                    seen: self.seen,
-                })
-                .foreground_color(self.color)
-                .font_size(9.0)
+                custom(Bar { color: Color::FILL, seen: self.seen })
+                    .foreground_color(self.color)
+                    .font_size(9.0)
             }
         }
         let seen = Rc::new(Cell::new(None));
         let ink = Color::hex(0x3B82F6);
         let runtime = Runtime::new();
-        let view = Screen {
-            seen: Rc::clone(&seen),
-            color: ink,
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(50.0),
-                height: Some(20.0),
-            },
-        );
+        let view = Screen { seen: Rc::clone(&seen), color: ink };
+        runtime.layout(&view, Proposal { width: Some(50.0), height: Some(20.0) });
         let (_, font, painted) = seen.get().expect("the surface painted");
         assert_eq!(font.size, 9.0);
         assert_eq!(painted, ink);
@@ -2212,20 +1968,14 @@ mod tests {
             }
         }
         let runtime = Runtime::new();
-        let size = Size {
-            width: 60.0,
-            height: 40.0,
-        };
+        let size = Size { width: 60.0, height: 40.0 };
         let mount = runtime.dom_frame(&Screen, size);
         let canvases = mount
             .iter()
             .filter(|patch| {
                 matches!(
                     patch,
-                    crate::dom::DomPatch::Create {
-                        kind: crate::dom::CreateKind::Canvas,
-                        ..
-                    }
+                    crate::dom::DomPatch::Create { kind: crate::dom::CreateKind::Canvas, .. }
                 )
             })
             .count();
@@ -2233,20 +1983,12 @@ mod tests {
         let islands = runtime.dom_islands(1);
         assert_eq!(islands.len(), 1);
         assert!(
-            islands[0]
-                .rgba
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|pixel| pixel[3] > 0),
+            islands[0].rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0),
             "the island carries the app's ink"
         );
         // a second frame with nothing changed asks for no pixels
         assert!(runtime.dom_frame(&Screen, size).is_empty());
-        assert!(
-            runtime.dom_islands(1).is_empty(),
-            "unchanged pixels never re-raster"
-        );
+        assert!(runtime.dom_islands(1).is_empty(), "unchanged pixels never re-raster");
     }
 
     /// A surface that writes down every event it is told about.
@@ -2257,10 +1999,7 @@ mod tests {
 
     impl Recorder {
         fn new(log: &Rc<std::cell::RefCell<Vec<ElementEvent>>>) -> Recorder {
-            Recorder {
-                log: Rc::clone(log),
-                takes_wheel: Rc::new(Cell::new(false)),
-            }
+            Recorder { log: Rc::clone(log), takes_wheel: Rc::new(Cell::new(false)) }
         }
     }
 
@@ -2294,27 +2033,12 @@ mod tests {
         }
         let log = Rc::new(std::cell::RefCell::new(Vec::new()));
         let runtime = Runtime::new();
-        let view = Screen {
-            log: Rc::clone(&log),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(200.0),
-                height: Some(100.0),
-            },
-        );
+        let view = Screen { log: Rc::clone(&log) };
+        runtime.layout(&view, Proposal { width: Some(200.0), height: Some(100.0) });
 
-        assert!(
-            runtime.pointer_pressed(20.0, 20.0),
-            "the press lands in the box"
-        );
+        assert!(runtime.pointer_pressed(20.0, 20.0), "the press lands in the box");
         runtime.pointer_moved(300.0, 300.0, false);
-        assert_eq!(
-            runtime.pointer_released(300.0, 300.0),
-            None,
-            "no action fires under it"
-        );
+        assert_eq!(runtime.pointer_released(300.0, 300.0), None, "no action fires under it");
         let seen = log.borrow().clone();
         assert_eq!(
             seen,
@@ -2329,9 +2053,7 @@ mod tests {
                     pressed: true,
                     modifiers: crate::action::Modifiers::NONE,
                 },
-                ElementEvent::PointerUp {
-                    at: Point { x: 290.0, y: 290.0 }
-                },
+                ElementEvent::PointerUp { at: Point { x: 290.0, y: 290.0 } },
             ],
             "local coordinates, and the drag survives leaving the box"
         );
@@ -2354,16 +2076,8 @@ mod tests {
         }
         let fired = Rc::new(Cell::new(false));
         let runtime = Runtime::new();
-        let view = Screen {
-            fired: Rc::clone(&fired),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(120.0),
-                height: Some(60.0),
-            },
-        );
+        let view = Screen { fired: Rc::clone(&fired) };
+        runtime.layout(&view, Proposal { width: Some(120.0), height: Some(60.0) });
         runtime.pointer_pressed(60.0, 30.0);
         runtime.pointer_released(60.0, 30.0);
         assert!(!fired.get(), "the box owns its own frame");
@@ -2396,27 +2110,12 @@ mod tests {
         let log = Rc::new(std::cell::RefCell::new(Vec::new()));
         let takes_wheel = Rc::new(Cell::new(false));
         let runtime = Runtime::new();
-        let view = Scrolled {
-            log: Rc::clone(&log),
-            takes_wheel: Rc::clone(&takes_wheel),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(60.0),
-                height: Some(80.0),
-            },
-        );
+        let view = Scrolled { log: Rc::clone(&log), takes_wheel: Rc::clone(&takes_wheel) };
+        runtime.layout(&view, Proposal { width: Some(60.0), height: Some(80.0) });
 
         // the box ignores the wheel: the list around it scrolls
-        assert!(
-            runtime.wheel(30.0, 40.0, 0.0, -20.0),
-            "the region took the turn"
-        );
-        assert!(matches!(
-            log.borrow().last(),
-            Some(ElementEvent::Wheel { .. })
-        ));
+        assert!(runtime.wheel(30.0, 40.0, 0.0, -20.0), "the region took the turn");
+        assert!(matches!(log.borrow().last(), Some(ElementEvent::Wheel { .. })));
         assert_eq!(runtime.scroll_offset("Scrolled").y, 20.0);
 
         // the box that takes it stops it there
@@ -2441,34 +2140,23 @@ mod tests {
                 let log = self.log;
                 crate::views::scroll(crate::vstack!(
                     crate::views::text("above").frame(60.0, 100.0),
-                    custom(Recorder {
-                        log,
-                        takes_wheel: Rc::new(Cell::new(true))
-                    })
-                    .frame(60.0, 100.0),
+                    custom(Recorder { log, takes_wheel: Rc::new(Cell::new(true)) })
+                        .frame(60.0, 100.0),
                     crate::views::text("below").frame(60.0, 1000.0),
                 ))
             }
         }
         let log = Rc::new(std::cell::RefCell::new(Vec::new()));
         let runtime = Runtime::new();
-        let view = Page {
-            log: Rc::clone(&log),
-        };
-        let proposal = Proposal {
-            width: Some(60.0),
-            height: Some(80.0),
-        };
+        let view = Page { log: Rc::clone(&log) };
+        let proposal = Proposal { width: Some(60.0), height: Some(80.0) };
         runtime.layout(&view, proposal);
 
         // the page scrolls a box that takes the wheel under the pointer
         assert!(runtime.wheel(30.0, 40.0, 0.0, -100.0));
         runtime.layout(&view, proposal);
         assert!(runtime.wheel(30.0, 40.0, 0.0, -20.0));
-        assert!(
-            log.borrow().is_empty(),
-            "the gesture is the page's: the box hears nothing"
-        );
+        assert!(log.borrow().is_empty(), "the gesture is the page's: the box hears nothing");
         assert_eq!(runtime.scroll_offset("Page").y, 120.0);
 
         // the gesture ends, the page comes back, and the box under the
@@ -2478,10 +2166,7 @@ mod tests {
         runtime.set_scroll_offset("Page", Point { x: 0.0, y: 100.0 });
         runtime.layout(&view, proposal);
         assert!(runtime.wheel(30.0, 40.0, 0.0, -20.0));
-        assert!(matches!(
-            log.borrow().last(),
-            Some(ElementEvent::Wheel { .. })
-        ));
+        assert!(matches!(log.borrow().last(), Some(ElementEvent::Wheel { .. })));
         assert_eq!(runtime.scroll_offset("Page").y, 100.0, "the box took it");
     }
 
@@ -2498,16 +2183,8 @@ mod tests {
         }
         let log = Rc::new(std::cell::RefCell::new(Vec::new()));
         let runtime = Runtime::new();
-        let view = Screen {
-            log: Rc::clone(&log),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(40.0),
-                height: Some(40.0),
-            },
-        );
+        let view = Screen { log: Rc::clone(&log) };
+        runtime.layout(&view, Proposal { width: Some(40.0), height: Some(40.0) });
         runtime.pointer_moved(12.0, 8.0, false);
         assert_eq!(
             log.borrow().last(),
@@ -2544,27 +2221,13 @@ mod tests {
         }
         let log = Rc::new(std::cell::RefCell::new(Vec::new()));
         let runtime = Runtime::new();
-        let view = Screen {
-            log: Rc::clone(&log),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(120.0),
-                height: Some(40.0),
-            },
-        );
+        let view = Screen { log: Rc::clone(&log) };
+        runtime.layout(&view, Proposal { width: Some(120.0), height: Some(40.0) });
         let exits = || {
-            log.borrow()
-                .iter()
-                .filter(|event| **event == ElementEvent::PointerExited)
-                .count()
+            log.borrow().iter().filter(|event| **event == ElementEvent::PointerExited).count()
         };
         runtime.pointer_moved(12.0, 8.0, false);
-        assert!(matches!(
-            log.borrow().last(),
-            Some(ElementEvent::PointerMoved { .. })
-        ));
+        assert!(matches!(log.borrow().last(), Some(ElementEvent::PointerMoved { .. })));
         // onto the neighbour target
         runtime.pointer_moved(52.0, 8.0, false);
         assert_eq!(log.borrow().last(), Some(&ElementEvent::PointerExited));
@@ -2574,10 +2237,7 @@ mod tests {
         assert_eq!(exits(), 1, "once per departure");
         // back in, and out again onto bare glass
         runtime.pointer_moved(12.0, 8.0, false);
-        assert!(matches!(
-            log.borrow().last(),
-            Some(ElementEvent::PointerMoved { .. })
-        ));
+        assert!(matches!(log.borrow().last(), Some(ElementEvent::PointerMoved { .. })));
         runtime.pointer_moved(100.0, 8.0, false);
         assert_eq!(log.borrow().last(), Some(&ElementEvent::PointerExited));
         assert_eq!(exits(), 2);
@@ -2632,38 +2292,27 @@ mod tests {
             fn body(self) -> impl View {
                 // inset, so the box's own point is NOT the scene's
                 use crate::ext::ViewExt as _;
-                custom(Canvas {
-                    minted: Rc::clone(&self.minted),
-                })
-                .padding_length(20.0)
+                custom(Canvas { minted: Rc::clone(&self.minted) }).padding_length(20.0)
             }
         }
 
         let minted = Rc::new(std::cell::RefCell::new(Vec::new()));
-        let screen = Screen {
-            minted: Rc::clone(&minted),
-        };
-        let size = Size {
-            width: 300.0,
-            height: 200.0,
-        };
+        let screen = Screen { minted: Rc::clone(&minted) };
+        let size = Size { width: 300.0, height: 200.0 };
         let runtime = Runtime::new();
         let rows = |display: &crate::layout::DisplayList| {
             display
                 .iter()
                 .filter_map(|command| match command {
-                    DrawCommand::TextLine {
-                        content, origin, ..
-                    } => Some((content.to_string(), *origin)),
+                    DrawCommand::TextLine { content, origin, .. } => {
+                        Some((content.to_string(), *origin))
+                    }
                     _ => None,
                 })
                 .collect::<Vec<_>>()
         };
 
-        assert!(
-            rows(&runtime.display_frame(&screen, size)).is_empty(),
-            "nothing is open"
-        );
+        assert!(rows(&runtime.display_frame(&screen, size)).is_empty(), "nothing is open");
 
         // a press at (50, 40) of the scene is (30, 20) of the box
         runtime.pointer_clicked(50.0, 40.0, 1, false);
@@ -2684,10 +2333,7 @@ mod tests {
         // it never hears that press — AppKit's own manners
         runtime.pointer_clicked(250.0, 170.0, 1, false);
         runtime.pointer_released(250.0, 170.0);
-        assert!(
-            rows(&runtime.display_frame(&screen, size)).is_empty(),
-            "closed"
-        );
+        assert!(rows(&runtime.display_frame(&screen, size)).is_empty(), "closed");
         assert!(minted.borrow().is_empty(), "and nothing fired");
 
         // the same gesture 30pt to the right opens the menu 30pt to the
@@ -2742,13 +2388,7 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        runtime.layout(
-            &Screen,
-            Proposal {
-                width: Some(200.0),
-                height: Some(100.0),
-            },
-        );
+        runtime.layout(&Screen, Proposal { width: Some(200.0), height: Some(100.0) });
 
         runtime.pointer_moved(120.0, 50.0, false);
         assert_eq!(runtime.hovered_cursor(), Some(crate::layout::Cursor::Cell));
@@ -2806,10 +2446,7 @@ mod tests {
             fn body(self) -> impl View {
                 use crate::ext::ViewExt;
                 // the grip over the middle of the cells: (94, 44) to (106, 56)
-                crate::zstack!(
-                    custom(Cells),
-                    custom(Grip { reach: self.reach }).frame(12.0, 12.0)
-                )
+                crate::zstack!(custom(Cells), custom(Grip { reach: self.reach }).frame(12.0, 12.0))
             }
         }
         use crate::layout::Cursor::{Cell, ResizeUpLeftDownRight as Corner};
@@ -2817,39 +2454,21 @@ mod tests {
         for reach in [true, false] {
             let runtime = Runtime::new();
             let screen = Screen { reach };
-            runtime.layout(
-                &screen,
-                Proposal {
-                    width: Some(200.0),
-                    height: Some(100.0),
-                },
-            );
+            runtime.layout(&screen, Proposal { width: Some(200.0), height: Some(100.0) });
 
             runtime.pointer_moved(100.0, 50.0, false);
             assert_eq!(runtime.hovered_cursor(), Some(Corner), "over the grip");
             runtime.pointer_moved(150.0, 80.0, false);
-            assert_eq!(
-                runtime.hovered_cursor(),
-                Some(Cell),
-                "a free hand: the box under it"
-            );
+            assert_eq!(runtime.hovered_cursor(), Some(Cell), "a free hand: the box under it");
 
             runtime.pointer_moved(100.0, 50.0, false);
             runtime.pointer_pressed(100.0, 50.0);
             runtime.pointer_moved(150.0, 80.0, false);
             let held = if reach { Corner } else { Cell };
-            assert_eq!(
-                runtime.hovered_cursor(),
-                Some(held),
-                "held past the edge (reach: {reach})"
-            );
+            assert_eq!(runtime.hovered_cursor(), Some(held), "held past the edge (reach: {reach})");
 
             runtime.pointer_released(150.0, 80.0);
-            assert_eq!(
-                runtime.hovered_cursor(),
-                Some(Cell),
-                "let go: the box under the hand again"
-            );
+            assert_eq!(runtime.hovered_cursor(), Some(Cell), "let go: the box under the hand again");
         }
     }
 
@@ -2896,10 +2515,7 @@ mod tests {
         }
         use crate::layout::Cursor::Text;
         let center = |rect: Rect| {
-            (
-                rect.origin.x + rect.size.width / 2.0,
-                rect.origin.y + rect.size.height / 2.0,
-            )
+            (rect.origin.x + rect.size.width / 2.0, rect.origin.y + rect.size.height / 2.0)
         };
         let hit = |laid: &crate::layout::LayoutResult, name: &str| {
             let found = laid.hits.iter().find(|(path, _)| path.contains(name));
@@ -2907,47 +2523,26 @@ mod tests {
         };
 
         let runtime = Runtime::new();
-        let size = Size {
-            width: 200.0,
-            height: 200.0,
-        };
+        let size = Size { width: 200.0, height: 200.0 };
         let laid = runtime.layout(&Screen, Proposal::exact(size));
         let prose = laid.customs[0].frame;
 
         let (x, y) = center(hit(&laid, "copy"));
         runtime.pointer_moved(x, y, false);
         assert!(prose.contains(x, y), "the button floats over the text");
-        assert_eq!(
-            runtime.hovered_cursor(),
-            None,
-            "the button's own rule, not the text's"
-        );
-        assert!(
-            runtime.interaction().hovered.is_some(),
-            "and that rule is the hand"
-        );
+        assert_eq!(runtime.hovered_cursor(), None, "the button's own rule, not the text's");
+        assert!(runtime.interaction().hovered.is_some(), "and that rule is the hand");
         runtime.pointer_moved(x, y + 40.0, false);
-        assert_eq!(
-            runtime.hovered_cursor(),
-            Some(Text),
-            "beside the button: the text"
-        );
+        assert_eq!(runtime.hovered_cursor(), Some(Text), "beside the button: the text");
 
         // the page slides under the header, and the text's frame with it
         let region = laid.scrolls[0].path.clone();
         runtime.set_scroll_offset(&region, Point { x: 0.0, y: 100.0 });
         let laid = runtime.layout(&Screen, Proposal::exact(size));
         let (x, y) = center(hit(&laid, "header"));
-        assert!(
-            laid.customs[0].frame.contains(x, y),
-            "the text's frame runs under the header"
-        );
+        assert!(laid.customs[0].frame.contains(x, y), "the text's frame runs under the header");
         runtime.pointer_moved(x, y, false);
-        assert_eq!(
-            runtime.hovered_cursor(),
-            None,
-            "the scroller clipped the text away from it"
-        );
+        assert_eq!(runtime.hovered_cursor(), None, "the scroller clipped the text away from it");
 
         // a menu opened over the text covers it
         let (x, y) = (40.0, 150.0);
@@ -2963,16 +2558,9 @@ mod tests {
             .expect("the menu is open")
             .frame;
         let (x, y) = center(menu);
-        assert!(
-            laid.customs[0].frame.contains(x, y),
-            "the menu lies over the text"
-        );
+        assert!(laid.customs[0].frame.contains(x, y), "the menu lies over the text");
         runtime.pointer_moved(x, y, false);
-        assert_eq!(
-            runtime.hovered_cursor(),
-            None,
-            "over the menu the text says nothing"
-        );
+        assert_eq!(runtime.hovered_cursor(), None, "over the menu the text says nothing");
     }
 
     /// A box that is chrome leaves the keyboard where it was: a grip is
@@ -3015,49 +2603,24 @@ mod tests {
         }
         let editor = MiniEditor::default();
         let runtime = Runtime::new();
-        let screen = Screen {
-            editor: editor.clone(),
-        };
-        runtime.layout(
-            &screen,
-            Proposal {
-                width: Some(200.0),
-                height: Some(80.0),
-            },
-        );
+        let screen = Screen { editor: editor.clone() };
+        runtime.layout(&screen, Proposal { width: Some(200.0), height: Some(80.0) });
         runtime.pointer_pressed(10.0, 20.0);
         runtime.pointer_released(10.0, 20.0);
-        let typing = runtime
-            .focused()
-            .expect("the click handed the editor the keys");
+        let typing = runtime.focused().expect("the click handed the editor the keys");
         assert!(runtime.key(EditCommand::Insert("ab".into())).applied);
 
         runtime.pointer_pressed(100.0, 43.0);
         runtime.pointer_moved(100.0, 70.0, false);
         runtime.pointer_released(100.0, 70.0);
-        assert_eq!(
-            runtime.focused(),
-            Some(typing),
-            "the grip let go, the editor kept the keys"
-        );
-        assert!(
-            runtime.key(EditCommand::Insert("c".into())).applied,
-            "and the typing goes on"
-        );
+        assert_eq!(runtime.focused(), Some(typing), "the grip let go, the editor kept the keys");
+        assert!(runtime.key(EditCommand::Insert("c".into())).applied, "and the typing goes on");
         assert_eq!(&*editor.text.borrow(), "abc");
-        assert_eq!(
-            editor.focus_log.borrow().as_slice(),
-            &[true],
-            "nothing told it the keys left"
-        );
+        assert_eq!(editor.focus_log.borrow().as_slice(), &[true], "nothing told it the keys left");
 
         runtime.pointer_pressed(100.0, 49.0);
         runtime.pointer_released(100.0, 49.0);
-        assert_eq!(
-            runtime.focused(),
-            None,
-            "a plain box drops them, as a page does"
-        );
+        assert_eq!(runtime.focused(), None, "a plain box drops them, as a page does");
     }
 
     /// A move says what the hand HOLDS, so a box can offer before the
@@ -3080,16 +2643,8 @@ mod tests {
         };
         let log = Rc::new(std::cell::RefCell::new(Vec::new()));
         let runtime = Runtime::new();
-        let view = Screen {
-            log: Rc::clone(&log),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(40.0),
-                height: Some(40.0),
-            },
-        );
+        let view = Screen { log: Rc::clone(&log) };
+        runtime.layout(&view, Proposal { width: Some(40.0), height: Some(40.0) });
         runtime.pointer_moved(12.0, 8.0, held);
         assert_eq!(
             log.borrow().last(),
@@ -3149,9 +2704,7 @@ mod tests {
         fn event(&self, event: &ElementEvent, _ctx: &EventCtx) -> Response {
             match event {
                 ElementEvent::Key(stroke) => {
-                    self.seen
-                        .borrow_mut()
-                        .push((stroke.pattern.key, stroke.typed));
+                    self.seen.borrow_mut().push((stroke.pattern.key, stroke.typed));
                     Response::handled()
                 }
                 ElementEvent::PointerDown { modifiers, .. } => {
@@ -3181,16 +2734,8 @@ mod tests {
 
         let commander = Commander::default();
         let runtime = Runtime::new();
-        let view = Commanding {
-            box_: commander.clone(),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(200.0),
-                height: Some(40.0),
-            },
-        );
+        let view = Commanding { box_: commander.clone() };
+        runtime.layout(&view, Proposal { width: Some(200.0), height: Some(40.0) });
 
         // a plain press: nothing held, and the box can say so in one
         // question instead of four
@@ -3200,10 +2745,7 @@ mod tests {
 
         // command and a click is a jump to a definition in one box and
         // nothing at all in the next: the framework spends none of it
-        let command = Modifiers {
-            command: true,
-            ..Modifiers::NONE
-        };
+        let command = Modifiers { command: true, ..Modifiers::NONE };
         runtime.pointer_clicked(10.0, 20.0, 1, command);
         assert_eq!(commander.pressed.borrow()[1], command);
         assert!(commander.pressed.borrow()[1].any());
@@ -3227,16 +2769,8 @@ mod tests {
 
         let commander = Commander::default();
         let runtime = Runtime::new();
-        let view = Commanding {
-            box_: commander.clone(),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(200.0),
-                height: Some(40.0),
-            },
-        );
+        let view = Commanding { box_: commander.clone() };
+        runtime.layout(&view, Proposal { width: Some(200.0), height: Some(40.0) });
         runtime.pointer_pressed(10.0, 20.0);
         runtime.pointer_released(10.0, 20.0);
         assert!(runtime.focused().is_some(), "the box took the keyboard");
@@ -3245,10 +2779,7 @@ mod tests {
         // with shift — and that is what a chord has to match. What it
         // TYPED is a dollar sign, and no table in the app could know
         // that: on another layout a dollar comes off another key.
-        let four = KeyPattern {
-            shift: true,
-            ..KeyPattern::key(Key::Char('4'))
-        };
+        let four = KeyPattern { shift: true, ..KeyPattern::key(Key::Char('4')) };
         assert!(runtime.key_stroke(Stroke::new(four, Some('$'))).handled);
         assert_eq!(
             commander.seen.borrow().as_slice(),
@@ -3260,20 +2791,10 @@ mod tests {
         // may hand over whatever its platform said under command, and
         // every platform asked under command answers with the key's own
         // character, which would be a lie about what reached the screen
-        let chord = KeyPattern {
-            shift: true,
-            ..KeyPattern::command(Key::Char('4'))
-        };
+        let chord = KeyPattern { shift: true, ..KeyPattern::command(Key::Char('4')) };
         assert!(runtime.key_stroke(Stroke::new(chord, Some('$'))).handled);
-        assert_eq!(
-            commander.seen.borrow()[1],
-            (Key::Char('4'), None),
-            "a chord types nothing"
-        );
-        let ctrl = KeyPattern {
-            shift: true,
-            ..KeyPattern::control(Key::Char('4'))
-        };
+        assert_eq!(commander.seen.borrow()[1], (Key::Char('4'), None), "a chord types nothing");
+        let ctrl = KeyPattern { shift: true, ..KeyPattern::control(Key::Char('4')) };
         assert!(runtime.key_stroke(Stroke::new(ctrl, Some('$'))).handled);
         assert_eq!(commander.seen.borrow()[2], (Key::Char('4'), None));
 
@@ -3348,14 +2869,8 @@ mod tests {
                 selected: (caret, 0),
                 marked: self.marked.get().map(|(start, end)| (start, end - start)),
                 caret_rect: Rect {
-                    origin: Point {
-                        x: caret as Px * COLUMN,
-                        y: 0.0,
-                    },
-                    size: Size {
-                        width: 1.5,
-                        height: 16.0,
-                    },
+                    origin: Point { x: caret as Px * COLUMN, y: 0.0 },
+                    size: Size { width: 1.5, height: 16.0 },
                 },
                 text,
             })
@@ -3367,14 +2882,8 @@ mod tests {
 
         fn ime_rect_for(&self, utf16: usize, _metrics: &Metrics) -> Option<Rect> {
             Some(Rect {
-                origin: Point {
-                    x: utf16 as Px * COLUMN,
-                    y: 0.0,
-                },
-                size: Size {
-                    width: 1.5,
-                    height: 16.0,
-                },
+                origin: Point { x: utf16 as Px * COLUMN, y: 0.0 },
+                size: Size { width: 1.5, height: 16.0 },
             })
         }
     }
@@ -3398,16 +2907,8 @@ mod tests {
     fn focused_editor() -> (Runtime, MiniEditor) {
         let editor = MiniEditor::default();
         let runtime = Runtime::new();
-        let view = Editing {
-            editor: editor.clone(),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(200.0),
-                height: Some(80.0),
-            },
-        );
+        let view = Editing { editor: editor.clone() };
+        runtime.layout(&view, Proposal { width: Some(200.0), height: Some(80.0) });
         runtime.pointer_pressed(10.0, 30.0);
         runtime.pointer_released(10.0, 30.0);
         (runtime, editor)
@@ -3427,9 +2928,7 @@ mod tests {
         // the strokes come through the gate's door
         assert!(
             runtime
-                .key_stroke(crate::action::KeyPattern::key(
-                    crate::action::Key::Backspace
-                ))
+                .key_stroke(crate::action::KeyPattern::key(crate::action::Key::Backspace))
                 .handled
         );
         assert_eq!(&*editor.text.borrow(), "let ");
@@ -3440,10 +2939,7 @@ mod tests {
         // what the box took at the gate never arrives again as an edit,
         // and what the box ignores is the keymap's
         let (runtime, editor) = focused_editor();
-        assert!(
-            !runtime.key(EditCommand::Backspace).applied,
-            "the gate owns the strokes"
-        );
+        assert!(!runtime.key(EditCommand::Backspace).applied, "the gate owns the strokes");
         assert!(!runtime.key(EditCommand::Left(false)).applied);
         assert!(editor.text.borrow().is_empty());
 
@@ -3454,11 +2950,7 @@ mod tests {
             !runtime.key_stroke(pattern).handled,
             "the editor ignores Down"
         );
-        assert_eq!(
-            runtime.match_key(&pattern),
-            Some(NEXT),
-            "so the keymap answers"
-        );
+        assert_eq!(runtime.match_key(&pattern), Some(NEXT), "so the keymap answers");
     }
 
     #[test]
@@ -3480,29 +2972,16 @@ mod tests {
         assert!(snapshot.marked.is_some(), "the composition is live");
         // the caret rect crossed from the box's coordinates into the
         // scene's: the box sits under one line of text
-        assert_eq!(
-            snapshot.caret_rect.origin,
-            Point {
-                x: 3.0 * COLUMN,
-                y: crate::layout::LINE_H
-            }
-        );
+        assert_eq!(snapshot.caret_rect.origin, Point { x: 3.0 * COLUMN, y: crate::layout::LINE_H });
         assert!(runtime.key(EditCommand::Unmark).applied);
         assert!(runtime.ime_snapshot().unwrap().marked.is_none());
 
         // the questions the input system asks about geometry
         assert_eq!(runtime.ime_index_at(2.0 * COLUMN, 20.0), Some(2));
-        assert_eq!(
-            runtime.ime_index_at(2.0 * COLUMN, 400.0),
-            None,
-            "outside the box"
-        );
+        assert_eq!(runtime.ime_index_at(2.0 * COLUMN, 400.0), None, "outside the box");
         assert_eq!(
             runtime.ime_rect_for(1).map(|rect| rect.origin),
-            Some(Point {
-                x: COLUMN,
-                y: crate::layout::LINE_H
-            })
+            Some(Point { x: COLUMN, y: crate::layout::LINE_H })
         );
         assert_eq!(&*editor.text.borrow(), "abに");
     }
@@ -3511,14 +2990,8 @@ mod tests {
     fn a_copy_hands_the_selection_to_the_shell() {
         let (runtime, _) = focused_editor();
         runtime.key(EditCommand::Insert("copy me".into()));
-        assert_eq!(
-            runtime.key(EditCommand::Copy).output.as_deref(),
-            Some("copy me")
-        );
-        assert_eq!(
-            runtime.key(EditCommand::Cut).output.as_deref(),
-            Some("copy me")
-        );
+        assert_eq!(runtime.key(EditCommand::Copy).output.as_deref(), Some("copy me"));
+        assert_eq!(runtime.key(EditCommand::Cut).output.as_deref(), Some("copy me"));
         assert_eq!(runtime.key(EditCommand::Copy).output.as_deref(), Some(""));
     }
 
@@ -3526,23 +2999,15 @@ mod tests {
     fn the_caret_blinks_for_the_box_and_the_focus_leaves_with_a_click() {
         let editor = MiniEditor::default();
         let runtime = Runtime::new();
-        let view = Editing {
-            editor: editor.clone(),
-        };
-        let proposal = Proposal {
-            width: Some(200.0),
-            height: Some(80.0),
-        };
+        let view = Editing { editor: editor.clone() };
+        let proposal = Proposal { width: Some(200.0), height: Some(80.0) };
         runtime.layout(&view, proposal);
         runtime.pointer_pressed(10.0, 30.0);
         runtime.pointer_released(10.0, 30.0);
 
         assert!(runtime.blink(), "a focused box blinks");
         runtime.layout(&view, proposal);
-        assert!(
-            !editor.caret_shown.get(),
-            "the box paints the phase it was told"
-        );
+        assert!(!editor.caret_shown.get(), "the box paints the phase it was told");
         assert!(runtime.blink());
         runtime.layout(&view, proposal);
         assert!(editor.caret_shown.get());
@@ -3577,22 +3042,11 @@ mod tests {
         }
         let editor = MiniEditor::default();
         let runtime = Runtime::new();
-        let view = Beating {
-            editor: editor.clone(),
-        };
-        let proposal = Proposal {
-            width: Some(200.0),
-            height: Some(80.0),
-        };
+        let view = Beating { editor: editor.clone() };
+        let proposal = Proposal { width: Some(200.0), height: Some(80.0) };
         runtime.layout(&view, proposal);
-        let taken = runtime
-            .focused()
-            .expect("the beat handed the box the keyboard");
-        assert_eq!(
-            editor.focus_log.borrow().as_slice(),
-            &[true],
-            "and the box heard it arrive"
-        );
+        let taken = runtime.focused().expect("the beat handed the box the keyboard");
+        assert_eq!(editor.focus_log.borrow().as_slice(), &[true], "and the box heard it arrive");
 
         // a re-layout is not a second arrival
         runtime.layout(&view, proposal);
@@ -3617,16 +3071,8 @@ mod tests {
         }
         let log = Rc::new(std::cell::RefCell::new(Vec::new()));
         let runtime = Runtime::new();
-        let view = Screen {
-            log: Rc::clone(&log),
-        };
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(40.0),
-                height: Some(40.0),
-            },
-        );
+        let view = Screen { log: Rc::clone(&log) };
+        runtime.layout(&view, Proposal { width: Some(40.0), height: Some(40.0) });
         runtime.pointer_pressed(10.0, 10.0);
         runtime.pointer_released(10.0, 10.0);
         assert_eq!(runtime.focused(), None);
@@ -3645,23 +3091,11 @@ mod tests {
         // registers no field editor, so the sweep used to take its
         // keyboard on the very next frame — it now says it is here.
         let (runtime, editor) = focused_editor();
-        let view = Editing {
-            editor: editor.clone(),
-        };
+        let view = Editing { editor: editor.clone() };
         runtime.settle(&view);
-        runtime.layout(
-            &view,
-            Proposal {
-                width: Some(200.0),
-                height: Some(80.0),
-            },
-        );
+        runtime.layout(&view, Proposal { width: Some(200.0), height: Some(80.0) });
         assert_eq!(runtime.focused().as_deref(), Some("Editing/#1"));
-        assert!(
-            runtime
-                .key(EditCommand::Insert("still here".into()))
-                .applied
-        );
+        assert!(runtime.key(EditCommand::Insert("still here".into())).applied);
         assert_eq!(&*editor.text.borrow(), "still here");
     }
 
@@ -3683,14 +3117,8 @@ mod tests {
             }
         }
         let runtime = Runtime::new();
-        let view = Screen {
-            editor: MiniEditor::default(),
-            gone: State::new(false),
-        };
-        let proposal = Proposal {
-            width: Some(200.0),
-            height: Some(80.0),
-        };
+        let view = Screen { editor: MiniEditor::default(), gone: State::new(false) };
+        let proposal = Proposal { width: Some(200.0), height: Some(80.0) };
         runtime.layout(&view, proposal);
         runtime.pointer_pressed(10.0, 10.0);
         runtime.pointer_released(10.0, 10.0);
@@ -3703,13 +3131,7 @@ mod tests {
 
     /// Lays a node out at an exact proposal.
     fn layout_root(root: &LayoutNode, width: Px, height: Px) -> crate::layout::LayoutResult {
-        crate::layout::layout(
-            root,
-            Proposal {
-                width: Some(width),
-                height: Some(height),
-            },
-        )
+        crate::layout::layout(root, Proposal { width: Some(width), height: Some(height) })
     }
 
     /// The painter's ramp resolves against the SHIFTED rect: what an
@@ -3734,10 +3156,7 @@ mod tests {
                 edges: crate::layout::Edges::uniform(10.0),
                 child: Box::new(node(Ramp)),
             },
-            Proposal {
-                width: Some(120.0),
-                height: Some(60.0),
-            },
+            Proposal { width: Some(120.0), height: Some(60.0) },
         );
         let (rect, paint) = result
             .display
@@ -3771,8 +3190,7 @@ mod tests {
         const DOT_GLYPH: crate::icon::Glyph = crate::icon::Glyph {
             draws: &[crate::icon::Draw {
                 paint: crate::icon::Paint::Stroke { width: 2.0 },
-                path: DOT_PATH,
-                tint: None,
+                path: DOT_PATH, tint: None,
             }],
         };
         const DOT: crate::icon::Symbol = crate::icon::Symbol::new("test.dot", &DOT_GLYPH);
@@ -3788,10 +3206,7 @@ mod tests {
         }
         let result = crate::layout::layout(
             &node(Badge),
-            Proposal {
-                width: Some(40.0),
-                height: Some(20.0),
-            },
+            Proposal { width: Some(40.0), height: Some(20.0) },
         );
         let source = result
             .display
@@ -3822,9 +3237,7 @@ mod tests {
         }
     }
 
-    fn images(
-        display: &crate::layout::DisplayList,
-    ) -> Vec<(Rect, crate::image_engine::ImageSource)> {
+    fn images(display: &crate::layout::DisplayList) -> Vec<(Rect, crate::image_engine::ImageSource)> {
         display
             .iter()
             .filter_map(|command| match command {
@@ -3848,22 +3261,13 @@ mod tests {
         assert_eq!(drawn.len(), 1);
         let (rect, _) = drawn[0];
         assert_eq!(rect.origin, Point { x: 8.0, y: 18.0 });
-        assert_eq!(
-            rect.size,
-            Size {
-                width: 54.0,
-                height: 4.0
-            }
-        );
+        assert_eq!(rect.size, Size { width: 54.0, height: 4.0 });
     }
 
     #[test]
     fn an_empty_table_paints_nothing() {
         use crate::icon::{Paint, Rule};
-        let element = Squiggle {
-            verbs: Vec::new(),
-            paint: Paint::Fill(Rule::NonZero),
-        };
+        let element = Squiggle { verbs: Vec::new(), paint: Paint::Fill(Rule::NonZero) };
         let result = layout_root(&node(element), 60.0, 40.0);
         assert!(images(&result.display).is_empty());
     }
@@ -3876,10 +3280,7 @@ mod tests {
         let table = |y: f32| vec![Verb::Move(4.0, y), Verb::Quad(20.0, 0.0, 36.0, y)];
         let pen = Paint::Stroke { width: 1.5 };
         let draw = |y: f32| {
-            let element = Squiggle {
-                verbs: table(y),
-                paint: pen,
-            };
+            let element = Squiggle { verbs: table(y), paint: pen };
             images(&layout_root(&node(element), 60.0, 40.0).display)
         };
         assert_eq!(draw(20.0), draw(20.0));
