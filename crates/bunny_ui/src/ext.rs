@@ -575,20 +575,34 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// pixel target ignores `.rendering()`.
     #[track_caller]
     fn element(self, tag: impl AsRef<str>) -> Modified<Self> {
-        Modified::new(self, Modifier::ElementHint(Some(crate::modifier::hint(tag.as_ref())), None, None, None))
+        Modified::new(
+            self,
+            Modifier::ElementHint(Some(crate::modifier::hint(tag.as_ref())), None, None, None),
+        )
     }
 
     /// The Dom element's `class` attribute — for a stylesheet the
     /// page brings, or a harness that looks elements up by it.
     #[track_caller]
     fn css_class(self, class: impl AsRef<str>) -> Modified<Self> {
-        Modified::new(self, Modifier::ElementHint(None, Some(crate::modifier::hint(class.as_ref())), None, None))
+        Modified::new(
+            self,
+            Modifier::ElementHint(
+                None,
+                Some(crate::modifier::hint(class.as_ref())),
+                None,
+                None,
+            ),
+        )
     }
 
     /// The Dom element's `id` attribute.
     #[track_caller]
     fn element_id(self, id: impl AsRef<str>) -> Modified<Self> {
-        Modified::new(self, Modifier::ElementHint(None, None, Some(crate::modifier::hint(id.as_ref())), None))
+        Modified::new(
+            self,
+            Modifier::ElementHint(None, None, Some(crate::modifier::hint(id.as_ref())), None),
+        )
     }
 
     /// A link: the Dom lowering builds an `<a href>` for this view, so
@@ -599,7 +613,15 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// `.element(…)`.
     #[track_caller]
     fn link(self, url: impl AsRef<str>) -> Modified<Self> {
-        Modified::new(self, Modifier::ElementHint( Some(crate::modifier::hint("a")), None, None, Some(std::rc::Rc::from(url.as_ref())), ))
+        Modified::new(
+            self,
+            Modifier::ElementHint(
+                Some(crate::modifier::hint("a")),
+                None,
+                None,
+                Some(std::rc::Rc::from(url.as_ref())),
+            ),
+        )
     }
 
     /// The element lowering keeps the ENGINE's layout for this
@@ -751,7 +773,10 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// ```
     #[track_caller]
     fn on_context_click(self, action: impl Fn(crate::layout::Point) + 'static) -> Modified<Self> {
-        Modified::new(self, Modifier::OnContextClick(crate::layout::ContextClick(Rc::new(action))))
+        Modified::new(
+            self,
+            Modifier::OnContextClick(crate::layout::ContextClick(Rc::new(action))),
+        )
     }
 
     /// `.on_drag(…)` — pressing this view and moving past the
@@ -763,11 +788,11 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// tab.on_drag(move || drag(TabDrag { pane, index }, title.clone()))
     /// ```
     #[track_caller]
-    fn on_drag(
-        self,
-        payload: impl Fn() -> crate::views::DragPayload + 'static,
-    ) -> Modified<Self> {
-        Modified::new(self, Modifier::OnDrag(crate::layout::DragBuilder(std::rc::Rc::new(payload))))
+    fn on_drag(self, payload: impl Fn() -> crate::views::DragPayload + 'static) -> Modified<Self> {
+        Modified::new(
+            self,
+            Modifier::OnDrag(crate::layout::DragBuilder(std::rc::Rc::new(payload))),
+        )
     }
 
     /// `.on_drop(…)` — while a drag of the closure's type is over this
@@ -846,7 +871,10 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// says which names an engine can answer.
     #[track_caller]
     fn font_family(self, name: &str) -> Modified<Self> {
-        Modified::new(self, Modifier::FontFamily(crate::text_engine::Family::named(name)))
+        Modified::new(
+            self,
+            Modifier::FontFamily(crate::text_engine::Family::named(name)),
+        )
     }
 
     /// Alternate background under the nearest interactive target's hover
@@ -962,7 +990,10 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// when it leaves, and never twice for the same answer.
     #[track_caller]
     fn on_hover(self, action: impl Fn(bool) + 'static) -> Modified<Self> {
-        Modified::new(self, Modifier::OnHover(std::rc::Rc::new(move |inside, _| action(inside != 0))))
+        Modified::new(
+            self,
+            Modifier::OnHover(std::rc::Rc::new(move |inside, _| action(inside != 0))),
+        )
     }
 
     /// `.on_copy { … }` — a read-only view that answers the platform's
@@ -1017,7 +1048,10 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// Programmatic activation supplies no modifiers. Browser embeddings can
     /// forward them through `Runtime::dom_action_with_modifiers`.
     #[track_caller]
-    fn on_click_with_modifiers(self, action: impl Fn(u8, crate::action::Modifiers) + 'static) -> Modified<Self> {
+    fn on_click_with_modifiers(
+        self,
+        action: impl Fn(u8, crate::action::Modifiers) + 'static,
+    ) -> Modified<Self> {
         Modified::new(self, Modifier::OnClick(Rc::new(action)))
     }
 
@@ -1228,7 +1262,11 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// `scrollIntoView({block: 'center'})`, as a document outline does when
     /// it brings a clause to the reader.
     #[track_caller]
-    fn scroll_target_anchored(self, id: impl Into<String>, anchor: crate::layout::UnitPoint) -> Modified<Self> {
+    fn scroll_target_anchored(
+        self,
+        id: impl Into<String>,
+        anchor: crate::layout::UnitPoint,
+    ) -> Modified<Self> {
         Modified::new(self, Modifier::ScrollTarget(id.into(), Some(anchor.y)))
     }
 
@@ -1305,7 +1343,10 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// ink (quadratic falloff, paints outside the frame only).
     #[track_caller]
     fn shadow(self, radius: f64) -> Modified<Self> {
-        Modified::new(self, Modifier::Shadow(radius, crate::layout::Color::rgba(0, 0, 0, 80)))
+        Modified::new(
+            self,
+            Modifier::Shadow(radius, crate::layout::Color::rgba(0, 0, 0, 80)),
+        )
     }
 
     /// [`ViewExt::shadow`] with an explicit color (tinted halos, deeper
@@ -1314,7 +1355,6 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     fn shadow_color(self, radius: f64, color: crate::layout::Color) -> Modified<Self> {
         Modified::new(self, Modifier::Shadow(radius, color))
     }
-
 
     /// Turns this view into a pane of liquid glass: it blurs, bends and
     /// tints whatever is painted behind it.
@@ -1483,7 +1523,10 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// inside this view — `.key_context_focused` with facts.
     #[track_caller]
     fn key_context_focused_with(self, frame: crate::action::ContextFrame) -> Modified<Self> {
-        Modified::new(self, Modifier::KeyContextFocusedWith(std::rc::Rc::new(frame)))
+        Modified::new(
+            self,
+            Modifier::KeyContextFocusedWith(std::rc::Rc::new(frame)),
+        )
     }
 
     // MARK: - Interaction
@@ -1511,11 +1554,7 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// A mount action with an explicit site, for helpers called more than once
     /// within the same view identity. Use a distinct key for each action.
     #[track_caller]
-    fn on_mount_keyed(
-        self,
-        site: impl Into<Site>,
-        action: impl Fn() + 'static,
-    ) -> Modified<Self> {
+    fn on_mount_keyed(self, site: impl Into<Site>, action: impl Fn() + 'static) -> Modified<Self> {
         Modified::new(
             self,
             Modifier::Effect {
@@ -1551,7 +1590,14 @@ pub trait ViewExt: View<Arity = Single> + Sized {
         initial: bool,
         action: impl Fn(&V, &V) + 'static,
     ) -> Modified<Self> {
-        Modified::new(self, Modifier::Effect { name: "onChange", detail: "()", effect: effects::change_effect(site.into(), of, initial, action), })
+        Modified::new(
+            self,
+            Modifier::Effect {
+                name: "onChange",
+                detail: "()",
+                effect: effects::change_effect(site.into(), of, initial, action),
+            },
+        )
     }
 
     /// `.onReceive(publisher) { value in … }`
@@ -1579,7 +1625,14 @@ pub trait ViewExt: View<Arity = Single> + Sized {
         publisher: impl IntoPublisher<V>,
         action: impl Fn(V) + 'static,
     ) -> Modified<Self> {
-        Modified::new(self, Modifier::Effect { name: "onReceive", detail: "()", effect: effects::receive_effect(site.into(), publisher.into_publisher(), action), })
+        Modified::new(
+            self,
+            Modifier::Effect {
+                name: "onReceive",
+                detail: "()",
+                effect: effects::receive_effect(site.into(), publisher.into_publisher(), action),
+            },
+        )
     }
 
     /// `.task { await … }` — work that belongs to this view. It starts
@@ -1630,16 +1683,18 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     /// `.task` with an explicit site — same case as
     /// [`ViewExt::on_change_keyed`].
     #[track_caller]
-    fn task_keyed<F>(
-        self,
-        site: impl Into<Site>,
-        id: Option<String>,
-        start: F,
-    ) -> Modified<Self>
+    fn task_keyed<F>(self, site: impl Into<Site>, id: Option<String>, start: F) -> Modified<Self>
     where
         F: AsyncFn() + 'static,
     {
-        Modified::new(self, Modifier::Effect { name: "task", detail: if id.is_some() { "(id:)" } else { "()" }, effect: effects::task_effect(site.into(), id, start), })
+        Modified::new(
+            self,
+            Modifier::Effect {
+                name: "task",
+                detail: if id.is_some() { "(id:)" } else { "()" },
+                effect: effects::task_effect(site.into(), id, start),
+            },
+        )
     }
 
     /// A search field for a page of a navigation stack:
@@ -1688,7 +1743,13 @@ pub trait ViewExt: View<Arity = Single> + Sized {
         is_presented: Binding<bool>,
         content: impl Fn(&Context) -> Erased + 'static,
     ) -> Modified<Self> {
-        Modified::new(self, Modifier::Sheet { is_presented, content: Rc::new(content), })
+        Modified::new(
+            self,
+            Modifier::Sheet {
+                is_presented,
+                content: Rc::new(content),
+            },
+        )
     }
 
     /// `.dialog(isPresented: $flag, spec) { … }` — a modal layer that,
@@ -1712,7 +1773,14 @@ pub trait ViewExt: View<Arity = Single> + Sized {
         spec: crate::layout::DialogSpec,
         content: impl Fn(&Context) -> Erased + 'static,
     ) -> Modified<Self> {
-        Modified::new(self, Modifier::Dialog { is_presented, spec: Box::new(spec), content: Rc::new(content), })
+        Modified::new(
+            self,
+            Modifier::Dialog {
+                is_presented,
+                spec: Box::new(spec),
+                content: Rc::new(content),
+            },
+        )
     }
 
     /// `.alert(isPresented: $flag, spec) { … }` — a modal ASK: a real
@@ -1807,7 +1875,16 @@ pub trait ViewExt: View<Arity = Single> + Sized {
         side: crate::layout::Side,
         content: impl Fn(&Context) -> Erased + 'static,
     ) -> Modified<Self> {
-        Modified::new(self, Modifier::Popover { is_presented, side, focus: crate::layout::PopoverFocus::Scope, on_dismiss: None, content: Rc::new(content), })
+        Modified::new(
+            self,
+            Modifier::Popover {
+                is_presented,
+                side,
+                focus: crate::layout::PopoverFocus::Scope,
+                on_dismiss: None,
+                content: Rc::new(content),
+            },
+        )
     }
 
     /// An anchored popover with an explicit native keyboard policy.
@@ -1823,7 +1900,16 @@ pub trait ViewExt: View<Arity = Single> + Sized {
         focus: crate::layout::PopoverFocus,
         content: impl Fn(&Context) -> Erased + 'static,
     ) -> Modified<Self> {
-        Modified::new(self, Modifier::Popover { is_presented, side, focus, on_dismiss: None, content: Rc::new(content), })
+        Modified::new(
+            self,
+            Modifier::Popover {
+                is_presented,
+                side,
+                focus,
+                on_dismiss: None,
+                content: Rc::new(content),
+            },
+        )
     }
 
     /// [`Self::popover`] with a dismissal callback: it runs after ANY
@@ -1839,7 +1925,16 @@ pub trait ViewExt: View<Arity = Single> + Sized {
         on_dismiss: impl Fn() + 'static,
         content: impl Fn(&Context) -> Erased + 'static,
     ) -> Modified<Self> {
-        Modified::new(self, Modifier::Popover { is_presented, side, focus: crate::layout::PopoverFocus::Scope, on_dismiss: Some(Rc::new(on_dismiss)), content: Rc::new(content), })
+        Modified::new(
+            self,
+            Modifier::Popover {
+                is_presented,
+                side,
+                focus: crate::layout::PopoverFocus::Scope,
+                on_dismiss: Some(Rc::new(on_dismiss)),
+                content: Rc::new(content),
+            },
+        )
     }
 
     /// The views a page puts in the bar of its navigation stack:
@@ -1862,7 +1957,16 @@ pub trait ViewExt: View<Arity = Single> + Sized {
     #[track_caller]
     fn inject<T: 'static>(self, container: Rc<T>) -> Modified<Self> {
         let detail = format!("({})", short_type_name::<T>());
-        Modified::new(self, Modifier::EnvSet { name: "inject", detail, set: Rc::new(move |values: &mut motor::state::EnvironmentValues| { values.injected = Some(container.clone()); }), })
+        Modified::new(
+            self,
+            Modifier::EnvSet {
+                name: "inject",
+                detail,
+                set: Rc::new(move |values: &mut motor::state::EnvironmentValues| {
+                    values.injected = Some(container.clone());
+                }),
+            },
+        )
     }
 
     /// `.environment(\.key, value)` — one closure writes the value the
@@ -1874,14 +1978,30 @@ pub trait ViewExt: View<Arity = Single> + Sized {
         self,
         set: impl Fn(&mut motor::state::EnvironmentValues) + 'static,
     ) -> Modified<Self> {
-        Modified::new(self, Modifier::EnvSet { name: "environment", detail: "(…)".into(), set: Rc::new(set) })
+        Modified::new(
+            self,
+            Modifier::EnvSet {
+                name: "environment",
+                detail: "(…)".into(),
+                set: Rc::new(set),
+            },
+        )
     }
 
     /// `.modelContainer(container)`
     #[track_caller]
     fn model_container<T: ProvidesQueries + 'static>(self, container: Rc<T>) -> Modified<Self> {
         let source = container.querySource();
-        Modified::new(self, Modifier::EnvSet { name: "modelContainer", detail: "(…)".into(), set: Rc::new(move |values: &mut motor::state::EnvironmentValues| { values.querySource = Some(source.clone()); }), })
+        Modified::new(
+            self,
+            Modifier::EnvSet {
+                name: "modelContainer",
+                detail: "(…)".into(),
+                set: Rc::new(move |values: &mut motor::state::EnvironmentValues| {
+                    values.querySource = Some(source.clone());
+                }),
+            },
+        )
     }
 
     /// `.modifier(RootViewAppearance(…))` — re-applied on every render.
@@ -1930,7 +2050,14 @@ pub trait ViewExt: View<Arity = Single> + Sized {
                 false
             }
         });
-        Modified::new(self, Modifier::Effect { name: "query", detail: "(searchText: …, results: $…)", effect, })
+        Modified::new(
+            self,
+            Modifier::Effect {
+                name: "query",
+                detail: "(searchText: …, results: $…)",
+                effect,
+            },
+        )
     }
 
     // MARK: - Inert parity

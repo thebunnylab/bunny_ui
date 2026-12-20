@@ -12,8 +12,18 @@ use bunny_ui::image_engine::ImageSource;
 use bunny_ui::layout::DrawCommand;
 use bunny_ui::prelude::*;
 
-const INK: Color = Color { r: 20, g: 40, b: 200, a: 255 };
-const GROUND: Color = Color { r: 255, g: 255, b: 255, a: 255 };
+const INK: Color = Color {
+    r: 20,
+    g: 40,
+    b: 200,
+    a: 255,
+};
+const GROUND: Color = Color {
+    r: 255,
+    g: 255,
+    b: 255,
+    a: 255,
+};
 
 fn alpha_at(bitmap: &bunny_ui::raster::Bitmap, x: usize, y: usize) -> u8 {
     // the ground is white and the ink blue: how far a pixel left the
@@ -31,15 +41,26 @@ fn a_dashed_border_paints_dashes_and_air_and_a_solid_one_keeps_its_ring() {
         .border(INK, 1.0)
         .border_style(BorderStyle::Dashed)
         .padding_length(10.0);
-    let display = runtime.display_frame(&dashed, Size { width: 60.0, height: 40.0 });
+    let display = runtime.display_frame(
+        &dashed,
+        Size {
+            width: 60.0,
+            height: 40.0,
+        },
+    );
     assert!(
-        !display.iter().any(|command| matches!(command, DrawCommand::StrokeRect { .. })),
+        !display
+            .iter()
+            .any(|command| matches!(command, DrawCommand::StrokeRect { .. })),
         "a broken line is no ring"
     );
     assert!(
         display.iter().any(|command| matches!(
             command,
-            DrawCommand::Image { source: ImageSource::Path { .. }, .. }
+            DrawCommand::Image {
+                source: ImageSource::Path { .. },
+                ..
+            }
         )),
         "it is a traced path"
     );
@@ -56,8 +77,18 @@ fn a_dashed_border_paints_dashes_and_air_and_a_solid_one_keeps_its_ring() {
         .border(INK, 1.0)
         .border_style(BorderStyle::Solid)
         .padding_length(10.0);
-    let display = runtime.display_frame(&solid, Size { width: 60.0, height: 40.0 });
-    assert!(display.iter().any(|command| matches!(command, DrawCommand::StrokeRect { .. })));
+    let display = runtime.display_frame(
+        &solid,
+        Size {
+            width: 60.0,
+            height: 40.0,
+        },
+    );
+    assert!(
+        display
+            .iter()
+            .any(|command| matches!(command, DrawCommand::StrokeRect { .. }))
+    );
 }
 
 #[test]
@@ -69,9 +100,23 @@ fn stripes_lay_their_bands_where_the_browser_lays_them() {
         .foreground_color(Color::rgba(0, 0, 0, 0))
         .frame(16.0, 8.0)
         .background_stripes(Stripes::new(Angle::degrees(90.0), 2.0, 4.0, INK));
-    let display = runtime.display_frame(&view, Size { width: 16.0, height: 8.0 });
+    let display = runtime.display_frame(
+        &view,
+        Size {
+            width: 16.0,
+            height: 8.0,
+        },
+    );
     let bitmap = bunny_ui::raster::rasterize(&display, 16, 8, GROUND);
-    for (x, inked) in [(0, true), (1, true), (2, false), (3, false), (4, true), (13, true), (14, false)] {
+    for (x, inked) in [
+        (0, true),
+        (1, true),
+        (2, false),
+        (3, false),
+        (4, true),
+        (13, true),
+        (14, false),
+    ] {
         assert_eq!(alpha_at(&bitmap, x, 4) > 200, inked, "column {x}");
         if !inked {
             assert!(alpha_at(&bitmap, x, 4) < 10, "column {x} is air");
@@ -83,11 +128,20 @@ fn stripes_lay_their_bands_where_the_browser_lays_them() {
 fn a_turned_icon_is_its_own_tile_and_an_upright_one_keeps_its_identity() {
     let runtime = Runtime::new();
     let key_of = |view: &dyn Fn() -> Icon| {
-        let display = runtime.display_frame(&view().frame(16.0, 16.0), Size { width: 16.0, height: 16.0 });
+        let display = runtime.display_frame(
+            &view().frame(16.0, 16.0),
+            Size {
+                width: 16.0,
+                height: 16.0,
+            },
+        );
         display
             .iter()
             .find_map(|command| match command {
-                DrawCommand::Image { source: source @ ImageSource::Symbol { .. }, .. } => Some(source.key()),
+                DrawCommand::Image {
+                    source: source @ ImageSource::Symbol { .. },
+                    ..
+                } => Some(source.key()),
                 _ => None,
             })
             .expect("the icon paints a glyph")
@@ -107,14 +161,24 @@ fn a_turned_icon_is_its_own_tile_and_an_upright_one_keeps_its_identity() {
 fn a_quarter_turn_swaps_the_box_and_turns_the_lines_in_it() {
     let runtime = Runtime::new();
     let turned = text("Maturity").quarter_turn(QuarterTurn::Counterclockwise);
-    let size = Size { width: 300.0, height: 300.0 };
-    let display = runtime.display_frame(&hstack!(turned, text("x"), spacer()).alignment(VerticalAlignment::Top), size);
+    let size = Size {
+        width: 300.0,
+        height: 300.0,
+    };
+    let display = runtime.display_frame(
+        &hstack!(turned, text("x"), spacer()).alignment(VerticalAlignment::Top),
+        size,
+    );
     let (pivot, turn) = display
         .iter()
         .find_map(|command| match command {
-            DrawCommand::TurnedText { pivot, turn, content, range, .. } if &content[range.0..range.1] == "Maturity" => {
-                Some((*pivot, *turn))
-            }
+            DrawCommand::TurnedText {
+                pivot,
+                turn,
+                content,
+                range,
+                ..
+            } if &content[range.0..range.1] == "Maturity" => Some((*pivot, *turn)),
             _ => None,
         })
         .expect("the turned line paints as a turned line");
@@ -124,15 +188,26 @@ fn a_quarter_turn_swaps_the_box_and_turns_the_lines_in_it() {
     let x = display
         .iter()
         .find_map(|command| match command {
-            DrawCommand::TextLine { origin, content, range, .. } if &content[range.0..range.1] == "x" => Some(origin.x),
+            DrawCommand::TextLine {
+                origin,
+                content,
+                range,
+                ..
+            } if &content[range.0..range.1] == "x" => Some(origin.x),
             _ => None,
         })
         .expect("the neighbour paints");
-    assert!(x > 0.0 && x < 30.0, "the row made room for a box the line's height wide: {x}");
+    assert!(
+        x > 0.0 && x < 30.0,
+        "the row made room for a box the line's height wide: {x}"
+    );
     // reading upward, the line starts at the bottom of its box, on a
     // baseline inside it
     assert!(pivot.x > 0.0 && pivot.x < x, "{pivot:?}");
-    assert!(pivot.y > 30.0, "the start is at the bottom of a box the line's width tall: {pivot:?}");
+    assert!(
+        pivot.y > 30.0,
+        "the start is at the bottom of a box the line's width tall: {pivot:?}"
+    );
 }
 
 #[test]
@@ -149,9 +224,15 @@ fn a_turned_line_composites_its_upright_raster_turned() {
     }]);
     // the same bytes by hand: the engine's upright raster, turned, at the
     // corner the pivot names
-    let upright = PixelFont.raster_line("Ab", &font, INK, 1).expect("the house font paints");
+    let upright = PixelFont
+        .raster_line("Ab", &font, INK, 1)
+        .expect("the house font paints");
     let picture = bunny_ui::raster::turn_raster(&upright, QuarterTurn::Counterclockwise);
-    assert_eq!((picture.width, picture.height), (upright.height, upright.width), "a quarter swaps the axes");
+    assert_eq!(
+        (picture.width, picture.height),
+        (upright.height, upright.width),
+        "a quarter swaps the axes"
+    );
     let (x, y) = bunny_ui::raster::turned_corner(
         pivot,
         (upright.width, upright.height, upright.baseline),
@@ -160,16 +241,35 @@ fn a_turned_line_composites_its_upright_raster_turned() {
     );
     let by_hand = bunny_ui::layout::DisplayList::from(vec![DrawCommand::Image {
         rect: Rect {
-            origin: Point { x: x as f64, y: y as f64 },
-            size: Size { width: picture.width as f64, height: picture.height as f64 },
+            origin: Point {
+                x: x as f64,
+                y: y as f64,
+            },
+            size: Size {
+                width: picture.width as f64,
+                height: picture.height as f64,
+            },
         },
-        source: ImageSource::rgba(7, (picture.width as u32, picture.height as u32), picture.rgba),
+        source: ImageSource::rgba(
+            7,
+            (picture.width as u32, picture.height as u32),
+            picture.rgba,
+        ),
         placement: bunny_ui::layout::ImagePlacement::Pixel,
     }]);
     let painted = bunny_ui::raster::rasterize(&turned, 40, 60, GROUND);
     let expected = bunny_ui::raster::rasterize(&by_hand, 40, 60, GROUND);
-    assert_eq!(painted.pixels(), expected.pixels(), "the compositor turns the raster and nothing else");
-    assert!(painted.pixels().iter().any(|pixel| *pixel != expected.pixels()[0] || pixel.to_be_bytes()[0] != 255));
+    assert_eq!(
+        painted.pixels(),
+        expected.pixels(),
+        "the compositor turns the raster and nothing else"
+    );
+    assert!(
+        painted
+            .pixels()
+            .iter()
+            .any(|pixel| *pixel != expected.pixels()[0] || pixel.to_be_bytes()[0] != 255)
+    );
 }
 
 #[test]
@@ -177,29 +277,68 @@ fn the_painter_dashes_turns_and_stripes_what_it_paints() {
     let runtime = Runtime::new();
     let line: Vec<Verb> = vec![Verb::Move(0.0, 5.0), Verb::Line(30.0, 5.0)];
     let view = canvas(move |_, painter| {
-        painter.path(&line, Paint::Dashed { width: 2.0, dash: Dash::new(4.0, 4.0) }, INK);
+        painter.path(
+            &line,
+            Paint::Dashed {
+                width: 2.0,
+                dash: Dash::new(4.0, 4.0),
+            },
+            INK,
+        );
     })
     .frame(40.0, 10.0);
-    let display = runtime.display_frame(&view, Size { width: 40.0, height: 10.0 });
+    let display = runtime.display_frame(
+        &view,
+        Size {
+            width: 40.0,
+            height: 10.0,
+        },
+    );
     let bitmap = bunny_ui::raster::rasterize(&display, 40, 10, GROUND);
     assert!(alpha_at(&bitmap, 1, 5) > 200, "a dash");
-    assert!(alpha_at(&bitmap, 5, 5) < 10, "the air after it — a butt end stops square");
+    assert!(
+        alpha_at(&bitmap, 5, 5) < 10,
+        "the air after it — a butt end stops square"
+    );
     assert!(alpha_at(&bitmap, 9, 5) > 200, "the next dash");
     let view = canvas(|_, painter| {
-        painter.text_turned(Point { x: 10.0, y: 30.0 }, "Up", INK, QuarterTurn::Counterclockwise);
+        painter.text_turned(
+            Point { x: 10.0, y: 30.0 },
+            "Up",
+            INK,
+            QuarterTurn::Counterclockwise,
+        );
         painter.icon_turned(
-            Rect { origin: Point { x: 20.0, y: 0.0 }, size: Size { width: 16.0, height: 16.0 } },
+            Rect {
+                origin: Point { x: 20.0, y: 0.0 },
+                size: Size {
+                    width: 16.0,
+                    height: 16.0,
+                },
+            },
             symbol::CHEVRON_RIGHT,
             INK,
             Angle::degrees(90.0),
         );
         painter.stripes(
-            Rect { origin: Point { x: 0.0, y: 32.0 }, size: Size { width: 40.0, height: 8.0 } },
+            Rect {
+                origin: Point { x: 0.0, y: 32.0 },
+                size: Size {
+                    width: 40.0,
+                    height: 8.0,
+                },
+            },
             Stripes::new(Angle::degrees(45.0), 2.0, 6.0, INK),
             4.0,
         );
         painter.border(
-            Rect { origin: Point::ZERO, size: Size { width: 40.0, height: 40.0 } },
+            Rect {
+                origin: Point::ZERO,
+                size: Size {
+                    width: 40.0,
+                    height: 40.0,
+                },
+            },
             INK,
             1.0,
             BorderStyle::Dotted,
@@ -208,16 +347,31 @@ fn the_painter_dashes_turns_and_stripes_what_it_paints() {
     })
     .frame(40.0, 40.0)
     .padding_length(5.0);
-    let display = runtime.display_frame(&view, Size { width: 50.0, height: 50.0 });
+    let display = runtime.display_frame(
+        &view,
+        Size {
+            width: 50.0,
+            height: 50.0,
+        },
+    );
     let turned = display.iter().find_map(|command| match command {
         DrawCommand::TurnedText { pivot, .. } => Some(*pivot),
         _ => None,
     });
-    assert_eq!(turned, Some(Point { x: 15.0, y: 35.0 }), "the pivot shifts with the box like any point");
-    let images = display.iter().filter(|command| matches!(command, DrawCommand::Image { .. })).count();
+    assert_eq!(
+        turned,
+        Some(Point { x: 15.0, y: 35.0 }),
+        "the pivot shifts with the box like any point"
+    );
+    let images = display
+        .iter()
+        .filter(|command| matches!(command, DrawCommand::Image { .. }))
+        .count();
     assert_eq!(images, 3, "the glyph, the bands and the dots");
     assert!(
-        display.iter().any(|command| matches!(command, DrawCommand::PushClip { .. })),
+        display
+            .iter()
+            .any(|command| matches!(command, DrawCommand::PushClip { .. })),
         "rounded bands are cut to their corners"
     );
 }

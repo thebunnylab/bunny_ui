@@ -22,8 +22,8 @@ use motor::view::RenderNode;
 
 use crate::erased::CustomModifier;
 use crate::layout::{Color, CrossAlign, Edges, LayoutNode, TextMarks, Truncation, VisualProps};
-use crate::text_engine::{FontDesign, FontPatch, FontSpec, Tracking, Weight};
 use crate::state_ext::BindingExt;
+use crate::text_engine::{FontDesign, FontPatch, FontSpec, Tracking, Weight};
 use crate::view::{NodeList, Single, View, wrap_in_place};
 use crate::views::{Alignment, wrap_layout};
 use motor::views::{ContentMode, Edge, Font, ListStyle, ProgressViewStyle, TextAlignment};
@@ -387,8 +387,12 @@ impl Modifier {
             Modifier::Refreshable(_) => "refreshable",
             Modifier::Toolbar(_) => "toolbar",
             Modifier::AttachEnvironmentOverrides => "attach_environment_overrides",
-            Modifier::AttachEnvironmentOverridesOnChange => "attach_environment_overrides_on_change",
-            Modifier::FlipsForRightToLeftLayoutDirection { .. } => "flips_for_right_to_left_layout_direction",
+            Modifier::AttachEnvironmentOverridesOnChange => {
+                "attach_environment_overrides_on_change"
+            }
+            Modifier::FlipsForRightToLeftLayoutDirection { .. } => {
+                "flips_for_right_to_left_layout_direction"
+            }
         }
     }
 
@@ -519,7 +523,9 @@ impl Modifier {
             }
             Modifier::TruncationMode(mode) => format!(" [.truncationMode(.{mode:?})]"),
             Modifier::ScrollTarget(id, None) => format!(" [.scrollTarget({id:?})]"),
-            Modifier::ScrollTarget(id, Some(anchor)) => format!(" [.scrollTarget({id:?}, anchor: {anchor})]"),
+            Modifier::ScrollTarget(id, Some(anchor)) => {
+                format!(" [.scrollTarget({id:?}, anchor: {anchor})]")
+            }
             Modifier::OnMeasure(_) => " [.onMeasure]".into(),
             Modifier::OnFrame(_) => " [.onFrame]".into(),
             Modifier::AutoFocus => " [.autoFocus()]".into(),
@@ -534,10 +540,9 @@ impl Modifier {
                 " [.animated(response: {}, damping: {})]",
                 spec.response, spec.damping
             ),
-            Modifier::Looping(spec) => format!(
-                " [.looping(period: {}, fps: {})]",
-                spec.period, spec.fps
-            ),
+            Modifier::Looping(spec) => {
+                format!(" [.looping(period: {}, fps: {})]", spec.period, spec.fps)
+            }
             Modifier::Rendering(mode) => format!(" [.rendering(.{mode:?})]"),
             Modifier::KeyContext(name) => format!(" [.keyContext({name})]"),
             Modifier::LeavesKeyboard => " [.leavesKeyboard()]".into(),
@@ -644,7 +649,10 @@ fn wrap_padding(out: &mut NodeList, mark: usize, edges: Edges) {
             inner.leading += edges.leading;
             inner.trailing += edges.trailing;
         }
-        node => wrap_in_place(node, |node| LayoutNode::Padding { edges, child: Box::new(node) }),
+        node => wrap_in_place(node, |node| LayoutNode::Padding {
+            edges,
+            child: Box::new(node),
+        }),
     }
 }
 
@@ -661,8 +669,12 @@ fn wrap_styled(out: &mut NodeList, mark: usize, delta: VisualProps) {
         // a style that wears hints or an action stood behind their
         // wrapper, where no style reached it to merge: the new one
         // nests, as it did. One that merges merges where it stands
-        LayoutNode::Styled { props, hints, action: None, .. }
-            if hints.is_empty() && props.blur.is_none() && delta.blur.is_none() => {
+        LayoutNode::Styled {
+            props,
+            hints,
+            action: None,
+            ..
+        } if hints.is_empty() && props.blur.is_none() && delta.blur.is_none() => {
             VisualProps::restyle(props, delta);
         }
         node => wrap_in_place(node, |other| LayoutNode::Styled {
@@ -688,7 +700,10 @@ fn arm_target(out: &mut NodeList, mark: usize, path: Rc<str>) {
         *action = Some(path);
         return;
     }
-    wrap_in_place(base, |node| LayoutNode::Interactive { path, child: Box::new(node) });
+    wrap_in_place(base, |node| LayoutNode::Interactive {
+        path,
+        child: Box::new(node),
+    });
 }
 
 /// Wraps what the base left in a measurement probe (`.on_measure`,
@@ -701,7 +716,10 @@ fn wrap_probe(out: &mut NodeList, mark: usize, segment: &str, probe: crate::reco
     };
     let path = format!("{scope}{segment}");
     crate::reconciler::attribute_measure(path.clone(), probe);
-    out.wrap_layout_from(mark, |node| LayoutNode::Measured { path, child: Box::new(node) });
+    out.wrap_layout_from(mark, |node| LayoutNode::Measured {
+        path,
+        child: Box::new(node),
+    });
 }
 
 /// A hint's words written over the ones a node holds: the outer word
@@ -741,7 +759,11 @@ impl<C> Modified<C> {
     /// method is `#[track_caller]`, so the site is the app's own line.
     #[track_caller]
     pub(crate) fn new(base: C, modifier: Modifier) -> Self {
-        Self { base, modifier, site: crate::provenance::here() }
+        Self {
+            base,
+            modifier,
+            site: crate::provenance::here(),
+        }
     }
 }
 
@@ -778,7 +800,12 @@ impl<C> DropTargetView<C> {
         accepts: std::any::TypeId,
         action: crate::layout::DropAction,
     ) -> DropTargetView<C> {
-        DropTargetView { base, accepts, action, over: None }
+        DropTargetView {
+            base,
+            accepts,
+            action,
+            over: None,
+        }
     }
 
     /// The app's own preview: called with the pointer's place inside
@@ -841,7 +868,12 @@ impl<C, L> OverlayView<C, L> {
         at: crate::layout::UnitPoint,
         behind: bool,
     ) -> OverlayView<C, L> {
-        OverlayView { base, layer, at, behind }
+        OverlayView {
+            base,
+            layer,
+            at,
+            behind,
+        }
     }
 }
 
@@ -880,8 +912,11 @@ where
         if let Some(node) = out.last_mut()
             && crate::view::print_enabled()
         {
-                node.line
-                    .push_str(if behind { " [.background()]" } else { " [.overlay()]" });
+            node.line.push_str(if behind {
+                " [.background()]"
+            } else {
+                " [.overlay()]"
+            });
             node.children.extend(layer_prints);
         }
     }
@@ -899,7 +934,14 @@ impl<C: View<Arity = Single>> View for Modified<C> {
             let mut nodes = NodeList::new();
             applied.render_into(ctx, &mut nodes);
             seal_custom(&**custom, nodes, out);
-            crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Modifier, Some(self.modifier.name()));
+            crate::provenance::seal(
+                ctx,
+                out,
+                mark,
+                self.site,
+                crate::provenance::NodeKind::Modifier,
+                Some(self.modifier.name()),
+            );
             return;
         }
 
@@ -914,7 +956,14 @@ impl<C: View<Arity = Single>> View for Modified<C> {
                 self.base.render_into(ctx, &mut nodes);
             }
             seal_id(name, nodes, out);
-            crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Modifier, Some("id"));
+            crate::provenance::seal(
+                ctx,
+                out,
+                mark,
+                self.site,
+                crate::provenance::NodeKind::Modifier,
+                Some("id"),
+            );
             return;
         }
 
@@ -947,7 +996,14 @@ impl<C: View<Arity = Single>> View for Modified<C> {
             None => apply(&self.modifier, ctx, base_ctx, out, mark),
         }
         crate::diagnostics::field_report(self.site, self.modifier.name());
-        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::Modifier, Some(self.modifier.name()));
+        crate::provenance::seal(
+            ctx,
+            out,
+            mark,
+            self.site,
+            crate::provenance::NodeKind::Modifier,
+            Some(self.modifier.name()),
+        );
     }
 }
 
@@ -1016,7 +1072,11 @@ pub(crate) fn apply(
                 // a capture places the source, so the name follows its
                 // binding without the body; with no capture nothing reads
                 // a binding, and the name is this pass's
-                if capturing { source.place() } else { source.clone() }
+                if capturing {
+                    source.place()
+                } else {
+                    source.clone()
+                }
             };
             // a field keeps its name on its own node: the element lowering
             // has no accessibility tree to ask, and says the name as the
@@ -1038,13 +1098,17 @@ pub(crate) fn apply(
                 });
             }
         }
-        Modifier::AccessibilityHidden if crate::accessibility::capturing() || crate::dom::speaking() => {
+        Modifier::AccessibilityHidden
+            if crate::accessibility::capturing() || crate::dom::speaking() =>
+        {
             out.wrap_layout_from(mark, |node| LayoutNode::Accessible {
                 semantics: crate::accessibility::Semantics::Hidden,
                 child: Box::new(node),
             })
         }
-        Modifier::AccessibilityLive(live) if crate::accessibility::capturing() || crate::dom::speaking() => {
+        Modifier::AccessibilityLive(live)
+            if crate::accessibility::capturing() || crate::dom::speaking() =>
+        {
             out.wrap_layout_from(mark, |node| LayoutNode::Accessible {
                 semantics: crate::accessibility::Semantics::Live(*live),
                 child: Box::new(node),
@@ -1073,8 +1137,10 @@ pub(crate) fn apply(
             }
             let (sheet_prints, sheet_layouts) = sheet_nodes.into_parts();
             if let Some(node) = out.last_mut() {
-                node.children
-                    .push(RenderNode::branch(crate::view::print_label("Sheet"), sheet_prints));
+                node.children.push(RenderNode::branch(
+                    crate::view::print_label("Sheet"),
+                    sheet_prints,
+                ));
             }
             if let Some(path) = &path {
                 // "back" closes a sheet (`Runtime::navigate_back`). The
@@ -1130,8 +1196,10 @@ pub(crate) fn apply(
             }
             let (dialog_prints, dialog_layouts) = dialog_nodes.into_parts();
             if let Some(node) = out.last_mut() {
-                node.children
-                    .push(RenderNode::branch(crate::view::print_label("Dialog"), dialog_prints));
+                node.children.push(RenderNode::branch(
+                    crate::view::print_label("Dialog"),
+                    dialog_prints,
+                ));
             }
             if let Some(path) = &path {
                 // the window's own close button lands here (the shell
@@ -1181,8 +1249,10 @@ pub(crate) fn apply(
             }
             let (alert_prints, alert_layouts) = alert_nodes.into_parts();
             if let Some(node) = out.last_mut() {
-                node.children
-                    .push(RenderNode::branch(crate::view::print_label("Alert"), alert_prints));
+                node.children.push(RenderNode::branch(
+                    crate::view::print_label("Alert"),
+                    alert_prints,
+                ));
             }
             if let Some(path) = &path {
                 // ONE cancel answer and three roads to it: the window's
@@ -1252,8 +1322,10 @@ pub(crate) fn apply(
             }
             let (popover_prints, popover_layouts) = popover_nodes.into_parts();
             if let Some(node) = out.last_mut() {
-                node.children
-                    .push(RenderNode::branch(crate::view::print_label("Popover"), popover_prints));
+                node.children.push(RenderNode::branch(
+                    crate::view::print_label("Popover"),
+                    popover_prints,
+                ));
             }
             if let Some(path) = &path {
                 // both dismiss triggers close through ONE machine:
@@ -1401,52 +1473,86 @@ pub(crate) fn apply(
         Modifier::BackgroundColor(color) => wrap_styled(
             out,
             mark,
-            VisualProps { background: Some(*color), ..VisualProps::default() },
+            VisualProps {
+                background: Some(*color),
+                ..VisualProps::default()
+            },
         ),
         Modifier::BackgroundGradient(gradient) => wrap_styled(
             out,
             mark,
-            VisualProps { gradient: Some(*gradient), ..VisualProps::default() },
+            VisualProps {
+                gradient: Some(*gradient),
+                ..VisualProps::default()
+            },
         ),
         Modifier::BackgroundBlend(blend) => wrap_styled(
             out,
             mark,
-            VisualProps { blend: Some(*blend), ..VisualProps::default() },
+            VisualProps {
+                blend: Some(*blend),
+                ..VisualProps::default()
+            },
         ),
         Modifier::Blur(radius) => {
             if let Some(radius) = crate::blur::radius(*radius) {
-                wrap_styled(out, mark, VisualProps { blur: Some(radius), ..VisualProps::default() });
+                wrap_styled(
+                    out,
+                    mark,
+                    VisualProps {
+                        blur: Some(radius),
+                        ..VisualProps::default()
+                    },
+                );
             }
         }
         Modifier::Shadow(radius, color) => wrap_styled(
             out,
             mark,
-            VisualProps { shadow: Some((*radius, *color)), ..VisualProps::default() },
+            VisualProps {
+                shadow: Some((*radius, *color)),
+                ..VisualProps::default()
+            },
         ),
         Modifier::Glass(glass) => wrap_styled(
             out,
             mark,
-            VisualProps { glass: Some(**glass), ..VisualProps::default() },
+            VisualProps {
+                glass: Some(**glass),
+                ..VisualProps::default()
+            },
         ),
         Modifier::ForegroundColor(color) => wrap_styled(
             out,
             mark,
-            VisualProps { foreground: Some(*color), ..VisualProps::default() },
+            VisualProps {
+                foreground: Some(*color),
+                ..VisualProps::default()
+            },
         ),
         Modifier::Border(color, width) => wrap_styled(
             out,
             mark,
-            VisualProps { border: Some((*color, *width)), ..VisualProps::default() },
+            VisualProps {
+                border: Some((*color, *width)),
+                ..VisualProps::default()
+            },
         ),
         Modifier::BorderStyle(style) => wrap_styled(
             out,
             mark,
-            VisualProps { border_style: Some(*style), ..VisualProps::default() },
+            VisualProps {
+                border_style: Some(*style),
+                ..VisualProps::default()
+            },
         ),
         Modifier::BackgroundStripes(stripes) => wrap_styled(
             out,
             mark,
-            VisualProps { stripes: Some(*stripes), ..VisualProps::default() },
+            VisualProps {
+                stripes: Some(*stripes),
+                ..VisualProps::default()
+            },
         ),
         Modifier::QuarterTurn(turn) => out.wrap_layout_from(mark, |node| LayoutNode::Turned {
             turn: *turn,
@@ -1455,42 +1561,51 @@ pub(crate) fn apply(
         Modifier::CornerRadius(radii) => wrap_styled(
             out,
             mark,
-            VisualProps { corner_radius: Some(*radii), ..VisualProps::default() },
+            VisualProps {
+                corner_radius: Some(*radii),
+                ..VisualProps::default()
+            },
         ),
-        Modifier::Clipped => {
-            wrap_styled(out, mark, VisualProps { clip: true, ..VisualProps::default() })
-        }
-        Modifier::Tooltip(text, side) => out.wrap_layout_from(mark, |node| {
-            LayoutNode::Tooltip {
-                text: text.clone(),
-                side: *side,
-                child: Box::new(node),
-            }
+        Modifier::Clipped => wrap_styled(
+            out,
+            mark,
+            VisualProps {
+                clip: true,
+                ..VisualProps::default()
+            },
+        ),
+        Modifier::Tooltip(text, side) => out.wrap_layout_from(mark, |node| LayoutNode::Tooltip {
+            text: text.clone(),
+            side: *side,
+            child: Box::new(node),
         }),
-        Modifier::ContextMenu(items) => out.wrap_layout_from(mark, |node| {
-            LayoutNode::ContextSource {
+        Modifier::ContextMenu(items) => {
+            out.wrap_layout_from(mark, |node| LayoutNode::ContextSource {
                 items: items.clone(),
                 on_click: None,
                 child: Box::new(node),
-            }
-        }),
-        Modifier::OnContextClick(action) => out.wrap_layout_from(mark, |node| {
-            LayoutNode::ContextSource {
+            })
+        }
+        Modifier::OnContextClick(action) => {
+            out.wrap_layout_from(mark, |node| LayoutNode::ContextSource {
                 items: std::rc::Rc::from([] as [crate::views::MenuItem; 0]),
                 on_click: Some(action.clone()),
                 child: Box::new(node),
-            }
+            })
+        }
+        Modifier::OnDrag(payload) => out.wrap_layout_from(mark, |node| LayoutNode::DragSource {
+            payload: payload.clone(),
+            child: Box::new(node),
         }),
-        Modifier::OnDrag(payload) => out.wrap_layout_from(mark, |node| {
-            LayoutNode::DragSource { payload: payload.clone(), child: Box::new(node) }
-        }),
-        Modifier::OnDrop { accepts, action, over } => out.wrap_layout_from(mark, |node| {
-            LayoutNode::DropTarget {
-                accepts: *accepts,
-                action: action.clone(),
-                over: over.clone(),
-                child: Box::new(node),
-            }
+        Modifier::OnDrop {
+            accepts,
+            action,
+            over,
+        } => out.wrap_layout_from(mark, |node| LayoutNode::DropTarget {
+            accepts: *accepts,
+            action: action.clone(),
+            over: over.clone(),
+            child: Box::new(node),
         }),
         // font is an inherited scene property — the same Styled as the
         // visuals carries the patch (measure applies it on top of the env)
@@ -1521,7 +1636,10 @@ pub(crate) fn apply(
             out,
             mark,
             VisualProps {
-                font: FontPatch { weight: Some(Weight::Bold), ..FontPatch::default() },
+                font: FontPatch {
+                    weight: Some(Weight::Bold),
+                    ..FontPatch::default()
+                },
                 ..VisualProps::default()
             },
         ),
@@ -1540,7 +1658,10 @@ pub(crate) fn apply(
             out,
             mark,
             VisualProps {
-                font: FontPatch { design: Some(FontDesign::Mono), ..FontPatch::default() },
+                font: FontPatch {
+                    design: Some(FontDesign::Mono),
+                    ..FontPatch::default()
+                },
                 ..VisualProps::default()
             },
         ),
@@ -1550,7 +1671,10 @@ pub(crate) fn apply(
             out,
             mark,
             VisualProps {
-                font: FontPatch { family: Some(*family), ..FontPatch::default() },
+                font: FontPatch {
+                    family: Some(*family),
+                    ..FontPatch::default()
+                },
                 ..VisualProps::default()
             },
         ),
@@ -1560,7 +1684,10 @@ pub(crate) fn apply(
             out,
             mark,
             VisualProps {
-                font: FontPatch { size: Some(*size), ..FontPatch::default() },
+                font: FontPatch {
+                    size: Some(*size),
+                    ..FontPatch::default()
+                },
                 ..VisualProps::default()
             },
         ),
@@ -1568,74 +1695,131 @@ pub(crate) fn apply(
             out,
             mark,
             VisualProps {
-                font: FontPatch { tracking: Some(*tracking), ..FontPatch::default() },
+                font: FontPatch {
+                    tracking: Some(*tracking),
+                    ..FontPatch::default()
+                },
                 ..VisualProps::default()
             },
         ),
         Modifier::LineHeight(height) => wrap_styled(
             out,
             mark,
-            VisualProps { line_height: Some(*height), ..VisualProps::default() },
+            VisualProps {
+                line_height: Some(*height),
+                ..VisualProps::default()
+            },
         ),
         Modifier::FontWeight(weight) => wrap_styled(
             out,
             mark,
             VisualProps {
-                font: FontPatch { weight: Some(*weight), ..FontPatch::default() },
+                font: FontPatch {
+                    weight: Some(*weight),
+                    ..FontPatch::default()
+                },
                 ..VisualProps::default()
             },
         ),
         Modifier::MultilineTextAlignment(alignment) => wrap_styled(
             out,
             mark,
-            VisualProps { text_align: Some(*alignment), ..VisualProps::default() },
+            VisualProps {
+                text_align: Some(*alignment),
+                ..VisualProps::default()
+            },
         ),
         Modifier::BackgroundHovered(color) => wrap_styled(
             out,
             mark,
-            VisualProps { background_hovered: Some(*color), ..VisualProps::default() },
+            VisualProps {
+                background_hovered: Some(*color),
+                ..VisualProps::default()
+            },
         ),
         Modifier::BackgroundPressed(color) => wrap_styled(
             out,
             mark,
-            VisualProps { background_pressed: Some(*color), ..VisualProps::default() },
+            VisualProps {
+                background_pressed: Some(*color),
+                ..VisualProps::default()
+            },
         ),
         Modifier::ForegroundHovered(color) => wrap_styled(
             out,
             mark,
-            VisualProps { foreground_hovered: Some(*color), ..VisualProps::default() },
+            VisualProps {
+                foreground_hovered: Some(*color),
+                ..VisualProps::default()
+            },
         ),
         Modifier::ForegroundPressed(color) => wrap_styled(
             out,
             mark,
-            VisualProps { foreground_pressed: Some(*color), ..VisualProps::default() },
+            VisualProps {
+                foreground_pressed: Some(*color),
+                ..VisualProps::default()
+            },
         ),
         Modifier::Opacity(value) => wrap_styled(
             out,
             mark,
-            VisualProps { opacity: Some(*value), ..VisualProps::default() },
+            VisualProps {
+                opacity: Some(*value),
+                ..VisualProps::default()
+            },
         ),
         Modifier::OpacityHovered(value) => wrap_styled(
             out,
             mark,
-            VisualProps { opacity_hovered: Some(*value), ..VisualProps::default() },
+            VisualProps {
+                opacity_hovered: Some(*value),
+                ..VisualProps::default()
+            },
         ),
         Modifier::OpacityPressed(value) => wrap_styled(
             out,
             mark,
-            VisualProps { opacity_pressed: Some(*value), ..VisualProps::default() },
+            VisualProps {
+                opacity_pressed: Some(*value),
+                ..VisualProps::default()
+            },
         ),
-        Modifier::Hidden => wrap_styled(out, mark, VisualProps { hidden: true, ..VisualProps::default() }),
+        Modifier::Hidden => wrap_styled(
+            out,
+            mark,
+            VisualProps {
+                hidden: true,
+                ..VisualProps::default()
+            },
+        ),
         Modifier::AllowsHitTesting(on) => {
-            wrap_styled(out, mark, VisualProps { passive: !on, ..VisualProps::default() });
+            wrap_styled(
+                out,
+                mark,
+                VisualProps {
+                    passive: !on,
+                    ..VisualProps::default()
+                },
+            );
         }
         Modifier::Sticky(top) => {
-            wrap_styled(out, mark, VisualProps { sticky: Some(*top), ..VisualProps::default() });
+            wrap_styled(
+                out,
+                mark,
+                VisualProps {
+                    sticky: Some(*top),
+                    ..VisualProps::default()
+                },
+            );
         }
         Modifier::GroupHovered => wrap_styled(
             out,
             mark,
-            VisualProps { from_group: true, ..VisualProps::default() },
+            VisualProps {
+                from_group: true,
+                ..VisualProps::default()
+            },
         ),
         Modifier::HoverGroup => {
             if let Some(path) = motor::identity::cursor_scope() {
@@ -1672,7 +1856,10 @@ pub(crate) fn apply(
                 LayoutNode::Text { highlights, .. } => {
                     let marks = highlights.as_deref().cloned().unwrap_or_default();
                     let decoration = marks.decoration.or(*decoration);
-                    *highlights = Some(Rc::new(TextMarks { decoration, ..marks }));
+                    *highlights = Some(Rc::new(TextMarks {
+                        decoration,
+                        ..marks
+                    }));
                     true
                 }
                 _ => false,
@@ -1698,7 +1885,10 @@ pub(crate) fn apply(
         Modifier::ScrollTarget(id, anchor) => {
             rewrite_leaf(out.base_from(mark), &mut |node| match node {
                 LayoutNode::Scroll { target, .. } => {
-                    *target = Some(crate::layout::ScrollTarget { id: id.clone(), anchor: *anchor });
+                    *target = Some(crate::layout::ScrollTarget {
+                        id: id.clone(),
+                        anchor: *anchor,
+                    });
                     true
                 }
                 _ => false,
@@ -1762,7 +1952,9 @@ pub(crate) fn apply(
             });
         }
         Modifier::AutoFocus => ask_field(out, mark, crate::layout::AutoFocus::First),
-        Modifier::AutoFocusBeat(beat) => ask_field(out, mark, crate::layout::AutoFocus::Beat(*beat)),
+        Modifier::AutoFocusBeat(beat) => {
+            ask_field(out, mark, crate::layout::AutoFocus::Beat(*beat))
+        }
         Modifier::SelectOnBeat(beat) => {
             ask_field(out, mark, crate::layout::AutoFocus::Selecting(*beat));
         }
@@ -1781,7 +1973,9 @@ pub(crate) fn apply(
             // page of shows that in its bar. Outside a stack nobody
             // hears it, and the title stays a word of the print
             if let Some(stack) = ctx.environment::<Option<motor::state::Navigator>>() {
-                stack.tell(&crate::nav::PageWord::Title(std::sync::Arc::from(title.as_str())));
+                stack.tell(&crate::nav::PageWord::Title(std::sync::Arc::from(
+                    title.as_str(),
+                )));
             }
         }
         Modifier::Toolbar(items) => {
@@ -1843,9 +2037,13 @@ pub(crate) fn apply(
                 // a hint over a hint is one hint: the outer word wins
                 // where both speak, as the flow applies them anyway —
                 // `.element("a").css_class("x")` is one node, not two
-                LayoutNode::Hinted { tag, class, dom_id, href, .. } => {
-                    hint_over([tag, class, dom_id, href], outer)
-                }
+                LayoutNode::Hinted {
+                    tag,
+                    class,
+                    dom_id,
+                    href,
+                    ..
+                } => hint_over([tag, class, dom_id, href], outer),
                 // a hint over a kept boundary rides the reference itself:
                 // a list that re-runs makes one per row, and a box around
                 // each was an allocation per row per run
@@ -1930,11 +2128,25 @@ pub(crate) fn apply(
         Modifier::EnvSet { .. } => {
             let (outer, inner) = (ctx.values.layoutDirection, base_ctx.values.layoutDirection);
             if outer != inner {
-                wrap_styled(out, mark, VisualProps { direction: Some(inner), ..Default::default() });
+                wrap_styled(
+                    out,
+                    mark,
+                    VisualProps {
+                        direction: Some(inner),
+                        ..Default::default()
+                    },
+                );
             }
         }
         Modifier::FlipsForRightToLeftLayoutDirection(flips) => {
-            wrap_styled(out, mark, VisualProps { flips: Some(*flips), ..Default::default() });
+            wrap_styled(
+                out,
+                mark,
+                VisualProps {
+                    flips: Some(*flips),
+                    ..Default::default()
+                },
+            );
         }
         _ => {}
     }

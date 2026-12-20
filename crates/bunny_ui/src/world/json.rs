@@ -33,7 +33,10 @@ impl std::fmt::Display for JsonError {
 
 impl Json {
     pub fn parse(text: &str) -> Result<Json, JsonError> {
-        let mut reader = Reader { bytes: text.as_bytes(), at: 0 };
+        let mut reader = Reader {
+            bytes: text.as_bytes(),
+            at: 0,
+        };
         let value = reader.value(0)?;
         reader.space();
         if reader.at != reader.bytes.len() {
@@ -45,7 +48,10 @@ impl Json {
     /// The member `key` of an object.
     pub fn get(&self, key: &str) -> Option<&Json> {
         match self {
-            Json::Object(members) => members.iter().find(|(name, _)| name == key).map(|(_, value)| value),
+            Json::Object(members) => members
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value),
             _ => None,
         }
     }
@@ -162,7 +168,9 @@ impl Reader<'_> {
     }
 
     fn space(&mut self) {
-        while self.at < self.bytes.len() && matches!(self.bytes[self.at], b' ' | b'\t' | b'\n' | b'\r') {
+        while self.at < self.bytes.len()
+            && matches!(self.bytes[self.at], b' ' | b'\t' | b'\n' | b'\r')
+        {
             self.at += 1;
         }
     }
@@ -249,13 +257,25 @@ impl Reader<'_> {
 
     fn number(&mut self) -> Result<Json, JsonError> {
         let start = self.at;
-        while self.at < self.bytes.len() && matches!(self.bytes[self.at], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') {
+        while self.at < self.bytes.len()
+            && matches!(
+                self.bytes[self.at],
+                b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'
+            )
+        {
             self.at += 1;
         }
-        let text = std::str::from_utf8(&self.bytes[start..self.at]).map_err(|_| self.error("bad number"))?;
-        let value: f64 = text.parse().map_err(|_| JsonError { what: "bad number", at: start })?;
+        let text = std::str::from_utf8(&self.bytes[start..self.at])
+            .map_err(|_| self.error("bad number"))?;
+        let value: f64 = text.parse().map_err(|_| JsonError {
+            what: "bad number",
+            at: start,
+        })?;
         if !value.is_finite() {
-            return Err(JsonError { what: "number out of range", at: start });
+            return Err(JsonError {
+                what: "number out of range",
+                at: start,
+            });
         }
         Ok(Json::Number(value))
     }
@@ -265,7 +285,9 @@ impl Reader<'_> {
         self.at += 1;
         let mut out = String::new();
         loop {
-            let Some(&byte) = self.bytes.get(self.at) else { return Err(self.error("the string never closed")) };
+            let Some(&byte) = self.bytes.get(self.at) else {
+                return Err(self.error("the string never closed"));
+            };
             match byte {
                 b'"' => {
                     self.at += 1;
@@ -273,7 +295,9 @@ impl Reader<'_> {
                 }
                 b'\\' => {
                     self.at += 1;
-                    let Some(&escape) = self.bytes.get(self.at) else { return Err(self.error("the string never closed")) };
+                    let Some(&escape) = self.bytes.get(self.at) else {
+                        return Err(self.error("the string never closed"));
+                    };
                     self.at += 1;
                     match escape {
                         b'"' => out.push('"'),
@@ -299,7 +323,10 @@ impl Reader<'_> {
                             } else {
                                 high
                             };
-                            out.push(char::from_u32(code).ok_or_else(|| self.error("not a character"))?);
+                            out.push(
+                                char::from_u32(code)
+                                    .ok_or_else(|| self.error("not a character"))?,
+                            );
                         }
                         _ => return Err(self.error("unknown escape")),
                     }
@@ -307,9 +334,13 @@ impl Reader<'_> {
                 0..=0x1F => return Err(self.error("a control byte in a string")),
                 _ => {
                     // copy one UTF-8 character whole
-                    let rest = std::str::from_utf8(&self.bytes[self.at..]).or_else(|e| std::str::from_utf8(&self.bytes[self.at..self.at + e.valid_up_to()]));
+                    let rest = std::str::from_utf8(&self.bytes[self.at..]).or_else(|e| {
+                        std::str::from_utf8(&self.bytes[self.at..self.at + e.valid_up_to()])
+                    });
                     let rest = rest.map_err(|_| self.error("bad UTF-8"))?;
-                    let Some(c) = rest.chars().next() else { return Err(self.error("bad UTF-8")) };
+                    let Some(c) = rest.chars().next() else {
+                        return Err(self.error("bad UTF-8"));
+                    };
                     out.push(c);
                     self.at += c.len_utf8();
                 }
@@ -318,7 +349,10 @@ impl Reader<'_> {
     }
 
     fn hex4(&mut self) -> Result<u32, JsonError> {
-        let digits = self.bytes.get(self.at..self.at + 4).ok_or_else(|| self.error("a short escape"))?;
+        let digits = self
+            .bytes
+            .get(self.at..self.at + 4)
+            .ok_or_else(|| self.error("a short escape"))?;
         let text = std::str::from_utf8(digits).map_err(|_| self.error("a bad escape"))?;
         let value = u32::from_str_radix(text, 16).map_err(|_| self.error("a bad escape"))?;
         self.at += 4;
@@ -334,8 +368,16 @@ mod tests {
     fn values_parse_and_write_back() {
         let text = r#"{"a":[1,2.5,-3e2],"b":{"c":"x\"y\u00e9\ud83d\ude00"},"d":true,"e":null}"#;
         let json = Json::parse(text).expect("valid");
-        assert_eq!(json.get("a").and_then(Json::as_numbers), Some(vec![1.0, 2.5, -300.0]));
-        assert_eq!(json.get("b").and_then(|b| b.get("c")).and_then(Json::as_str), Some("x\"yé😀"));
+        assert_eq!(
+            json.get("a").and_then(Json::as_numbers),
+            Some(vec![1.0, 2.5, -300.0])
+        );
+        assert_eq!(
+            json.get("b")
+                .and_then(|b| b.get("c"))
+                .and_then(Json::as_str),
+            Some("x\"yé😀")
+        );
         assert_eq!(Json::parse(&json.to_text()).expect("round trip"), json);
     }
 
@@ -349,7 +391,18 @@ mod tests {
 
     #[test]
     fn malformed_text_is_an_error() {
-        for text in ["", "{", "[1,]", "{\"a\" 1}", "\"open", "nul", "1e999", "[1] 2", "\"\\x\"", "{\"a\":\"\\ud800\"}"] {
+        for text in [
+            "",
+            "{",
+            "[1,]",
+            "{\"a\" 1}",
+            "\"open",
+            "nul",
+            "1e999",
+            "[1] 2",
+            "\"\\x\"",
+            "{\"a\":\"\\ud800\"}",
+        ] {
             assert!(Json::parse(text).is_err(), "{text:?}");
         }
     }

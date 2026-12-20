@@ -76,44 +76,72 @@ impl Material {
 
     /// A colour that no light changes.
     pub fn unlit(color: Color) -> Material {
-        Material { unlit: true, ..Material::color(color) }
+        Material {
+            unlit: true,
+            ..Material::color(color)
+        }
     }
 
     pub fn roughness(self, roughness: f32) -> Material {
-        Material { roughness: roughness.clamp(0.0, 1.0), ..self }
+        Material {
+            roughness: roughness.clamp(0.0, 1.0),
+            ..self
+        }
     }
 
     pub fn metallic(self, metallic: f32) -> Material {
-        Material { metallic: metallic.clamp(0.0, 1.0), ..self }
+        Material {
+            metallic: metallic.clamp(0.0, 1.0),
+            ..self
+        }
     }
 
     /// The surface gives off `color` at `strength`.
     pub fn emissive(self, color: Color, strength: f32) -> Material {
-        Material { emissive: color, emissive_strength: strength.max(0.0), ..self }
+        Material {
+            emissive: color,
+            emissive_strength: strength.max(0.0),
+            ..self
+        }
     }
 
     pub fn texture(self, texture: impl Into<ImageSource>) -> Material {
-        Material { texture: Some(texture.into()), ..self }
+        Material {
+            texture: Some(texture.into()),
+            ..self
+        }
     }
 
     /// Both sides drawn; the back in `back`.
     pub fn two_sided(self, back: Color) -> Material {
-        Material { back: Some(back), ..self }
+        Material {
+            back: Some(back),
+            ..self
+        }
     }
 
     /// See-through by the alpha of the colour.
     pub fn blend(self) -> Material {
-        Material { alpha: AlphaMode::Blend, ..self }
+        Material {
+            alpha: AlphaMode::Blend,
+            ..self
+        }
     }
 
     /// A cut-out at `cutoff` alpha (0…1).
     pub fn mask(self, cutoff: f32) -> Material {
-        Material { alpha: AlphaMode::Mask(cutoff.clamp(0.0, 1.0)), ..self }
+        Material {
+            alpha: AlphaMode::Mask(cutoff.clamp(0.0, 1.0)),
+            ..self
+        }
     }
 
     /// Adds its light to what is behind it.
     pub fn additive(self) -> Material {
-        Material { alpha: AlphaMode::Add, ..self }
+        Material {
+            alpha: AlphaMode::Add,
+            ..self
+        }
     }
 }
 
@@ -134,17 +162,30 @@ pub struct Model {
 
 impl Model {
     pub fn new(mesh: Mesh, materials: impl Into<Rc<[Material]>>) -> Model {
-        Model { mesh, materials: materials.into(), skin: None, lods: Rc::from([]) }
+        Model {
+            mesh,
+            materials: materials.into(),
+            skin: None,
+            lods: Rc::from([]),
+        }
     }
 
     /// One material for every vertex.
     pub fn single(mesh: Mesh, material: Material) -> Model {
-        Model { mesh, materials: Rc::from(vec![material]), skin: None, lods: Rc::from([]) }
+        Model {
+            mesh,
+            materials: Rc::from(vec![material]),
+            skin: None,
+            lods: Rc::from([]),
+        }
     }
 
     /// The same model, hanging from `skin`.
     pub fn skinned(self, skin: Skin) -> Model {
-        Model { skin: Some(skin), ..self }
+        Model {
+            skin: Some(skin),
+            ..self
+        }
     }
 
     /// The same model with coarser meshes: each `(mesh, pixels)` takes
@@ -153,9 +194,15 @@ impl Model {
     /// so a figure that bobs across a step does not flicker. The meshes
     /// share the model's materials (and skin).
     pub fn with_lods(self, lods: impl IntoIterator<Item = (Mesh, f32)>) -> Model {
-        let mut lods: Vec<(Mesh, f32)> = lods.into_iter().filter(|(_, pixels)| pixels.is_finite() && *pixels > 0.0).collect();
+        let mut lods: Vec<(Mesh, f32)> = lods
+            .into_iter()
+            .filter(|(_, pixels)| pixels.is_finite() && *pixels > 0.0)
+            .collect();
         lods.sort_by(|a, b| b.1.total_cmp(&a.1));
-        Model { lods: lods.into(), ..self }
+        Model {
+            lods: lods.into(),
+            ..self
+        }
     }
 
     /// The level to draw at `pixels` of height on the target: 0 for the
@@ -163,7 +210,12 @@ impl Model {
     /// level the frame before drew: it stands while the height stays
     /// within a tenth of the step that would change it.
     pub fn level(&self, pixels: f64, held: Option<u8>) -> u8 {
-        let level_at = |height: f64| self.lods.iter().filter(|(_, below)| height < *below as f64).count() as u8;
+        let level_at = |height: f64| {
+            self.lods
+                .iter()
+                .filter(|(_, below)| height < *below as f64)
+                .count() as u8
+        };
         let wanted = level_at(pixels);
         match held {
             Some(held) if (level_at(pixels * 1.1)..=level_at(pixels / 1.1)).contains(&held) => held,
@@ -174,7 +226,10 @@ impl Model {
     /// The mesh of `level`.
     pub fn mesh_at(&self, level: u8) -> &Mesh {
         match level.checked_sub(1) {
-            Some(index) => self.lods.get(index as usize).map_or(&self.mesh, |(mesh, _)| mesh),
+            Some(index) => self
+                .lods
+                .get(index as usize)
+                .map_or(&self.mesh, |(mesh, _)| mesh),
             None => &self.mesh,
         }
     }
@@ -192,7 +247,10 @@ impl Model {
             position[1] += LIFT as f32;
         }
         let ink = Color::rgba(0, 0, 0, (darkness.clamp(0.0, 1.0) * 255.0).round() as u8);
-        Model::single(Mesh::new(data), Material::unlit(ink).texture(blob_falloff()).blend())
+        Model::single(
+            Mesh::new(data),
+            Material::unlit(ink).texture(blob_falloff()).blend(),
+        )
     }
 
     /// Many pieces as ONE model: one mesh, so one draw for all of them,
@@ -211,36 +269,70 @@ impl Model {
             let remap: Vec<u8> = model
                 .materials
                 .iter()
-                .map(|material| match materials.iter().position(|known| known == material) {
-                    Some(at) => at.min(255) as u8,
-                    None => {
-                        materials.push(material.clone());
-                        (materials.len() - 1).min(255) as u8
-                    }
-                })
+                .map(
+                    |material| match materials.iter().position(|known| known == material) {
+                        Some(at) => at.min(255) as u8,
+                        None => {
+                            materials.push(material.clone());
+                            (materials.len() - 1).min(255) as u8
+                        }
+                    },
+                )
                 .collect();
             let normal = matrix.normal_matrix();
             let turn = |n: [f32; 3]| {
                 let n = [n[0] as f64, n[1] as f64, n[2] as f64];
                 let row = |r: [f64; 3]| r[0] * n[0] + r[1] * n[1] + r[2] * n[2];
-                Vec3 { x: row(normal[0]), y: row(normal[1]), z: row(normal[2]) }.normalized().to_f32()
+                Vec3 {
+                    x: row(normal[0]),
+                    y: row(normal[1]),
+                    z: row(normal[2]),
+                }
+                .normalized()
+                .to_f32()
             };
             for i in 0..count {
                 let p = source.positions[i];
-                data.positions.push(matrix.transform_point(Vec3 { x: p[0] as f64, y: p[1] as f64, z: p[2] as f64 }).to_f32());
+                data.positions.push(
+                    matrix
+                        .transform_point(Vec3 {
+                            x: p[0] as f64,
+                            y: p[1] as f64,
+                            z: p[2] as f64,
+                        })
+                        .to_f32(),
+                );
                 data.normals.push(turn(source.normals[i]));
-                data.uvs.push(if source.uvs.len() == count { source.uvs[i] } else { [0.0, 0.0] });
-                data.colors.push(if source.colors.len() == count { source.colors[i] } else { [255; 4] });
-                data.occlusion.push(if source.occlusion.len() == count { source.occlusion[i] } else { 255 });
-                let slot = if source.materials.len() == count { source.materials[i] as usize } else { 0 };
-                data.materials.push(remap.get(slot).or(remap.last()).copied().unwrap_or(0));
+                data.uvs.push(if source.uvs.len() == count {
+                    source.uvs[i]
+                } else {
+                    [0.0, 0.0]
+                });
+                data.colors.push(if source.colors.len() == count {
+                    source.colors[i]
+                } else {
+                    [255; 4]
+                });
+                data.occlusion.push(if source.occlusion.len() == count {
+                    source.occlusion[i]
+                } else {
+                    255
+                });
+                let slot = if source.materials.len() == count {
+                    source.materials[i] as usize
+                } else {
+                    0
+                };
+                data.materials
+                    .push(remap.get(slot).or(remap.last()).copied().unwrap_or(0));
                 data.parts.push(part);
             }
             // a mirroring matrix turns the faces around: the corners turn back
             let mirrored = matrix.determinant() < 0.0;
             for triangle in source.indices.as_chunks::<3>().0 {
                 let [a, b, c] = triangle.map(|i| base + i);
-                data.indices.extend_from_slice(&if mirrored { [a, c, b] } else { [a, b, c] });
+                data.indices
+                    .extend_from_slice(&if mirrored { [a, c, b] } else { [a, b, c] });
             }
         }
         if materials.is_empty() {
@@ -276,11 +368,19 @@ pub struct LineStyle {
 
 impl LineStyle {
     pub fn solid(color: Color, width: f32) -> LineStyle {
-        LineStyle { color, width: width.max(0.0), dash: None, depth: LineDepth::Tested }
+        LineStyle {
+            color,
+            width: width.max(0.0),
+            dash: None,
+            depth: LineDepth::Tested,
+        }
     }
 
     pub fn dashed(self, dash: f32, gap: f32) -> LineStyle {
-        LineStyle { dash: Some((dash.max(0.0), gap.max(0.0))), ..self }
+        LineStyle {
+            dash: Some((dash.max(0.0), gap.max(0.0))),
+            ..self
+        }
     }
 
     pub fn depth(self, depth: LineDepth) -> LineStyle {
@@ -315,12 +415,20 @@ pub struct Sun {
 impl Sun {
     /// Light that travels toward `direction`, in the world's frame.
     pub fn toward(self, direction: Vec3) -> Sun {
-        Sun { direction, frame: SunFrame::World, ..self }
+        Sun {
+            direction,
+            frame: SunFrame::World,
+            ..self
+        }
     }
 
     /// Light that travels toward `direction` in the camera's frame.
     pub fn from_view(self, direction: Vec3) -> Sun {
-        Sun { direction, frame: SunFrame::View, ..self }
+        Sun {
+            direction,
+            frame: SunFrame::View,
+            ..self
+        }
     }
 
     pub fn color(self, color: Color) -> Sun {
@@ -328,12 +436,18 @@ impl Sun {
     }
 
     pub fn intensity(self, intensity: f32) -> Sun {
-        Sun { intensity: intensity.max(0.0), ..self }
+        Sun {
+            intensity: intensity.max(0.0),
+            ..self
+        }
     }
 
     /// The sun casts shadows. One sun in a world can.
     pub fn with_shadows(self) -> Sun {
-        Sun { shadows: true, ..self }
+        Sun {
+            shadows: true,
+            ..self
+        }
     }
 }
 
@@ -353,15 +467,24 @@ pub struct PointLight {
 
 impl PointLight {
     pub fn intensity(self, intensity: f32) -> PointLight {
-        PointLight { intensity: intensity.max(0.0), ..self }
+        PointLight {
+            intensity: intensity.max(0.0),
+            ..self
+        }
     }
 
     pub fn range(self, range: f32) -> PointLight {
-        PointLight { range: range.max(0.0), ..self }
+        PointLight {
+            range: range.max(0.0),
+            ..self
+        }
     }
 
     pub fn radius(self, radius: f32) -> PointLight {
-        PointLight { radius: radius.max(0.0), ..self }
+        PointLight {
+            radius: radius.max(0.0),
+            ..self
+        }
     }
 
     pub fn groups(self, groups: u32) -> PointLight {
@@ -380,7 +503,10 @@ pub struct PartState {
 
 impl Default for PartState {
     fn default() -> PartState {
-        PartState { tint: Color::WHITE, shown: true }
+        PartState {
+            tint: Color::WHITE,
+            shown: true,
+        }
     }
 }
 
@@ -392,7 +518,10 @@ impl PartState {
 
     /// The part, not shown.
     pub fn hidden() -> PartState {
-        PartState { tint: Color::WHITE, shown: false }
+        PartState {
+            tint: Color::WHITE,
+            shown: false,
+        }
     }
 }
 
@@ -437,7 +566,11 @@ pub enum Light {
     Sun(Sun),
     /// Light from the whole sky: `sky` from above, `ground` bounced from
     /// below, blended by the way a surface faces.
-    Sky { sky: Color, ground: Color, intensity: f32 },
+    Sky {
+        sky: Color,
+        ground: Color,
+        intensity: f32,
+    },
     Point(PointLight),
 }
 
@@ -445,7 +578,11 @@ impl Light {
     /// A white sun straight from above, without shadows.
     pub fn sun() -> Sun {
         Sun {
-            direction: Vec3 { x: 0.0, y: -1.0, z: 0.0 },
+            direction: Vec3 {
+                x: 0.0,
+                y: -1.0,
+                z: 0.0,
+            },
             frame: SunFrame::World,
             color: Color::WHITE,
             intensity: 1.0,
@@ -457,12 +594,22 @@ impl Light {
     /// soft studio sky, so a side no sun reaches is never black; a world
     /// that wants a black sky says so with this.
     pub fn sky(sky: Color, ground: Color) -> Light {
-        Light::Sky { sky, ground, intensity: 1.0 }
+        Light::Sky {
+            sky,
+            ground,
+            intensity: 1.0,
+        }
     }
 
     /// A lamp of `color`.
     pub fn point(color: Color) -> PointLight {
-        PointLight { color, intensity: 1.0, range: 5.0, radius: 0.5, groups: u32::MAX }
+        PointLight {
+            color,
+            intensity: 1.0,
+            range: 5.0,
+            radius: 0.5,
+            groups: u32::MAX,
+        }
     }
 }
 
@@ -489,9 +636,17 @@ mod tests {
         let blue = Material::color(Color::rgb(0, 0, 200));
         let cube = Mesh::cuboid(1.0, 1.0, 1.0);
         let pieces = vec![
-            (Model::single(cube.clone(), red.clone()), Mat4::translation(vec3(-2.0, 0.0, 0.0)), 1),
+            (
+                Model::single(cube.clone(), red.clone()),
+                Mat4::translation(vec3(-2.0, 0.0, 0.0)),
+                1,
+            ),
             (Model::single(cube.clone(), blue.clone()), Mat4::IDENTITY, 2),
-            (Model::single(cube.clone(), red.clone()), Mat4::translation(vec3(2.0, 0.0, 0.0)), 3),
+            (
+                Model::single(cube.clone(), red.clone()),
+                Mat4::translation(vec3(2.0, 0.0, 0.0)),
+                3,
+            ),
         ];
         let merged = Model::merge(pieces);
         assert_eq!(merged.materials.len(), 2, "equal materials kept once");
@@ -499,14 +654,18 @@ mod tests {
         assert_eq!(merged.mesh.material_runs().len(), 2, "one run per material");
         let bounds = merged.mesh.bounds();
         assert_eq!((bounds.min.x, bounds.max.x), (-2.5, 2.5));
-        let parts: std::collections::BTreeSet<u16> = merged.mesh.data().parts.iter().copied().collect();
+        let parts: std::collections::BTreeSet<u16> =
+            merged.mesh.data().parts.iter().copied().collect();
         assert_eq!(parts.into_iter().collect::<Vec<_>>(), vec![1, 2, 3]);
     }
 
     #[test]
     fn a_mirrored_piece_still_faces_out() {
         let cube = Model::single(Mesh::cuboid(1.0, 1.0, 1.0), Material::default());
-        let mirror = Transform::IDENTITY.with_scale(vec3(-1.0, 1.0, 1.0)).with_rotation(Quat::IDENTITY).matrix();
+        let mirror = Transform::IDENTITY
+            .with_scale(vec3(-1.0, 1.0, 1.0))
+            .with_rotation(Quat::IDENTITY)
+            .matrix();
         let merged = Model::merge(vec![(cube, mirror, 0)]);
         let data = merged.mesh.data();
         let volume: f64 = data
@@ -522,6 +681,9 @@ mod tests {
                 a.dot(b.cross(c)) / 6.0
             })
             .sum();
-        assert!((volume - 1.0).abs() < 1e-6, "faces out after the mirror: {volume}");
+        assert!(
+            (volume - 1.0).abs() < 1e-6,
+            "faces out after the mirror: {volume}"
+        );
     }
 }

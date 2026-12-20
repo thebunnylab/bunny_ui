@@ -62,8 +62,8 @@ use motor::state::{Binding, Context, LayoutDirection, Locale, State};
 use motor::views::Edge;
 
 use crate::action::{
-    ActionId, CALENDAR_CONTEXT, CALENDAR_DOWN, CALENDAR_LEFT, CALENDAR_NEXT_MONTH, CALENDAR_PREVIOUS_MONTH,
-    CALENDAR_RIGHT, CALENDAR_UP,
+    ActionId, CALENDAR_CONTEXT, CALENDAR_DOWN, CALENDAR_LEFT, CALENDAR_NEXT_MONTH,
+    CALENDAR_PREVIOUS_MONTH, CALENDAR_RIGHT, CALENDAR_UP,
 };
 use crate::choice::Grouped;
 use crate::date::{Date, DateNames};
@@ -74,7 +74,9 @@ use crate::layout::{Color, ControlKind, GroupSpec, Side};
 use crate::provenance::{NodeKind, Quiet, Site};
 use crate::state_ext::StateExt;
 use crate::view::{Component, NodeList, Single, View};
-use crate::views::{Alignment, ControlSpec, button, control, empty, grid, hstack, icon, spacer, text, vstack};
+use crate::views::{
+    Alignment, ControlSpec, button, control, empty, grid, hstack, icon, spacer, text, vstack,
+};
 use crate::words::{Word, Words};
 
 /// A day, from edge to edge.
@@ -88,7 +90,12 @@ const WEEKS: f64 = 6.0;
 /// Between the list's edge and the calendar in it.
 const LIST_INSET: f64 = 8.0;
 const LIST_RADIUS: f64 = 8.0;
-const NOTHING: Color = Color { r: 0, g: 0, b: 0, a: 0 };
+const NOTHING: Color = Color {
+    r: 0,
+    g: 0,
+    b: 0,
+    a: 0,
+};
 
 /// The first and the last day of `range`.
 fn ends(range: impl RangeBounds<Date>) -> (Date, Date) {
@@ -203,24 +210,39 @@ impl Component for Month {
         let theme = crate::theme::current();
         let names = self.names;
         let chosen = self.selection.wrappedValue();
-        let shown = chosen.first_of_month().adding_months(paged.get()).first_of_month();
+        let shown = chosen
+            .first_of_month()
+            .adding_months(paged.get())
+            .first_of_month();
         let (low, high) = self.range;
         let enabled = !self.disabled;
 
         let after = shown.adding_months(1).first_of_month();
         let pager = |by: i32, forward: bool, word: &Arc<str>, open: bool| {
             // the arrow points where the month goes on the page
-            let glyph = if forward != self.rtl { symbol::CHEVRON_RIGHT } else { symbol::CHEVRON_LEFT };
-            button(icon(glyph).foreground_color(theme.fg_secondary), move || paged.set(paged.get() + by))
-                .plain()
-                .disabled(!open)
-                .accessibility_label(&**word)
+            let glyph = if forward != self.rtl {
+                symbol::CHEVRON_RIGHT
+            } else {
+                symbol::CHEVRON_LEFT
+            };
+            button(
+                icon(glyph).foreground_color(theme.fg_secondary),
+                move || paged.set(paged.get() + by),
+            )
+            .plain()
+            .disabled(!open)
+            .accessibility_label(&**word)
         };
         let header = hstack((
             text(names.month_title(shown)).bold(),
             spacer(),
             pager(-1, false, &self.previous, enabled && low < shown),
-            pager(1, true, &self.next, enabled && shown < after && after <= high),
+            pager(
+                1,
+                true,
+                &self.next,
+                enabled && shown < after && after <= high,
+            ),
         ))
         .spacing(4.0)
         .padding_edge(Edge::Leading, 8.0)
@@ -251,8 +273,11 @@ impl Component for Month {
                     (false, true) => theme.fg,
                     (false, false) => theme.fg_faint,
                 };
-                let (rest, hovered, pressed) =
-                    if on { (theme.accent, theme.accent, theme.accent) } else { (NOTHING, theme.row_hover, theme.row_pressed) };
+                let (rest, hovered, pressed) = if on {
+                    (theme.accent, theme.accent, theme.accent)
+                } else {
+                    (NOTHING, theme.row_hover, theme.row_pressed)
+                };
                 let face = text(number.to_string())
                     .foreground_color(ink)
                     .frame(CELL, CELL)
@@ -286,23 +311,45 @@ impl Component for Month {
             .collect();
         // the days of a month are a window on a longer line: the arrows
         // do not go round at its ends, they leave by the actions below
-        let spec = GroupSpec { columns: 7, selects: true, leads: self.leads, round: false };
+        let spec = GroupSpec {
+            columns: 7,
+            selects: true,
+            leads: self.leads,
+            round: false,
+        };
         // in a page that reads right to left the days run that way too
-        let (back, on): (ActionId, ActionId) =
-            if self.rtl { (CALENDAR_RIGHT, CALENDAR_LEFT) } else { (CALENDAR_LEFT, CALENDAR_RIGHT) };
-        let days = Grouped { content: grid((blank, cells)).columns(7), spec }
-            .key_context_focused(CALENDAR_CONTEXT)
-            .on_action(CALENDAR_UP, self.key(paged, |day| day.adding_days(-7)))
-            .on_action(CALENDAR_DOWN, self.key(paged, |day| day.adding_days(7)))
-            .on_action(back, self.key(paged, |day| day.adding_days(-1)))
-            .on_action(on, self.key(paged, |day| day.adding_days(1)))
-            // a month before or after, on the same day; the last day that
-            // can be chosen where that one cannot
-            .on_action(CALENDAR_PREVIOUS_MONTH, self.key(paged, move |day| day.adding_months(-1).max(low)))
-            .on_action(CALENDAR_NEXT_MONTH, self.key(paged, move |day| day.adding_months(1).min(high)))
-            .frame_aligned(7.0 * CELL, WEEKS * CELL, Alignment::TopLeading);
+        let (back, on): (ActionId, ActionId) = if self.rtl {
+            (CALENDAR_RIGHT, CALENDAR_LEFT)
+        } else {
+            (CALENDAR_LEFT, CALENDAR_RIGHT)
+        };
+        let days = Grouped {
+            content: grid((blank, cells)).columns(7),
+            spec,
+        }
+        .key_context_focused(CALENDAR_CONTEXT)
+        .on_action(CALENDAR_UP, self.key(paged, |day| day.adding_days(-7)))
+        .on_action(CALENDAR_DOWN, self.key(paged, |day| day.adding_days(7)))
+        .on_action(back, self.key(paged, |day| day.adding_days(-1)))
+        .on_action(on, self.key(paged, |day| day.adding_days(1)))
+        // a month before or after, on the same day; the last day that
+        // can be chosen where that one cannot
+        .on_action(
+            CALENDAR_PREVIOUS_MONTH,
+            self.key(paged, move |day| day.adding_months(-1).max(low)),
+        )
+        .on_action(
+            CALENDAR_NEXT_MONTH,
+            self.key(paged, move |day| day.adding_months(1).min(high)),
+        )
+        .frame_aligned(7.0 * CELL, WEEKS * CELL, Alignment::TopLeading);
 
-        Quiet(vstack((header, heading, days)).spacing(4.0).frame_width(7.0 * CELL).opacity(if enabled { 1.0 } else { 0.5 }))
+        Quiet(
+            vstack((header, heading, days))
+                .spacing(4.0)
+                .frame_width(7.0 * CELL)
+                .opacity(if enabled { 1.0 } else { 0.5 }),
+        )
     }
 }
 
@@ -418,5 +465,10 @@ impl Component for Opened {
 /// [The module](self) has the keys, the roles and how it is made.
 #[track_caller]
 pub fn date_picker(selection: Binding<Date>) -> DatePicker {
-    DatePicker { selection, range: (Date::MIN, Date::MAX), disabled: false, site: crate::provenance::here() }
+    DatePicker {
+        selection,
+        range: (Date::MIN, Date::MAX),
+        disabled: false,
+        site: crate::provenance::here(),
+    }
 }

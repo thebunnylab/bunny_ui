@@ -69,7 +69,10 @@ impl Beat {
     #[track_caller]
     #[must_use]
     pub fn new() -> Self {
-        Beat(State::new(Rings { rung: 0, answered: Rc::new(Cell::new(0)) }))
+        Beat(State::new(Rings {
+            rung: 0,
+            answered: Rc::new(Cell::new(0)),
+        }))
     }
 
     /// Rings the beat: the field that wears it takes the keyboard on the

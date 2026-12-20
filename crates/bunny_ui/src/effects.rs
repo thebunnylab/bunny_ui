@@ -62,7 +62,9 @@ pub(crate) fn set_queue(effects: Rc<[EffectFn]>) {
 }
 
 pub(crate) fn take() -> Rc<[EffectFn]> {
-    EFFECTS.with(|effects| effects.borrow_mut().take()).unwrap_or_else(|| Rc::from(Vec::new()))
+    EFFECTS
+        .with(|effects| effects.borrow_mut().take())
+        .unwrap_or_else(|| Rc::from(Vec::new()))
 }
 
 /// `.onChange(of:initial:)` — the per-(site, identity) slot learns the
@@ -195,7 +197,9 @@ pub(crate) fn sweep_tasks(root: &str) {
         cells.retain(|(weak, scope)| {
             // the cell is gone = the identity swept it, and the handle
             // it held cancelled on the way out
-            let Some(cell) = weak.upgrade() else { return false };
+            let Some(cell) = weak.upgrade() else {
+                return false;
+            };
             // another scene's task is not this pass's to judge
             if !(scope.as_str() == root || scope.starts_with(&prefix)) {
                 return true;

@@ -116,8 +116,14 @@ impl<T: Clone + PartialEq + 'static> Component for Open<T> {
     fn body(self) -> impl View {
         let open = State::new(false);
         let current = self.selection.wrappedValue();
-        let selected = self.choices.iter().position(|choice| *choice.value() == current);
-        let shown: Arc<str> = selected.map_or_else(|| Arc::from(""), |index| Arc::from(self.choices[index].label()));
+        let selected = self
+            .choices
+            .iter()
+            .position(|choice| *choice.value() == current);
+        let shown: Arc<str> = selected.map_or_else(
+            || Arc::from(""),
+            |index| Arc::from(self.choices[index].label()),
+        );
         let site = self.site;
         let label = hstack((text(&*shown), icon(symbol::CHEVRON_DOWN))).spacing(6.0);
         let button = control(
@@ -177,7 +183,15 @@ impl<T: Clone + PartialEq + 'static> Component for Open<T> {
                 .background_color(theme.panel)
                 .border(theme.border, 1.0)
                 .corner_radius(LIST_RADIUS);
-            let rows = Grouped { content: list, spec: GroupSpec { columns: 1, selects: false, leads: false, round: true } };
+            let rows = Grouped {
+                content: list,
+                spec: GroupSpec {
+                    columns: 1,
+                    selects: false,
+                    leads: false,
+                    round: true,
+                },
+            };
             erased(Quiet(AsWideAsItsRows(rows)))
         }))
     }
@@ -208,7 +222,10 @@ impl<C: View<Arity = Single>> View for AsWideAsItsRows<C> {
             axis: Axis::Vertical,
             spacing: 0.0,
             align: crate::layout::CrossAlign::Start,
-            children: vec![LayoutNode::Hug { axis: Axis::Horizontal, child: Box::new(node) }],
+            children: vec![LayoutNode::Hug {
+                axis: Axis::Horizontal,
+                child: Box::new(node),
+            }],
             hints: Default::default(),
             action: None,
         });
@@ -225,5 +242,10 @@ where
     T: Clone + PartialEq + 'static,
     O: IntoChoices<T>,
 {
-    Picker { selection, choices: options.into_choices(), disabled: false, site: crate::provenance::here() }
+    Picker {
+        selection,
+        choices: options.into_choices(),
+        disabled: false,
+        site: crate::provenance::here(),
+    }
 }

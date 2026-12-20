@@ -76,7 +76,10 @@ mod tests {
 
     #[test]
     fn the_signature_names_the_codec() {
-        assert_eq!(kind(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0]), Some(Kind::Png));
+        assert_eq!(
+            kind(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0]),
+            Some(Kind::Png)
+        );
         assert_eq!(kind(&[0xFF, 0xD8, 0xFF, 0xE0]), Some(Kind::Jpeg));
         assert_eq!(kind(b"bnyr"), None);
         assert_eq!(kind(&[]), None);

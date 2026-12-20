@@ -14,8 +14,8 @@
 type IslandHits = HashMap<Rc<str>, Vec<(String, Rect)>>;
 type ChordObserver = Rc<dyn Fn(&[KeyPattern])>;
 
-use std::cell::{Cell, RefCell};
 use motor::hash::FxHashMap as HashMap;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use motor::state::{Context, EnvironmentValues, LayoutDirection, Locale, SizeClass};
@@ -27,12 +27,12 @@ use crate::action::{
 mod dialog_geometry;
 
 use crate::effects;
-use crate::menu::{Edit, Pick};
+use crate::image_engine::{ImageEngine, RawImages};
 use crate::layout::{
     FieldPlacement, Interaction, LayoutEnv, OverlayPlacement, Point, Px, Rect, ScrollRegion,
 };
+use crate::menu::{Edit, Pick};
 use crate::reconciler;
-use crate::image_engine::{ImageEngine, RawImages};
 use crate::text_engine::{FontSpec, MeasureCache, PixelFont, TextEngine, line_caret_x, line_hit};
 use crate::text_geometry::{CaretAffinity, CaretHit};
 use crate::text_input::{CaretState, EditCommand, word_around};
@@ -182,15 +182,18 @@ fn spelled_by_character(binding: &[KeyPattern], strokes: &[Stroke]) -> Option<us
     if binding.len() != strokes.len() {
         return None;
     }
-    binding.iter().zip(strokes).try_fold(0, |typed, (bound, stroke)| {
-        if *bound == stroke.pattern {
-            Some(typed)
-        } else if stroke.typed_pattern() == Some(*bound) {
-            Some(typed + 1)
-        } else {
-            None
-        }
-    })
+    binding
+        .iter()
+        .zip(strokes)
+        .try_fold(0, |typed, (bound, stroke)| {
+            if *bound == stroke.pattern {
+                Some(typed)
+            } else if stroke.typed_pattern() == Some(*bound) {
+                Some(typed + 1)
+            } else {
+                None
+            }
+        })
 }
 
 /// Who hears the modifier keys move ([`Runtime::observe_modifiers`]).
@@ -749,15 +752,19 @@ impl Runtime {
         let stop = {
             let order = self.last_focus_order.borrow();
             let available = &order[self.last_focus_floor.get()..];
-            let exact = available.iter().find(|stop| {
-                stop.path.ends_with(&tail) && reconciler::has_editor(&stop.path)
-            });
+            let exact = available
+                .iter()
+                .find(|stop| stop.path.ends_with(&tail) && reconciler::has_editor(&stop.path));
             if let Some(stop) = exact {
                 Some(stop.clone())
             } else {
-                let mut matches = available.iter().filter(|stop| stop.path.split('/').any(|segment| segment == tail));
+                let mut matches = available
+                    .iter()
+                    .filter(|stop| stop.path.split('/').any(|segment| segment == tail));
                 let first = matches.next();
-                if matches.next().is_some() { return false; }
+                if matches.next().is_some() {
+                    return false;
+                }
                 first.cloned()
             }
         };
@@ -769,29 +776,42 @@ impl Runtime {
         // native layout walk. Preserve their named-focus door.
         let path = {
             let customs = self.dom_customs.borrow();
-            let mut matches = customs.iter().map(|(_, placement)| placement).filter(|placement| {
-                placement.path.split('/').any(|segment| segment == tail)
-                    && !placement.visible.is_empty()
-                    && placement.element.element().accepts_keys()
-                    && !placement.element.element().leaves_keyboard()
-            });
+            let mut matches = customs
+                .iter()
+                .map(|(_, placement)| placement)
+                .filter(|placement| {
+                    placement.path.split('/').any(|segment| segment == tail)
+                        && !placement.visible.is_empty()
+                        && placement.element.element().accepts_keys()
+                        && !placement.element.element().leaves_keyboard()
+                });
             let first = matches.next();
-            if matches.next().is_some() { return false; }
+            if matches.next().is_some() {
+                return false;
+            }
             first.map(|placement| placement.path.clone())
         };
-        path.is_some_and(|path| { self.focus(&path); true })
+        path.is_some_and(|path| {
+            self.focus(&path);
+            true
+        })
     }
 
     fn focus_stop(&self, stop: &crate::layout::FocusStop) {
         self.focus(&stop.path);
         let mut region = stop.region;
         let mut wanted = stop.frame;
-        while let Some(placed) = region.and_then(|index| self.last_scrolls.borrow().get(index).cloned()) {
+        while let Some(placed) =
+            region.and_then(|index| self.last_scrolls.borrow().get(index).cloned())
+        {
             let before = self.scroll_offset(&placed.path);
             self.reveal_in(&placed, wanted);
             let after = self.scroll_offset(&placed.path);
-            if placed.direction.is_rtl() { wanted.origin.x += after.x - before.x; }
-            else { wanted.origin.x -= after.x - before.x; }
+            if placed.direction.is_rtl() {
+                wanted.origin.x += after.x - before.x;
+            } else {
+                wanted.origin.x -= after.x - before.x;
+            }
             wanted.origin.y -= after.y - before.y;
             region = placed.parent;
         }
@@ -805,19 +825,23 @@ impl Runtime {
         let stop = {
             let order = self.last_focus_order.borrow();
             let floor = self.last_focus_floor.get();
-            if order.len() <= floor { return false; }
+            if order.len() <= floor {
+                return false;
+            }
             let groups = self.last_focus_groups.borrow();
             let group_of = |index: usize| groups.iter().find(|group| group.holds(index)).copied();
             let held = self.focus.borrow();
-            let current = (floor..order.len()).find(|&index| Some(order[index].path.as_ref()) == held.as_deref());
+            let current = (floor..order.len())
+                .find(|&index| Some(order[index].path.as_ref()) == held.as_deref());
             let (first, last) = (floor, order.len() - 1);
             let next = match current {
                 None if backwards => last,
                 None => first,
                 Some(index) => {
                     // the stop under the keyboard, as wide as its group
-                    let (from, to) = group_of(index)
-                        .map_or((index, index), |group| (group.start.max(first), (group.end - 1).min(last)));
+                    let (from, to) = group_of(index).map_or((index, index), |group| {
+                        (group.start.max(first), (group.end - 1).min(last))
+                    });
                     match backwards {
                         true if from == first => last,
                         true => from - 1,
@@ -846,8 +870,14 @@ impl Runtime {
         let order = self.last_focus_order.borrow();
         let floor = self.last_focus_floor.get();
         let held = self.focus.borrow();
-        let index = (floor..order.len()).find(|&index| Some(order[index].path.as_ref()) == held.as_deref())?;
-        let group = self.last_focus_groups.borrow().iter().find(|group| group.holds(index)).copied()?;
+        let index = (floor..order.len())
+            .find(|&index| Some(order[index].path.as_ref()) == held.as_deref())?;
+        let group = self
+            .last_focus_groups
+            .borrow()
+            .iter()
+            .find(|group| group.holds(index))
+            .copied()?;
         let (start, end) = (group.start.max(floor), group.end.min(order.len()));
         let len = end - start;
         let at = index - start;
@@ -858,7 +888,11 @@ impl Runtime {
         // a step of `by` members: round the ends of a line, never past the edge of a grid
         let step = |by: usize, forward: bool| -> Option<usize> {
             if line {
-                Some(if forward { (at + by) % len } else { (at + len - by % len) % len })
+                Some(if forward {
+                    (at + by) % len
+                } else {
+                    (at + len - by % len) % len
+                })
             } else if forward {
                 (at + by < len).then_some(at + by)
             } else {
@@ -884,7 +918,12 @@ impl Runtime {
     fn group_root_of(&self, path: &str) -> Option<String> {
         let order = self.last_focus_order.borrow();
         let index = order.iter().position(|stop| stop.path.as_ref() == path)?;
-        let group = self.last_focus_groups.borrow().iter().find(|group| group.holds(index)).copied()?;
+        let group = self
+            .last_focus_groups
+            .borrow()
+            .iter()
+            .find(|group| group.holds(index))
+            .copied()?;
         group_root(&order, group).map(str::to_string)
     }
 
@@ -895,14 +934,27 @@ impl Runtime {
     /// Only while it is inside the group: a selection never takes the
     /// keyboard from another control. `true` when it moved.
     fn follow_selection(&self, result: &crate::layout::LayoutResult) -> bool {
-        let Some(held) = self.focused() else { return false };
+        let Some(held) = self.focused() else {
+            return false;
+        };
         let order = &result.focus_order;
-        let Some(index) = (result.focus_floor..order.len()).find(|&index| order[index].path.as_ref() == held)
-        else { return false };
-        let Some(group) = result.focus_groups.iter().find(|group| group.spec.selects && group.holds(index))
-        else { return false };
-        let selected = (group.start..group.end.min(order.len()))
-            .find(|&member| order[member].control.is_some_and(|state| state.checked == Some(true)));
+        let Some(index) =
+            (result.focus_floor..order.len()).find(|&index| order[index].path.as_ref() == held)
+        else {
+            return false;
+        };
+        let Some(group) = result
+            .focus_groups
+            .iter()
+            .find(|group| group.spec.selects && group.holds(index))
+        else {
+            return false;
+        };
+        let selected = (group.start..group.end.min(order.len())).find(|&member| {
+            order[member]
+                .control
+                .is_some_and(|state| state.checked == Some(true))
+        });
         match selected {
             Some(selected) if selected != index => {
                 self.focus_stop(&order[selected]);
@@ -924,10 +976,16 @@ impl Runtime {
             } else {
                 let mut restore = None;
                 let returning = result.focus_scope.is_none()
-                    || scopes.iter().any(|(scope, _)| Some(scope) == result.focus_scope.as_ref());
+                    || scopes
+                        .iter()
+                        .any(|(scope, _)| Some(scope) == result.focus_scope.as_ref());
                 if returning {
                     while scopes.last().map(|(scope, _)| scope) != result.focus_scope.as_ref() {
-                        if let Some((_, lender)) = scopes.pop() { restore = lender; } else { break; }
+                        if let Some((_, lender)) = scopes.pop() {
+                            restore = lender;
+                        } else {
+                            break;
+                        }
                     }
                 } else if let Some(scope) = &result.focus_scope {
                     scopes.push((Rc::clone(scope), held.clone()));
@@ -936,24 +994,35 @@ impl Runtime {
             }
         };
         let available = &result.focus_order[result.focus_floor..];
-        if let Some(stop) = restore.and_then(|path| available.iter().find(|stop| stop.path.as_ref() == path)) {
+        if let Some(stop) =
+            restore.and_then(|path| available.iter().find(|stop| stop.path.as_ref() == path))
+        {
             self.focus_stop(stop);
             return true;
         }
         if result.focus_scope.is_some()
-            && !available.iter().any(|stop| Some(stop.path.as_ref()) == held.as_deref())
-            && !held.as_deref().is_some_and(|path| reconciler::declares(path, ALERT_CONTEXT))
+            && !available
+                .iter()
+                .any(|stop| Some(stop.path.as_ref()) == held.as_deref())
+            && !held
+                .as_deref()
+                .is_some_and(|path| reconciler::declares(path, ALERT_CONTEXT))
         {
             // a layer that opens on a group opens on its selected member:
             // a list of choices shows the keyboard where the choice is. A
             // group that leads takes the keyboard from the controls
             // before it: the days of a calendar, under its two buttons
             let first = result.focus_floor;
-            let entry = result.focus_groups.iter()
+            let entry = result
+                .focus_groups
+                .iter()
                 .find(|group| group.holds(first) || (group.spec.leads && group.start >= first))
                 .map_or(first, |group| group_entry(&result.focus_order, *group));
-            if let Some(stop) = result.focus_order.get(entry) { self.focus_stop(stop); }
-            else if held.is_some() { self.blur(); }
+            if let Some(stop) = result.focus_order.get(entry) {
+                self.focus_stop(stop);
+            } else if held.is_some() {
+                self.blur();
+            }
         }
         changed || self.focused() != held
     }
@@ -1037,8 +1106,6 @@ impl Runtime {
         );
     }
 
-
-
     /// Makes THIS scene the one the thread's assembled tables answer for.
     ///
     /// A window's event arrives long after its frame, and on a thread
@@ -1090,7 +1157,10 @@ impl Runtime {
     /// drives, the content follows. The entry survives a close, so a
     /// reopen lands where the reader left it.
     pub fn set_dialog_frame(&self, path: &str, frame: Rect) {
-        let previous = self.dialog_frames.borrow_mut().insert(path.to_string(), frame);
+        let previous = self
+            .dialog_frames
+            .borrow_mut()
+            .insert(path.to_string(), frame);
         if previous != Some(frame) {
             self.frame_asked.set(true);
         }
@@ -1265,7 +1335,10 @@ impl Runtime {
         let mut ctx = self.ctx.borrow_mut();
         // no pin and no report: the seed stands
         let locale = wanted.unwrap_or_else(|| ctx.values.locale.clone());
-        let direction = self.pinned_direction.get().unwrap_or_else(|| locale.direction());
+        let direction = self
+            .pinned_direction
+            .get()
+            .unwrap_or_else(|| locale.direction());
         if ctx.values.locale == locale && ctx.values.layoutDirection == direction {
             return false;
         }
@@ -1394,7 +1467,11 @@ impl Runtime {
             return true;
         }
         // the overlays in the order they were placed: the last is on top
-        let top = self.last_overlays.borrow().last().map(|overlay| overlay.path.clone());
+        let top = self
+            .last_overlays
+            .borrow()
+            .last()
+            .map(|overlay| overlay.path.clone());
         if let Some(path) = top {
             // a sheet answers `#back`; the others close by the road their
             // own close button and their outside press already take
@@ -1423,9 +1500,7 @@ impl Runtime {
             // (its own popovers still close) — without this skip the
             // dialog would dismiss itself on the very key-swap that
             // opens it
-            .filter(|overlay| {
-                matches!(overlay.surface, crate::layout::OverlaySurface::Layer)
-            })
+            .filter(|overlay| matches!(overlay.surface, crate::layout::OverlaySurface::Layer))
             .map(|overlay| overlay.path.clone())
             .collect();
         let mut closed = false;
@@ -1452,8 +1527,7 @@ impl Runtime {
         life.pending = None;
         life.aged = false;
         drop(life);
-        self.interaction.borrow_mut().tooltip =
-            Some((pending.text, pending.side, pending.rect));
+        self.interaction.borrow_mut().tooltip = Some((pending.text, pending.side, pending.rect));
         true
     }
 
@@ -1478,7 +1552,12 @@ impl Runtime {
     /// pointer. A press outside every region closes whatever is open.
     /// `true` = repaint.
     pub fn context_click(&self, x: Px, y: Px) -> bool {
-        self.button_pressed(x, y, crate::custom::PointerButton::Secondary, self.held.get())
+        self.button_pressed(
+            x,
+            y,
+            crate::custom::PointerButton::Secondary,
+            self.held.get(),
+        )
     }
 
     /// A press of a button past the primary one — the shell's door for
@@ -1506,10 +1585,16 @@ impl Runtime {
         self.note_pointer_source();
         let was_open = self.close_menu();
         let cleared = self.clear_tooltip();
-        let over = self.hover_target(x, y).and_then(|path| self.pointer_custom_at(&path));
+        let over = self
+            .hover_target(x, y)
+            .and_then(|path| self.pointer_custom_at(&path));
         if let Some(placement) = over {
             let at = Self::local(&placement, x, y);
-            let event = crate::custom::ElementEvent::ButtonDown { at, button, modifiers };
+            let event = crate::custom::ElementEvent::ButtonDown {
+                at,
+                button,
+                modifiers,
+            };
             if self.deliver(&placement, event).handled {
                 // the box that took the press holds the pointer until the
                 // button lifts: a middle drag turns a world wherever the
@@ -1524,7 +1609,9 @@ impl Runtime {
             }
         }
         match button {
-            crate::custom::PointerButton::Secondary => self.context_menu_at(x, y) || was_open || cleared,
+            crate::custom::PointerButton::Secondary => {
+                self.context_menu_at(x, y) || was_open || cleared
+            }
             crate::custom::PointerButton::Middle => was_open || cleared,
         }
     }
@@ -1535,14 +1622,22 @@ impl Runtime {
     pub fn button_released(&self, x: Px, y: Px, button: crate::custom::PointerButton) -> bool {
         self.enter_scene();
         let held = self.interaction.borrow().button_grab.clone();
-        let Some((path, holding)) = held else { return false };
+        let Some((path, holding)) = held else {
+            return false;
+        };
         if holding != button {
             return false;
         }
         self.interaction.borrow_mut().button_grab = None;
-        let Some(placement) = self.pointer_custom_at(&path) else { return false };
+        let Some(placement) = self.pointer_custom_at(&path) else {
+            return false;
+        };
         let at = Self::local(&placement, x, y);
-        self.deliver(&placement, crate::custom::ElementEvent::ButtonUp { at, button }).handled
+        self.deliver(
+            &placement,
+            crate::custom::ElementEvent::ButtonUp { at, button },
+        )
+        .handled
     }
 
     /// The `.context_menu(…)` region under a secondary press: its handler
@@ -1599,8 +1694,12 @@ impl Runtime {
             })
             .collect();
         *self.menu_items.borrow_mut() = Some(items);
-        self.interaction.borrow_mut().menu =
-            Some(crate::layout::MenuOpen { at, entries, hovered: None, direction });
+        self.interaction.borrow_mut().menu = Some(crate::layout::MenuOpen {
+            at,
+            entries,
+            hovered: None,
+            direction,
+        });
     }
 
     /// Closes the open menu without firing anything. `true` = one was
@@ -1627,7 +1726,12 @@ impl Runtime {
     /// accepting target; and overlays are drained AFTER the root, so
     /// walking back is also the only reason a target inside a popover
     /// beats the one on the page underneath it.
-    fn drop_at(&self, x: Px, y: Px, value: &dyn std::any::Any) -> Option<crate::layout::DropRegion> {
+    fn drop_at(
+        &self,
+        x: Px,
+        y: Px,
+        value: &dyn std::any::Any,
+    ) -> Option<crate::layout::DropRegion> {
         let drops = self.last_drops.borrow();
         self.reachable(&drops, |floor| floor.drops)
             .iter()
@@ -1640,7 +1744,10 @@ impl Runtime {
     /// visible slice, so a half-scrolled target keeps honest quadrants.
     fn drop_point(region: &crate::layout::DropRegion, x: Px, y: Px) -> crate::layout::DropPoint {
         crate::layout::DropPoint {
-            local: Point { x: x - region.frame.origin.x, y: y - region.frame.origin.y },
+            local: Point {
+                x: x - region.frame.origin.x,
+                y: y - region.frame.origin.y,
+            },
             size: region.frame.size,
             direction: region.direction,
         }
@@ -1652,9 +1759,8 @@ impl Runtime {
     /// live previews. `true` = a closure ran (the state it wrote will
     /// repaint on its own).
     fn note_drag_preview(&self, region: Option<&crate::layout::DropRegion>, x: Px, y: Px) -> bool {
-        let entering = region.and_then(|region| {
-            region.over.as_ref().map(|over| (region.rect, over.clone()))
-        });
+        let entering =
+            region.and_then(|region| region.over.as_ref().map(|over| (region.rect, over.clone())));
         let leaving = {
             let current = self.drag_preview.borrow();
             match (&*current, &entering) {
@@ -1768,7 +1874,10 @@ impl Runtime {
             .find(|overlay| overlay.path == crate::layout::MENU_PATH)
             .map(|overlay| overlay.frame)?;
         let inside = frame.contains(x, y);
-        Some((crate::layout::menu_row_at(frame, &open.entries, x, y), inside))
+        Some((
+            crate::layout::menu_row_at(frame, &open.entries, x, y),
+            inside,
+        ))
     }
 
     /// The nearest interactive hit under the point that is NOT the
@@ -1854,7 +1963,10 @@ impl Runtime {
         if blocked {
             return false;
         }
-        self.last_drag_regions.borrow().iter().any(|region| region.contains(x, y))
+        self.last_drag_regions
+            .borrow()
+            .iter()
+            .any(|region| region.contains(x, y))
     }
 
     /// Which native host sits under this point — for a shell that OWNS
@@ -2084,8 +2196,14 @@ impl Runtime {
             calendar.insert(KeyPattern::key(Key::Down), crate::action::CALENDAR_DOWN);
             calendar.insert(KeyPattern::key(Key::Left), crate::action::CALENDAR_LEFT);
             calendar.insert(KeyPattern::key(Key::Right), crate::action::CALENDAR_RIGHT);
-            calendar.insert(KeyPattern::key(Key::PageUp), crate::action::CALENDAR_PREVIOUS_MONTH);
-            calendar.insert(KeyPattern::key(Key::PageDown), crate::action::CALENDAR_NEXT_MONTH);
+            calendar.insert(
+                KeyPattern::key(Key::PageUp),
+                crate::action::CALENDAR_PREVIOUS_MONTH,
+            );
+            calendar.insert(
+                KeyPattern::key(Key::PageDown),
+                crate::action::CALENDAR_NEXT_MONTH,
+            );
             // "back" by the keyboard, while a navigation stack has a page
             // to leave: the accelerator with `[`, and Alt with the left
             // arrow. Never Escape
@@ -2103,7 +2221,10 @@ impl Runtime {
             scoped
                 .entry(crate::action::NAV_REFRESH_CONTEXT)
                 .or_default()
-                .insert(KeyPattern::command(Key::Char('r')), crate::action::NAV_REFRESH);
+                .insert(
+                    KeyPattern::command(Key::Char('r')),
+                    crate::action::NAV_REFRESH,
+                );
         }
         runtime
     }
@@ -2128,7 +2249,8 @@ impl Runtime {
     fn render_pass<R: View>(&self, root: &R) -> NodeList {
         // the tokens the bodies read are this runtime's, not the last scene's
         self.enter_theme();
-        let _accessibility = crate::accessibility::CaptureScope::enter(self.accessibility.borrow().enabled);
+        let _accessibility =
+            crate::accessibility::CaptureScope::enter(self.accessibility.borrow().enabled);
         // virtualized bodies read LAST frame's region geometry (offset
         // taken NOW — a wheel that just moved it must reach the window
         // math) — published fresh before every pass
@@ -2147,10 +2269,12 @@ impl Runtime {
                         path.clone(),
                         crate::viewport::RegionSnapshot {
                             offset_y: offsets.get(path).copied().unwrap_or_default().y,
-                            viewport: viewports
-                                .get(path)
-                                .map(|box_| box_.1)
-                                .unwrap_or(self.last_proposal.get().and_then(|p| p.height).unwrap_or(600.0)),
+                            viewport: viewports.get(path).map(|box_| box_.1).unwrap_or(
+                                self.last_proposal
+                                    .get()
+                                    .and_then(|p| p.height)
+                                    .unwrap_or(600.0),
+                            ),
                             row_extent: 0.0,
                             offsets: None,
                             applied: applied.get(path).cloned(),
@@ -2163,11 +2287,7 @@ impl Runtime {
                     Some((
                         region.path.clone(),
                         crate::viewport::RegionSnapshot {
-                            offset_y: offsets
-                                .get(&region.path)
-                                .copied()
-                                .unwrap_or_default()
-                                .y,
+                            offset_y: offsets.get(&region.path).copied().unwrap_or_default().y,
                             viewport: region.frame.size.height,
                             row_extent,
                             offsets: region.row_offsets.clone(),
@@ -2228,7 +2348,10 @@ impl Runtime {
         {
             // the scene's own segment goes down FIRST, so it is the root
             // the sweep, the dirty drain and the retention all scope by
-            let _scene = self.scene.as_ref().map(|name| motor::identity::enter(name.to_string()));
+            let _scene = self
+                .scene
+                .as_ref()
+                .map(|name| motor::identity::enter(name.to_string()));
             let ctx = self.ctx.borrow().clone();
             root.render_into(&ctx, &mut nodes);
         }
@@ -2306,10 +2429,9 @@ impl Runtime {
             return (out, false);
         }
         let told = |path: Option<&str>, inside: u8| match path {
-            Some(path) => reconciler::run_action(
-                &format!("{path}/{}", reconciler::HOVER_KEY),
-                inside,
-            ),
+            Some(path) => {
+                reconciler::run_action(&format!("{path}/{}", reconciler::HOVER_KEY), inside)
+            }
             None => false,
         };
         // left first, then arrived: a view that hands its state to the
@@ -2361,7 +2483,12 @@ impl Runtime {
     /// The runtime remembers them, so a hover that re-resolves after a
     /// layout — content sliding under a still hand — replays the move
     /// the way it really was.
-    pub fn pointer_moved(&self, x: Px, y: Px, modifiers: impl Into<crate::action::Modifiers>) -> bool {
+    pub fn pointer_moved(
+        &self,
+        x: Px,
+        y: Px,
+        modifiers: impl Into<crate::action::Modifiers>,
+    ) -> bool {
         self.enter_scene();
         self.note_pointer_source();
         let modifiers = modifiers.into();
@@ -2378,7 +2505,11 @@ impl Runtime {
             self.interaction.borrow_mut().pointer = Some(Point { x, y });
             if let Some(placement) = self.pointer_custom_at(&path) {
                 let at = Self::local(&placement, x, y);
-                let event = crate::custom::ElementEvent::ButtonMoved { at, button, modifiers };
+                let event = crate::custom::ElementEvent::ButtonMoved {
+                    at,
+                    button,
+                    modifiers,
+                };
                 return self.deliver(&placement, event).handled;
             }
             // the box left the scene mid-drag: the gesture ends with it
@@ -2420,8 +2551,11 @@ impl Runtime {
             self.interaction.borrow_mut().pointer = Some(Point { x, y });
             if let Some(placement) = self.pointer_custom_at(&path) {
                 let at = Self::local(&placement, x, y);
-                let event =
-                    crate::custom::ElementEvent::PointerMoved { at, pressed: true, modifiers };
+                let event = crate::custom::ElementEvent::PointerMoved {
+                    at,
+                    pressed: true,
+                    modifiers,
+                };
                 return self.deliver(&placement, event).handled;
             }
             // the box left the scene mid-drag: the gesture ends with it
@@ -2451,17 +2585,26 @@ impl Runtime {
         // another target, bare glass — exactly as it does when the pointer
         // leaves the window: a hover a box keeps for itself (a lifted row, a
         // column of chevrons) otherwise outlives the hand that made it
-        if changed && let Some(placement) = left.as_deref().and_then(|path| self.pointer_custom_at(path)) {
+        if changed
+            && let Some(placement) = left
+                .as_deref()
+                .and_then(|path| self.pointer_custom_at(path))
+        {
             self.deliver(&placement, crate::custom::ElementEvent::PointerExited);
         }
         // a free move over a box still reaches it: a cursor over code
         // wants the column under it
-        let over = hovered.as_deref().and_then(|path| self.pointer_custom_at(path));
+        let over = hovered
+            .as_deref()
+            .and_then(|path| self.pointer_custom_at(path));
         let used = match over {
             Some(placement) => {
                 let at = Self::local(&placement, x, y);
-                let event =
-                    crate::custom::ElementEvent::PointerMoved { at, pressed: false, modifiers };
+                let event = crate::custom::ElementEvent::PointerMoved {
+                    at,
+                    pressed: false,
+                    modifiers,
+                };
                 self.deliver(&placement, event).handled
             }
             None => false,
@@ -2530,9 +2673,7 @@ impl Runtime {
             (reached, split.min_a, split.min_b)
         };
         let at = match split.unit {
-            crate::layout::SeamUnit::Points => {
-                reached.clamp(near, (split.room - far).max(near))
-            }
+            crate::layout::SeamUnit::Points => reached.clamp(near, (split.room - far).max(near)),
             crate::layout::SeamUnit::Fraction => {
                 if split.room <= 0.0 {
                     return false;
@@ -2584,7 +2725,11 @@ impl Runtime {
     }
 
     fn region_at(&self, path: &str) -> Option<crate::layout::ScrollRegion> {
-        self.last_scrolls.borrow().iter().find(|region| region.path == path).cloned()
+        self.last_scrolls
+            .borrow()
+            .iter()
+            .find(|region| region.path == path)
+            .cloned()
     }
 
     /// A press on a thumb's grab band: which region, which axis, and
@@ -2628,8 +2773,14 @@ impl Runtime {
         let along = (sign * ((pointer - drag.grab) - start) / travel * max).clamp(0.0, max);
         let current = self.scroll_offset(&drag.path);
         let next = match drag.horizontal {
-            true => Point { x: along, y: current.y },
-            false => Point { x: current.x, y: along },
+            true => Point {
+                x: along,
+                y: current.y,
+            },
+            false => Point {
+                x: current.x,
+                y: along,
+            },
         };
         if next == current {
             return false;
@@ -2730,7 +2881,10 @@ impl Runtime {
 
     /// A point in the box's own coordinates.
     fn local(placement: &crate::layout::CustomPlacement, x: Px, y: Px) -> Point {
-        Point { x: x - placement.frame.origin.x, y: y - placement.frame.origin.y }
+        Point {
+            x: x - placement.frame.origin.x,
+            y: y - placement.frame.origin.y,
+        }
     }
 
     /// The app's box that holds the keyboard, if the focus is on one.
@@ -2793,11 +2947,11 @@ impl Runtime {
         // to the hand's owner before the previously focused box or keymap.
         if *pattern == KeyPattern::key(crate::action::Key::Escape) {
             let grabbed = self.interaction.borrow().element_grab.clone();
-            if let Some(placement) = grabbed.as_deref().and_then(|path| self.pointer_custom_at(path)) {
-                let response = self.deliver(
-                    &placement,
-                    crate::custom::ElementEvent::Key(stroke),
-                );
+            if let Some(placement) = grabbed
+                .as_deref()
+                .and_then(|path| self.pointer_custom_at(path))
+            {
+                let response = self.deliver(&placement, crate::custom::ElementEvent::Key(stroke));
                 if response.handled {
                     {
                         let mut interaction = self.interaction.borrow_mut();
@@ -2876,7 +3030,9 @@ impl Runtime {
                 }
             }
         }
-        if let Some(edit) = [Edit::Undo, Edit::Redo].into_iter().find(|edit| edit.stroke() == *pattern)
+        if let Some(edit) = [Edit::Undo, Edit::Redo]
+            .into_iter()
+            .find(|edit| edit.stroke() == *pattern)
             && let Some(path) = self.focused()
             && self.field_at(&path).is_some()
             && let Some(history) = reconciler::editor_history(&path)
@@ -2910,7 +3066,8 @@ impl Runtime {
     }
 
     fn control_key(&self, pattern: &KeyPattern) -> crate::custom::Response {
-        if pattern.is_plain() && pattern.key == crate::action::Key::Tab
+        if pattern.is_plain()
+            && pattern.key == crate::action::Key::Tab
             && self.traverse_focus(pattern.shift)
         {
             return crate::custom::Response::handled();
@@ -2929,15 +3086,18 @@ impl Runtime {
             let control = {
                 let order = self.last_focus_order.borrow();
                 let held = self.focus.borrow();
-                order[self.last_focus_floor.get()..].iter()
+                order[self.last_focus_floor.get()..]
+                    .iter()
                     .find(|stop| Some(stop.path.as_ref()) == held.as_deref())
                     .and_then(|stop| stop.control.map(|state| (Rc::clone(&stop.path), state)))
             };
             if let Some((path, state)) = control
                 && (pattern.key == crate::action::Key::Char(' ')
                     || (pattern.key == crate::action::Key::Enter && state.kind.enter_activates())
-                    || (matches!(pattern.key, crate::action::Key::Down | crate::action::Key::Up)
-                        && state.kind.arrows_activate()))
+                    || (matches!(
+                        pattern.key,
+                        crate::action::Key::Down | crate::action::Key::Up
+                    ) && state.kind.arrows_activate()))
                 && reconciler::run_action(&path, 1)
             {
                 self.frame_asked.set(true);
@@ -2981,7 +3141,8 @@ impl Runtime {
         // a press is a new intent: the scroll gesture is over
         self.wheel_latch.borrow_mut().take();
         let modifiers = modifiers.into();
-        let (repaint, told) = self.watching_hover(|| self.pointer_clicked_road(x, y, clicks, modifiers));
+        let (repaint, told) =
+            self.watching_hover(|| self.pointer_clicked_road(x, y, clicks, modifiers));
         repaint || told
     }
 
@@ -3004,14 +3165,13 @@ impl Runtime {
         if self.interaction.borrow().menu.is_some() {
             let picked = self.menu_row_at(x, y).and_then(|(row, _)| row);
             let action = picked.and_then(|index| {
-                self.menu_items.borrow().as_ref().and_then(|items| {
-                    match items.get(index) {
-                        Some(crate::views::MenuItem::Action { action, .. }) => {
-                            Some(action.clone())
-                        }
+                self.menu_items
+                    .borrow()
+                    .as_ref()
+                    .and_then(|items| match items.get(index) {
+                        Some(crate::views::MenuItem::Action { action, .. }) => Some(action.clone()),
                         _ => None,
-                    }
-                })
+                    })
             });
             self.close_menu();
             if let Some(action) = action {
@@ -3030,8 +3190,7 @@ impl Runtime {
             .rev()
             .find(|region| region.rect.contains(x, y))
             .map(|region| region.payload.clone());
-        *self.drag_armed.borrow_mut() =
-            source.map(|payload| (payload, Point { x, y }));
+        *self.drag_armed.borrow_mut() = source.map(|payload| (payload, Point { x, y }));
         // a press ends any explanation, and never the other way round:
         // the tooltip is not a popover — it cannot eat a click
         let explained = self.clear_tooltip();
@@ -3072,7 +3231,10 @@ impl Runtime {
         // answers that the gesture RISES, and then the nearest
         // interactive ancestor arms too, exactly as if the box were
         // glass for that one purpose
-        if let Some(placement) = target.as_deref().and_then(|path| self.pointer_custom_at(path)) {
+        if let Some(placement) = target
+            .as_deref()
+            .and_then(|path| self.pointer_custom_at(path))
+        {
             {
                 let mut interaction = self.interaction.borrow_mut();
                 interaction.pointer = Some(Point { x, y });
@@ -3083,7 +3245,11 @@ impl Runtime {
             let at = Self::local(&placement, x, y);
             let response = self.deliver(
                 &placement,
-                crate::custom::ElementEvent::PointerDown { at, clicks, modifiers },
+                crate::custom::ElementEvent::PointerDown {
+                    at,
+                    clicks,
+                    modifiers,
+                },
             );
             if response.rises {
                 let above = self.hit_above(&placement.path, x, y);
@@ -3116,7 +3282,10 @@ impl Runtime {
         // begin on an up. Nothing arms — a field has no up-inside
         // action to mis-fire — and every move comes here until the
         // release, so a sweep that leaves the box stays one gesture
-        if let Some(path) = target.as_deref().filter(|path| reconciler::has_editor(path)) {
+        if let Some(path) = target
+            .as_deref()
+            .filter(|path| reconciler::has_editor(path))
+        {
             let path = path.to_string();
             self.select_at(&path, x, y, clicks, shift);
             let mut interaction = self.interaction.borrow_mut();
@@ -3263,15 +3432,19 @@ impl Runtime {
         // button, and the keyboard stays where it was
         if !fired.is_some_and(reconciler::leaves_keyboard) {
             let control = fired.and_then(|path| {
-                self.last_focus_order.borrow().iter().find(|stop| stop.path.as_ref() == path && stop.control.is_some()).cloned()
+                self.last_focus_order
+                    .borrow()
+                    .iter()
+                    .find(|stop| stop.path.as_ref() == path && stop.control.is_some())
+                    .cloned()
             });
             match control {
                 Some(stop) => self.focus_stop(&stop),
                 None => match fired.and_then(reconciler::copy_owner) {
-                Some(owner) => self.focus_element(&owner),
-                None => {
-                    self.blur();
-                }
+                    Some(owner) => self.focus_element(&owner),
+                    None => {
+                        self.blur();
+                    }
                 },
             }
         }
@@ -3309,10 +3482,12 @@ impl Runtime {
             .as_deref()
             .is_some_and(reconciler::has_editor);
         drop(interaction);
-        let held = holding.and_then(|path| self.pointer_custom_at(&path)).and_then(|placement| {
-            let local = Self::local(&placement, at.x, at.y);
-            placement.element.element().cursor(local, placement.visible)
-        });
+        let held = holding
+            .and_then(|path| self.pointer_custom_at(&path))
+            .and_then(|placement| {
+                let local = Self::local(&placement, at.x, at.y);
+                placement.element.element().cursor(local, placement.visible)
+            });
         if held.is_some() {
             return held;
         }
@@ -3320,7 +3495,10 @@ impl Runtime {
             return Some(crate::layout::Cursor::Text);
         }
         // an open menu lies over every box the scene placed
-        if self.menu_row_at(at.x, at.y).is_some_and(|(_, inside)| inside) {
+        if self
+            .menu_row_at(at.x, at.y)
+            .is_some_and(|(_, inside)| inside)
+        {
             return None;
         }
         // the hit test asked again, not the hover read back: a press, a
@@ -3379,7 +3557,10 @@ impl Runtime {
         };
         // the box under the pointer hears it leave (a hovered column,
         // a hovered row of the app's own drawing, goes quiet)
-        if let Some(placement) = hovered.as_deref().and_then(|path| self.pointer_custom_at(path)) {
+        if let Some(placement) = hovered
+            .as_deref()
+            .and_then(|path| self.pointer_custom_at(path))
+        {
             self.deliver(&placement, crate::custom::ElementEvent::PointerExited);
         }
         hovered.is_some()
@@ -3445,7 +3626,10 @@ impl Runtime {
         // under its anchor
         self.wheel_latch.borrow_mut().take();
         self.touch_fresh.set(true);
-        let gestures = self.touch.borrow_mut().began(id, Point { x, y }, taps, self);
+        let gestures = self
+            .touch
+            .borrow_mut()
+            .began(id, Point { x, y }, taps, self);
         self.perform_touch(gestures).0
     }
 
@@ -3566,12 +3750,18 @@ impl Runtime {
             let at = interaction.pointer.take().unwrap_or(Point::ZERO);
             (interaction.element_grab.take(), at, changed)
         };
-        if let Some(placement) = grabbed.as_deref().and_then(|path| self.pointer_custom_at(path)) {
+        if let Some(placement) = grabbed
+            .as_deref()
+            .and_then(|path| self.pointer_custom_at(path))
+        {
             let at = Self::local(&placement, at.x, at.y);
             // the box hears its press taken back; one with no word for that
             // hears the release it always heard, so its drag still ends
             let heard = self
-                .deliver(&placement, crate::custom::ElementEvent::PointerCancelled { at })
+                .deliver(
+                    &placement,
+                    crate::custom::ElementEvent::PointerCancelled { at },
+                )
                 .handled;
             if !heard {
                 self.deliver(&placement, crate::custom::ElementEvent::PointerUp { at });
@@ -3584,7 +3774,13 @@ impl Runtime {
             && let Some(placement) = self.pointer_custom_at(path)
         {
             let at = Self::local(&placement, at.x, at.y);
-            self.deliver(&placement, crate::custom::ElementEvent::ButtonUp { at, button: *button });
+            self.deliver(
+                &placement,
+                crate::custom::ElementEvent::ButtonUp {
+                    at,
+                    button: *button,
+                },
+            );
         }
         changed || dragged || grabbed.is_some() || held.is_some()
     }
@@ -3595,12 +3791,18 @@ impl Runtime {
     /// step. Nothing else zooms; `true` = the box took it.
     pub fn magnify(&self, x: Px, y: Px, scale: f64) -> bool {
         self.enter_scene();
-        let over = self.hover_target(x, y).and_then(|path| self.pointer_custom_at(&path));
+        let over = self
+            .hover_target(x, y)
+            .and_then(|path| self.pointer_custom_at(&path));
         let Some(placement) = over else {
             return false;
         };
         let at = Self::local(&placement, x, y);
-        self.deliver(&placement, crate::custom::ElementEvent::Magnify { at, scale }).handled
+        self.deliver(
+            &placement,
+            crate::custom::ElementEvent::Magnify { at, scale },
+        )
+        .handled
     }
 
     /// Two fingers on a touch screen moved together over the scene: the
@@ -3609,12 +3811,15 @@ impl Runtime {
     /// the box took it.
     pub fn two_finger_pan(&self, x: Px, y: Px, dx: Px, dy: Px) -> bool {
         self.enter_scene();
-        let over = self.hover_target(x, y).and_then(|path| self.pointer_custom_at(&path));
+        let over = self
+            .hover_target(x, y)
+            .and_then(|path| self.pointer_custom_at(&path));
         let Some(placement) = over else {
             return false;
         };
         let at = Self::local(&placement, x, y);
-        self.deliver(&placement, crate::custom::ElementEvent::Pan { at, dx, dy }).handled
+        self.deliver(&placement, crate::custom::ElementEvent::Pan { at, dx, dy })
+            .handled
     }
 
     /// Two fingers — or a trackpad — turned over the scene: the app's
@@ -3623,12 +3828,18 @@ impl Runtime {
     /// else turns; `true` = the box took it.
     pub fn rotate(&self, x: Px, y: Px, radians: f64) -> bool {
         self.enter_scene();
-        let over = self.hover_target(x, y).and_then(|path| self.pointer_custom_at(&path));
+        let over = self
+            .hover_target(x, y)
+            .and_then(|path| self.pointer_custom_at(&path));
         let Some(placement) = over else {
             return false;
         };
         let at = Self::local(&placement, x, y);
-        self.deliver(&placement, crate::custom::ElementEvent::Rotate { at, radians }).handled
+        self.deliver(
+            &placement,
+            crate::custom::ElementEvent::Rotate { at, radians },
+        )
+        .handled
     }
 
     /// The scroll regions under a point with travel, per axis —
@@ -3637,7 +3848,10 @@ impl Runtime {
         let scrolls = self.last_scrolls.borrow();
         let reachable = self.reachable(&scrolls, |floor| floor.scrolls);
         let mut travels = (false, false);
-        for region in reachable.iter().filter(|region| region.frame.contains(x, y)) {
+        for region in reachable
+            .iter()
+            .filter(|region| region.frame.contains(x, y))
+        {
             let (max_x, max_y) = scroll_travel(region);
             travels.0 |= max_x > 0.0;
             travels.1 |= max_y > 0.0;
@@ -3663,7 +3877,14 @@ impl Runtime {
     /// finger lands, or when [`Runtime::wheel_tick`] has aged the latch
     /// out.
     pub fn wheel(&self, x: Px, y: Px, dx: Px, dy: Px) -> bool {
-        self.wheel_with(x, y, dx, dy, self.held.get(), crate::custom::WheelPhase::Changed)
+        self.wheel_with(
+            x,
+            y,
+            dx,
+            dy,
+            self.held.get(),
+            crate::custom::WheelPhase::Changed,
+        )
     }
 
     /// [`Runtime::wheel`] with what the hand holds while it turns and where
@@ -3702,9 +3923,9 @@ impl Runtime {
         // slid under the pointer is a legend by another name.
         let over = match &latch {
             Some(WheelLatch { offered: None, .. }) => None,
-            Some(WheelLatch { offered, .. }) => {
-                self.hover_target(x, y).filter(|path| Some(path) == offered.as_ref())
-            }
+            Some(WheelLatch { offered, .. }) => self
+                .hover_target(x, y)
+                .filter(|path| Some(path) == offered.as_ref()),
             None => self.hover_target(x, y),
         };
         let over = over.and_then(|path| Some((self.pointer_custom_at(&path)?, path)));
@@ -3712,7 +3933,13 @@ impl Runtime {
         if let Some((placement, path)) = over {
             offered = Some(path);
             let at = Self::local(&placement, x, y);
-            let event = crate::custom::ElementEvent::Wheel { at, dx, dy, modifiers, phase };
+            let event = crate::custom::ElementEvent::Wheel {
+                at,
+                dx,
+                dy,
+                modifiers,
+                phase,
+            };
             if self.deliver(&placement, event).handled {
                 return true;
             }
@@ -3733,9 +3960,10 @@ impl Runtime {
         // what makes a settings sheet a sheet and not a picture of one
         let reachable = self.reachable(&scrolls, |floor| floor.scrolls);
         let topmost = |axis: fn((Px, Px)) -> Px| {
-            reachable.iter().rev().find(|region| {
-                region.frame.contains(x, y) && axis(scroll_travel(region)) > 0.0
-            })
+            reachable
+                .iter()
+                .rev()
+                .find(|region| region.frame.contains(x, y) && axis(scroll_travel(region)) > 0.0)
         };
         // the latched region answers while it is in reach and still
         // travels; a region that left the scene lets its axis go
@@ -3774,14 +4002,26 @@ impl Runtime {
             let moving = [held_x.as_deref(), held_y.as_deref()];
             let mut interaction = self.interaction.borrow_mut();
             let same = interaction.scrolling.len() == moving.iter().flatten().count()
-                && moving.iter().flatten().all(|path| interaction.scrolling.iter().any(|held| held == path));
+                && moving
+                    .iter()
+                    .flatten()
+                    .all(|path| interaction.scrolling.iter().any(|held| held == path));
             if !same {
-                interaction.scrolling = moving.iter().flatten().map(|path| (*path).to_owned()).collect();
+                interaction.scrolling = moving
+                    .iter()
+                    .flatten()
+                    .map(|path| (*path).to_owned())
+                    .collect();
                 interaction.scrolling.dedup();
             }
             drop(interaction);
-            *self.wheel_latch.borrow_mut() =
-                Some(WheelLatch { anchor, x: held_x, y: held_y, offered, aged: false });
+            *self.wheel_latch.borrow_mut() = Some(WheelLatch {
+                anchor,
+                x: held_x,
+                y: held_y,
+                offered,
+                aged: false,
+            });
         }
         if region_x.is_none() && region_y.is_none() {
             return explained;
@@ -3852,12 +4092,18 @@ impl Runtime {
     /// Programmatic scrolling — the NEXT layout (same frame) already
     /// applies it, clamped at place.
     pub fn set_scroll_offset(&self, path: &str, offset: Point) {
-        self.scroll_offsets.borrow_mut().insert(path.to_string(), offset);
+        self.scroll_offsets
+            .borrow_mut()
+            .insert(path.to_string(), offset);
         self.frame_asked.set(true);
     }
 
     pub fn scroll_offset(&self, path: &str) -> Point {
-        self.scroll_offsets.borrow().get(path).copied().unwrap_or_default()
+        self.scroll_offsets
+            .borrow()
+            .get(path)
+            .copied()
+            .unwrap_or_default()
     }
 
     // MARK: - Named actions + keymap
@@ -3909,13 +4155,18 @@ impl Runtime {
         }
         let mut chords = self.chords.borrow_mut();
         // a rebind overwrites, exactly like the single-stroke table
-        if let Some(chord) =
-            chords.iter_mut().find(|c| *c.strokes == *strokes && c.context == context)
+        if let Some(chord) = chords
+            .iter_mut()
+            .find(|c| *c.strokes == *strokes && c.context == context)
         {
             chord.action = action;
             return;
         }
-        chords.push(Chord { strokes: strokes.into(), action, context });
+        chords.push(Chord {
+            strokes: strokes.into(),
+            action,
+            context,
+        });
     }
 
     /// Binds the pattern INSIDE a key context: the binding only answers
@@ -3947,7 +4198,9 @@ impl Runtime {
             .borrow_mut()
             .retain(|context, _| context.starts_with(crate::action::RESERVED_PREFIX));
         self.chords.borrow_mut().retain(|chord| {
-            chord.context.is_some_and(|name| name.starts_with(crate::action::RESERVED_PREFIX))
+            chord
+                .context
+                .is_some_and(|name| name.starts_with(crate::action::RESERVED_PREFIX))
         });
         self.cancel_chord();
     }
@@ -3965,7 +4218,9 @@ impl Runtime {
             return;
         }
         self.scoped_keymap.borrow_mut().remove(context);
-        self.chords.borrow_mut().retain(|chord| chord.context != Some(context));
+        self.chords
+            .borrow_mut()
+            .retain(|chord| chord.context != Some(context));
     }
 
     /// The action the pattern means ON ITS OWN, right now: while an alert
@@ -3993,7 +4248,10 @@ impl Runtime {
         // included: an ask holds words and buttons, not menus.
         if reconciler::context_active(ALERT_CONTEXT, focus) {
             let scoped = self.scoped_keymap.borrow();
-            return scoped.get(ALERT_CONTEXT).and_then(|map| map.get(pattern)).copied();
+            return scoped
+                .get(ALERT_CONTEXT)
+                .and_then(|map| map.get(pattern))
+                .copied();
         }
         if let Some(action) = self.popover_key(pattern, focus) {
             return Some(action);
@@ -4002,11 +4260,14 @@ impl Runtime {
         let resolver = self.key_resolver.borrow().clone();
         if let Some(resolver) = resolver {
             match resolver.resolve(&[Stroke::from(*pattern)], &stack) {
-                KeyResolution::Action(action) | KeyResolution::Pending(Fallback::Fire(action)) => return Some(action),
+                KeyResolution::Action(action) | KeyResolution::Pending(Fallback::Fire(action)) => {
+                    return Some(action);
+                }
                 // disabled, or only the start of a sequence: alone it means
                 // nothing, and the tables beneath are not asked — the same
                 // reading a pressed key gets
-                KeyResolution::Disabled | KeyResolution::Pending(Fallback::Swallow | Fallback::Replay) => return None,
+                KeyResolution::Disabled
+                | KeyResolution::Pending(Fallback::Swallow | Fallback::Replay) => return None,
                 KeyResolution::None => {}
             }
         }
@@ -4020,7 +4281,11 @@ impl Runtime {
         if !reconciler::context_active(OVERLAY_CONTEXT, focus) {
             return None;
         }
-        self.scoped_keymap.borrow().get(OVERLAY_CONTEXT).and_then(|map| map.get(pattern)).copied()
+        self.scoped_keymap
+            .borrow()
+            .get(OVERLAY_CONTEXT)
+            .and_then(|map| map.get(pattern))
+            .copied()
     }
 
     /// One pattern in the single-stroke tables: the contexts in stack
@@ -4051,13 +4316,18 @@ impl Runtime {
             return KeyResolution::None;
         };
         let rank = |context: Option<&'static str>| match context {
-            Some(name) => stack.levels().iter().position(|level| level.frame().has_ident(name)),
+            Some(name) => stack
+                .levels()
+                .iter()
+                .position(|level| level.frame().has_ident(name)),
             None => Some(usize::MAX),
         };
         let chords = self.chords.borrow();
         let exact = if strokes.len() == 1 {
             self.table_single(&first.pattern, stack).or_else(|| {
-                first.typed_pattern().and_then(|typed| self.table_single(&typed, stack))
+                first
+                    .typed_pattern()
+                    .and_then(|typed| self.table_single(&typed, stack))
             })
         } else {
             chords
@@ -4167,7 +4437,14 @@ impl Runtime {
         self.enter_scene();
         let stroke = stroke.into();
         let typing = self.key_platform.get().types(&stroke.pattern);
-        self.gate(Held { stroke, typing, fallback: Fallback::Replay }, Door::Platform)
+        self.gate(
+            Held {
+                stroke,
+                typing,
+                fallback: Fallback::Replay,
+            },
+            Door::Platform,
+        )
     }
 
     /// [`Runtime::offer_key`] for a key of the board the shell reports
@@ -4271,7 +4548,11 @@ impl Runtime {
         self.enter_scene();
         let stroke = stroke.into();
         let typing = self.key_platform.get().types(&stroke.pattern);
-        self.read_and_report(Held { stroke, typing, fallback: Fallback::Replay })
+        self.read_and_report(Held {
+            stroke,
+            typing,
+            fallback: Fallback::Replay,
+        })
     }
 
     /// The keymap's reading of a stroke, reported to the key sink. A
@@ -4285,7 +4566,11 @@ impl Runtime {
                 let sink = self.key_sink.borrow().clone();
                 if let Some(sink) = sink {
                     let contexts = self.active_contexts();
-                    sink(&crate::action::KeyReport { stroke: held.stroke, contexts, matched });
+                    sink(&crate::action::KeyReport {
+                        stroke: held.stroke,
+                        contexts,
+                        matched,
+                    });
                 }
                 matched
             }
@@ -4304,7 +4589,10 @@ impl Runtime {
         // the alert's own single strokes answer (`match_key`)
         if reconciler::context_active(ALERT_CONTEXT, focus.as_deref()) {
             self.cancel_chord();
-            return Reading::Answered(self.match_key(&pattern).map_or(KeyMatch::None, KeyMatch::Action));
+            return Reading::Answered(
+                self.match_key(&pattern)
+                    .map_or(KeyMatch::None, KeyMatch::Action),
+            );
         }
         let in_air = !self.pending.borrow().is_empty();
         // the explicit way out, and it consumes: a chord abandoned with
@@ -4316,8 +4604,13 @@ impl Runtime {
         if !in_air && let Some(action) = self.popover_key(&pattern, focus.as_deref()) {
             return Reading::Answered(KeyMatch::Action(action));
         }
-        let strokes: Vec<Stroke> =
-            self.pending.borrow().iter().map(|held| held.stroke).chain([held.stroke]).collect();
+        let strokes: Vec<Stroke> = self
+            .pending
+            .borrow()
+            .iter()
+            .map(|held| held.stroke)
+            .chain([held.stroke])
+            .collect();
         let stack = reconciler::context_stack(focus.as_deref());
         match self.resolution(&strokes, &stack) {
             KeyResolution::Pending(fallback) => {
@@ -4357,7 +4650,9 @@ impl Runtime {
     /// The first stroke is always given a meaning before anything is
     /// offered again, so the replay ends: each turn spends one.
     fn unwind(&self, held: Vec<Held>) {
-        let meant = held.iter().rposition(|stroke| stroke.fallback != Fallback::Replay);
+        let meant = held
+            .iter()
+            .rposition(|stroke| stroke.fallback != Fallback::Replay);
         let rest = match meant.map(|at| (at, held[at].fallback)) {
             Some((at, Fallback::Fire(action))) if self.dispatch_action(action) => &held[at + 1..],
             Some((at, Fallback::Swallow)) => &held[at + 1..],
@@ -4369,7 +4664,13 @@ impl Runtime {
             }
         };
         for stroke in rest {
-            self.gate(Held { fallback: Fallback::Replay, ..*stroke }, Door::Replay);
+            self.gate(
+                Held {
+                    fallback: Fallback::Replay,
+                    ..*stroke
+                },
+                Door::Replay,
+            );
         }
     }
 
@@ -4414,13 +4715,21 @@ impl Runtime {
     /// The keys of a sequence still in the air — what a which-key panel
     /// draws. Empty means the keyboard is free.
     pub fn pending_chord(&self) -> Vec<KeyPattern> {
-        self.pending.borrow().iter().map(|held| held.stroke.pattern).collect()
+        self.pending
+            .borrow()
+            .iter()
+            .map(|held| held.stroke.pattern)
+            .collect()
     }
 
     /// The strokes of a sequence still in the air, with what each typed —
     /// [`Runtime::pending_chord`] for a panel that reads the characters.
     pub fn pending_strokes(&self) -> Vec<Stroke> {
-        self.pending.borrow().iter().map(|held| held.stroke).collect()
+        self.pending
+            .borrow()
+            .iter()
+            .map(|held| held.stroke)
+            .collect()
     }
 
     /// Drops a sequence in the air, unread. `true` = one was held.
@@ -4471,7 +4780,10 @@ impl Runtime {
     /// Reporting the same modifiers twice is not a change.
     ///
     /// [`Key::Shift`]: crate::action::Key::Shift
-    pub fn modifiers_changed(&self, held: crate::action::Modifiers) -> crate::action::ModifierChange {
+    pub fn modifiers_changed(
+        &self,
+        held: crate::action::Modifiers,
+    ) -> crate::action::ModifierChange {
         let was = self.held.replace(held);
         if was == held {
             return crate::action::ModifierChange::default();
@@ -4487,9 +4799,19 @@ impl Runtime {
         });
         let tap_taken = tap.is_some_and(|key| {
             let stroke = Stroke::from(KeyPattern::key(key));
-            self.gate(Held { stroke, typing: false, fallback: Fallback::Replay }, Door::Platform)
+            self.gate(
+                Held {
+                    stroke,
+                    typing: false,
+                    fallback: Fallback::Replay,
+                },
+                Door::Platform,
+            )
         });
-        crate::action::ModifierChange { present: heard || tap_taken, tap_taken }
+        crate::action::ModifierChange {
+            present: heard || tap_taken,
+            tap_taken,
+        }
     }
 
     /// Follows a lone modifier through one report: the key it names when
@@ -4500,7 +4822,12 @@ impl Runtime {
         now: crate::action::Modifiers,
     ) -> Option<crate::action::Key> {
         use crate::action::Key;
-        let lone = |held: crate::action::Modifiers| match (held.shift, held.command, held.option, held.control) {
+        let lone = |held: crate::action::Modifiers| match (
+            held.shift,
+            held.command,
+            held.option,
+            held.control,
+        ) {
             (true, false, false, false) => Some(Key::Shift),
             (false, true, false, false) => Some(Key::Command),
             (false, false, true, false) => Some(Key::Option),
@@ -4512,7 +4839,10 @@ impl Runtime {
             return None;
         }
         if now == crate::action::Modifiers::NONE {
-            return self.modifier_tap.take().filter(|key| lone(was) == Some(*key));
+            return self
+                .modifier_tap
+                .take()
+                .filter(|key| lone(was) == Some(*key));
         }
         // a second modifier joined, or one of two let go: no lone tap
         self.modifier_tap.set(None);
@@ -4582,7 +4912,9 @@ impl Runtime {
     /// host mounted it and the host takes it down —
     /// [`Runtime::clear_action_handlers`].
     pub fn on_action(&self, id: ActionId, handler: impl Fn() + 'static) {
-        self.hosted_handlers.borrow_mut().insert(id, Rc::new(handler));
+        self.hosted_handlers
+            .borrow_mut()
+            .insert(id, Rc::new(handler));
     }
 
     /// Takes the host's whole table down, so a cascade can be
@@ -4655,13 +4987,19 @@ impl Runtime {
                     Edit::Copy => boxed || open_field || reconciler::answers_copy(&path),
                     Edit::Cut => boxed || open_field,
                     Edit::Paste | Edit::SelectAll => boxed || field.is_some(),
-                    Edit::Undo | Edit::Redo => boxed || reconciler::editor_history(&path).is_some_and(|history| {
-                        let caret = self.carets.borrow().get(&path).copied().unwrap_or_default();
-                        history.available(edit, caret)
-                    }),
+                    Edit::Undo | Edit::Redo => {
+                        boxed
+                            || reconciler::editor_history(&path).is_some_and(|history| {
+                                let caret =
+                                    self.carets.borrow().get(&path).copied().unwrap_or_default();
+                                history.available(edit, caret)
+                            })
+                    }
                 };
-                local || self.edit_responder_focus(edit)
-                    .is_some_and(|focus| reconciler::has_edit_handler(&focus, edit))
+                local
+                    || self
+                        .edit_responder_focus(edit)
+                        .is_some_and(|focus| reconciler::has_edit_handler(&focus, edit))
             }
         }
     }
@@ -4748,8 +5086,14 @@ impl Runtime {
     /// right after, holding nothing.
     pub fn give_back_keyboard(&self) -> bool {
         self.enter_scene();
-        let Some(borrower) = self.focused() else { return false };
-        let heir = self.loans.borrow().heir(&borrower, input_lives).map(str::to_owned);
+        let Some(borrower) = self.focused() else {
+            return false;
+        };
+        let heir = self
+            .loans
+            .borrow()
+            .heir(&borrower, input_lives)
+            .map(str::to_owned);
         heir.is_some_and(|heir| {
             self.hand_keyboard(&heir, None);
             true
@@ -4902,7 +5246,14 @@ impl Runtime {
                     None => field.secret,
                 })
                 .filter(|field| reachable.iter().any(|stop| *stop.path == *field.path))
-                .map(|field| (field.path.clone(), field.autocomplete, field.secret, field.frame))
+                .map(|field| {
+                    (
+                        field.path.clone(),
+                        field.autocomplete,
+                        field.secret,
+                        field.frame,
+                    )
+                })
                 .collect()
         };
         if !members.iter().any(|(path, ..)| *path == focused) {
@@ -4912,7 +5263,13 @@ impl Runtime {
             .into_iter()
             .filter_map(|(path, holds, secret, frame)| {
                 let text = reconciler::read_editor(&path, &mut CaretState::default())?;
-                Some(AutofillBox { path, holds, secret, frame, text })
+                Some(AutofillBox {
+                    path,
+                    holds,
+                    secret,
+                    frame,
+                    text,
+                })
             })
             .collect()
     }
@@ -4982,14 +5339,17 @@ impl Runtime {
         self.frame_asked.set(true);
         let moved = self.focus.borrow().as_deref() != Some(path);
         if moved {
-            if let Some(history) = reconciler::editor_history(path) { history.separate(); }
+            if let Some(history) = reconciler::editor_history(path) {
+                history.separate();
+            }
             self.blur();
         }
-        self.caret_phase.set(if placement.is_some() || self.custom_at(path).is_some() {
-            CaretPhase::Visible
-        } else {
-            CaretPhase::Held
-        });
+        self.caret_phase
+            .set(if placement.is_some() || self.custom_at(path).is_some() {
+                CaretPhase::Visible
+            } else {
+                CaretPhase::Held
+            });
         *self.focus.borrow_mut() = Some(path.to_string());
         self.sync_field_focus();
         if reconciler::has_editor(path) {
@@ -5022,7 +5382,9 @@ impl Runtime {
     /// `shift` keeps the anchor where it already was, which is the
     /// keyboard's own extend done with the mouse.
     fn select_at(&self, path: &str, x: Px, y: Px, clicks: u8, shift: bool) {
-        if let Some(history) = reconciler::editor_history(path) { history.separate(); }
+        if let Some(history) = reconciler::editor_history(path) {
+            history.separate();
+        }
         self.caret_phase.set(CaretPhase::Held);
         self.goal_column.set(None);
         let held = self.focus.borrow().as_deref() == Some(path);
@@ -5151,11 +5513,18 @@ impl Runtime {
         // against what the eye sees, then carried back to the string
         // the app holds. Same character, both ways.
         let secret = placement.as_ref().is_some_and(|field| field.secret);
-        let shown =
-            if secret { crate::text_input::masked(&text) } else { String::new() };
+        let shown = if secret {
+            crate::text_input::masked(&text)
+        } else {
+            String::new()
+        };
         let seen: &str = if secret { &shown } else { &text };
         let home = |index: usize| {
-            if secret { crate::text_input::unmasked_index(&text, index) } else { index }
+            if secret {
+                crate::text_input::unmasked_index(&text, index)
+            } else {
+                index
+            }
         };
         let whole = (0, text.len());
         let (caret, line) = match placement {
@@ -5222,9 +5591,23 @@ impl Runtime {
         let offset_x = if field.multiline {
             0.0
         } else {
-            self.scroll_offsets.borrow().get(path).map_or(0.0, |offset| offset.x)
+            self.scroll_offsets
+                .borrow()
+                .get(path)
+                .map_or(0.0, |offset| offset.x)
         };
-        (crate::layout::field_run_x(field.run, offset_x, width, field.text_align, anchor_rtl, line_rtl), width, line_rtl)
+        (
+            crate::layout::field_run_x(
+                field.run,
+                offset_x,
+                width,
+                field.text_align,
+                anchor_rtl,
+                line_rtl,
+            ),
+            width,
+            line_rtl,
+        )
     }
 
     /// The pointer's distance from the visual left origin of the shaped line.
@@ -5241,7 +5624,11 @@ impl Runtime {
 
     /// The geometry the last layout recorded for a field.
     fn field_at(&self, path: &str) -> Option<crate::layout::FieldPlacement> {
-        self.last_fields.borrow().iter().find(|field| field.path == path).cloned()
+        self.last_fields
+            .borrow()
+            .iter()
+            .find(|field| field.path == path)
+            .cloned()
     }
 
     /// The field's visual lines — the SAME break the placement drew,
@@ -5256,9 +5643,17 @@ impl Runtime {
             // the field's own lines, kept between its edits — the same
             // state the placement reads and writes; the shared text finds
             // them by pointer, never by comparing the note
-            self.cache.field_lines(&field.path, text, shared, &field.font, field.run.size.width, &*self.text)
+            self.cache.field_lines(
+                &field.path,
+                text,
+                shared,
+                &field.font,
+                field.run.size.width,
+                &*self.text,
+            )
         } else {
-            self.cache.get_or_break(text, &field.font, field.run.size.width, &*self.text)
+            self.cache
+                .get_or_break(text, &field.font, field.run.size.width, &*self.text)
         }
     }
 
@@ -5306,7 +5701,10 @@ impl Runtime {
                 x: line_x + head,
                 y: field.text_origin.y + row as Px * field.line_height,
             },
-            size: crate::layout::Size { width: 1.5, height: field.line_height },
+            size: crate::layout::Size {
+                width: 1.5,
+                height: field.line_height,
+            },
         }
     }
 
@@ -5320,7 +5718,9 @@ impl Runtime {
     /// give sideways and rolls DOWN, one visual line at a time.
     fn reveal_caret(&self, path: &str) {
         // before the first layout there is no box to scroll inside
-        let Some(field) = self.field_at(path) else { return };
+        let Some(field) = self.field_at(path) else {
+            return;
+        };
         let mut probe = CaretState::default();
         let Some(lent) = reconciler::read_editor(path, &mut probe) else {
             return;
@@ -5339,8 +5739,12 @@ impl Runtime {
         } else {
             (&*lent, caret)
         };
-        let mut offset =
-            self.scroll_offsets.borrow().get(path).copied().unwrap_or_default();
+        let mut offset = self
+            .scroll_offsets
+            .borrow()
+            .get(path)
+            .copied()
+            .unwrap_or_default();
         // the caret leaving through one edge pulls the run back; through
         // the other it pushes — with the caret's own width of room, so
         // the bar itself is never half eaten by the border. And it never
@@ -5392,7 +5796,9 @@ impl Runtime {
                 full,
             );
         }
-        self.scroll_offsets.borrow_mut().insert(path.to_string(), offset);
+        self.scroll_offsets
+            .borrow_mut()
+            .insert(path.to_string(), offset);
     }
 
     /// Enter, offered to the focused field. A many-line field takes it
@@ -5426,7 +5832,10 @@ impl Runtime {
         if taken && reconciler::field_yields_on_submit(path) {
             let _ = self.give_back_keyboard();
         }
-        Edited { applied: taken, output: None }
+        Edited {
+            applied: taken,
+            output: None,
+        }
     }
 
     /// A vertical arrow, offered to the focused field. The caret walks
@@ -5435,8 +5844,13 @@ impl Runtime {
     /// does everywhere. A one-line field declines, so a list under a
     /// search box still navigates with the arrows.
     fn walk_line(&self, path: &str, down: bool, select: bool) -> Edited {
-        if let Some(history) = reconciler::editor_history(path) { history.separate(); }
-        let declined = Edited { applied: false, output: None };
+        if let Some(history) = reconciler::editor_history(path) {
+            history.separate();
+        }
+        let declined = Edited {
+            applied: false,
+            output: None,
+        };
         let Some(field) = self.field_at(path).filter(|field| field.multiline) else {
             return declined;
         };
@@ -5498,7 +5912,10 @@ impl Runtime {
         self.caret_phase.set(CaretPhase::Held);
         self.reveal_caret(path);
         self.goal_column.set(Some(column));
-        Edited { applied: true, output: None }
+        Edited {
+            applied: true,
+            output: None,
+        }
     }
 
     /// Publish focus transitions once, after dropping every runtime borrow.
@@ -5555,7 +5972,9 @@ impl Runtime {
 
     pub fn blur(&self) -> bool {
         let dropped = self.focus.borrow_mut().take();
-        if let Some(history) = dropped.as_deref().and_then(reconciler::editor_history) { history.separate(); }
+        if let Some(history) = dropped.as_deref().and_then(reconciler::editor_history) {
+            history.separate();
+        }
         self.sync_field_focus();
         // the box hears the keyboard leave — a selection that only
         // means something while focused goes quiet
@@ -5583,7 +6002,11 @@ impl Runtime {
 
     fn caret_blinks(&self) -> bool {
         self.focus.borrow().as_deref().is_some_and(|path| {
-            !self.last_focus_order.borrow().iter().any(|stop| stop.path.as_ref() == path && stop.control.is_some())
+            !self
+                .last_focus_order
+                .borrow()
+                .iter()
+                .any(|stop| stop.path.as_ref() == path && stop.control.is_some())
                 && (!reconciler::answers_copy(path) || self.custom_at(path).is_some())
         })
     }
@@ -5614,8 +6037,7 @@ impl Runtime {
         // the app's box answers for itself; only the caret rect
         // changes hands, from the box's coordinates into the scene's
         if let Some(placement) = self.custom_at(&path) {
-            let metrics =
-                crate::custom::Metrics::new(&*self.text, &self.cache, placement.font);
+            let metrics = crate::custom::Metrics::new(&*self.text, &self.cache, placement.font);
             let context = placement.element.element().ime(&metrics)?;
             return Some(ImeSnapshot {
                 text: context.text.into(),
@@ -5636,7 +6058,10 @@ impl Runtime {
             let head = self.utf16_before(&path, &text, start);
             let start = crate::text_input::clamp_to_boundary(&text, start);
             let end = crate::text_input::clamp_to_boundary(&text, end.max(start));
-            (head, crate::text_input::utf16_len(&text.as_bytes()[start..end]))
+            (
+                head,
+                crate::text_input::utf16_len(&text.as_bytes()[start..end]),
+            )
         };
         let selected = span(start, end);
         let marked = state.marked.map(|(start, end)| span(start, end));
@@ -5688,7 +6113,9 @@ impl Runtime {
         };
         let bytes = text.as_bytes();
         let units = match from {
-            Some((at, units)) if at <= byte => units + crate::text_input::utf16_len(&bytes[at..byte]),
+            Some((at, units)) if at <= byte => {
+                units + crate::text_input::utf16_len(&bytes[at..byte])
+            }
             Some((at, units)) => units - crate::text_input::utf16_len(&bytes[byte..at]),
             None => crate::text_input::utf16_len(&bytes[..byte]),
         };
@@ -5707,8 +6134,7 @@ impl Runtime {
                 return None;
             }
             let local = Self::local(&placement, x, y);
-            let metrics =
-                crate::custom::Metrics::new(&*self.text, &self.cache, placement.font);
+            let metrics = crate::custom::Metrics::new(&*self.text, &self.cache, placement.font);
             return placement.element.element().ime_index_at(local, &metrics);
         }
         let field = self
@@ -5733,8 +6159,7 @@ impl Runtime {
     pub fn ime_rect_for(&self, utf16: usize) -> Option<Rect> {
         let path = self.focus.borrow().clone()?;
         if let Some(placement) = self.custom_at(&path) {
-            let metrics =
-                crate::custom::Metrics::new(&*self.text, &self.cache, placement.font);
+            let metrics = crate::custom::Metrics::new(&*self.text, &self.cache, placement.font);
             let rect = placement.element.element().ime_rect_for(utf16, &metrics)?;
             return Some(Self::to_layout(&placement, rect));
         }
@@ -5773,11 +6198,8 @@ impl Runtime {
         let current = reconciler::read_editor(path, &mut state).unwrap_or_default();
         if &*current != content {
             let _ = reconciler::run_editor(path, EditCommand::SelectAll, &mut state);
-            let _ = reconciler::run_editor(
-                path,
-                EditCommand::Insert(content.to_string()),
-                &mut state,
-            );
+            let _ =
+                reconciler::run_editor(path, EditCommand::Insert(content.to_string()), &mut state);
         }
         state.caret = crate::text_input::utf16_to_byte(content, caret_utf16);
         state.affinity = CaretAffinity::Downstream;
@@ -5796,7 +6218,10 @@ impl Runtime {
         // text arriving is a key pressed: a modifier held around it is no tap
         self.modifier_tap.set(None);
         let Some(path) = self.focus.borrow().clone() else {
-            return Edited { applied: false, output: None };
+            return Edited {
+                applied: false,
+                output: None,
+            };
         };
         // a secret field is refused the two commands that would carry
         // what it holds out of it. A cut is refused WHOLE — it does not
@@ -5806,7 +6231,10 @@ impl Runtime {
         if matches!(command, EditCommand::Copy | EditCommand::Cut)
             && self.field_at(&path).is_some_and(|field| field.secret)
         {
-            return Edited { applied: false, output: None };
+            return Edited {
+                applied: false,
+                output: None,
+            };
         }
         // a read-only view that answers a copy (`.on_copy`) holds the
         // keyboard with no caret, and Copy is the one command it takes:
@@ -5814,14 +6242,22 @@ impl Runtime {
         if matches!(command, EditCommand::Copy)
             && let Some(answer) = reconciler::run_copy(&path)
         {
-            return Edited { applied: answer.is_some(), output: answer };
+            return Edited {
+                applied: answer.is_some(),
+                output: answer,
+            };
         }
         // the same three, handed to the app's navigation while it asks:
         // a completion open over a composer walks and accepts with them
-        if matches!(command, EditCommand::Newline | EditCommand::Up(false) | EditCommand::Down(false))
-            && reconciler::field_intercepts_nav(&path)
+        if matches!(
+            command,
+            EditCommand::Newline | EditCommand::Up(false) | EditCommand::Down(false)
+        ) && reconciler::field_intercepts_nav(&path)
         {
-            return Edited { applied: false, output: None };
+            return Edited {
+                applied: false,
+                output: None,
+            };
         }
         // three commands a headless model cannot answer: they need the
         // wrap, and the wrap is geometry. A field that declines lets
@@ -5852,7 +6288,10 @@ impl Runtime {
                 // door: the gate offered it before the keymap
                 other => {
                     let _ = other;
-                    return Edited { applied: false, output: None };
+                    return Edited {
+                        applied: false,
+                        output: None,
+                    };
                 }
             };
             let response = self.deliver(&placement, event);
@@ -5860,7 +6299,10 @@ impl Runtime {
                 self.caret_phase.set(CaretPhase::Visible);
                 self.dirty_island_of(&placement.path);
             }
-            return Edited { applied: response.handled, output: response.text };
+            return Edited {
+                applied: response.handled,
+                output: response.text,
+            };
         }
         let mut state = self.carets.borrow().get(&path).copied().unwrap_or_default();
         // outside the map borrow: the editor writes to the binding and
@@ -5873,9 +6315,15 @@ impl Runtime {
                     self.caret_phase.set(CaretPhase::Held);
                 }
                 self.reveal_caret(&path);
-                Edited { applied: true, output }
+                Edited {
+                    applied: true,
+                    output,
+                }
             }
-            None => Edited { applied: false, output: None },
+            None => Edited {
+                applied: false,
+                output: None,
+            },
         }
     }
 
@@ -5894,10 +6342,13 @@ impl Runtime {
         let Some(path) = self.focus.borrow().clone() else {
             return false;
         };
-        if let Some(history) = reconciler::editor_history(&path) { history.separate(); }
+        if let Some(history) = reconciler::editor_history(&path) {
+            history.separate();
+        }
         if let Some(placement) = self.custom_at(&path) {
             if let Some(image) = crate::clipboard::read_image() {
-                let response = self.deliver(&placement, crate::custom::ElementEvent::PasteImage(image));
+                let response =
+                    self.deliver(&placement, crate::custom::ElementEvent::PasteImage(image));
                 if response.handled {
                     self.caret_phase.set(CaretPhase::Visible);
                     self.dirty_island_of(&placement.path);
@@ -6050,12 +6501,17 @@ impl Runtime {
         let Some(target) = target else { return false };
         let hits = self.last_hits.borrow();
         let sensitive = self.last_hover_sensitive.borrow();
-        if sensitive.iter().any(|index| hits.get(*index).is_some_and(|(path, _)| path == target)) {
+        if sensitive
+            .iter()
+            .any(|index| hits.get(*index).is_some_and(|(path, _)| path == target))
+        {
             return true;
         }
         self.last_sensitive_groups.borrow().iter().any(|group| {
             target == group
-                || target.strip_prefix(group.as_str()).is_some_and(|rest| rest.starts_with('/'))
+                || target
+                    .strip_prefix(group.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
         })
     }
 
@@ -6079,7 +6535,10 @@ impl Runtime {
     /// path, which ends the drag mid-air (the phone's selection pins,
     /// owner-reported 2026-09-12).
     fn hover_reread(&self) -> Option<Point> {
-        self.interaction.borrow().pointer.filter(|_| !self.touch_modality.get())
+        self.interaction
+            .borrow()
+            .pointer
+            .filter(|_| !self.touch_modality.get())
     }
 
     /// Advances the retained animations by `dt` seconds and says what
@@ -6123,7 +6582,11 @@ impl Runtime {
         }
         // the finger's clock: a hold ages into a menu or a press by the
         // hand's own time, a fling slides the content one more step
-        let hand = if self.touch_fresh.replace(false) { elapsed.min(dt) } else { elapsed };
+        let hand = if self.touch_fresh.replace(false) {
+            elapsed.min(dt)
+        } else {
+            elapsed
+        };
         let gestures = self.touch.borrow_mut().tick_timed(dt, hand.max(0.0), self);
         let mut moved = moved;
         if moved.islands
@@ -6260,7 +6723,8 @@ impl Runtime {
         if self.task_driver.borrow().is_some() {
             self.advance_tasks_at(now);
         } else {
-            self.task_driver.replace(Some(motor::task::WallClock::new(now)));
+            self.task_driver
+                .replace(Some(motor::task::WallClock::new(now)));
         }
     }
 
@@ -6273,7 +6737,10 @@ impl Runtime {
     }
 
     fn advance_tasks_at(&self, now: std::time::Instant) -> bool {
-        self.task_driver.borrow().as_ref().is_some_and(|clock| clock.advance_to(now))
+        self.task_driver
+            .borrow()
+            .as_ref()
+            .is_some_and(|clock| clock.advance_to(now))
     }
 
     /// Seconds until the nearest sleeper's deadline, by the task clock —
@@ -6303,7 +6770,9 @@ impl Runtime {
     /// clocks, which nothing else drives. `set_reduce_motion` is still
     /// the coarse accessibility switch, and it silences both.
     pub fn set_motion(&self, springs_reduced: bool, loops_reduced: bool) {
-        self.animator.borrow_mut().set_motion(springs_reduced, loops_reduced);
+        self.animator
+            .borrow_mut()
+            .set_motion(springs_reduced, loops_reduced);
     }
 
     /// The frame a TICK drives: layout only — no settle, no effect
@@ -6391,11 +6860,13 @@ impl Runtime {
         let rings = self.drop_rings();
         let rings_held = *self.last_drop_rings.borrow() == rings;
         *self.last_drop_rings.borrow_mut() = rings.clone();
-        let stable_root = rings_held.then(|| self.stable_boundary(std::any::TypeId::of::<R>())).flatten();
+        let stable_root = rings_held
+            .then(|| self.stable_boundary(std::any::TypeId::of::<R>()))
+            .flatten();
         let tree = match stable_root {
             Some(path) => {
                 reconciler::note_stable_frame();
-{
+                {
                     let slot = reconciler::slot_of(&path);
                     crate::layout::LayoutNode::BoundaryRef {
                         path: Rc::from(path.as_str()),
@@ -6434,7 +6905,8 @@ impl Runtime {
             focus_visible: self.focus_visible.get(),
         };
         self.cache.begin_frame();
-        self.last_proposal.set(Some(crate::layout::Proposal::exact(size)));
+        self.last_proposal
+            .set(Some(crate::layout::Proposal::exact(size)));
         let offsets = self.scroll_offsets.borrow();
         let dialogs = self.dialog_frames.borrow();
         let env = LayoutEnv {
@@ -6493,7 +6965,10 @@ impl Runtime {
         let mut summoned = None;
         for (path, ask) in &output.fields {
             if self.claim_auto_focus(path, *ask) {
-                summoned = Some((path.clone(), matches!(ask, crate::layout::AutoFocus::Selecting(_))));
+                summoned = Some((
+                    path.clone(),
+                    matches!(ask, crate::layout::AutoFocus::Selecting(_)),
+                ));
                 break;
             }
         }
@@ -6540,11 +7015,13 @@ impl Runtime {
         let rings = self.drop_rings();
         let rings_held = *self.last_drop_rings.borrow() == rings;
         *self.last_drop_rings.borrow_mut() = rings.clone();
-        let stable_root = rings_held.then(|| self.stable_boundary(std::any::TypeId::of::<R>())).flatten();
+        let stable_root = rings_held
+            .then(|| self.stable_boundary(std::any::TypeId::of::<R>()))
+            .flatten();
         let tree = match stable_root {
             Some(path) => {
                 reconciler::note_stable_frame();
-{
+                {
                     let slot = reconciler::slot_of(&path);
                     crate::layout::LayoutNode::BoundaryRef {
                         path: Rc::from(path.as_str()),
@@ -6581,7 +7058,8 @@ impl Runtime {
             focus_visible: self.focus_visible.get(),
         };
         self.cache.begin_frame();
-        self.last_proposal.set(Some(crate::layout::Proposal::exact(size)));
+        self.last_proposal
+            .set(Some(crate::layout::Proposal::exact(size)));
         let offsets = self.scroll_offsets.borrow();
         let dialogs = self.dialog_frames.borrow();
         let env = LayoutEnv {
@@ -6684,7 +7162,12 @@ impl Runtime {
 
     /// Browser-resolved click with the initiating event's modifier keys.
     /// The existing `dom_action` remains the modifier-free compatibility door.
-    pub fn dom_action_with_modifiers(&self, path: &str, clicks: u8, modifiers: crate::action::Modifiers) -> bool {
+    pub fn dom_action_with_modifiers(
+        &self,
+        path: &str,
+        clicks: u8,
+        modifiers: crate::action::Modifiers,
+    ) -> bool {
         reconciler::run_action_with_modifiers(path, clicks, modifiers)
     }
 
@@ -6724,7 +7207,9 @@ impl Runtime {
         let mut sites = self.last_sites.borrow().clone();
         let owner = self.observation_lifetime.borrow();
         for site in &mut sites {
-            if let Some(reading) = &mut site.reading { reading.attach(&owner); }
+            if let Some(reading) = &mut site.reading {
+                reading.attach(&owner);
+            }
         }
         sites
     }
@@ -6877,7 +7362,12 @@ impl Runtime {
                     ((width.round() as usize) * scale).max(1),
                     ((height.round() as usize) * scale).max(1),
                 );
-                crate::dom::IslandList { id, width: physical.0, height: physical.1, display }
+                crate::dom::IslandList {
+                    id,
+                    width: physical.0,
+                    height: physical.1,
+                    display,
+                }
             })
             .collect()
     }
@@ -6913,7 +7403,9 @@ impl Runtime {
                     ),
                 );
             }
-            let surface = surfaces.get_mut(&island.id).expect("the surface just placed");
+            let surface = surfaces
+                .get_mut(&island.id)
+                .expect("the surface just placed");
             let damage = surface.frame(island.display, &*self.text, &*self.images);
             let Some((x0, y0, x1, y1)) = crate::raster::damage_union(&damage) else {
                 continue;
@@ -6951,7 +7443,12 @@ impl Runtime {
     /// paints its OWN preview takes no ring: one affordance per
     /// target, and the app's wins.
     fn drop_rings(&self) -> Vec<bool> {
-        let over = self.interaction.borrow().drag.as_ref().and_then(|live| live.over);
+        let over = self
+            .interaction
+            .borrow()
+            .drag
+            .as_ref()
+            .and_then(|live| live.over);
         let Some(over) = over else { return Vec::new() };
         self.last_drops
             .borrow()
@@ -7013,10 +7510,16 @@ impl Runtime {
         let (islands, plain): (Vec<Rc<str>>, Vec<Rc<str>>) = {
             let customs = self.last_customs.borrow();
             dirty.into_iter().partition(|path| {
-                customs.iter().any(|placement| placement.is_island() && *placement.path == **path)
+                customs
+                    .iter()
+                    .any(|placement| placement.is_island() && *placement.path == **path)
             })
         };
-        let blits = if islands.is_empty() { Vec::new() } else { self.live_repaint(scale, &islands) };
+        let blits = if islands.is_empty() {
+            Vec::new()
+        } else {
+            self.live_repaint(scale, &islands)
+        };
         (blits, !plain.is_empty())
     }
 
@@ -7030,7 +7533,9 @@ impl Runtime {
             let focus = focus.as_deref()?;
             let customs = self.last_customs.borrow();
             let island = format!("{focus}/overlay");
-            if !customs.iter().any(|placement| placement.is_island() && placement.overlay && placement.path == island) {
+            if !customs.iter().any(|placement| {
+                placement.is_island() && placement.overlay && placement.path == island
+            }) {
                 return None;
             }
             Rc::from(island.as_str())
@@ -7080,15 +7585,22 @@ impl Runtime {
             .filter(|placement| placement.is_island())
             .map(|placement| {
                 let paint = ledger.get(placement.path.as_str()).map_or(
-                    Rect { origin: Point::ZERO, size: placement.visible.size },
+                    Rect {
+                        origin: Point::ZERO,
+                        size: placement.visible.size,
+                    },
                     |cell| cell.paint,
                 );
                 (
                     placement.path.clone(),
                     crate::layout::Rect {
                         origin: crate::layout::Point {
-                            x: placement.frame.origin.x + placement.visible.origin.x + paint.origin.x,
-                            y: placement.frame.origin.y + placement.visible.origin.y + paint.origin.y,
+                            x: placement.frame.origin.x
+                                + placement.visible.origin.x
+                                + paint.origin.x,
+                            y: placement.frame.origin.y
+                                + placement.visible.origin.y
+                                + paint.origin.y,
                         },
                         size: paint.size,
                     },
@@ -7224,30 +7736,41 @@ impl Runtime {
         for (path, commands) in reconciler::drain_webview_commands() {
             for command in commands {
                 ops.push(match command {
-                    WebviewCommand::Navigate(url) => {
-                        WebviewOp::Navigate { path: path.clone(), url }
-                    }
+                    WebviewCommand::Navigate(url) => WebviewOp::Navigate {
+                        path: path.clone(),
+                        url,
+                    },
                     WebviewCommand::Back => WebviewOp::Back { path: path.clone() },
                     WebviewCommand::Forward => WebviewOp::Forward { path: path.clone() },
                     WebviewCommand::Eval { js, raw, then } => {
                         let token = self.webview_eval_next.get();
                         self.webview_eval_next.set(token + 1);
                         self.webview_evals.borrow_mut().insert(token, then);
-                        WebviewOp::Eval { path: path.clone(), token, js, raw }
+                        WebviewOp::Eval {
+                            path: path.clone(),
+                            token,
+                            js,
+                            raw,
+                        }
                     }
-                    WebviewCommand::Edit(action) => {
-                        WebviewOp::Edit { path: path.clone(), action }
-                    }
+                    WebviewCommand::Edit(action) => WebviewOp::Edit {
+                        path: path.clone(),
+                        action,
+                    },
                     WebviewCommand::Snapshot { then } => {
                         let token = self.webview_eval_next.get();
                         self.webview_eval_next.set(token + 1);
                         self.webview_snaps.borrow_mut().insert(token, then);
-                        WebviewOp::Snapshot { path: path.clone(), token }
+                        WebviewOp::Snapshot {
+                            path: path.clone(),
+                            token,
+                        }
                     }
                     // no token: nothing comes back from a hand
-                    WebviewCommand::Input(event) => {
-                        WebviewOp::Input { path: path.clone(), event }
-                    }
+                    WebviewCommand::Input(event) => WebviewOp::Input {
+                        path: path.clone(),
+                        event,
+                    },
                 });
             }
         }
@@ -7270,11 +7793,7 @@ impl Runtime {
     }
 
     /// The shell's answer to a Snapshot op — the eval door's twin.
-    pub fn webview_snapshot_done(
-        &self,
-        token: u64,
-        result: crate::host::SnapshotResult,
-    ) -> bool {
+    pub fn webview_snapshot_done(&self, token: u64, result: crate::host::SnapshotResult) -> bool {
         let then = self.webview_snaps.borrow_mut().remove(&token);
         match then {
             Some(then) => {
@@ -7305,7 +7824,10 @@ impl Runtime {
                 continue;
             };
             let phase = match placement.live {
-                Some(spec) => self.animator.borrow_mut().resolve_phase(&placement.path, spec),
+                Some(spec) => self
+                    .animator
+                    .borrow_mut()
+                    .resolve_phase(&placement.path, spec),
                 None => 0.0,
             };
             let mut display = crate::layout::DisplayList::default();
@@ -7313,7 +7835,10 @@ impl Runtime {
                 // an overlay paints in its BOX's coordinates: the painter's
                 // origin puts the box's top-left where it stands relative to
                 // the overlay's own pixels
-                let box_path = placement.path.strip_suffix("/overlay").unwrap_or(&placement.path);
+                let box_path = placement
+                    .path
+                    .strip_suffix("/overlay")
+                    .unwrap_or(&placement.path);
                 let Some(owner) = customs.iter().find(|owner| owner.path == box_path) else {
                     continue;
                 };
@@ -7389,21 +7914,19 @@ impl Runtime {
             // edge. Only pixel-aligned, unstretched boxes take this path.
             let aligned = scale != 0
                 && [origin.x * factor, origin.y * factor]
-                    .iter().all(|edge| edge.is_finite() && *edge == edge.round())
+                    .iter()
+                    .all(|edge| edge.is_finite() && *edge == edge.round())
                 && placement.visible.size.width * factor == physical.0 as f64
                 && placement.visible.size.height * factor == physical.1 as f64;
             // the SIZE counts as much as the picture: a box that grew
             // without changing what it draws still owes its surface new
             // pixels, or the surface stretches the old ones
-            if ledger
-                .get(path)
-                .is_some_and(|last| {
-                    last.display == display.as_slice()
-                        && last.physical == physical
-                        && last.scale == scale
-                        && last.aligned == aligned
-                })
-            {
+            if ledger.get(path).is_some_and(|last| {
+                last.display == display.as_slice()
+                    && last.physical == physical
+                    && last.scale == scale
+                    && last.aligned == aligned
+            }) {
                 continue;
             }
             let compact = if aligned {
@@ -7424,7 +7947,10 @@ impl Runtime {
                 )
             } else {
                 (
-                    Rect { origin: Point::ZERO, size: placement.visible.size },
+                    Rect {
+                        origin: Point::ZERO,
+                        size: placement.visible.size,
+                    },
                     crate::raster::rasterize_with(
                         &display,
                         physical.0,
@@ -7438,7 +7964,13 @@ impl Runtime {
             };
             ledger.insert(
                 Rc::clone(path),
-                LiveCell { display: display.as_slice().to_vec(), physical, scale, aligned, paint },
+                LiveCell {
+                    display: display.as_slice().to_vec(),
+                    physical,
+                    scale,
+                    aligned,
+                    paint,
+                },
             );
             blits.push(LiveBlit {
                 path: placement.path.clone(),
@@ -7470,7 +8002,9 @@ impl Runtime {
         // a region the app holds in a binding hears where the browser
         // put it — the same report the wheel makes on the pixel path
         if reconciler::run_scroll(&path, landed) {
-            self.scroll_commands.borrow_mut().insert(path.clone(), landed);
+            self.scroll_commands
+                .borrow_mut()
+                .insert(path.clone(), landed);
         }
         // the region's body IS the window function here — the fresh
         // offset re-runs it (nearest retained boundary up the path)
@@ -7493,7 +8027,9 @@ impl Runtime {
         let Some(path) = self.dom_scroll_path(id) else {
             return;
         };
-        self.dom_viewports.borrow_mut().insert(path, (width, height));
+        self.dom_viewports
+            .borrow_mut()
+            .insert(path, (width, height));
     }
 
     /// The browser reported a canvas island's box (its resize
@@ -7510,7 +8046,9 @@ impl Runtime {
         {
             return false;
         }
-        self.island_boxes.borrow_mut().insert(Rc::clone(&path), (width, height));
+        self.island_boxes
+            .borrow_mut()
+            .insert(Rc::clone(&path), (width, height));
         // the island lives under a body — the fresh box re-runs it
         // (nearest retained boundary up the path, the scroll's walk)
         let mut probe: &str = path.as_ref();
@@ -7553,7 +8091,9 @@ impl Runtime {
             home.as_ref() == island.as_ref() && custom.pointer && custom.frame.contains(x, y)
         }) {
             let under = self.island_hits.borrow().get(&island).and_then(|hits| {
-                hits.iter().rev().find_map(|(path, rect)| rect.contains(x, y).then(|| path.clone()))
+                hits.iter()
+                    .rev()
+                    .find_map(|(path, rect)| rect.contains(x, y).then(|| path.clone()))
             });
             match kind {
                 0 => {
@@ -7598,7 +8138,9 @@ impl Runtime {
                 .iter()
                 .rev()
                 .find(|(home, custom)| {
-                    home.as_ref() == island.as_ref() && custom.pointer && custom.frame.contains(x, y)
+                    home.as_ref() == island.as_ref()
+                        && custom.pointer
+                        && custom.frame.contains(x, y)
                 })
                 .map(|(_, custom)| custom.clone()),
         };
@@ -7608,18 +8150,25 @@ impl Runtime {
         let at = Self::local(&placement, x, y);
         match kind {
             0 => {
-                self.interaction.borrow_mut().element_grab =
-                    Some(placement.path.clone());
+                self.interaction.borrow_mut().element_grab = Some(placement.path.clone());
                 self.deliver(
                     &placement,
-                    crate::custom::ElementEvent::PointerDown { at, clicks: 1, modifiers },
+                    crate::custom::ElementEvent::PointerDown {
+                        at,
+                        clicks: 1,
+                        modifiers,
+                    },
                 );
             }
             1 => {
                 let pressed = self.interaction.borrow().element_grab.is_some();
                 self.deliver(
                     &placement,
-                    crate::custom::ElementEvent::PointerMoved { at, pressed, modifiers },
+                    crate::custom::ElementEvent::PointerMoved {
+                        at,
+                        pressed,
+                        modifiers,
+                    },
                 );
             }
             2 => {
@@ -7693,9 +8242,9 @@ impl Runtime {
                 && let Some(layout) = &node.layout
                 && let (Some(w), Some(h)) = (layout.width, layout.height)
             {
-                        boxes
-                            .entry(Rc::clone(path))
-                            .or_insert((seed(w, node.width), seed(h, node.height)));
+                boxes
+                    .entry(Rc::clone(path))
+                    .or_insert((seed(w, node.width), seed(h, node.height)));
             }
             for child in &node.children {
                 walk(child, boxes);
@@ -7770,15 +8319,21 @@ impl Runtime {
             if placement.overlay {
                 continue;
             }
-            let Some(path) = &placement.region else { continue };
-            let Some(local) = placement.element.element().reveal() else { continue };
+            let Some(path) = &placement.region else {
+                continue;
+            };
+            let Some(local) = placement.element.element().reveal() else {
+                continue;
+            };
             // the memory is the LOCAL rect: the box's frame travels
             // with the region, so a layout rect would look new after
             // every wheel turn and the reveal would fight the hand
             if self.element_reveals.borrow().get(&placement.path) == Some(&local) {
                 continue;
             }
-            self.element_reveals.borrow_mut().insert(placement.path.clone(), local);
+            self.element_reveals
+                .borrow_mut()
+                .insert(placement.path.clone(), local);
             let wanted = crate::layout::Rect {
                 origin: Point {
                     x: placement.frame.origin.x + local.origin.x,
@@ -7786,8 +8341,7 @@ impl Runtime {
                 },
                 size: local.size,
             };
-            let Some(region) = result.scrolls.iter().find(|region| &region.path == path)
-            else {
+            let Some(region) = result.scrolls.iter().find(|region| &region.path == path) else {
                 continue;
             };
             moved |= self.reveal_in(region, wanted);
@@ -7798,11 +8352,7 @@ impl Runtime {
     /// Moves ONE region the shortest way that shows `wanted`, on both
     /// axes. `true` = an offset changed on the spot (an animated region
     /// flies there instead, and answers `false`).
-    fn reveal_in(
-        &self,
-        region: &crate::layout::ScrollRegion,
-        wanted: crate::layout::Rect,
-    ) -> bool {
+    fn reveal_in(&self, region: &crate::layout::ScrollRegion, wanted: crate::layout::Rect) -> bool {
         // the shortest travel that shows an edge: nothing when it
         // already fits, the near edge when it sits before the window,
         // the far edge when it sits after
@@ -7831,10 +8381,8 @@ impl Runtime {
             return false;
         }
         let current = self.scroll_offset(&region.path);
-        let travel_x =
-            (region.content.width.round() - region.frame.size.width.round()).max(0.0);
-        let travel_y =
-            (region.content.height.round() - region.frame.size.height.round()).max(0.0);
+        let travel_x = (region.content.width.round() - region.frame.size.width.round()).max(0.0);
+        let travel_y = (region.content.height.round() - region.frame.size.height.round()).max(0.0);
         // the shift is physical (the content moves left by `dx`) and the
         // offset is logical: right to left, the content moves left as
         // the offset SHRINKS
@@ -7877,12 +8425,18 @@ impl Runtime {
     fn apply_scroll_targets(&self, result: &crate::layout::LayoutResult) -> bool {
         let mut moved = false;
         for region in &result.scrolls {
-            let Some(target) = &region.target else { continue };
+            let Some(target) = &region.target else {
+                continue;
+            };
             if self.scroll_targets.borrow().get(&region.path) == Some(&target.id) {
                 continue;
             }
-            let Some(row) = scroll_target_frame(result, region, &target.id) else { continue };
-            self.scroll_targets.borrow_mut().insert(region.path.clone(), target.id.clone());
+            let Some(row) = scroll_target_frame(result, region, &target.id) else {
+                continue;
+            };
+            self.scroll_targets
+                .borrow_mut()
+                .insert(region.path.clone(), target.id.clone());
             // Unanchored targets follow the region on both axes, including
             // horizontal tab strips and right-to-left content. Use the same
             // shortest-distance geometry and animation as element reveals.
@@ -7913,7 +8467,13 @@ impl Runtime {
                         ),
                         None => {
                             drop(animator);
-                            self.set_scroll_offset(&region.path, Point { x: current.x, y: next });
+                            self.set_scroll_offset(
+                                &region.path,
+                                Point {
+                                    x: current.x,
+                                    y: next,
+                                },
+                            );
                             moved = true;
                         }
                     }
@@ -7951,7 +8511,10 @@ impl Runtime {
             let heard = if path.ends_with(crate::layout::FRAME_SEGMENT) {
                 *rect
             } else {
-                Rect { origin: Point::ZERO, size: rect.size }
+                Rect {
+                    origin: Point::ZERO,
+                    size: rect.size,
+                }
             };
             let last = self.measures.borrow().get(path).copied();
             if last == Some(heard) {
@@ -7962,7 +8525,9 @@ impl Runtime {
             // write is the whole point
             fired |= reconciler::run_measure(path, heard);
         }
-        self.measures.borrow_mut().retain(|path, _| seen.iter().any(|kept| kept == path));
+        self.measures
+            .borrow_mut()
+            .retain(|path, _| seen.iter().any(|kept| kept == path));
         fired
     }
 
@@ -7992,7 +8557,13 @@ impl Runtime {
                 continue;
             }
             let at = self.scroll_offset(&cache.path);
-            self.set_scroll_offset(&cache.path, Point { x: at.x, y: (at.y + shift).max(0.0) });
+            self.set_scroll_offset(
+                &cache.path,
+                Point {
+                    x: at.x,
+                    y: (at.y + shift).max(0.0),
+                },
+            );
             moved = true;
         }
         moved
@@ -8011,12 +8582,17 @@ impl Runtime {
         for region in &result.scrolls {
             let cache = crate::viewport::row_cache_if_any(&region.path);
             let Some(cache) = cache else { continue };
-            let Some(following) = cache.follow.borrow().clone() else { continue };
+            let Some(following) = cache.follow.borrow().clone() else {
+                continue;
+            };
             let end = (region.content.height.round() - region.frame.size.height.round()).max(0.0);
             let at = self.scroll_offset(&region.path);
             let at_end = at.y >= end - AT_END;
             if following.wrappedValue() {
-                let left_there = cache.followed_to.get().is_none_or(|left| (left - at.y).abs() < 0.5);
+                let left_there = cache
+                    .followed_to
+                    .get()
+                    .is_none_or(|left| (left - at.y).abs() < 0.5);
                 if left_there || at_end {
                     if (at.y - end).abs() >= 0.5 {
                         self.set_scroll_offset(&region.path, Point { x: at.x, y: end });
@@ -8040,7 +8616,9 @@ impl Runtime {
     fn apply_scroll_offsets(&self, result: &crate::layout::LayoutResult) -> bool {
         let mut moved = false;
         for region in &result.scrolls {
-            let Some(commanded) = region.commanded else { continue };
+            let Some(commanded) = region.commanded else {
+                continue;
+            };
             let travel = |content: Px, extent: Px| (content.round() - extent.round()).max(0.0);
             let max_x = travel(region.content.width, region.frame.size.width);
             let max_y = travel(region.content.height, region.frame.size.height);
@@ -8050,7 +8628,9 @@ impl Runtime {
                 // the app is holding a stale reading: the region moved
                 // under it, and the binding hears where it landed
                 if current != commanded {
-                    self.scroll_commands.borrow_mut().insert(region.path.clone(), current);
+                    self.scroll_commands
+                        .borrow_mut()
+                        .insert(region.path.clone(), current);
                     reconciler::run_scroll(&region.path, current);
                 }
                 continue;
@@ -8062,7 +8642,9 @@ impl Runtime {
                 x: commanded.x.clamp(0.0, max_x),
                 y: commanded.y.clamp(0.0, max_y),
             };
-            self.scroll_commands.borrow_mut().insert(region.path.clone(), wanted);
+            self.scroll_commands
+                .borrow_mut()
+                .insert(region.path.clone(), wanted);
             if wanted != current {
                 self.set_scroll_offset(&region.path, wanted);
                 moved = true;
@@ -8214,16 +8796,26 @@ impl Runtime {
         if let Some(path) = restore {
             self.hand_keyboard(&path, None);
         }
-        self.carets.borrow_mut().retain(|path, _| reconciler::has_editor(path));
+        self.carets
+            .borrow_mut()
+            .retain(|path, _| reconciler::has_editor(path));
         self.answered.borrow_mut().release_dead();
         // the app's own box counts as a live input too: it registers
         // itself every pass it renders, exactly like a field's editor
-        let died = self.focus.borrow().clone().filter(|path| !input_lives(path));
+        let died = self
+            .focus
+            .borrow()
+            .clone()
+            .filter(|path| !input_lives(path));
         if let Some(dead) = died {
             *self.focus.borrow_mut() = None;
             // the keys a beat borrowed go home (`crate::loans`): a picker
             // that closed holding them hands them back to where they were
-            let heir = self.loans.borrow().heir(&dead, input_lives).map(str::to_owned);
+            let heir = self
+                .loans
+                .borrow()
+                .heir(&dead, input_lives)
+                .map(str::to_owned);
             if let Some(heir) = heir {
                 self.hand_keyboard(&heir, None);
             } else {
@@ -8319,7 +8911,9 @@ impl Runtime {
         let fresh = match ask {
             AutoFocus::Off => return false,
             AutoFocus::First => self.answered.borrow_mut().first(path),
-            AutoFocus::Beat(beat) | AutoFocus::Selecting(beat) => self.answered.borrow_mut().beat(path, beat),
+            AutoFocus::Beat(beat) | AutoFocus::Selecting(beat) => {
+                self.answered.borrow_mut().beat(path, beat)
+            }
         };
         if !fresh {
             return false;
@@ -8413,9 +9007,13 @@ impl Runtime {
             return true;
         }
         for field in &result.fields {
-            if result.focus_scope.is_some() && !result.focus_order[result.focus_floor..]
-                .iter().any(|stop| stop.path.as_ref() == field.path)
-            { continue; }
+            if result.focus_scope.is_some()
+                && !result.focus_order[result.focus_floor..]
+                    .iter()
+                    .any(|stop| stop.path.as_ref() == field.path)
+            {
+                continue;
+            }
             if self.claim_auto_focus(&field.path, field.auto_focus) {
                 // This layout has retained the field's geometry. Reveal the
                 // focused caret now, before the first frame or keystroke.
@@ -8430,9 +9028,13 @@ impl Runtime {
         // Each (box, beat) fires once, so the user can focus away and stay
         // away until the app beats again.
         for placement in &result.customs {
-            if result.focus_scope.is_some() && !result.focus_order[result.focus_floor..]
-                .iter().any(|stop| stop.path.as_ref() == placement.path)
-            { continue; }
+            if result.focus_scope.is_some()
+                && !result.focus_order[result.focus_floor..]
+                    .iter()
+                    .any(|stop| stop.path.as_ref() == placement.path)
+            {
+                continue;
+            }
             // an overlay island shares its box's element: the keyboard goes
             // to the box, never to the island
             if placement.overlay {
@@ -8505,7 +9107,7 @@ impl Runtime {
             Some(path) => {
                 // the observable contract holds: THIS frame ran zero bodies
                 reconciler::note_stable_frame();
-{
+                {
                     let slot = reconciler::slot_of(&path);
                     crate::layout::LayoutNode::BoundaryRef {
                         path: Rc::from(path.as_str()),
@@ -8554,8 +9156,8 @@ impl Runtime {
         // an inset change is a resize too: the keyboard rising moves
         // geometry because the window did, and nothing wobbles for it
         let insets = self.frame_insets();
-        let resized = self.last_proposal.get() != Some(proposal)
-            || self.last_insets.get() != insets;
+        let resized =
+            self.last_proposal.get() != Some(proposal) || self.last_insets.get() != insets;
         self.last_proposal.set(Some(proposal));
         self.last_insets.set(insets);
         {
@@ -8599,7 +9201,10 @@ impl Runtime {
                 // Paranoid cross-checks preserve the runtime's public choice:
                 // probes keep offscreen words; shells request the cut.
                 let drop = self.drops_unseen.get();
-                (crate::layout::layout_placing(&tree, proposal, env, insets, !drop), None)
+                (
+                    crate::layout::layout_placing(&tree, proposal, env, insets, !drop),
+                    None,
+                )
             }
         });
         crate::stats::note_display(result.display.len());
@@ -8610,25 +9215,40 @@ impl Runtime {
         // from frame to frame, and the paths inside keep their buffers
         self.last_hits.borrow_mut().clone_from(&result.hits);
         self.last_sites.borrow_mut().clone_from(&result.sites);
-        self.last_hover_sensitive.borrow_mut().clone_from(&result.hover_sensitive);
-        self.last_sensitive_groups.borrow_mut().clone_from(&result.sensitive_groups);
+        self.last_hover_sensitive
+            .borrow_mut()
+            .clone_from(&result.hover_sensitive);
+        self.last_sensitive_groups
+            .borrow_mut()
+            .clone_from(&result.sensitive_groups);
         self.last_scrolls.borrow_mut().clone_from(&result.scrolls);
         self.last_modal_floor.set(result.modal_floor);
         let held = self.focused();
         let lost_control = held.as_deref().is_some_and(|path| {
-            self.last_focus_order.borrow().iter().any(|stop| stop.path.as_ref() == path)
-                && !result.focus_order.iter().any(|stop| stop.path.as_ref() == path)
+            self.last_focus_order
+                .borrow()
+                .iter()
+                .any(|stop| stop.path.as_ref() == path)
+                && !result
+                    .focus_order
+                    .iter()
+                    .any(|stop| stop.path.as_ref() == path)
         });
         if lost_control {
             // a group is ONE stop: when the member under the keyboard goes
             // and the group stays, the keyboard stays in the group
-            let heir = held.as_deref().and_then(|path| self.group_root_of(path)).and_then(|root| group_heir(&root, &result));
+            let heir = held
+                .as_deref()
+                .and_then(|path| self.group_root_of(path))
+                .and_then(|root| group_heir(&root, &result));
             match heir {
                 Some(path) => {
                     self.focus(&path);
                     self.keyboard_inherited.set(true);
                 }
-                None => { self.blur(); }
+                None => {
+                    self.blur();
+                }
             }
         }
         // the member that died in the render before this layout — a day
@@ -8642,10 +9262,16 @@ impl Runtime {
             self.keyboard_inherited.set(true);
         }
         self.last_fields.borrow_mut().clone_from(&result.fields);
-        self.last_focus_order.borrow_mut().clone_from(&result.focus_order);
-        self.last_focus_groups.borrow_mut().clone_from(&result.focus_groups);
+        self.last_focus_order
+            .borrow_mut()
+            .clone_from(&result.focus_order);
+        self.last_focus_groups
+            .borrow_mut()
+            .clone_from(&result.focus_groups);
         self.last_focus_floor.set(result.focus_floor);
-        self.accessibility.borrow_mut().update(&result.accessibility);
+        self.accessibility
+            .borrow_mut()
+            .update(&result.accessibility);
         self.last_splits.borrow_mut().clone_from(&result.splits);
         self.last_customs.borrow_mut().clone_from(&result.customs);
         self.last_hosts.borrow_mut().clone_from(&result.hosts);
@@ -8663,10 +9289,16 @@ impl Runtime {
             }));
         self.last_tooltips.borrow_mut().clone_from(&result.tooltips);
         self.last_menus.borrow_mut().clone_from(&result.menus);
-        self.last_drag_sources.borrow_mut().clone_from(&result.drag_sources);
+        self.last_drag_sources
+            .borrow_mut()
+            .clone_from(&result.drag_sources);
         self.last_drops.borrow_mut().clone_from(&result.drops);
-        self.last_drag_regions.borrow_mut().clone_from(&result.drag_regions);
-        self.last_control_regions.borrow_mut().clone_from(&result.control_regions);
+        self.last_drag_regions
+            .borrow_mut()
+            .clone_from(&result.drag_regions);
+        self.last_control_regions
+            .borrow_mut()
+            .clone_from(&result.control_regions);
         self.last_thumbs.borrow_mut().clone_from(&result.thumbs);
         // an applied-target memory whose region left the scene goes
         // with it — live regions keep theirs (the wheel stays sovereign)
@@ -8889,7 +9521,11 @@ impl Runtime {
     fn settle_is_quiet(&self, root: std::any::TypeId) -> bool {
         self.last_root.borrow().is_some()
             && self.last_root_type.get() == Some(root)
-            && self.root_boundary.borrow().as_deref().is_some_and(reconciler::is_retained)
+            && self
+                .root_boundary
+                .borrow()
+                .as_deref()
+                .is_some_and(reconciler::is_retained)
             && motor::identity::scene_epoch() == self.settled_epoch.get()
             && !motor::task::has_ready()
             && crate::theme::version() == self.theme_version.get()
@@ -8910,12 +9546,24 @@ impl Runtime {
         self.frame_pass(root);
         crate::stats::restore(counted);
         let ran = reconciler::last_body_runs();
-        assert!(ran.is_empty(), "a quiet settle skipped a pass that ran bodies: {ran:?}");
+        assert!(
+            ran.is_empty(),
+            "a quiet settle skipped a pass that ran bodies: {ran:?}"
+        );
         let observed_change = self.pump();
-        assert!(!observed_change, "a quiet settle skipped a pump that observed a change");
+        assert!(
+            !observed_change,
+            "a quiet settle skipped a pump that observed a change"
+        );
         self.sweep_tasks();
-        assert!(!self.has_pending_dirty(), "a quiet settle left a view dirty");
-        assert!(retained.is_current(), "a quiet settle changed the live entries");
+        assert!(
+            !self.has_pending_dirty(),
+            "a quiet settle left a view dirty"
+        );
+        assert!(
+            retained.is_current(),
+            "a quiet settle changed the live entries"
+        );
     }
 
     /// Whoever stopped being declared stops running — the `.task` cells of
@@ -9159,7 +9807,12 @@ impl FrameNeed {
     /// Is a box's paint the ONLY reason? Then a shell that layers overlays
     /// repaints them alone, and draws no frame.
     pub fn only_paints(self) -> bool {
-        self.paints && !FrameNeed { paints: false, ..self }.any()
+        self.paints
+            && !FrameNeed {
+                paints: false,
+                ..self
+            }
+            .any()
     }
 
     pub fn any(self) -> bool {
@@ -9183,7 +9836,11 @@ impl FrameNeed {
 fn group_entry(order: &[crate::layout::FocusStop], group: crate::layout::FocusGroup) -> usize {
     let end = group.end.min(order.len());
     (group.start..end)
-        .find(|&index| order[index].control.is_some_and(|state| state.checked == Some(true)))
+        .find(|&index| {
+            order[index]
+                .control
+                .is_some_and(|state| state.checked == Some(true))
+        })
         .unwrap_or(group.start)
 }
 
@@ -9191,15 +9848,27 @@ fn group_entry(order: &[crate::layout::FocusStop], group: crate::layout::FocusGr
 /// the end of a segment. It names the group from one layout to the next,
 /// while its members come and go. A group of one member is named by what
 /// that member stands under.
-fn group_root(order: &[crate::layout::FocusStop], group: crate::layout::FocusGroup) -> Option<&str> {
+fn group_root(
+    order: &[crate::layout::FocusStop],
+    group: crate::layout::FocusGroup,
+) -> Option<&str> {
     let end = group.end.min(order.len());
     if group.start >= end {
         return None;
     }
-    let (first, last) = (order[group.start].path.as_ref(), order[end - 1].path.as_ref());
-    let shared = first.bytes().zip(last.bytes()).take_while(|(a, b)| a == b).count();
+    let (first, last) = (
+        order[group.start].path.as_ref(),
+        order[end - 1].path.as_ref(),
+    );
+    let shared = first
+        .bytes()
+        .zip(last.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
     // the cut is at a `/`, which is one byte: it never falls inside a character
-    let cut = first.as_bytes()[..shared].iter().rposition(|byte| *byte == b'/')?;
+    let cut = first.as_bytes()[..shared]
+        .iter()
+        .rposition(|byte| *byte == b'/')?;
     Some(&first[..cut])
 }
 
@@ -9212,7 +9881,9 @@ fn group_root(order: &[crate::layout::FocusStop], group: crate::layout::FocusGro
 /// group.
 fn group_heir(root: &str, result: &crate::layout::LayoutResult) -> Option<Rc<str>> {
     let order = &result.focus_order;
-    result.focus_groups.iter()
+    result
+        .focus_groups
+        .iter()
         .filter(|group| group.start >= result.focus_floor)
         .find(|group| group_root(order, **group) == Some(root))
         .and_then(|group| order.get(group_entry(order, *group)))
@@ -9274,8 +9945,10 @@ impl Answered {
     /// new question.
     fn release_dead(&mut self) {
         self.first.retain(|path| reconciler::has_editor(path));
-        self.beats.retain(|path, _| reconciler::has_custom(path) || reconciler::has_editor(path));
-        self.alerts.retain(|path| reconciler::declares(path, ALERT_CONTEXT));
+        self.beats
+            .retain(|path, _| reconciler::has_custom(path) || reconciler::has_editor(path));
+        self.alerts
+            .retain(|path| reconciler::declares(path, ALERT_CONTEXT));
     }
 
     /// An input moved house: what it answered moves with it, or the new
@@ -9323,7 +9996,10 @@ impl crate::touch::TouchScene for Runtime {
         let (horizontal, vertical) = self.scroll_travel_at(at.x, at.y);
         horizontal
             || vertical
-            || self.hover_target(at.x, at.y).and_then(|path| self.pointer_custom_at(&path)).is_some()
+            || self
+                .hover_target(at.x, at.y)
+                .and_then(|path| self.pointer_custom_at(&path))
+                .is_some()
     }
 
     fn grabs_at(&self, at: Point) -> bool {
@@ -9385,56 +10061,83 @@ impl Runtime {
     }
 }
 
-
 impl Runtime {
     /// Enables collection for a native accessibility adapter. The next frame
     /// publishes the tree; disabling immediately retires its exposed handles.
     pub fn set_accessibility_enabled(&self, enabled: bool) {
         let mut state = self.accessibility.borrow_mut();
-        if state.enabled == enabled { return; }
+        if state.enabled == enabled {
+            return;
+        }
         state.enabled = enabled;
         // The retained scene must gain or release its optional metadata.
         // This uses the same state-preserving rebuild as an environment change.
         self.env_moved.set(true);
-        if !enabled { state.clear(); }
+        if !enabled {
+            state.clear();
+        }
         self.frame_asked.set(true);
     }
 
     /// The last placed semantic tree, with the current keyboard focus.
     pub fn accessibility_tree(&self) -> crate::accessibility::Tree {
-        self.accessibility.borrow().snapshot(self.focus.borrow().as_deref())
+        self.accessibility
+            .borrow()
+            .snapshot(self.focus.borrow().as_deref())
     }
 
     /// Applies an assistive-technology request through the control's existing
     /// input path. Stale handles and unsupported role/action pairs are rejected.
-    pub fn accessibility_action(&self, id: crate::accessibility::NodeId, action: crate::accessibility::Action)
-        -> Result<(), crate::accessibility::ActionError>
-    {
+    pub fn accessibility_action(
+        &self,
+        id: crate::accessibility::NodeId,
+        action: crate::accessibility::Action,
+    ) -> Result<(), crate::accessibility::ActionError> {
         use crate::accessibility::{Action, ActionError};
         let tree = self.accessibility_tree();
         let node = tree.node(id).ok_or(ActionError::Unavailable)?;
-        if !node.supports(&action) { return Err(ActionError::Unsupported); }
+        if !node.supports(&action) {
+            return Err(ActionError::Unsupported);
+        }
         self.enter_scene();
         if let Some((owner, key)) = crate::accessibility::inside_of(&node.path) {
             let placement = self.custom_at(owner).ok_or(ActionError::Unavailable)?;
             if action == Action::Focus {
-                let stop = self.last_focus_order.borrow().iter().skip(self.last_focus_floor.get())
-                    .find(|stop| stop.path.as_ref() == owner).cloned();
-                if let Some(stop) = stop { self.focus_stop(&stop); }
+                let stop = self
+                    .last_focus_order
+                    .borrow()
+                    .iter()
+                    .skip(self.last_focus_floor.get())
+                    .find(|stop| stop.path.as_ref() == owner)
+                    .cloned();
+                if let Some(stop) = stop {
+                    self.focus_stop(&stop);
+                }
             }
-            placement.element.element().accessibility_node_action(key, &action)?;
+            placement
+                .element
+                .element()
+                .accessibility_node_action(key, &action)?;
             self.frame_asked.set(true);
             return Ok(());
         }
         let applied = match action {
             Action::Activate => {
                 let applied = reconciler::run_action(&node.path, 1);
-                if applied { self.focus_after_activation(Some(&node.path)); }
+                if applied {
+                    self.focus_after_activation(Some(&node.path));
+                }
                 applied
             }
             Action::Focus => {
-                let stop = self.last_focus_order.borrow().iter().skip(self.last_focus_floor.get())
-                    .find(|stop| stop.path == node.path).cloned().ok_or(ActionError::Unavailable)?;
+                let stop = self
+                    .last_focus_order
+                    .borrow()
+                    .iter()
+                    .skip(self.last_focus_floor.get())
+                    .find(|stop| stop.path == node.path)
+                    .cloned()
+                    .ok_or(ActionError::Unavailable)?;
                 self.focus_stop(&stop);
                 true
             }
@@ -9444,13 +10147,20 @@ impl Runtime {
                 true
             }
             Action::SetText(text) => {
-                if self.field_at(&node.path).is_none() { return Err(ActionError::Unavailable); }
+                if self.field_at(&node.path).is_none() {
+                    return Err(ActionError::Unavailable);
+                }
                 self.focus(&node.path);
                 self.key(EditCommand::SelectAll);
                 self.key(EditCommand::Insert(text)).applied
             }
         };
-        if applied { self.frame_asked.set(true); Ok(()) } else { Err(ActionError::Unavailable) }
+        if applied {
+            self.frame_asked.set(true);
+            Ok(())
+        } else {
+            Err(ActionError::Unavailable)
+        }
     }
 }
 
@@ -9476,7 +10186,10 @@ fn scroll_target_frame(
         path.len() > outer.len() && path.starts_with(outer) && path.as_bytes()[outer.len()] == b'/'
     };
     let nearer = |keyed: &str| {
-        result.scrolls.iter().any(|inner| inside(&region.path, &inner.path) && inside(&inner.path, keyed))
+        result
+            .scrolls
+            .iter()
+            .any(|inner| inside(&region.path, &inner.path) && inside(&inner.path, keyed))
     };
     result
         .frames
@@ -9484,9 +10197,10 @@ fn scroll_target_frame(
         .filter(|(path, _)| inside(&region.path, path))
         .filter_map(|(path, frame)| {
             // the keyed segment, whole: `[id]` ends the path or a segment
-            let at = path.match_indices(segment.as_str()).map(|(at, _)| at + segment.len()).find(|&end| {
-                path[end..].is_empty() || path[end..].starts_with('/')
-            })?;
+            let at = path
+                .match_indices(segment.as_str())
+                .map(|(at, _)| at + segment.len())
+                .find(|&end| path[end..].is_empty() || path[end..].starts_with('/'))?;
             Some((&path[..at], frame))
         })
         .filter(|(keyed, _)| !nearer(keyed))

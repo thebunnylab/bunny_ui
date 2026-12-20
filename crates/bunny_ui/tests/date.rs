@@ -48,7 +48,10 @@ fn the_days_a_person_can_check() {
     assert_eq!(Date::new(2026, 11, 12).weekday(), Weekday::Thursday);
     assert_eq!(Date::new(1969, 7, 20).weekday(), Weekday::Sunday);
     assert_eq!(Date::new(2026, 11, 12).unix_days(), 20_769);
-    assert_eq!(Date::MAX.adding_days(-(Date::MAX.days_since(Date::MIN))), Date::MIN);
+    assert_eq!(
+        Date::MAX.adding_days(-(Date::MAX.days_since(Date::MIN))),
+        Date::MIN
+    );
 
     assert!(Date::is_leap_year(2024) && Date::is_leap_year(2000));
     assert!(!Date::is_leap_year(2026) && !Date::is_leap_year(1900) && !Date::is_leap_year(2100));
@@ -70,8 +73,20 @@ fn a_part_out_of_range_moves_to_the_nearest_real_day_and_checked_refuses_it() {
     assert_eq!(Date::new(12_000, 12, 31), Date::MAX);
 
     assert_eq!(Date::checked(2026, 2, 28), Some(Date::new(2026, 2, 28)));
-    for (year, month, day) in [(2026, 2, 29), (2026, 0, 1), (2026, 13, 1), (2026, 1, 0), (2026, 1, 32), (0, 1, 1), (10_000, 1, 1)] {
-        assert_eq!(Date::checked(year, month, day), None, "{year}-{month}-{day}");
+    for (year, month, day) in [
+        (2026, 2, 29),
+        (2026, 0, 1),
+        (2026, 13, 1),
+        (2026, 1, 0),
+        (2026, 1, 32),
+        (0, 1, 1),
+        (10_000, 1, 1),
+    ] {
+        assert_eq!(
+            Date::checked(year, month, day),
+            None,
+            "{year}-{month}-{day}"
+        );
     }
 }
 
@@ -88,10 +103,23 @@ fn days_and_months_are_added_and_stop_at_the_ends() {
     assert_eq!(day.adding_months(3), Date::new(2027, 2, 12));
     assert_eq!(day.adding_months(-11), Date::new(2025, 12, 12));
     assert_eq!(day.adding_months(-12), Date::new(2025, 11, 12));
-    assert_eq!(Date::new(2026, 1, 31).adding_months(1), Date::new(2026, 2, 28), "the month's last day");
-    assert_eq!(Date::new(2024, 1, 31).adding_months(1), Date::new(2024, 2, 29));
-    assert_eq!(Date::new(2026, 3, 31).adding_months(-1), Date::new(2026, 2, 28));
-    assert_eq!(Date::new(2024, 2, 29).adding_months(12), Date::new(2025, 2, 28));
+    assert_eq!(
+        Date::new(2026, 1, 31).adding_months(1),
+        Date::new(2026, 2, 28),
+        "the month's last day"
+    );
+    assert_eq!(
+        Date::new(2024, 1, 31).adding_months(1),
+        Date::new(2024, 2, 29)
+    );
+    assert_eq!(
+        Date::new(2026, 3, 31).adding_months(-1),
+        Date::new(2026, 2, 28)
+    );
+    assert_eq!(
+        Date::new(2024, 2, 29).adding_months(12),
+        Date::new(2025, 2, 28)
+    );
     assert_eq!(day.first_of_month(), Date::new(2026, 11, 1));
 
     assert_eq!(Date::MAX.adding_days(1), Date::MAX);
@@ -106,9 +134,17 @@ fn days_and_months_are_added_and_stop_at_the_ends() {
 
 #[test]
 fn dates_compare_in_the_order_of_time() {
-    let mut days = [Date::new(2026, 11, 12), Date::new(2025, 12, 31), Date::new(2026, 2, 28), Date::new(2026, 11, 2)];
+    let mut days = [
+        Date::new(2026, 11, 12),
+        Date::new(2025, 12, 31),
+        Date::new(2026, 2, 28),
+        Date::new(2026, 11, 2),
+    ];
     days.sort();
-    assert_eq!(days.map(|day| day.to_string()), ["2025-12-31", "2026-02-28", "2026-11-02", "2026-11-12"]);
+    assert_eq!(
+        days.map(|day| day.to_string()),
+        ["2025-12-31", "2026-02-28", "2026-11-02", "2026-11-12"]
+    );
     assert!(Date::MIN < Date::MAX);
 }
 
@@ -118,7 +154,18 @@ fn a_date_prints_and_reads_as_year_month_day() {
     assert_eq!(Date::new(800, 12, 25).to_string(), "0800-12-25");
     assert_eq!("2026-03-05".parse(), Ok(Date::new(2026, 3, 5)));
     assert_eq!("0800-12-25".parse(), Ok(Date::new(800, 12, 25)));
-    for text in ["", "2026-3-5", "2026/03/05", "2026-02-30", "2026-13-01", "0000-01-01", "20260305", "2026-03-05 ", "２０２６-03-05", "+026-03-05"] {
+    for text in [
+        "",
+        "2026-3-5",
+        "2026/03/05",
+        "2026-02-30",
+        "2026-13-01",
+        "0000-01-01",
+        "20260305",
+        "2026-03-05 ",
+        "２０２６-03-05",
+        "+026-03-05",
+    ] {
         assert!(text.parse::<Date>().is_err(), "{text:?}");
     }
     assert!(!"x".parse::<Date>().unwrap_err().to_string().is_empty());
@@ -166,7 +213,10 @@ fn a_week_starts_on_the_day_the_readers_region_starts_it() {
     assert_eq!(first("ar"), Weekday::Saturday);
     assert_eq!(first("eo"), Weekday::Monday);
     assert_eq!(Weekday::first_for(&Locale::default()), Weekday::Sunday);
-    assert_eq!(DateNames::for_locale(&Locale::new("nl-NL")).first_weekday(), Weekday::Monday);
+    assert_eq!(
+        DateNames::for_locale(&Locale::new("nl-NL")).first_weekday(),
+        Weekday::Monday
+    );
 }
 
 /// What each language writes for 5 March 2026: the title of its month,
@@ -205,7 +255,11 @@ fn each_language_writes_a_date_its_own_way() {
     assert_eq!(tags.len(), 16, "each locale found a table of its own");
 
     let english = DateNames::for_locale(&Locale::new("eo"));
-    assert_eq!(english.tag(), "en", "a language with no table reads in English");
+    assert_eq!(
+        english.tag(),
+        "en",
+        "a language with no table reads in English"
+    );
     assert_eq!(english.date(Date::new(2026, 11, 12)), "November 12, 2026");
     assert_eq!(english.date(Date::new(800, 12, 25)), "December 25, 800");
 }
@@ -215,13 +269,29 @@ fn months_and_days_have_their_names() {
     let english = DateNames::for_locale(&Locale::new("en-US"));
     assert_eq!(english.month(1), "January");
     assert_eq!(english.month(12), "December");
-    assert_eq!(english.month(0), "January", "a number out of range reads as the nearest month");
+    assert_eq!(
+        english.month(0),
+        "January",
+        "a number out of range reads as the nearest month"
+    );
     assert_eq!(english.month(13), "December");
-    assert_eq!(Weekday::ALL.map(|day| english.weekday(day)), ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    assert_eq!(
+        Weekday::ALL.map(|day| english.weekday(day)),
+        ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    );
 
     let german = DateNames::for_locale(&Locale::new("de-DE"));
     assert_eq!(german.month(3), "März");
-    assert_eq!(Weekday::ALL.map(|day| german.weekday(day)), ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]);
-    assert_eq!(DateNames::for_locale(&Locale::new("ja")).weekday(Weekday::Wednesday), "水");
-    assert_eq!(DateNames::for_locale(&Locale::new("pt-BR")).weekday(Weekday::Saturday), "sáb");
+    assert_eq!(
+        Weekday::ALL.map(|day| german.weekday(day)),
+        ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
+    );
+    assert_eq!(
+        DateNames::for_locale(&Locale::new("ja")).weekday(Weekday::Wednesday),
+        "水"
+    );
+    assert_eq!(
+        DateNames::for_locale(&Locale::new("pt-BR")).weekday(Weekday::Saturday),
+        "sáb"
+    );
 }

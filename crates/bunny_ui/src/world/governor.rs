@@ -198,7 +198,11 @@ impl Governor {
         if !(seconds.is_finite() && seconds >= 0.0) {
             return;
         }
-        let window = if whole { &mut self.whole_times } else { &mut self.part_times };
+        let window = if whole {
+            &mut self.whole_times
+        } else {
+            &mut self.part_times
+        };
         if window.len() == TIMED_WINDOW {
             window.pop_front();
         }
@@ -213,7 +217,11 @@ impl Governor {
         } else if whole && slow < budget * TIMED_ROOM {
             self.timed_room += 1;
             // pixels come back sooner than a quality does
-            let wait = if self.scale > 0 { TIMED_WINDOW as u32 } else { TIMED_ROOM_FRAMES };
+            let wait = if self.scale > 0 {
+                TIMED_WINDOW as u32
+            } else {
+                TIMED_ROOM_FRAMES
+            };
             if self.timed_room >= wait {
                 self.under_budget();
             }
@@ -333,30 +341,80 @@ pub fn device_quality(name: &str) -> Quality {
     let name = name.to_ascii_lowercase();
     let has = |word: &str| name.contains(word);
     // software: the CPU draws the picture in the GPU's stead
-    if has("llvmpipe") || has("lavapipe") || has("swiftshader") || has("softpipe") || has("microsoft basic render") {
+    if has("llvmpipe")
+        || has("lavapipe")
+        || has("swiftshader")
+        || has("softpipe")
+        || has("microsoft basic render")
+    {
         return Quality::Low;
     }
     // discrete parts and the larger Apple chips
-    if has("geforce") || has("quadro") || has("rtx") || has("radeon rx") || has("radeon pro") || has("arc a") {
+    if has("geforce")
+        || has("quadro")
+        || has("rtx")
+        || has("radeon rx")
+        || has("radeon pro")
+        || has("arc a")
+    {
         return Quality::High;
     }
     if has("apple m") {
         let pro = has(" pro") || has(" max") || has(" ultra");
-        let generation = name.split("apple m").nth(1).and_then(|rest| rest.chars().next()).and_then(|c| c.to_digit(10)).unwrap_or(1);
-        return if pro || generation >= 3 { Quality::High } else { Quality::Medium };
+        let generation = name
+            .split("apple m")
+            .nth(1)
+            .and_then(|rest| rest.chars().next())
+            .and_then(|c| c.to_digit(10))
+            .unwrap_or(1);
+        return if pro || generation >= 3 {
+            Quality::High
+        } else {
+            Quality::Medium
+        };
     }
     // the integrated parts of the middle
-    if has("iris") || has("intel(r) xe") || has("intel xe") || has("arc(tm) graphics") || has("vega") || has("radeon 680m") || has("radeon 780m") {
+    if has("iris")
+        || has("intel(r) xe")
+        || has("intel xe")
+        || has("arc(tm) graphics")
+        || has("vega")
+        || has("radeon 680m")
+        || has("radeon 780m")
+    {
         return Quality::Medium;
     }
     if has("adreno") {
-        let model = name.split("adreno").nth(1).map(|rest| rest.trim_start_matches(|c: char| !c.is_ascii_digit()));
-        let series = model.and_then(|rest| rest.chars().next()).and_then(|c| c.to_digit(10)).unwrap_or(0);
-        return if series >= 7 { Quality::Medium } else { Quality::Low };
+        let model = name
+            .split("adreno")
+            .nth(1)
+            .map(|rest| rest.trim_start_matches(|c: char| !c.is_ascii_digit()));
+        let series = model
+            .and_then(|rest| rest.chars().next())
+            .and_then(|c| c.to_digit(10))
+            .unwrap_or(0);
+        return if series >= 7 {
+            Quality::Medium
+        } else {
+            Quality::Low
+        };
     }
     if has("apple a") {
-        let generation: u32 = name.split("apple a").nth(1).map(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>()).and_then(|digits| digits.parse().ok()).unwrap_or(0);
-        return if generation >= 14 { Quality::Medium } else { Quality::Low };
+        let generation: u32 = name
+            .split("apple a")
+            .nth(1)
+            .map(|rest| {
+                rest.chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+            })
+            .and_then(|digits| digits.parse().ok())
+            .unwrap_or(0);
+        return if generation >= 14 {
+            Quality::Medium
+        } else {
+            Quality::Low
+        };
     }
     Quality::Low
 }
@@ -392,11 +450,23 @@ mod tests {
         // of it steps down once (a second would step again)
         let mut at = now;
         for frame in 0..(WINDOW + 10) {
-            at += if frame % 2 == 0 { 2.0 / 60.0 } else { 1.0 / 60.0 };
+            at += if frame % 2 == 0 {
+                2.0 / 60.0
+            } else {
+                1.0 / 60.0
+            };
             governor.drew(at);
         }
-        assert_eq!(governor.quality(Quality::High), Quality::Medium, "one step down");
-        assert_eq!(governor.quality(Quality::Low), Quality::Low, "never above the ask");
+        assert_eq!(
+            governor.quality(Quality::High),
+            Quality::Medium,
+            "one step down"
+        );
+        assert_eq!(
+            governor.quality(Quality::Low),
+            Quality::Low,
+            "never above the ask"
+        );
     }
 
     #[test]
@@ -410,10 +480,28 @@ mod tests {
     #[test]
     fn room_to_spare_steps_up_once_and_one_step_past_the_start() {
         let mut governor = Governor::new(Quality::Low);
-        run(&mut governor, 0.0, 1.0 / 60.0, WINDOW + ROOM_FRAMES as usize + 10);
-        assert_eq!(governor.quality(Quality::High), Quality::Medium, "one step up");
-        run(&mut governor, 100.0, 1.0 / 60.0, 2 * (WINDOW + ROOM_FRAMES as usize));
-        assert_eq!(governor.quality(Quality::High), Quality::Medium, "once a session");
+        run(
+            &mut governor,
+            0.0,
+            1.0 / 60.0,
+            WINDOW + ROOM_FRAMES as usize + 10,
+        );
+        assert_eq!(
+            governor.quality(Quality::High),
+            Quality::Medium,
+            "one step up"
+        );
+        run(
+            &mut governor,
+            100.0,
+            1.0 / 60.0,
+            2 * (WINDOW + ROOM_FRAMES as usize),
+        );
+        assert_eq!(
+            governor.quality(Quality::High),
+            Quality::Medium,
+            "once a session"
+        );
     }
 
     #[test]
@@ -428,7 +516,11 @@ mod tests {
         for _ in 0..TIMED_WINDOW {
             governor.timed(0.002, false);
         }
-        assert_eq!(governor.quality(Quality::High), Quality::Medium, "under the part's budget");
+        assert_eq!(
+            governor.quality(Quality::High),
+            Quality::Medium,
+            "under the part's budget"
+        );
         for _ in 0..TIMED_WINDOW {
             governor.timed(0.005, false);
         }
@@ -456,23 +548,39 @@ mod tests {
         };
         for (step, scale) in [0.8, 0.64, 0.5].into_iter().enumerate() {
             window(&mut governor, 0.014);
-            assert_eq!((governor.scale(), governor.quality(Quality::High)), (scale, Quality::High), "step {step}");
+            assert_eq!(
+                (governor.scale(), governor.quality(Quality::High)),
+                (scale, Quality::High),
+                "step {step}"
+            );
         }
         // past half a side, the quality gives way
         window(&mut governor, 0.014);
-        assert_eq!((governor.scale(), governor.quality(Quality::High)), (0.5, Quality::Medium));
+        assert_eq!(
+            (governor.scale(), governor.quality(Quality::High)),
+            (0.5, Quality::Medium)
+        );
         // room to spare gives the pixels back before a quality, a step a
         // window and a half
         window(&mut governor, 0.001);
         window(&mut governor, 0.001);
-        assert_eq!((governor.scale(), governor.quality(Quality::High)), (0.64, Quality::Medium));
+        assert_eq!(
+            (governor.scale(), governor.quality(Quality::High)),
+            (0.64, Quality::Medium)
+        );
         window(&mut governor, 0.001);
         window(&mut governor, 0.001);
-        assert_eq!((governor.scale(), governor.quality(Quality::High)), (0.8, Quality::Medium));
+        assert_eq!(
+            (governor.scale(), governor.quality(Quality::High)),
+            (0.8, Quality::Medium)
+        );
         // a camera at rest misses in quality alone
         let mut still = Governor::new(Quality::High);
         window(&mut still, 0.014);
-        assert_eq!((still.scale(), still.quality(Quality::High)), (1.0, Quality::Medium));
+        assert_eq!(
+            (still.scale(), still.quality(Quality::High)),
+            (1.0, Quality::Medium)
+        );
     }
 
     #[test]
@@ -496,9 +604,18 @@ mod tests {
     #[test]
     fn the_device_names_its_start() {
         assert_eq!(device_quality("Intel(R) UHD Graphics 620"), Quality::Low);
-        assert_eq!(device_quality("llvmpipe (LLVM 20.1.2, 256 bits)"), Quality::Low);
-        assert_eq!(device_quality("Microsoft Basic Render Driver"), Quality::Low);
-        assert_eq!(device_quality("Intel(R) Iris(R) Xe Graphics"), Quality::Medium);
+        assert_eq!(
+            device_quality("llvmpipe (LLVM 20.1.2, 256 bits)"),
+            Quality::Low
+        );
+        assert_eq!(
+            device_quality("Microsoft Basic Render Driver"),
+            Quality::Low
+        );
+        assert_eq!(
+            device_quality("Intel(R) Iris(R) Xe Graphics"),
+            Quality::Medium
+        );
         assert_eq!(device_quality("Apple M1"), Quality::Medium);
         assert_eq!(device_quality("Apple M2 Pro"), Quality::High);
         assert_eq!(device_quality("Apple M5"), Quality::High);

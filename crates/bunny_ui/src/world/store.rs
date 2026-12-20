@@ -119,23 +119,48 @@ impl EntitySpec {
     }
 
     pub fn lines(lines: Lines, style: LineStyle) -> EntitySpec {
-        EntitySpec { casts_shadow: false, ..EntitySpec::new(Shape::Lines(lines, style)) }
+        EntitySpec {
+            casts_shadow: false,
+            ..EntitySpec::new(Shape::Lines(lines, style))
+        }
     }
 
     pub fn light(light: impl Into<Light>) -> EntitySpec {
-        EntitySpec { pickable: false, casts_shadow: false, ..EntitySpec::new(Shape::Light(light.into())) }
+        EntitySpec {
+            pickable: false,
+            casts_shadow: false,
+            ..EntitySpec::new(Shape::Light(light.into()))
+        }
     }
 
     pub fn at(self, position: Vec3) -> EntitySpec {
-        EntitySpec { transform: Transform { translation: position, ..self.transform }, ..self }
+        EntitySpec {
+            transform: Transform {
+                translation: position,
+                ..self.transform
+            },
+            ..self
+        }
     }
 
     pub fn rotated(self, rotation: Quat) -> EntitySpec {
-        EntitySpec { transform: Transform { rotation, ..self.transform }, ..self }
+        EntitySpec {
+            transform: Transform {
+                rotation,
+                ..self.transform
+            },
+            ..self
+        }
     }
 
     pub fn scaled(self, scale: Vec3) -> EntitySpec {
-        EntitySpec { transform: Transform { scale, ..self.transform }, ..self }
+        EntitySpec {
+            transform: Transform {
+                scale,
+                ..self.transform
+            },
+            ..self
+        }
     }
 
     pub fn tinted(self, tint: Color) -> EntitySpec {
@@ -147,31 +172,49 @@ impl EntitySpec {
     }
 
     pub fn hidden(self) -> EntitySpec {
-        EntitySpec { visible: false, ..self }
+        EntitySpec {
+            visible: false,
+            ..self
+        }
     }
 
     pub fn not_pickable(self) -> EntitySpec {
-        EntitySpec { pickable: false, ..self }
+        EntitySpec {
+            pickable: false,
+            ..self
+        }
     }
 
     pub fn without_shadow(self) -> EntitySpec {
-        EntitySpec { casts_shadow: false, ..self }
+        EntitySpec {
+            casts_shadow: false,
+            ..self
+        }
     }
 
     /// The entity's surfaces read the world's floor map.
     pub fn reading_floor_map(self) -> EntitySpec {
-        EntitySpec { reads_floor_map: true, ..self }
+        EntitySpec {
+            reads_floor_map: true,
+            ..self
+        }
     }
 
     /// The app poses the entity itself: it casts with what moves
     /// ([`EntitySpec::posed`]).
     pub fn posed(self) -> EntitySpec {
-        EntitySpec { posed: true, ..self }
+        EntitySpec {
+            posed: true,
+            ..self
+        }
     }
 
     /// The entity's surfaces answer to the lights of `group` (0 to 31).
     pub fn in_light_group(self, group: u8) -> EntitySpec {
-        EntitySpec { light_group: group.min(31), ..self }
+        EntitySpec {
+            light_group: group.min(31),
+            ..self
+        }
     }
 
     /// The box around what the entity shows, in its own space. Empty for
@@ -240,12 +283,23 @@ pub(crate) struct WorldData {
 
 impl WorldData {
     fn new() -> WorldData {
-        WorldData { chunks: Vec::new(), free: Rc::default(), keyed: Rc::default(), live: 0, floor_map: None, levels: Rc::default() }
+        WorldData {
+            chunks: Vec::new(),
+            free: Rc::default(),
+            keyed: Rc::default(),
+            live: 0,
+            floor_map: None,
+            levels: Rc::default(),
+        }
     }
 
     fn slot(&self, id: EntityId) -> Option<&Slot> {
         let index = id.index as usize;
-        self.chunks.get(index / CHUNK)?.slots.get(index % CHUNK).filter(|slot| slot.generation == id.generation)
+        self.chunks
+            .get(index / CHUNK)?
+            .slots
+            .get(index % CHUNK)
+            .filter(|slot| slot.generation == id.generation)
     }
 
     pub(crate) fn get(&self, id: EntityId) -> Option<&EntityData> {
@@ -268,15 +322,30 @@ impl WorldData {
             let chunk = Rc::make_mut(&mut self.chunks[at / CHUNK]);
             let slot = &mut chunk.slots[at % CHUNK];
             slot.entity = Some(data);
-            return EntityId { index, generation: slot.generation };
+            return EntityId {
+                index,
+                generation: slot.generation,
+            };
         }
-        if self.chunks.last().is_none_or(|chunk| chunk.slots.len() == CHUNK) {
-            self.chunks.push(Rc::new(Chunk { slots: Vec::with_capacity(CHUNK) }));
+        if self
+            .chunks
+            .last()
+            .is_none_or(|chunk| chunk.slots.len() == CHUNK)
+        {
+            self.chunks.push(Rc::new(Chunk {
+                slots: Vec::with_capacity(CHUNK),
+            }));
         }
         let chunk_index = self.chunks.len() - 1;
         let chunk = Rc::make_mut(&mut self.chunks[chunk_index]);
-        chunk.slots.push(Slot { generation: 0, entity: Some(data) });
-        EntityId { index: (chunk_index * CHUNK + chunk.slots.len() - 1) as u32, generation: 0 }
+        chunk.slots.push(Slot {
+            generation: 0,
+            entity: Some(data),
+        });
+        EntityId {
+            index: (chunk_index * CHUNK + chunk.slots.len() - 1) as u32,
+            generation: 0,
+        }
     }
 
     /// Removes the entity and everything below it. `false` if it was
@@ -290,7 +359,11 @@ impl WorldData {
         while next < doomed.len() {
             let parent = doomed[next];
             next += 1;
-            doomed.extend(self.iter().filter(|(_, data)| data.parent == Some(parent)).map(|(child, _)| child));
+            doomed.extend(
+                self.iter()
+                    .filter(|(_, data)| data.parent == Some(parent))
+                    .map(|(child, _)| child),
+            );
         }
         for id in doomed {
             let index = id.index as usize;
@@ -310,13 +383,26 @@ impl WorldData {
 
     /// Every live entity, in slot order.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (EntityId, &EntityData)> + '_ {
-        self.chunks.iter().enumerate().flat_map(|(chunk_index, chunk)| {
-            chunk.slots.iter().enumerate().filter_map(move |(slot_index, slot)| {
-                slot.entity.as_ref().map(|data| {
-                    (EntityId { index: (chunk_index * CHUNK + slot_index) as u32, generation: slot.generation }, data)
-                })
+        self.chunks
+            .iter()
+            .enumerate()
+            .flat_map(|(chunk_index, chunk)| {
+                chunk
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .filter_map(move |(slot_index, slot)| {
+                        slot.entity.as_ref().map(|data| {
+                            (
+                                EntityId {
+                                    index: (chunk_index * CHUNK + slot_index) as u32,
+                                    generation: slot.generation,
+                                },
+                                data,
+                            )
+                        })
+                    })
             })
-        })
     }
 
     /// The entity's place in the world now (the engine clock's time): see
@@ -333,7 +419,9 @@ impl WorldData {
         let mut matrix = data.spec.transform_at(time).matrix();
         let mut steps = 0u32;
         while let Some(parent) = data.parent {
-            let Some(parent_data) = self.get(parent) else { break };
+            let Some(parent_data) = self.get(parent) else {
+                break;
+            };
             matrix = parent_data.spec.transform_at(time).matrix() * matrix;
             data = parent_data;
             steps += 1;
@@ -369,8 +457,15 @@ impl WorldData {
         let mut current = Some(id);
         let mut steps = 0u32;
         while let Some(at) = current {
-            let Some(data) = self.get(at) else { return false };
-            if data.spec.motion.as_ref().is_some_and(|motion| motion.moving(time)) {
+            let Some(data) = self.get(at) else {
+                return false;
+            };
+            if data
+                .spec
+                .motion
+                .as_ref()
+                .is_some_and(|motion| motion.moving(time))
+            {
                 return true;
             }
             current = data.parent;
@@ -379,7 +474,9 @@ impl WorldData {
                 break;
             }
         }
-        let skinned = self.get(id).is_some_and(|data| matches!(&data.spec.shape, Shape::Model(model) if model.skin.is_some()));
+        let skinned = self.get(id).is_some_and(
+            |data| matches!(&data.spec.shape, Shape::Model(model) if model.skin.is_some()),
+        );
         skinned && self.play_of(id).is_some_and(|(_, play)| play.moving(time))
     }
 
@@ -389,7 +486,9 @@ impl WorldData {
         let mut current = Some(id);
         let mut steps = 0u32;
         while let Some(at) = current {
-            let Some(data) = self.get(at) else { return false };
+            let Some(data) = self.get(at) else {
+                return false;
+            };
             if data.spec.posed {
                 return true;
             }
@@ -406,7 +505,15 @@ impl WorldData {
     /// at `time`.
     pub(crate) fn moving(&self, time: f64) -> bool {
         self.iter().any(|(_, data)| {
-            data.spec.play.as_ref().is_some_and(|play| play.moving(time)) || data.spec.motion.as_ref().is_some_and(|motion| motion.moving(time))
+            data.spec
+                .play
+                .as_ref()
+                .is_some_and(|play| play.moving(time))
+                || data
+                    .spec
+                    .motion
+                    .as_ref()
+                    .is_some_and(|motion| motion.moving(time))
         })
     }
 
@@ -415,7 +522,9 @@ impl WorldData {
         let mut current = Some(id);
         let mut steps = 0u32;
         while let Some(at) = current {
-            let Some(data) = self.get(at) else { return false };
+            let Some(data) = self.get(at) else {
+                return false;
+            };
             if !data.spec.visible {
                 return false;
             }
@@ -463,7 +572,9 @@ pub struct World {
 
 impl std::fmt::Debug for World {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("World").field("version", &self.version()).finish()
+        f.debug_struct("World")
+            .field("version", &self.version())
+            .finish()
     }
 }
 
@@ -481,7 +592,9 @@ impl Default for World {
 
 impl World {
     pub fn new() -> World {
-        World { data: State::new(WorldData::new()) }
+        World {
+            data: State::new(WorldData::new()),
+        }
     }
 
     /// A mesh in one material, at the origin.
@@ -512,7 +625,11 @@ impl World {
     /// in one write: move it, hide it or remove it whole.
     pub fn add_axes(&self, length: f64) -> Entity {
         let reach = length.max(0.0) as f32;
-        let axes = [(0usize, Color::rgb(204, 52, 52)), (1, Color::rgb(46, 150, 64)), (2, Color::rgb(52, 92, 210))];
+        let axes = [
+            (0usize, Color::rgb(204, 52, 52)),
+            (1, Color::rgb(46, 150, 64)),
+            (2, Color::rgb(52, 92, 210)),
+        ];
         self.edit(|edit| {
             let group = edit.add(EntitySpec::new(Shape::Empty));
             for (axis, color) in axes {
@@ -520,8 +637,15 @@ impl World {
                     let mut end = [0.0f32; 3];
                     end[axis] = reach * sign;
                     let style = LineStyle::solid(color, 1.0);
-                    let style = if sign < 0.0 { style.dashed(6.0, 4.0) } else { style };
-                    let line = edit.add(EntitySpec { pickable: false, ..EntitySpec::lines(Lines::new(vec![[[0.0; 3], end]]), style) });
+                    let style = if sign < 0.0 {
+                        style.dashed(6.0, 4.0)
+                    } else {
+                        style
+                    };
+                    let line = edit.add(EntitySpec {
+                        pickable: false,
+                        ..EntitySpec::lines(Lines::new(vec![[[0.0; 3], end]]), style)
+                    });
                     edit.set_parent(line, Some(group));
                 }
             }
@@ -530,7 +654,13 @@ impl World {
     }
 
     pub fn add_spec(&self, spec: EntitySpec) -> Entity {
-        let id = self.data.update(|data| data.insert(EntityData { spec, parent: None, key: None }));
+        let id = self.data.update(|data| {
+            data.insert(EntityData {
+                spec,
+                parent: None,
+                key: None,
+            })
+        });
         Entity { world: *self, id }
     }
 
@@ -552,7 +682,11 @@ impl World {
     pub fn edit<R>(&self, f: impl FnOnce(&mut WorldEdit<'_>) -> R) -> R {
         let world = *self;
         self.data.update_if(|data| {
-            let mut edit = WorldEdit { data, world, changed: false };
+            let mut edit = WorldEdit {
+                data,
+                world,
+                changed: false,
+            };
             let result = f(&mut edit);
             (edit.changed, result)
         })
@@ -574,7 +708,12 @@ impl World {
             let mut seen = HashMap::<u64, ()>::default();
             for (key, spec) in items {
                 seen.insert(key, ());
-                match data.keyed.get(&key).copied().filter(|&id| data.get(id).is_some()) {
+                match data
+                    .keyed
+                    .get(&key)
+                    .copied()
+                    .filter(|&id| data.get(id).is_some())
+                {
                     Some(id) => {
                         let entity = data.get_mut(id).expect("checked alive");
                         if entity.spec != spec {
@@ -583,14 +722,22 @@ impl World {
                         }
                     }
                     None => {
-                        let id = data.insert(EntityData { spec, parent: None, key: Some(key) });
+                        let id = data.insert(EntityData {
+                            spec,
+                            parent: None,
+                            key: Some(key),
+                        });
                         Rc::make_mut(&mut data.keyed).insert(key, id);
                         changed = true;
                     }
                 }
             }
-            let gone: Vec<EntityId> =
-                data.keyed.iter().filter(|(key, _)| !seen.contains_key(key)).map(|(_, &id)| id).collect();
+            let gone: Vec<EntityId> = data
+                .keyed
+                .iter()
+                .filter(|(key, _)| !seen.contains_key(key))
+                .map(|(_, &id)| id)
+                .collect();
             for id in gone {
                 changed |= data.remove(id);
             }
@@ -600,7 +747,13 @@ impl World {
 
     /// The entity [`World::sync`] keeps for `key`.
     pub fn keyed(&self, key: u64) -> Option<Entity> {
-        self.data.with(|data| data.keyed.get(&key).copied().filter(|&id| data.get(id).is_some()))
+        self.data
+            .with(|data| {
+                data.keyed
+                    .get(&key)
+                    .copied()
+                    .filter(|&id| data.get(id).is_some())
+            })
             .map(|id| Entity { world: *self, id })
     }
 
@@ -616,12 +769,13 @@ impl World {
     /// The box around everything the world shows. Reads the world.
     pub fn bounds(&self) -> Aabb {
         self.data.with(|data| {
-            data.iter()
-                .filter(|(id, _)| data.shown(*id))
-                .fold(Aabb::EMPTY, |bounds, (id, entity)| {
+            data.iter().filter(|(id, _)| data.shown(*id)).fold(
+                Aabb::EMPTY,
+                |bounds, (id, entity)| {
                     let matrix = data.world_matrix(id).unwrap_or_default();
                     bounds.union(entity.spec.local_bounds().transformed(&matrix))
-                })
+                },
+            )
         })
     }
 
@@ -648,8 +802,15 @@ pub struct WorldEdit<'a> {
 impl WorldEdit<'_> {
     pub fn add(&mut self, spec: EntitySpec) -> Entity {
         self.changed = true;
-        let id = self.data.insert(EntityData { spec, parent: None, key: None });
-        Entity { world: self.world, id }
+        let id = self.data.insert(EntityData {
+            spec,
+            parent: None,
+            key: None,
+        });
+        Entity {
+            world: self.world,
+            id,
+        }
     }
 
     /// The entity's spec as it stands inside this edit.
@@ -660,7 +821,9 @@ impl WorldEdit<'_> {
     /// Changes the entity's spec in place. A change that changes nothing
     /// is not a write.
     pub fn update(&mut self, entity: Entity, f: impl FnOnce(&mut EntitySpec)) {
-        let Some(current) = self.data.get(entity.id) else { return };
+        let Some(current) = self.data.get(entity.id) else {
+            return;
+        };
         let mut spec = current.spec.clone();
         f(&mut spec);
         if spec != current.spec {
@@ -698,7 +861,9 @@ impl WorldEdit<'_> {
         {
             return false;
         }
-        let Some(current) = self.data.get(child.id) else { return false };
+        let Some(current) = self.data.get(child.id) else {
+            return false;
+        };
         if current.parent != parent_id {
             self.data.get_mut(child.id).expect("checked alive").parent = parent_id;
             self.changed = true;
@@ -726,7 +891,10 @@ pub struct Entity {
 
 impl std::fmt::Debug for Entity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Entity").field("index", &self.id.index).field("generation", &self.id.generation).finish()
+        f.debug_struct("Entity")
+            .field("index", &self.id.index)
+            .field("generation", &self.id.generation)
+            .finish()
     }
 }
 
@@ -755,7 +923,8 @@ impl Entity {
 
     /// A copy of the entity's spec. Reads the world.
     pub fn spec(&self) -> Option<EntitySpec> {
-        self.world.with(|data| data.get(self.id).map(|entity| entity.spec.clone()))
+        self.world
+            .with(|data| data.get(self.id).map(|entity| entity.spec.clone()))
     }
 
     pub fn position(&self) -> Vec3 {
@@ -763,29 +932,43 @@ impl Entity {
     }
 
     pub fn transform(&self) -> Transform {
-        self.world.with(|data| data.get(self.id).map(|entity| entity.spec.transform)).unwrap_or_default()
+        self.world
+            .with(|data| data.get(self.id).map(|entity| entity.spec.transform))
+            .unwrap_or_default()
     }
 
     /// Where the entity stands in the world, after its parents.
     pub fn world_matrix(&self) -> Mat4 {
-        self.world.with(|data| data.world_matrix(self.id)).unwrap_or_default()
+        self.world
+            .with(|data| data.world_matrix(self.id))
+            .unwrap_or_default()
     }
 
     /// The box around what the entity shows, in the world.
     pub fn bounds(&self) -> Aabb {
         self.world.with(|data| {
-            let Some(entity) = data.get(self.id) else { return Aabb::EMPTY };
-            entity.spec.local_bounds().transformed(&data.world_matrix(self.id).unwrap_or_default())
+            let Some(entity) = data.get(self.id) else {
+                return Aabb::EMPTY;
+            };
+            entity
+                .spec
+                .local_bounds()
+                .transformed(&data.world_matrix(self.id).unwrap_or_default())
         })
     }
 
     pub fn tag(&self) -> u64 {
-        self.world.with(|data| data.get(self.id).map_or(0, |entity| entity.spec.tag))
+        self.world
+            .with(|data| data.get(self.id).map_or(0, |entity| entity.spec.tag))
     }
 
     pub fn parent(&self) -> Option<Entity> {
-        self.world.with(|data| data.get(self.id).and_then(|entity| entity.parent))
-            .map(|id| Entity { world: self.world, id })
+        self.world
+            .with(|data| data.get(self.id).and_then(|entity| entity.parent))
+            .map(|id| Entity {
+                world: self.world,
+                id,
+            })
     }
 
     /// Places the entity; a walk it was on stops.
@@ -868,13 +1051,29 @@ impl Entity {
     /// moves.
     pub fn play(self, clip: &Clip) -> Entity {
         let start = motor::task::now();
-        self.change(|spec| spec.play = Some(Play { clip: clip.clone(), start, speed: 1.0, looped: true, from: None }))
+        self.change(|spec| {
+            spec.play = Some(Play {
+                clip: clip.clone(),
+                start,
+                speed: 1.0,
+                looped: true,
+                from: None,
+            })
+        })
     }
 
     /// Plays `clip` from now, once, and holds its last pose.
     pub fn play_once(self, clip: &Clip) -> Entity {
         let start = motor::task::now();
-        self.change(|spec| spec.play = Some(Play { clip: clip.clone(), start, speed: 1.0, looped: false, from: None }))
+        self.change(|spec| {
+            spec.play = Some(Play {
+                clip: clip.clone(),
+                start,
+                speed: 1.0,
+                looped: false,
+                from: None,
+            })
+        })
     }
 
     /// Plays `clip` from now, over and over, taking over from the clip it
@@ -883,7 +1082,13 @@ impl Entity {
     pub fn cross_fade(self, clip: &Clip, seconds: f64) -> Entity {
         let start = motor::task::now();
         self.change(|spec| {
-            let next = Play { clip: clip.clone(), start, speed: 1.0, looped: true, from: None };
+            let next = Play {
+                clip: clip.clone(),
+                start,
+                speed: 1.0,
+                looped: true,
+                from: None,
+            };
             spec.play = Some(match &spec.play {
                 Some(playing) => playing.handed_to(next, start, seconds),
                 None => next,
@@ -904,7 +1109,13 @@ impl Entity {
         let start = motor::task::now();
         self.change(|spec| {
             let from = spec.transform_at(start).translation;
-            spec.motion = Some(Motion { from, to, start, speed, face: true });
+            spec.motion = Some(Motion {
+                from,
+                to,
+                start,
+                speed,
+                face: true,
+            });
         })
     }
 
@@ -947,8 +1158,14 @@ mod tests {
         let entity = world.add(cube(), red());
         let before = world.with(WorldData::clone);
         entity.set_position(vec3(5.0, 0.0, 0.0));
-        let old = before.get(entity.id()).expect("the snapshot kept the entity");
-        assert_eq!(old.spec.transform.translation, Vec3::ZERO, "the snapshot is frozen");
+        let old = before
+            .get(entity.id())
+            .expect("the snapshot kept the entity");
+        assert_eq!(
+            old.spec.transform.translation,
+            Vec3::ZERO,
+            "the snapshot is frozen"
+        );
         assert_eq!(entity.position(), vec3(5.0, 0.0, 0.0));
     }
 
@@ -960,8 +1177,14 @@ mod tests {
         entities[CHUNK + 5].set_position(vec3(1.0, 2.0, 3.0));
         let after = world.with(WorldData::clone);
         assert_eq!(before.chunks.len(), 3);
-        assert!(Rc::ptr_eq(&before.chunks[0], &after.chunks[0]), "an untouched chunk is shared");
-        assert!(!Rc::ptr_eq(&before.chunks[1], &after.chunks[1]), "the touched chunk was copied");
+        assert!(
+            Rc::ptr_eq(&before.chunks[0], &after.chunks[0]),
+            "an untouched chunk is shared"
+        );
+        assert!(
+            !Rc::ptr_eq(&before.chunks[1], &after.chunks[1]),
+            "the touched chunk was copied"
+        );
         assert!(Rc::ptr_eq(&before.chunks[2], &after.chunks[2]));
     }
 
@@ -971,14 +1194,36 @@ mod tests {
         let walker = world.add(cube(), red());
         walker.move_to(vec3(4.0, 0.0, 0.0), 2.0);
         let start = motor::task::now();
-        let at = |time: f64| world.with(|data| data.world_matrix_at(walker.id(), time)).expect("alive").translation_part();
-        assert_eq!(at(start + 1.0), vec3(2.0, 0.0, 0.0), "halfway after a second");
-        assert_eq!(at(start + 5.0), vec3(4.0, 0.0, 0.0), "held where it arrived");
+        let at = |time: f64| {
+            world
+                .with(|data| data.world_matrix_at(walker.id(), time))
+                .expect("alive")
+                .translation_part()
+        };
+        assert_eq!(
+            at(start + 1.0),
+            vec3(2.0, 0.0, 0.0),
+            "halfway after a second"
+        );
+        assert_eq!(
+            at(start + 5.0),
+            vec3(4.0, 0.0, 0.0),
+            "held where it arrived"
+        );
         assert!(world.with(|data| data.moving(start + 1.0)));
-        assert!(!world.with(|data| data.moving(start + 5.0)), "an arrival asks for no frame");
+        assert!(
+            !world.with(|data| data.moving(start + 5.0)),
+            "an arrival asks for no frame"
+        );
         // a child walks with its parent
         let rider = world.add(cube(), red()).set_parent(Some(walker));
-        assert_eq!(world.with(|data| data.world_matrix_at(rider.id(), start + 1.0)).expect("alive").translation_part(), vec3(2.0, 0.0, 0.0));
+        assert_eq!(
+            world
+                .with(|data| data.world_matrix_at(rider.id(), start + 1.0))
+                .expect("alive")
+                .translation_part(),
+            vec3(2.0, 0.0, 0.0)
+        );
         // placing the entity stops the walk
         walker.set_position(vec3(-1.0, 0.0, 0.0));
         assert_eq!(at(start + 1.0), vec3(-1.0, 0.0, 0.0));
@@ -994,10 +1239,17 @@ mod tests {
         // the slot comes back with a new generation
         let second = world.add(cube(), red());
         assert_eq!(second.id().index, first.id().index, "the slot is reused");
-        assert!(!first.is_alive(), "the old name does not reach the new tenant");
+        assert!(
+            !first.is_alive(),
+            "the old name does not reach the new tenant"
+        );
         let version = world.version();
         first.set_position(vec3(9.0, 9.0, 9.0));
-        assert_eq!(world.version(), version, "a setter on a removed entity writes nothing");
+        assert_eq!(
+            world.version(),
+            version,
+            "a setter on a removed entity writes nothing"
+        );
         assert_eq!(second.position(), Vec3::ZERO);
     }
 
@@ -1030,7 +1282,14 @@ mod tests {
         let world = World::new();
         let mesh = cube();
         let picture = |count: u64, x: f64| -> Vec<(u64, EntitySpec)> {
-            (0..count).map(|key| (key, EntitySpec::model(mesh.clone(), red()).at(vec3(key as f64 * x, 0.0, 0.0)))).collect()
+            (0..count)
+                .map(|key| {
+                    (
+                        key,
+                        EntitySpec::model(mesh.clone(), red()).at(vec3(key as f64 * x, 0.0, 0.0)),
+                    )
+                })
+                .collect()
         };
         assert!(world.sync(picture(5, 1.0)));
         assert_eq!(world.len(), 5);
@@ -1040,7 +1299,10 @@ mod tests {
 
         assert!(world.sync(picture(3, 2.0)), "two keys gone, the rest moved");
         assert_eq!(world.len(), 3);
-        assert_eq!(world.keyed(2).expect("key 2 stays").position(), vec3(4.0, 0.0, 0.0));
+        assert_eq!(
+            world.keyed(2).expect("key 2 stays").position(),
+            vec3(4.0, 0.0, 0.0)
+        );
         assert!(world.keyed(4).is_none(), "key 4 left");
         // an entity added by hand is not the sync's business
         let loose = world.add(cube(), red());
@@ -1053,12 +1315,18 @@ mod tests {
     fn a_child_follows_its_parent() {
         let world = World::new();
         let parent = world.add_group().set_position(vec3(10.0, 0.0, 0.0));
-        let child = world.add(cube(), red()).set_position(vec3(1.0, 0.0, 0.0)).set_parent(Some(parent));
+        let child = world
+            .add(cube(), red())
+            .set_position(vec3(1.0, 0.0, 0.0))
+            .set_parent(Some(parent));
         let at = child.world_matrix().transform_point(Vec3::ZERO);
         assert_eq!(at, vec3(11.0, 0.0, 0.0));
         parent.set_rotation(Quat::from_yaw(std::f64::consts::FRAC_PI_2));
         let turned = child.world_matrix().transform_point(Vec3::ZERO);
-        assert!((turned - vec3(10.0, 0.0, -1.0)).length() < 1e-12, "{turned:?}");
+        assert!(
+            (turned - vec3(10.0, 0.0, -1.0)).length() < 1e-12,
+            "{turned:?}"
+        );
         // the box follows too
         assert!(child.bounds().contains(vec3(10.0, 0.0, -1.0)));
         // a cycle is refused
@@ -1077,11 +1345,17 @@ mod tests {
         let world = World::new();
         world.add(cube(), red()).set_position(vec3(-3.0, 0.0, 0.0));
         world.add(cube(), red()).set_position(vec3(4.0, 2.0, 0.0));
-        world.add_light(Light::point(Color::WHITE)).set_position(vec3(100.0, 0.0, 0.0));
+        world
+            .add_light(Light::point(Color::WHITE))
+            .set_position(vec3(100.0, 0.0, 0.0));
         let hidden = world.add(cube(), red()).set_position(vec3(0.0, -50.0, 0.0));
         hidden.show(false);
         let bounds = world.bounds();
-        assert_eq!(bounds.min, vec3(-3.5, -0.5, -0.5), "a light and a hidden entity add nothing");
+        assert_eq!(
+            bounds.min,
+            vec3(-3.5, -0.5, -0.5),
+            "a light and a hidden entity add nothing"
+        );
         assert_eq!(bounds.max, vec3(4.5, 2.5, 0.5));
     }
 }

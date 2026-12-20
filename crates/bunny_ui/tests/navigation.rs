@@ -74,9 +74,11 @@ impl Component for Item {
             text!("Item {} taps {}", self.number, taps),
             button(text("Tap item"), move || taps.add(1)),
             nav_link_value(text("Open next"), Route::Item(self.number + 1)),
-            button(text("More"), move || self.more.set(true)).popover(self.more.binding(), Side::Bottom, |_| {
-                erased(text("More about it").padding())
-            }),
+            button(text("More"), move || self.more.set(true)).popover(
+                self.more.binding(),
+                Side::Bottom,
+                |_| { erased(text("More about it").padding()) }
+            ),
         )
         // the title reads the page's own state: it changes with it
         .navigation_title(format!("Item {}, {} taps", self.number, taps.get()))
@@ -92,7 +94,11 @@ struct App {
 
 impl App {
     fn new() -> Self {
-        Self { path: State::new(Vec::new()), note: State::new(String::new()), more: State::new(false) }
+        Self {
+            path: State::new(Vec::new()),
+            note: State::new(String::new()),
+            more: State::new(false),
+        }
     }
 }
 
@@ -100,10 +106,12 @@ impl Component for App {
     fn body(self) -> impl View {
         count(&APP_RUNS);
         let more = self.more;
-        navigation_stack(self.path, Home { note: self.note }).destination(move |route| match route {
-            Route::Item(number) => Either::First(Item { number, more }),
-            Route::About => Either::Second(text("About this app")),
-        })
+        navigation_stack(self.path, Home { note: self.note }).destination(
+            move |route| match route {
+                Route::Item(number) => Either::First(Item { number, more }),
+                Route::About => Either::Second(text("About this app")),
+            },
+        )
     }
 }
 
@@ -113,7 +121,9 @@ fn lines(runtime: &Runtime, app: &App) -> Vec<String> {
         .as_slice()
         .iter()
         .filter_map(|command| match command {
-            DrawCommand::TextLine { content, range, .. } => Some(content[range.0..range.1].to_string()),
+            DrawCommand::TextLine { content, range, .. } => {
+                Some(content[range.0..range.1].to_string())
+            }
             _ => None,
         })
         .collect()
@@ -136,12 +146,20 @@ fn named(runtime: &Runtime, app: &App, label: &str) -> Rect {
 
 fn heard(runtime: &Runtime, app: &App) -> Vec<(Role, String)> {
     runtime.display_frame(app, SIZE);
-    runtime.accessibility_tree().nodes().iter().map(|node| (node.role, node.label.to_string())).collect()
+    runtime
+        .accessibility_tree()
+        .nodes()
+        .iter()
+        .map(|node| (node.role, node.label.to_string()))
+        .collect()
 }
 
 fn press(runtime: &Runtime, app: &App, label: &str) {
     let rect = named(runtime, app, label);
-    let (x, y) = (rect.origin.x + rect.size.width / 2.0, rect.origin.y + rect.size.height / 2.0);
+    let (x, y) = (
+        rect.origin.x + rect.size.width / 2.0,
+        rect.origin.y + rect.size.height / 2.0,
+    );
     runtime.pointer_pressed(x, y);
     runtime.pointer_released(x, y);
     runtime.display_frame(app, SIZE);
@@ -149,7 +167,12 @@ fn press(runtime: &Runtime, app: &App, label: &str) {
 
 fn keyboard(runtime: &Runtime, app: &App) -> Option<String> {
     runtime.display_frame(app, SIZE);
-    runtime.accessibility_tree().nodes().iter().find(|node| node.focused).map(|node| node.label.to_string())
+    runtime
+        .accessibility_tree()
+        .nodes()
+        .iter()
+        .find(|node| node.focused)
+        .map(|node| node.label.to_string())
 }
 
 fn runtime() -> Runtime {
@@ -167,8 +190,14 @@ fn the_stack_shows_the_root_and_then_the_page_of_the_last_route() {
 
     app.path.push(Route::Item(1));
     let shown = lines(&runtime, &app);
-    assert!(shown.iter().any(|line| line == "Item 1 taps 0"), "{shown:?}");
-    assert!(!shown.iter().any(|line| line == "Home taps 0"), "the root is under it: {shown:?}");
+    assert!(
+        shown.iter().any(|line| line == "Item 1 taps 0"),
+        "{shown:?}"
+    );
+    assert!(
+        !shown.iter().any(|line| line == "Home taps 0"),
+        "the root is under it: {shown:?}"
+    );
 
     app.path.push(Route::About);
     assert!(shows(&runtime, &app, "About this app"));
@@ -221,12 +250,18 @@ fn a_covered_page_keeps_its_state_and_a_page_that_leaves_takes_its_own() {
     app.path.push(Route::About);
     assert!(shows(&runtime, &app, "About this app"));
     app.path.pop();
-    assert!(shows(&runtime, &app, "Item 1 taps 1"), "the page that was covered kept its count");
+    assert!(
+        shows(&runtime, &app, "Item 1 taps 1"),
+        "the page that was covered kept its count"
+    );
 
     app.path.pop();
     assert!(shows(&runtime, &app, "Home taps 2"), "and so did the root");
     app.path.push(Route::Item(1));
-    assert!(shows(&runtime, &app, "Item 1 taps 0"), "the same route again is a new page");
+    assert!(
+        shows(&runtime, &app, "Item 1 taps 0"),
+        "the same route again is a new page"
+    );
 }
 
 #[test]
@@ -265,9 +300,21 @@ fn a_push_and_a_pop_run_the_stack_and_no_page_that_did_not_change() {
     app.path.pop();
     runtime.display_frame(&app, SIZE);
 
-    assert_eq!(runs(&APP_RUNS), app_runs, "the app's body did not run: the stack reads the path");
-    assert_eq!(runs(&HOME_RUNS), home_runs, "the root page did not run while pages went over it and left");
-    assert_eq!(runs(&ITEM_RUNS), item_runs + 1, "only the page of item 2 was made; the page of item 1 was kept");
+    assert_eq!(
+        runs(&APP_RUNS),
+        app_runs,
+        "the app's body did not run: the stack reads the path"
+    );
+    assert_eq!(
+        runs(&HOME_RUNS),
+        home_runs,
+        "the root page did not run while pages went over it and left"
+    );
+    assert_eq!(
+        runs(&ITEM_RUNS),
+        item_runs + 1,
+        "only the page of item 2 was made; the page of item 1 was kept"
+    );
 }
 
 #[test]
@@ -278,7 +325,10 @@ fn a_covered_page_is_not_on_the_screen_for_the_keyboard_or_for_assistive_technol
     let elements = heard(&runtime, &app);
     assert!(elements.iter().any(|(_, label)| label == "Tap item"));
     for gone in ["Tap home", "Note", "Open item 1", "Open about"] {
-        assert!(!elements.iter().any(|(_, label)| label == gone), "{gone} is under the page: {elements:?}");
+        assert!(
+            !elements.iter().any(|(_, label)| label == gone),
+            "{gone} is under the page: {elements:?}"
+        );
     }
 
     // Tab goes round the bar and the page on top, and never into the root
@@ -288,7 +338,10 @@ fn a_covered_page_is_not_on_the_screen_for_the_keyboard_or_for_assistive_technol
         stops.push(keyboard(&runtime, &app).expect("a stop of the page on top"));
     }
     assert_eq!(stops, ["Back", "Tap item", "Open next", "More", "Back"]);
-    assert!(!runtime.focus_named("note"), "a field under the page cannot take the keyboard");
+    assert!(
+        !runtime.focus_named("note"),
+        "a field under the page cannot take the keyboard"
+    );
 }
 
 #[test]
@@ -300,7 +353,11 @@ fn the_keyboard_leaves_a_field_that_a_page_covers() {
     assert!(runtime.focus_takes_text());
     app.path.push(Route::About);
     runtime.display_frame(&app, SIZE);
-    assert_eq!(runtime.focused(), None, "typing must not reach a field nobody sees");
+    assert_eq!(
+        runtime.focused(),
+        None,
+        "typing must not reach a field nobody sees"
+    );
     assert!(!runtime.key(EditCommand::Insert("x".into())).applied);
     assert_eq!(app.note.get(), "");
 }
@@ -310,17 +367,26 @@ fn what_a_covered_page_mounted_answers_no_action() {
     let runtime = runtime();
     let app = App::new();
     runtime.display_frame(&app, SIZE);
-    assert!(runtime.dispatch_action(PING), "the root is on top: its handler answers");
+    assert!(
+        runtime.dispatch_action(PING),
+        "the root is on top: its handler answers"
+    );
     assert_eq!(runs(&PINGS), 1);
 
     app.path.push(Route::About);
     runtime.display_frame(&app, SIZE);
-    assert!(!runtime.dispatch_action(PING), "the root is covered: nobody answers");
+    assert!(
+        !runtime.dispatch_action(PING),
+        "the root is covered: nobody answers"
+    );
     assert_eq!(runs(&PINGS), 1);
 
     app.path.pop();
     runtime.display_frame(&app, SIZE);
-    assert!(runtime.dispatch_action(PING), "and it answers again when it is back");
+    assert!(
+        runtime.dispatch_action(PING),
+        "and it answers again when it is back"
+    );
     assert_eq!(runs(&PINGS), 2);
 }
 
@@ -345,7 +411,10 @@ fn back_takes_the_page_on_top_away_after_the_overlays() {
     assert!(runtime.navigate_back());
     runtime.display_frame(&app, SIZE);
     assert!(app.path.get().is_empty());
-    assert!(!runtime.navigate_back(), "and at the root the platform takes it");
+    assert!(
+        !runtime.navigate_back(),
+        "and at the root the platform takes it"
+    );
 }
 
 #[test]
@@ -356,7 +425,10 @@ fn the_keys_of_back_leave_a_page_and_escape_does_not() {
     let bracket = KeyPattern::command(Key::Char('['));
     let mut alt_left = KeyPattern::key(Key::Left);
     alt_left.option = true;
-    assert!(!runtime.offer_key(bracket), "at the root the key is not the stack's");
+    assert!(
+        !runtime.offer_key(bracket),
+        "at the root the key is not the stack's"
+    );
     assert!(!runtime.offer_key(alt_left));
 
     app.path.set(vec![Route::Item(1), Route::Item(2)]);
@@ -364,7 +436,10 @@ fn the_keys_of_back_leave_a_page_and_escape_does_not() {
     assert!(runtime.offer_key(bracket));
     runtime.display_frame(&app, SIZE);
     assert_eq!(app.path.get(), [Route::Item(1)]);
-    assert!(!runtime.offer_key(KeyPattern::key(Key::Escape)), "Escape leaves no page");
+    assert!(
+        !runtime.offer_key(KeyPattern::key(Key::Escape)),
+        "Escape leaves no page"
+    );
     assert_eq!(app.path.get(), [Route::Item(1)]);
     assert!(runtime.offer_key(alt_left));
     runtime.display_frame(&app, SIZE);
@@ -386,12 +461,18 @@ fn a_field_keeps_its_own_alt_left() {
         }
     }
     let runtime = runtime();
-    let editor = Editor { path: State::new(vec![Route::About]), note: State::new("two words".into()) };
+    let editor = Editor {
+        path: State::new(vec![Route::About]),
+        note: State::new("two words".into()),
+    };
     runtime.display_frame(&editor, SIZE);
     assert!(runtime.focus_named("note"));
     let mut alt_left = KeyPattern::key(Key::Left);
     alt_left.option = true;
-    assert!(runtime.offer_key(alt_left), "the field takes it: one word to the left");
+    assert!(
+        runtime.offer_key(alt_left),
+        "the field takes it: one word to the left"
+    );
     runtime.display_frame(&editor, SIZE);
     assert_eq!(editor.path.get(), [Route::About], "and the page stays");
 }
@@ -421,18 +502,34 @@ fn the_bar_shows_the_title_of_the_page_on_top_and_a_button_that_goes_back() {
     let app = App::new();
     let root = heard(&runtime, &app);
     assert!(root.contains(&(Role::Text, "Home".into())), "{root:?}");
-    assert!(!root.iter().any(|(_, label)| label == "Back"), "the root has no page to go back to");
+    assert!(
+        !root.iter().any(|(_, label)| label == "Back"),
+        "the root has no page to go back to"
+    );
 
     app.path.push(Route::Item(1));
     let pushed = heard(&runtime, &app);
-    assert!(pushed.contains(&(Role::Button, "Back".into())), "{pushed:?}");
+    assert!(
+        pushed.contains(&(Role::Button, "Back".into())),
+        "{pushed:?}"
+    );
     assert!(pushed.contains(&(Role::Text, "Item 1, 0 taps".into())));
-    assert!(!pushed.contains(&(Role::Text, "Home".into())), "one title: the page's on top");
+    assert!(
+        !pushed.contains(&(Role::Text, "Home".into())),
+        "one title: the page's on top"
+    );
     // the bar is over the page, from edge to edge
-    let (back, title, first) = (named(&runtime, &app, "Back"), named(&runtime, &app, "Item 1, 0 taps"), named(&runtime, &app, "Tap item"));
+    let (back, title, first) = (
+        named(&runtime, &app, "Back"),
+        named(&runtime, &app, "Item 1, 0 taps"),
+        named(&runtime, &app, "Tap item"),
+    );
     assert!(back.origin.x < title.origin.x, "the button, then the title");
     assert!(back.origin.y + back.size.height <= 44.0 && title.origin.y + title.size.height <= 44.0);
-    assert!(first.origin.y >= 45.0, "the page starts under the bar and its line");
+    assert!(
+        first.origin.y >= 45.0,
+        "the page starts under the bar and its line"
+    );
 
     // the title is the page's: it follows the page's state
     press(&runtime, &app, "Tap item");
@@ -455,7 +552,10 @@ fn the_back_button_is_named_in_the_readers_language_and_changes_sides_right_to_l
 
     runtime.set_layout_direction(Some(LayoutDirection::RightToLeft));
     let right_to_left = named(&runtime, &app, "Voltar");
-    assert!(right_to_left.origin.x > SIZE.width / 2.0, "the leading edge is on the right");
+    assert!(
+        right_to_left.origin.x > SIZE.width / 2.0,
+        "the leading edge is on the right"
+    );
 }
 
 thread_local! {
@@ -482,9 +582,16 @@ impl Component for Rows {
         )
         .toolbar((
             toolbar_item(button(text("Edit"), move || self.edited.add(1))).leading(),
-            toolbar_item((!self.locked.get()).then(|| button(text(format!("Add {rows}")), move || self.added.add(1)))),
+            toolbar_item(
+                (!self.locked.get())
+                    .then(|| button(text(format!("Add {rows}")), move || self.added.add(1))),
+            ),
         ));
-        if self.titled { Either::First(page.navigation_title("All rows")) } else { Either::Second(page) }
+        if self.titled {
+            Either::First(page.navigation_title("All rows"))
+        } else {
+            Either::Second(page)
+        }
     }
 }
 
@@ -498,7 +605,12 @@ impl Table {
     fn new(titled: bool) -> Self {
         Self {
             path: State::new(Vec::new()),
-            rows: Rows { added: State::new(0), edited: State::new(0), locked: State::new(false), titled },
+            rows: Rows {
+                added: State::new(0),
+                edited: State::new(0),
+                locked: State::new(false),
+                titled,
+            },
         }
     }
 }
@@ -513,7 +625,12 @@ impl Component for Table {
 /// The elements of the frame, in the order assistive technology has them.
 fn elements(runtime: &Runtime, view: &impl View) -> Vec<(Role, String, Rect)> {
     runtime.display_frame(view, SIZE);
-    runtime.accessibility_tree().nodes().iter().map(|node| (node.role, node.label.to_string(), node.bounds)).collect()
+    runtime
+        .accessibility_tree()
+        .nodes()
+        .iter()
+        .map(|node| (node.role, node.label.to_string(), node.bounds))
+        .collect()
 }
 
 fn element(runtime: &Runtime, view: &impl View, label: &str) -> Rect {
@@ -526,7 +643,10 @@ fn element(runtime: &Runtime, view: &impl View, label: &str) -> Rect {
 
 fn press_on(runtime: &Runtime, view: &impl View, label: &str) {
     let rect = element(runtime, view, label);
-    let (x, y) = (rect.origin.x + rect.size.width / 2.0, rect.origin.y + rect.size.height / 2.0);
+    let (x, y) = (
+        rect.origin.x + rect.size.width / 2.0,
+        rect.origin.y + rect.size.height / 2.0,
+    );
     runtime.pointer_pressed(x, y);
     runtime.pointer_released(x, y);
     runtime.display_frame(view, SIZE);
@@ -536,18 +656,34 @@ fn press_on(runtime: &Runtime, view: &impl View, label: &str) {
 fn a_page_puts_its_items_in_the_bar_on_the_side_it_names() {
     let runtime = runtime();
     let table = Table::new(true);
-    let (edit, title, add) = (element(&runtime, &table, "Edit"), element(&runtime, &table, "All rows"), element(&runtime, &table, "Add 0"));
-    assert!(edit.origin.x < title.origin.x, "a leading item stands before the title");
-    assert!(title.origin.x < add.origin.x, "and the other at the trailing edge");
+    let (edit, title, add) = (
+        element(&runtime, &table, "Edit"),
+        element(&runtime, &table, "All rows"),
+        element(&runtime, &table, "Add 0"),
+    );
+    assert!(
+        edit.origin.x < title.origin.x,
+        "a leading item stands before the title"
+    );
+    assert!(
+        title.origin.x < add.origin.x,
+        "and the other at the trailing edge"
+    );
     assert!(add.origin.x + add.size.width > SIZE.width - 20.0);
     for item in [edit, add] {
         assert!(item.origin.y + item.size.height <= 44.0, "inside the bar");
     }
-    assert!(element(&runtime, &table, "Lock").origin.y >= 45.0, "the page is under the bar");
+    assert!(
+        element(&runtime, &table, "Lock").origin.y >= 45.0,
+        "the page is under the bar"
+    );
 
     // over a page that was pushed: the button that goes back, then the leading item
     table.path.push(Route::About);
-    let (back, edit) = (element(&runtime, &table, "Back"), element(&runtime, &table, "Edit"));
+    let (back, edit) = (
+        element(&runtime, &table, "Back"),
+        element(&runtime, &table, "Edit"),
+    );
     assert!(back.origin.x < edit.origin.x);
     // Tab: the bar from its leading edge, then the page
     let mut stops = Vec::new();
@@ -555,7 +691,13 @@ fn a_page_puts_its_items_in_the_bar_on_the_side_it_names() {
         assert!(runtime.offer_key(KeyPattern::key(Key::Tab)));
         runtime.display_frame(&table, SIZE);
         let tree = runtime.accessibility_tree();
-        stops.push(tree.nodes().iter().find(|node| node.focused).map(|node| node.label.to_string()).unwrap_or_default());
+        stops.push(
+            tree.nodes()
+                .iter()
+                .find(|node| node.focused)
+                .map(|node| node.label.to_string())
+                .unwrap_or_default(),
+        );
     }
     assert_eq!(stops, ["Back", "Edit", "Add 0", "Lock"]);
 }
@@ -573,14 +715,31 @@ fn the_items_are_the_pages_own_and_follow_its_state() {
     assert_eq!(table.rows.added.get(), 1);
     // the page ran because its state moved, and said its items again:
     // the bar shows the new ones
-    let labels: Vec<_> = elements(&runtime, &table).into_iter().map(|(_, label, _)| label).collect();
-    assert!(labels.iter().any(|label| label == "Add 1") && !labels.iter().any(|label| label == "Add 0"), "{labels:?}");
-    assert_eq!(runs(&ROWS_RUNS), made + 1, "one run of the page for one change of its state");
+    let labels: Vec<_> = elements(&runtime, &table)
+        .into_iter()
+        .map(|(_, label, _)| label)
+        .collect();
+    assert!(
+        labels.iter().any(|label| label == "Add 1") && !labels.iter().any(|label| label == "Add 0"),
+        "{labels:?}"
+    );
+    assert_eq!(
+        runs(&ROWS_RUNS),
+        made + 1,
+        "one run of the page for one change of its state"
+    );
 
     // an item that the page stops making leaves the bar
     press_on(&runtime, &table, "Lock");
-    let labels: Vec<_> = elements(&runtime, &table).into_iter().map(|(_, label, _)| label).collect();
-    assert!(labels.iter().any(|label| label == "Edit") && !labels.iter().any(|label| label.starts_with("Add")), "{labels:?}");
+    let labels: Vec<_> = elements(&runtime, &table)
+        .into_iter()
+        .map(|(_, label, _)| label)
+        .collect();
+    assert!(
+        labels.iter().any(|label| label == "Edit")
+            && !labels.iter().any(|label| label.starts_with("Add")),
+        "{labels:?}"
+    );
 }
 
 #[test]
@@ -615,11 +774,18 @@ struct Shop {
 
 impl Component for Shop {
     fn body(self) -> impl View {
-        let root = vstack!(nav_link("About the shop", || Notes), nav_link_value("Open item 1", Route::Item(1)))
-            .navigation_title("Shop");
+        let root = vstack!(
+            nav_link("About the shop", || Notes),
+            nav_link_value("Open item 1", Route::Item(1))
+        )
+        .navigation_title("Shop");
         navigation_stack(self.path, root).destination(|route| match route {
             Route::Item(number) => Either::First(
-                vstack!(text!("Item {}", number), nav_link(text("Notes on it"), || Notes)).navigation_title("An item"),
+                vstack!(
+                    text!("Item {}", number),
+                    nav_link(text("Notes on it"), || Notes)
+                )
+                .navigation_title("An item"),
             ),
             Route::About => Either::Second(text("About this app")),
         })
@@ -627,15 +793,25 @@ impl Component for Shop {
 }
 
 fn titles(runtime: &Runtime, view: &impl View) -> Vec<String> {
-    elements(runtime, view).into_iter().filter(|(role, _, _)| *role == Role::Text).map(|(_, label, _)| label).collect()
+    elements(runtime, view)
+        .into_iter()
+        .filter(|(role, _, _)| *role == Role::Text)
+        .map(|(_, label, _)| label)
+        .collect()
 }
 
 #[test]
 fn a_link_opens_a_page_that_has_no_route() {
     let runtime = runtime();
-    let shop = Shop { path: State::new(Vec::new()) };
+    let shop = Shop {
+        path: State::new(Vec::new()),
+    };
     // the label is words: a button named by them
-    assert!(elements(&runtime, &shop).iter().any(|(role, label, _)| *role == Role::Button && label == "About the shop"));
+    assert!(
+        elements(&runtime, &shop)
+            .iter()
+            .any(|(role, label, _)| *role == Role::Button && label == "About the shop")
+    );
     press_on(&runtime, &shop, "About the shop");
     assert!(titles(&runtime, &shop).contains(&"Notes taps 0".to_string()));
     assert!(shop.path.get().is_empty(), "the page is not in the path");
@@ -649,7 +825,10 @@ fn a_link_opens_a_page_that_has_no_route() {
     press_on(&runtime, &shop, "About the shop");
     assert!(runtime.offer_key(KeyPattern::command(Key::Char('['))));
     assert!(titles(&runtime, &shop).contains(&"Shop".to_string()));
-    assert!(!runtime.navigate_back(), "and then the root has nothing under it");
+    assert!(
+        !runtime.navigate_back(),
+        "and then the root has nothing under it"
+    );
     // the same link again makes a new page
     press_on(&runtime, &shop, "About the shop");
     press_on(&runtime, &shop, "Tap notes");
@@ -661,7 +840,9 @@ fn a_link_opens_a_page_that_has_no_route() {
 #[test]
 fn a_route_goes_over_a_page_with_no_route_and_back_returns_to_it() {
     let runtime = runtime();
-    let shop = Shop { path: State::new(vec![Route::Item(1)]) };
+    let shop = Shop {
+        path: State::new(vec![Route::Item(1)]),
+    };
     press_on(&runtime, &shop, "Notes on it");
     press_on(&runtime, &shop, "Tap notes");
     press_on(&runtime, &shop, "Tap notes");
@@ -677,19 +858,29 @@ fn a_route_goes_over_a_page_with_no_route_and_back_returns_to_it() {
     assert!(titles(&runtime, &shop).contains(&"Notes taps 2".to_string()));
     assert!(runtime.navigate_back());
     assert!(titles(&runtime, &shop).contains(&"Item 1".to_string()));
-    assert_eq!(shop.path.get(), [Route::Item(1)], "leaving it wrote nothing to the path");
+    assert_eq!(
+        shop.path.get(),
+        [Route::Item(1)],
+        "leaving it wrote nothing to the path"
+    );
 }
 
 #[test]
 fn a_write_that_changes_a_route_under_it_takes_a_page_with_no_route_away() {
     let runtime = runtime();
-    let shop = Shop { path: State::new(vec![Route::Item(1)]) };
+    let shop = Shop {
+        path: State::new(vec![Route::Item(1)]),
+    };
     press_on(&runtime, &shop, "Notes on it");
     assert!(titles(&runtime, &shop).contains(&"Notes taps 0".to_string()));
     // the app's own pop does not see the page: it takes the route under it
     assert!(shop.path.pop());
     let shown = titles(&runtime, &shop);
-    assert!(shown.contains(&"Shop".to_string()) && !shown.iter().any(|title| title.starts_with("Notes taps")), "{shown:?}");
+    assert!(
+        shown.contains(&"Shop".to_string())
+            && !shown.iter().any(|title| title.starts_with("Notes taps")),
+        "{shown:?}"
+    );
 
     // over the root there is no route under it: a route that comes and goes leaves it there
     press_on(&runtime, &shop, "About the shop");
@@ -709,12 +900,16 @@ struct Catalog {
 impl Component for Catalog {
     fn body(self) -> impl View {
         let query = self.query.get().to_lowercase();
-        let found: Vec<_> =
-            ["Alder", "Ash", "Birch"].iter().filter(|name| name.to_lowercase().contains(&query)).map(|name| text(*name)).collect();
+        let found: Vec<_> = ["Alder", "Ash", "Birch"]
+            .iter()
+            .filter(|name| name.to_lowercase().contains(&query))
+            .map(|name| text(*name))
+            .collect();
         let root = vstack!(vstack(found), nav_link_value("Open item 1", Route::Item(1)))
             .navigation_title("Trees")
             .searchable(self.query.binding());
-        navigation_stack(self.path, root).destination(|_| button(text("Plain"), || {}).navigation_title("Other"))
+        navigation_stack(self.path, root)
+            .destination(|_| button(text("Plain"), || {}).navigation_title("Other"))
     }
 }
 
@@ -725,29 +920,59 @@ fn find_key() -> KeyPattern {
 #[test]
 fn a_page_that_can_be_searched_has_a_field_in_the_bar() {
     let runtime = runtime();
-    let catalog = Catalog { path: State::new(Vec::new()), query: State::new(String::new()) };
+    let catalog = Catalog {
+        path: State::new(Vec::new()),
+        query: State::new(String::new()),
+    };
     let all = elements(&runtime, &catalog);
-    let field = all.iter().find(|(role, _, _)| *role == Role::TextField).expect("the bar has a field");
+    let field = all
+        .iter()
+        .find(|(role, _, _)| *role == Role::TextField)
+        .expect("the bar has a field");
     assert_eq!(field.1, "Search", "named by its prompt");
-    let (title, first) = (element(&runtime, &catalog, "Trees"), element(&runtime, &catalog, "Alder"));
-    assert!(field.2.origin.y >= title.origin.y + title.size.height, "under the title");
-    assert!(field.2.origin.y + field.2.size.height < first.origin.y, "and over the page");
-    assert!(field.2.size.width > SIZE.width / 2.0, "as wide as the bar lets it be");
+    let (title, first) = (
+        element(&runtime, &catalog, "Trees"),
+        element(&runtime, &catalog, "Alder"),
+    );
+    assert!(
+        field.2.origin.y >= title.origin.y + title.size.height,
+        "under the title"
+    );
+    assert!(
+        field.2.origin.y + field.2.size.height < first.origin.y,
+        "and over the page"
+    );
+    assert!(
+        field.2.size.width > SIZE.width / 2.0,
+        "as wide as the bar lets it be"
+    );
 }
 
 #[test]
 fn find_takes_the_keyboard_to_the_field_and_the_page_filters_by_the_same_binding() {
     let runtime = runtime();
-    let catalog = Catalog { path: State::new(Vec::new()), query: State::new(String::new()) };
+    let catalog = Catalog {
+        path: State::new(Vec::new()),
+        query: State::new(String::new()),
+    };
     runtime.display_frame(&catalog, SIZE);
     assert!(!runtime.focus_takes_text());
-    assert!(runtime.offer_key(find_key()), "the stack takes the key of find");
+    assert!(
+        runtime.offer_key(find_key()),
+        "the stack takes the key of find"
+    );
     runtime.display_frame(&catalog, SIZE);
-    assert!(runtime.focus_takes_text(), "and the keyboard is in the field");
+    assert!(
+        runtime.focus_takes_text(),
+        "and the keyboard is in the field"
+    );
     assert!(runtime.key(EditCommand::Insert("bi".into())).applied);
     assert_eq!(catalog.query.get(), "bi");
     let shown = titles(&runtime, &catalog);
-    assert!(shown.contains(&"Birch".to_string()) && !shown.contains(&"Alder".to_string()), "{shown:?}");
+    assert!(
+        shown.contains(&"Birch".to_string()) && !shown.contains(&"Alder".to_string()),
+        "{shown:?}"
+    );
 
     // find again selects the query: the next keys replace it
     assert!(runtime.offer_key(find_key()));
@@ -755,23 +980,43 @@ fn find_takes_the_keyboard_to_the_field_and_the_page_filters_by_the_same_binding
     assert!(runtime.key(EditCommand::Insert("a".into())).applied);
     assert_eq!(catalog.query.get(), "a");
     let shown = titles(&runtime, &catalog);
-    assert!(shown.contains(&"Alder".to_string()) && shown.contains(&"Ash".to_string()) && !shown.contains(&"Birch".to_string()));
+    assert!(
+        shown.contains(&"Alder".to_string())
+            && shown.contains(&"Ash".to_string())
+            && !shown.contains(&"Birch".to_string())
+    );
 }
 
 #[test]
 fn the_field_is_the_page_on_tops_and_a_page_with_none_has_none() {
     let runtime = runtime();
-    let catalog = Catalog { path: State::new(Vec::new()), query: State::new("as".into()) };
+    let catalog = Catalog {
+        path: State::new(Vec::new()),
+        query: State::new("as".into()),
+    };
     runtime.display_frame(&catalog, SIZE);
     catalog.path.push(Route::Item(1));
     let over = elements(&runtime, &catalog);
-    assert!(!over.iter().any(|(role, _, _)| *role == Role::TextField), "the page on top said no search: {over:?}");
-    assert!(!runtime.offer_key(find_key()), "and the key of find is not the stack's");
+    assert!(
+        !over.iter().any(|(role, _, _)| *role == Role::TextField),
+        "the page on top said no search: {over:?}"
+    );
+    assert!(
+        !runtime.offer_key(find_key()),
+        "and the key of find is not the stack's"
+    );
 
     catalog.path.pop();
     let back = elements(&runtime, &catalog);
-    assert!(back.iter().any(|(role, label, _)| *role == Role::TextField && label == "Search"));
-    assert_eq!(catalog.query.get(), "as", "the query was the app's all the time");
+    assert!(
+        back.iter()
+            .any(|(role, label, _)| *role == Role::TextField && label == "Search")
+    );
+    assert_eq!(
+        catalog.query.get(),
+        "as",
+        "the query was the app's all the time"
+    );
 }
 
 /// The runs of a refresh that started, and the door each one waits at.
@@ -797,12 +1042,20 @@ impl Doors {
 
     /// `true` while the last run that started is still waiting.
     fn waits(&self) -> bool {
-        self.0.borrow().last().is_some_and(task::Sender::is_connected)
+        self.0
+            .borrow()
+            .last()
+            .is_some_and(task::Sender::is_connected)
     }
 
     /// Lets the last run that started end.
     fn open(&self) {
-        self.0.borrow().last().expect("a run started").send(()).expect("the run waits");
+        self.0
+            .borrow()
+            .last()
+            .expect("a run started")
+            .send(())
+            .expect("the run waits");
     }
 }
 
@@ -817,18 +1070,29 @@ struct Feed {
 
 impl Feed {
     fn new() -> Self {
-        Self { path: State::new(Vec::new()), loaded: State::new(0), pages_loaded: State::new(0), doors: Doors::default() }
+        Self {
+            path: State::new(Vec::new()),
+            loaded: State::new(0),
+            pages_loaded: State::new(0),
+            doors: Doors::default(),
+        }
     }
 }
 
 impl Component for Feed {
     fn body(self) -> impl View {
         let (doors, pages_loaded) = (self.doors.clone(), self.pages_loaded);
-        let root = vstack!(text!("Loaded {}", self.loaded), nav_link_value("Open item 1", Route::Item(1)))
-            .navigation_title("Feed")
-            .refreshable(self.doors.work(self.loaded));
-        navigation_stack(self.path, root)
-            .destination(move |_| text!("Pages loaded {}", pages_loaded).navigation_title("Other").refreshable(doors.work(pages_loaded)))
+        let root = vstack!(
+            text!("Loaded {}", self.loaded),
+            nav_link_value("Open item 1", Route::Item(1))
+        )
+        .navigation_title("Feed")
+        .refreshable(self.doors.work(self.loaded));
+        navigation_stack(self.path, root).destination(move |_| {
+            text!("Pages loaded {}", pages_loaded)
+                .navigation_title("Other")
+                .refreshable(doors.work(pages_loaded))
+        })
     }
 }
 
@@ -840,7 +1104,11 @@ fn refresh_key() -> KeyPattern {
 fn can_refresh(runtime: &Runtime, view: &impl View) -> bool {
     runtime.display_frame(view, SIZE);
     let tree = runtime.accessibility_tree();
-    tree.nodes().iter().find(|node| &*node.label == "Refresh").expect("the bar has the button").enabled
+    tree.nodes()
+        .iter()
+        .find(|node| &*node.label == "Refresh")
+        .expect("the bar has the button")
+        .enabled
 }
 
 #[test]
@@ -848,16 +1116,31 @@ fn a_page_that_loads_again_has_a_button_for_it_in_the_bar() {
     let runtime = runtime();
     let feed = Feed::new();
     let all = elements(&runtime, &feed);
-    let button = all.iter().find(|(_, label, _)| label == "Refresh").expect("the bar has the button");
+    let button = all
+        .iter()
+        .find(|(_, label, _)| label == "Refresh")
+        .expect("the bar has the button");
     assert_eq!(button.0, Role::Button);
-    let (title, first) = (element(&runtime, &feed, "Feed"), element(&runtime, &feed, "Loaded 0"));
-    assert!(button.2.origin.x > title.origin.x + title.size.width, "at the trailing edge: {all:?}");
-    assert!(button.2.origin.y + button.2.size.height <= first.origin.y, "in the bar, over the page");
+    let (title, first) = (
+        element(&runtime, &feed, "Feed"),
+        element(&runtime, &feed, "Loaded 0"),
+    );
+    assert!(
+        button.2.origin.x > title.origin.x + title.size.width,
+        "at the trailing edge: {all:?}"
+    );
+    assert!(
+        button.2.origin.y + button.2.size.height <= first.origin.y,
+        "in the bar, over the page"
+    );
 
     press_on(&runtime, &feed, "Refresh");
     assert_eq!(feed.doors.started(), 1, "a press starts the page's work");
     feed.doors.open();
-    assert!(titles(&runtime, &feed).contains(&"Loaded 1".to_string()), "and the page shows what the work loaded");
+    assert!(
+        titles(&runtime, &feed).contains(&"Loaded 1".to_string()),
+        "and the page shows what the work loaded"
+    );
 }
 
 #[test]
@@ -866,14 +1149,23 @@ fn one_run_at_a_time_the_button_waits_for_the_one_on_its_way() {
     let feed = Feed::new();
     assert!(can_refresh(&runtime, &feed));
     press_on(&runtime, &feed, "Refresh");
-    assert!(!can_refresh(&runtime, &feed), "the button is disabled while the work is not done");
+    assert!(
+        !can_refresh(&runtime, &feed),
+        "the button is disabled while the work is not done"
+    );
     press_on(&runtime, &feed, "Refresh");
-    assert!(runtime.offer_key(refresh_key()), "the key is still the stack's");
+    assert!(
+        runtime.offer_key(refresh_key()),
+        "the key is still the stack's"
+    );
     runtime.display_frame(&feed, SIZE);
     assert_eq!(feed.doors.started(), 1, "and neither starts a second run");
 
     feed.doors.open();
-    assert!(can_refresh(&runtime, &feed), "the work is done: the button is back");
+    assert!(
+        can_refresh(&runtime, &feed),
+        "the work is done: the button is back"
+    );
     assert_eq!(feed.loaded.get(), 1);
 }
 
@@ -882,7 +1174,10 @@ fn the_key_of_refresh_starts_the_work_of_the_page_on_top() {
     let runtime = runtime();
     let feed = Feed::new();
     runtime.display_frame(&feed, SIZE);
-    assert!(runtime.offer_key(refresh_key()), "the stack takes the key of refresh");
+    assert!(
+        runtime.offer_key(refresh_key()),
+        "the stack takes the key of refresh"
+    );
     runtime.display_frame(&feed, SIZE);
     assert_eq!(feed.doors.started(), 1);
     feed.doors.open();
@@ -908,7 +1203,10 @@ fn the_work_is_the_pages_it_goes_on_under_a_cover_and_stops_when_the_page_leaves
 
     // a page covers the root while the root's work is on its way
     feed.path.push(Route::Item(1));
-    assert!(can_refresh(&runtime, &feed), "the page on top has no run of its own");
+    assert!(
+        can_refresh(&runtime, &feed),
+        "the page on top has no run of its own"
+    );
     assert!(feed.doors.waits(), "the root's work goes on under the page");
     feed.doors.open();
     runtime.display_frame(&feed, SIZE);
@@ -919,8 +1217,14 @@ fn the_work_is_the_pages_it_goes_on_under_a_cover_and_stops_when_the_page_leaves
     assert_eq!(feed.doors.started(), 2);
     assert!(feed.doors.waits());
     feed.path.pop();
-    assert!(can_refresh(&runtime, &feed), "the root's run ended while it was covered");
-    assert!(!feed.doors.waits(), "the work of the page that left was cancelled with it");
+    assert!(
+        can_refresh(&runtime, &feed),
+        "the root's run ended while it was covered"
+    );
+    assert!(
+        !feed.doors.waits(),
+        "the work of the page that left was cancelled with it"
+    );
     assert_eq!(feed.pages_loaded.get(), 0);
 }
 
@@ -956,22 +1260,40 @@ fn the_work_is_the_one_the_page_gave_last() {
     }
 
     let runtime = runtime();
-    let walk = Walk { page: Stepped { step: State::new(1), seen: State::new(0) } };
+    let walk = Walk {
+        page: Stepped {
+            step: State::new(1),
+            seen: State::new(0),
+        },
+    };
     runtime.display_frame(&walk, SIZE);
     press_on(&runtime, &walk, "Step 1");
     press_on(&runtime, &walk, "Step 2");
     assert!(runtime.offer_key(refresh_key()));
     runtime.display_frame(&walk, SIZE);
-    assert_eq!(walk.page.seen.get(), 3, "the work the page gave in its last run, not the one the bar was made with");
+    assert_eq!(
+        walk.page.seen.get(),
+        3,
+        "the work the page gave in its last run, not the one the bar was made with"
+    );
 }
 
 #[test]
 fn a_page_with_no_work_has_no_button_and_the_key_is_not_the_stacks() {
     let runtime = runtime();
-    let catalog = Catalog { path: State::new(Vec::new()), query: State::new(String::new()) };
+    let catalog = Catalog {
+        path: State::new(Vec::new()),
+        query: State::new(String::new()),
+    };
     let all = elements(&runtime, &catalog);
-    assert!(!all.iter().any(|(_, label, _)| label == "Refresh"), "{all:?}");
-    assert!(!runtime.offer_key(refresh_key()), "an app's own binding of the key is free to take it");
+    assert!(
+        !all.iter().any(|(_, label, _)| label == "Refresh"),
+        "{all:?}"
+    );
+    assert!(
+        !runtime.offer_key(refresh_key()),
+        "an app's own binding of the key is free to take it"
+    );
 }
 
 #[test]
@@ -982,15 +1304,24 @@ fn a_root_with_no_title_has_no_bar() {
     }
     impl Component for Bare {
         fn body(self) -> impl View {
-            navigation_stack(self.path, text("Only this").frame_max(f64::INFINITY, f64::INFINITY, Alignment::TopLeading))
-                .destination(|_| text("A page"))
+            navigation_stack(
+                self.path,
+                text("Only this").frame_max(f64::INFINITY, f64::INFINITY, Alignment::TopLeading),
+            )
+            .destination(|_| text("A page"))
         }
     }
     let runtime = runtime();
-    let bare = Bare { path: State::new(Vec::new()) };
+    let bare = Bare {
+        path: State::new(Vec::new()),
+    };
     runtime.display_frame(&bare, SIZE);
     let tree = runtime.accessibility_tree();
-    let only = tree.nodes().iter().find(|node| &*node.label == "Only this").expect("the root");
+    let only = tree
+        .nodes()
+        .iter()
+        .find(|node| &*node.label == "Only this")
+        .expect("the root");
     assert_eq!(only.bounds.origin.y, 0.0, "nothing was put over the root");
     drop(tree);
 
@@ -998,7 +1329,11 @@ fn a_root_with_no_title_has_no_bar() {
     bare.path.push(Route::About);
     runtime.display_frame(&bare, SIZE);
     let tree = runtime.accessibility_tree();
-    assert!(tree.nodes().iter().any(|node| node.role == Role::Button && &*node.label == "Back"));
+    assert!(
+        tree.nodes()
+            .iter()
+            .any(|node| node.role == Role::Button && &*node.label == "Back")
+    );
 }
 
 #[test]
@@ -1007,7 +1342,11 @@ fn a_link_outside_every_stack_is_disabled() {
     let lonely = nav_link_value(text("Nowhere"), Route::About).id("lonely");
     runtime.display_frame(&lonely, SIZE);
     let tree = runtime.accessibility_tree();
-    let link = tree.nodes().iter().find(|node| &*node.label == "Nowhere").expect("the link is there");
+    let link = tree
+        .nodes()
+        .iter()
+        .find(|node| &*node.label == "Nowhere")
+        .expect("the link is there");
     assert_eq!(link.role, Role::Button);
     assert!(!link.enabled);
 }
@@ -1018,7 +1357,10 @@ fn it_lowers_the_page_on_top_to_the_web_and_a_tool_sees_only_the_apps_lines() {
     app.path.push(Route::About);
     let page = bunny_ui::ssr::render(&app, SIZE);
     assert!(page.html.contains("About this app"));
-    assert!(!page.html.contains("Tap home"), "a covered page is not in the document");
+    assert!(
+        !page.html.contains("Tap home"),
+        "a covered page is not in the document"
+    );
 
     let runtime = Runtime::scene("navigation_sites");
     runtime.record_sites(true);
@@ -1026,13 +1368,21 @@ fn it_lowers_the_page_on_top_to_the_web_and_a_tool_sees_only_the_apps_lines() {
     runtime.display_frame(&app, SIZE);
     let sites = runtime.sites();
     runtime.record_sites(false);
-    assert!(sites.iter().any(|site| site.kind == NodeKind::NavigationStack));
+    assert!(
+        sites
+            .iter()
+            .any(|site| site.kind == NodeKind::NavigationStack)
+    );
     assert!(sites.iter().any(|site| site.kind == NodeKind::NavLinkValue));
     for site in &sites {
         if let Site::Caller(location) = site.site {
             // a path reads with either separator, by the platform that built it
             let file = location.file().replace('\\', "/");
-            assert!(file.ends_with("tests/navigation.rs"), "{:?} at {location}", site.kind);
+            assert!(
+                file.ends_with("tests/navigation.rs"),
+                "{:?} at {location}",
+                site.kind
+            );
         }
     }
 }

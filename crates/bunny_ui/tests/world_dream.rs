@@ -5,13 +5,18 @@
 
 use bunny_ui_core as bunny_ui;
 
-use bunny_ui::custom::{CustomElement, ElementEvent, EventCtx, PaintCtx, Painter, Response, custom};
+use bunny_ui::custom::{
+    CustomElement, ElementEvent, EventCtx, PaintCtx, Painter, Response, custom,
+};
 use bunny_ui::layout::{Color, Rect, Size};
 use bunny_ui::prelude::*;
 use bunny_ui::runtime::Runtime;
 use bunny_ui::world::{Camera, Entity, Hit, Light, Material, Mesh, Orbit, World, scene_view, vec3};
 
-const SIZE: Size = Size { width: 400.0, height: 300.0 };
+const SIZE: Size = Size {
+    width: 400.0,
+    height: 300.0,
+};
 
 // MARK: - A — a viewer
 
@@ -24,9 +29,16 @@ struct Viewer {
 
 fn viewer() -> Viewer {
     let world = World::new();
-    world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::hex(0xE4572E)));
-    world.add(Mesh::sphere(0.5), Material::color(Color::hex(0x2E86AB))).set_position(vec3(1.5, 0.0, 0.0));
-    world.add(Mesh::plane(8.0, 8.0), Material::color(Color::hex(0xF2F3F7))).set_position(vec3(0.0, -0.5, 0.0));
+    world.add(
+        Mesh::cuboid(1.0, 1.0, 1.0),
+        Material::color(Color::hex(0xE4572E)),
+    );
+    world
+        .add(Mesh::sphere(0.5), Material::color(Color::hex(0x2E86AB)))
+        .set_position(vec3(1.5, 0.0, 0.0));
+    world
+        .add(Mesh::plane(8.0, 8.0), Material::color(Color::hex(0xF2F3F7)))
+        .set_position(vec3(0.0, -0.5, 0.0));
     world.add_light(Light::sun().toward(vec3(-1.0, -2.0, -1.5)).with_shadows());
     Viewer {
         world,
@@ -49,7 +61,11 @@ fn the_viewer_snippet_compiles_and_reacts() {
     let page = viewer();
     let runtime = Runtime::new();
     let _ = runtime.display_frame(&page, SIZE);
-    let target = page.camera.get().project(vec3(0.0, 0.0, 0.0), SIZE).expect("the cube is in view");
+    let target = page
+        .camera
+        .get()
+        .project(vec3(0.0, 0.0, 0.0), SIZE)
+        .expect("the cube is in view");
     runtime.pointer_pressed(target.x, target.y);
     runtime.pointer_released(target.x, target.y);
     assert!(page.picked.get().is_some(), "the tap found the cube");
@@ -93,13 +109,17 @@ impl CustomElement for Editor {
 
     fn event(&self, event: &ElementEvent, ctx: &EventCtx) -> Response {
         match event {
-            ElementEvent::PointerMoved { at, pressed: false, .. } => {
-                self.under.set(self.world.pick(self.camera, *at, ctx.size()));
+            ElementEvent::PointerMoved {
+                at, pressed: false, ..
+            } => {
+                self.under
+                    .set(self.world.pick(self.camera, *at, ctx.size()));
                 Response::handled()
             }
             ElementEvent::PointerDown { .. } if self.tool.get() == Tool::Push => {
                 if let Some(hit) = self.under.get() {
-                    hit.entity.set_position(hit.entity.position() + hit.normal * 0.25);
+                    hit.entity
+                        .set_position(hit.entity.position() + hit.normal * 0.25);
                 }
                 Response::handled()
             }
@@ -127,7 +147,10 @@ impl Component for Page {
 #[test]
 fn the_editor_snippet_compiles_and_reacts() {
     let world = World::new();
-    let block = world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::hex(0xC8C8C8)));
+    let block = world.add(
+        Mesh::cuboid(1.0, 1.0, 1.0),
+        Material::color(Color::hex(0xC8C8C8)),
+    );
     let editor = Editor {
         world,
         camera: State::new(Camera::looking_at(vec3(0.0, 0.0, 6.0), vec3(0.0, 0.0, 0.0))),
@@ -140,10 +163,17 @@ fn the_editor_snippet_compiles_and_reacts() {
     let _ = runtime.display_frame(&page, SIZE);
     // hover the front face, then push it toward the eye
     runtime.pointer_moved(200.0, 150.0, bunny_ui::action::Modifiers::NONE);
-    assert!(editor.under.get().is_some(), "the pointer is over the block");
+    assert!(
+        editor.under.get().is_some(),
+        "the pointer is over the block"
+    );
     runtime.pointer_pressed(200.0, 150.0);
     runtime.pointer_released(200.0, 150.0);
-    assert!((block.position().z - 0.25).abs() < 1e-9, "the push moved the block along the face normal: {:?}", block.position());
+    assert!(
+        (block.position().z - 0.25).abs() < 1e-9,
+        "the push moved the block along the face normal: {:?}",
+        block.position()
+    );
     let _ = runtime.display_frame(&page, SIZE);
     let _ = Tool::Select;
 }

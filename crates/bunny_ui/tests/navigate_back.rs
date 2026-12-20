@@ -28,7 +28,12 @@ impl Page {
     }
 
     fn open(&self) -> (bool, bool, bool, bool) {
-        (self.sheet.get(), self.popover.get(), self.inner.get(), self.alert.get())
+        (
+            self.sheet.get(),
+            self.popover.get(),
+            self.inner.get(),
+            self.alert.get(),
+        )
     }
 }
 
@@ -45,11 +50,17 @@ impl Component for Page {
         .sheet(self.sheet.binding(), move |_| {
             erased(
                 button(text("More"), move || self.inner.set(true))
-                    .popover(self.inner.binding(), Side::Bottom, |_| erased(text("Inside the sheet").padding()))
+                    .popover(self.inner.binding(), Side::Bottom, |_| {
+                        erased(text("Inside the sheet").padding())
+                    })
                     .padding(),
             )
         })
-        .alert(self.alert.binding(), AlertSpec::new("Delete", 280.0), |_| erased(text("Delete it?").padding()))
+        .alert(
+            self.alert.binding(),
+            AlertSpec::new("Delete", 280.0),
+            |_| erased(text("Delete it?").padding()),
+        )
     }
 }
 
@@ -65,7 +76,10 @@ fn with_nothing_open_back_is_the_platforms() {
     let runtime = Runtime::new();
     let page = Page::new();
     runtime.display_frame(&page, SIZE);
-    assert!(!back(&runtime, &page), "the shell lets the platform do its default");
+    assert!(
+        !back(&runtime, &page),
+        "the shell lets the platform do its default"
+    );
     assert_eq!(page.open(), (false, false, false, false));
 }
 
@@ -89,7 +103,10 @@ fn back_closes_a_sheet_and_an_app_switch_does_not() {
     // the road an app switch takes closes popovers; a sheet stays
     runtime.dismiss_all_overlays();
     runtime.display_frame(&page, SIZE);
-    assert!(page.sheet.get(), "a sheet survives the window that resigns key");
+    assert!(
+        page.sheet.get(),
+        "a sheet survives the window that resigns key"
+    );
     // Escape is not back either
     runtime.offer_key(KeyPattern::key(Key::Escape));
     runtime.display_frame(&page, SIZE);
@@ -110,7 +127,11 @@ fn back_closes_the_nearest_thing_first() {
     assert_eq!(page.open(), (true, false, true, false));
 
     assert!(back(&runtime, &page));
-    assert_eq!(page.open(), (true, false, false, false), "the popover inside the sheet goes first");
+    assert_eq!(
+        page.open(),
+        (true, false, false, false),
+        "the popover inside the sheet goes first"
+    );
     assert!(back(&runtime, &page));
     assert_eq!(page.open(), (false, false, false, false), "then the sheet");
     assert!(!back(&runtime, &page));
@@ -123,5 +144,8 @@ fn back_is_the_cancel_answer_of_an_alert() {
     page.alert.set(true);
     runtime.display_frame(&page, SIZE);
     assert!(back(&runtime, &page));
-    assert!(!page.alert.get(), "the binding is written false, which is the app's cancel");
+    assert!(
+        !page.alert.get(),
+        "the binding is written false, which is the app's cancel"
+    );
 }

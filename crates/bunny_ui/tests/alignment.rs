@@ -66,8 +66,20 @@ fn a_frame_width_keeps_the_edge_on_its_own_axis() {
     // a frame that pins only the width is as tall as its child: there is
     // no room above or below to place it in, whatever the row says
     let view = mark().frame_width_aligned(100.0, Alignment::BottomTrailing);
-    let result = Runtime::new().layout(&view, Proposal { width: Some(100.0), height: None });
-    assert_eq!(result.size, Size { width: 100.0, height: 10.0 });
+    let result = Runtime::new().layout(
+        &view,
+        Proposal {
+            width: Some(100.0),
+            height: None,
+        },
+    );
+    assert_eq!(
+        result.size,
+        Size {
+            width: 100.0,
+            height: 10.0
+        }
+    );
     assert_eq!(mark_at(&result.display), Point { x: 90.0, y: 0.0 });
 }
 
@@ -96,8 +108,20 @@ fn a_layered_corner_follows_the_reading_direction() {
 #[test]
 fn a_grid_cell_holds_a_short_child_against_the_edge_it_names() {
     let at = |alignment| {
-        let view = grid!(spacer().frame(10.0, 40.0), mark()).columns(2).alignment(alignment);
-        mark_at(&Runtime::new().layout(&view, Proposal { width: Some(100.0), height: None }).display)
+        let view = grid!(spacer().frame(10.0, 40.0), mark())
+            .columns(2)
+            .alignment(alignment);
+        mark_at(
+            &Runtime::new()
+                .layout(
+                    &view,
+                    Proposal {
+                        width: Some(100.0),
+                        height: None,
+                    },
+                )
+                .display,
+        )
     };
     assert_eq!(at(Alignment::TopLeading), Point { x: 50.0, y: 0.0 });
     assert_eq!(at(Alignment::Leading), Point { x: 50.0, y: 15.0 });
@@ -111,7 +135,10 @@ fn served_alignment_names_its_vertical_edge_only_when_it_has_one() {
         move || {
             bunny_ui::ssr::render(
                 &mark().frame_aligned(100.0, 60.0, alignment),
-                Size { width: 100.0, height: 60.0 },
+                Size {
+                    width: 100.0,
+                    height: 60.0,
+                },
             )
         }
     };
@@ -125,10 +152,21 @@ fn served_alignment_names_its_vertical_edge_only_when_it_has_one() {
 
     let layers = bunny_ui::ssr::render(
         &zstack!(spacer(), mark()).alignment(Alignment::BottomLeading),
-        Size { width: 120.0, height: 60.0 },
+        Size {
+            width: 120.0,
+            height: 60.0,
+        },
     );
-    assert!(layers.css.contains("align-items:flex-end"), "{}", layers.css);
-    assert!(layers.css.contains("justify-items:flex-start"), "{}", layers.css);
+    assert!(
+        layers.css.contains("align-items:flex-end"),
+        "{}",
+        layers.css
+    );
+    assert!(
+        layers.css.contains("justify-items:flex-start"),
+        "{}",
+        layers.css
+    );
 }
 
 #[test]

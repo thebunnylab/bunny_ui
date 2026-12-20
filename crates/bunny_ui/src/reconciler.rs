@@ -158,7 +158,10 @@ impl Declared {
 
     /// A mark rides the table, but no key is ever read in it.
     fn is_mark(&self) -> bool {
-        matches!(self, Declared::Name(KEYBOARD_NEUTRAL | FOCUS_RETURN | NAV_COVERED))
+        matches!(
+            self,
+            Declared::Name(KEYBOARD_NEUTRAL | FOCUS_RETURN | NAV_COVERED)
+        )
     }
 }
 
@@ -328,7 +331,17 @@ impl Rare {
             && handlers.is_empty()
             && contexts.is_empty();
         (!none).then(|| {
-            Box::new(Rare { copies, editors, splits, scrolls, measures, webviews, customs, handlers, contexts })
+            Box::new(Rare {
+                copies,
+                editors,
+                splits,
+                scrolls,
+                measures,
+                webviews,
+                customs,
+                handlers,
+                contexts,
+            })
         })
     }
 }
@@ -359,7 +372,10 @@ impl Visit {
     /// an entry that was never met (stamped zero) is met by no pass.
     fn now() -> Visit {
         let pass = PASS_NO.with(Cell::get);
-        Visit { ran: pass * 2, skipped: pass * 2 + 1 }
+        Visit {
+            ran: pass * 2,
+            skipped: pass * 2 + 1,
+        }
     }
 }
 
@@ -416,7 +432,9 @@ impl BuildingFrame {
         if let Some(known) = self.dirt_below.get() {
             return known;
         }
-        let below = dirty.iter().any(|path| path.len() > self.path.len() && covers(&self.path, path));
+        let below = dirty
+            .iter()
+            .any(|path| path.len() > self.path.len() && covers(&self.path, path));
         self.dirt_below.set(Some(below));
         below
     }
@@ -599,7 +617,12 @@ impl Registered {
 impl Live {
     fn insert_action(&mut self, key: Rc<str>, action: ClickAction, owner: Option<Rc<Slot>>) {
         let hover = key.ends_with(HOVER_KEY);
-        if self.actions.insert(key, Registered { action, owner }).is_none() && hover {
+        if self
+            .actions
+            .insert(key, Registered { action, owner })
+            .is_none()
+            && hover
+        {
             self.hover_keys += 1;
         }
     }
@@ -708,8 +731,13 @@ impl Live {
         }
         for RetiredEntry(entry) in graveyard {
             for (key, action) in &entry.actions {
-                if let std::collections::hash_map::Entry::Occupied(found) = self.actions.entry(Rc::clone(key))
-                    && found.get().owner.as_ref().is_some_and(|owner| Rc::ptr_eq(owner, &entry.slot))
+                if let std::collections::hash_map::Entry::Occupied(found) =
+                    self.actions.entry(Rc::clone(key))
+                    && found
+                        .get()
+                        .owner
+                        .as_ref()
+                        .is_some_and(|owner| Rc::ptr_eq(owner, &entry.slot))
                     && Rc::ptr_eq(&found.get().action, action)
                 {
                     found.remove();
@@ -857,13 +885,21 @@ struct Held {
 
 impl std::fmt::Debug for Slot {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(if self.held.borrow().is_some() { "Slot(held)" } else { "Slot(empty)" })
+        f.write_str(if self.held.borrow().is_some() {
+            "Slot(held)"
+        } else {
+            "Slot(empty)"
+        })
     }
 }
 
 impl Slot {
     fn empty() -> Rc<Slot> {
-        Rc::new(Slot { held: RefCell::new(None), left: Cell::new(false), visit: Cell::new(0) })
+        Rc::new(Slot {
+            held: RefCell::new(None),
+            left: Cell::new(false),
+            visit: Cell::new(0),
+        })
     }
 
     fn held(&self) -> Option<Rc<Held>> {
@@ -908,7 +944,12 @@ impl Drop for Entry {
 /// A path nothing retains answers an empty slot: the reference measures
 /// zero and places nothing, as it always did.
 pub(crate) fn slot_of(path: &str) -> Rc<Slot> {
-    LIVE.with(|live| live.borrow().slots.get(path).map_or_else(Slot::empty, Rc::clone))
+    LIVE.with(|live| {
+        live.borrow()
+            .slots
+            .get(path)
+            .map_or_else(Slot::empty, Rc::clone)
+    })
 }
 
 /// One kept answer of a retained tree's measure.
@@ -973,7 +1014,11 @@ pub(crate) fn measure_retained(
     if kept.len() == KEPT_MEASURES {
         kept.remove(0);
     }
-    kept.push(KeptMeasure { key, size, fit: Rc::clone(&fit) });
+    kept.push(KeptMeasure {
+        key,
+        size,
+        fit: Rc::clone(&fit),
+    });
     (size, Fit::Shared(fit))
 }
 
@@ -1020,7 +1065,11 @@ pub(crate) fn begin_pass(dirty: HashSet<String>) {
     });
     // garbage that waited out its patience is freed now: no idle came
     let buried = BURIED_AT.with(Cell::get);
-    let patience = if HOST_COLLECTS.with(Cell::get) { IDLE_HOST_PATIENCE } else { GARBAGE_PATIENCE };
+    let patience = if HOST_COLLECTS.with(Cell::get) {
+        IDLE_HOST_PATIENCE
+    } else {
+        GARBAGE_PATIENCE
+    };
     if buried != 0 && pass_no - buried >= patience {
         free_garbage();
     } else if REPLACED_TEXT_BYTES.with(Cell::get) >= REPLACED_TEXT_BUDGET {
@@ -1068,7 +1117,10 @@ pub(crate) fn decide_at(path: &str) -> (Decision, Option<RetainedBoundary>) {
             let live = live.borrow();
             // one lookup, by the path's hash: the key and the slot the
             // reference will point at, and the stamp the decision leaves
-            let found = live.slots.get_key_value(path).map(|(key, slot)| (Rc::clone(key), Rc::clone(slot)));
+            let found = live
+                .slots
+                .get_key_value(path)
+                .map(|(key, slot)| (Rc::clone(key), Rc::clone(slot)));
             if !pass.active {
                 return (Decision::Render, found);
             }
@@ -1077,7 +1129,8 @@ pub(crate) fn decide_at(path: &str) -> (Decision, Option<RetainedBoundary>) {
             // every path decided under a list lies under the list's own:
             // with no dirt there, none of them is dirty
             let dirty = |path: &str| {
-                list.is_none_or(|list| list.has_dirt_below(&pass.dirty)) && pass.dirty.contains(path)
+                list.is_none_or(|list| list.has_dirt_below(&pass.dirty))
+                    && pass.dirty.contains(path)
             };
             match &found {
                 Some((_, slot)) if (!inside_rerun || list.is_some()) && !dirty(path) => {
@@ -1145,7 +1198,9 @@ impl LastRun {
         if lines.len() != self.rows(nested).len() {
             return None;
         }
-        lines.get(at).filter(|line| parse_ref(&line.line).is_some_and(|(of, _)| of == path))
+        lines
+            .get(at)
+            .filter(|line| parse_ref(&line.line).is_some_and(|(of, _)| of == path))
     }
 }
 
@@ -1163,8 +1218,17 @@ pub(crate) fn last_run(path: &str) -> Option<LastRun> {
             return None;
         }
         let held = entry.slot.held()?;
-        let prints = if crate::view::print_enabled() { entry.node.children.clone() } else { Vec::new() };
-        Some(LastRun { path: Rc::clone(key), value: entry.value.clone(), held, prints })
+        let prints = if crate::view::print_enabled() {
+            entry.node.children.clone()
+        } else {
+            Vec::new()
+        };
+        Some(LastRun {
+            path: Rc::clone(key),
+            value: entry.value.clone(),
+            held,
+            prints,
+        })
     })
 }
 
@@ -1186,7 +1250,10 @@ pub(crate) fn keep_row(path: &Rc<str>, slot: &Slot, key_scope: &str) -> bool {
         }
         // the last run's tree names only retained rows: a row leaves
         // when its list runs, and that run's tree no longer names it
-        debug_assert!(is_retained(path), "a kept row refers to a boundary that left: {path}");
+        debug_assert!(
+            is_retained(path),
+            "a kept row refers to a boundary that left: {path}"
+        );
         slot.visit.set(Visit::now().skipped);
         true
     });
@@ -1204,7 +1271,8 @@ pub(crate) fn begin_entry(path: &Rc<str>, list: bool) {
             // no body open around it: a subtree the sweep will read
             pass.outermost.push(Rc::clone(path));
         }
-        pass.building.push(BuildingFrame::new(Rc::clone(path), list));
+        pass.building
+            .push(BuildingFrame::new(Rc::clone(path), list));
     });
 }
 
@@ -1224,44 +1292,61 @@ pub(crate) fn finish_entry(
     node: RenderNode,
     layout: LayoutNode,
 ) -> Rc<Slot> {
-    let (nested, (effects, actions, copies, editors, splits, scrolls, measures, webviews, customs, handlers, contexts)) =
-        PASS.with(|pass| {
-            let mut pass = pass.borrow_mut();
-            let lists = match pass.building.pop() {
-                Some(frame) => {
-                    debug_assert_eq!(&*frame.path, &**path, "entries close in the order they open");
-                    (
-                        frame.effects,
-                        frame.actions,
-                        frame.copies,
-                        frame.editors,
-                        frame.splits,
-                        frame.scrolls,
-                        frame.measures,
-                        frame.webviews,
-                        frame.customs,
-                        frame.handlers,
-                        frame.contexts,
-                    )
-                }
-                None => (
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                ),
-            };
-            // a body still open around this one is a boundary above it:
-            // every frame on the stack is an ancestor
-            (!pass.building.is_empty(), lists)
-        });
+    let (
+        nested,
+        (
+            effects,
+            actions,
+            copies,
+            editors,
+            splits,
+            scrolls,
+            measures,
+            webviews,
+            customs,
+            handlers,
+            contexts,
+        ),
+    ) = PASS.with(|pass| {
+        let mut pass = pass.borrow_mut();
+        let lists = match pass.building.pop() {
+            Some(frame) => {
+                debug_assert_eq!(
+                    &*frame.path, &**path,
+                    "entries close in the order they open"
+                );
+                (
+                    frame.effects,
+                    frame.actions,
+                    frame.copies,
+                    frame.editors,
+                    frame.splits,
+                    frame.scrolls,
+                    frame.measures,
+                    frame.webviews,
+                    frame.customs,
+                    frame.handlers,
+                    frame.contexts,
+                )
+            }
+            None => (
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            ),
+        };
+        // a body still open around this one is a boundary above it:
+        // every frame on the stack is an ancestor
+        (!pass.building.is_empty(), lists)
+    });
     let parent_segments = motor::identity::parent_seed();
     // a top-level entry is known by what stands above it: a body still
     // building around it says so at once, and only with none does the
@@ -1275,7 +1360,11 @@ pub(crate) fn finish_entry(
             // goes FIRST (its registrations leave the tables, its drop
             // empties the slot), then the slot is filled again, so a
             // parent that did not re-run refers to the tree of today
-            let last = if retained { retention.remove(path) } else { None };
+            let last = if retained {
+                retention.remove(path)
+            } else {
+                None
+            };
             let slot = match last {
                 Some(old) => {
                     live.unindex(path, &old);
@@ -1302,7 +1391,10 @@ pub(crate) fn finish_entry(
                 slot,
                 effects,
                 actions,
-                rare: Rare::boxed(copies, editors, splits, scrolls, measures, webviews, customs, handlers, contexts),
+                rare: Rare::boxed(
+                    copies, editors, splits, scrolls, measures, webviews, customs, handlers,
+                    contexts,
+                ),
                 parent_segments,
                 top_level,
             };
@@ -1456,12 +1548,20 @@ pub(crate) fn attribute_custom(path: String, accepts_keys: bool) {
 /// view stays mounted, or, `focused`, only while the keyboard is inside
 /// that view (retained like the handlers; the sweep deactivates it).
 pub(crate) fn attribute_context(path: String, name: &'static str, focused: bool) {
-    attribute_declaration(ContextEntry { path, declared: Declared::Name(name), focused });
+    attribute_declaration(ContextEntry {
+        path,
+        declared: Declared::Name(name),
+        focused,
+    });
 }
 
 /// The same declaration with facts — `.key_context_with(frame)`.
 pub(crate) fn attribute_frame(path: String, frame: Rc<crate::action::ContextFrame>, focused: bool) {
-    attribute_declaration(ContextEntry { path, declared: Declared::Frame(frame), focused });
+    attribute_declaration(ContextEntry {
+        path,
+        declared: Declared::Frame(frame),
+        focused,
+    });
 }
 
 fn attribute_declaration(entry: ContextEntry) {
@@ -1521,12 +1621,18 @@ pub(crate) fn assemble_contexts(root: &str) {
     // it. The marks themselves stay, the handlers' assembly reads them
     let covered = covered_scopes(&declared);
     if !covered.is_empty() {
-        declared.retain(|entry| entry.declared == Declared::Name(NAV_COVERED) || !is_covered(&covered, &entry.path));
+        declared.retain(|entry| {
+            entry.declared == Declared::Name(NAV_COVERED) || !is_covered(&covered, &entry.path)
+        });
     }
     // outermost first: a view nearer the root holds the ones below it,
     // and among equals the tree's own order stands (the sort is stable,
     // so one view's declarations keep the order they were made in)
-    declared.sort_by(|a, b| depth(&a.path).cmp(&depth(&b.path)).then_with(|| a.path.cmp(&b.path)));
+    declared.sort_by(|a, b| {
+        depth(&a.path)
+            .cmp(&depth(&b.path))
+            .then_with(|| a.path.cmp(&b.path))
+    });
     let mounted: HashSet<&'static str> = declared
         .iter()
         .filter(|entry| !entry.focused)
@@ -1548,10 +1654,9 @@ fn declaration_counts(entry: &ContextEntry, focus: Option<&str>) -> bool {
 pub(crate) fn context_active(name: &str, focus: Option<&str>) -> bool {
     ACTIVE_CONTEXTS.with(|contexts| contexts.borrow().contains(name))
         || DECLARED_CONTEXTS.with(|contexts| {
-            contexts
-                .borrow()
-                .iter()
-                .any(|entry| entry.focused && entry.declared.answers(name) && declaration_counts(entry, focus))
+            contexts.borrow().iter().any(|entry| {
+                entry.focused && entry.declared.answers(name) && declaration_counts(entry, focus)
+            })
         })
 }
 
@@ -1559,10 +1664,9 @@ pub(crate) fn context_active(name: &str, focus: Option<&str>) -> bool {
 /// (`.leaves_keyboard()`)? A click there moves no focus.
 pub(crate) fn leaves_keyboard(path: &str) -> bool {
     DECLARED_CONTEXTS.with(|contexts| {
-        contexts
-            .borrow()
-            .iter()
-            .any(|entry| entry.declared == Declared::Name(KEYBOARD_NEUTRAL) && covers(&entry.path, path))
+        contexts.borrow().iter().any(|entry| {
+            entry.declared == Declared::Name(KEYBOARD_NEUTRAL) && covers(&entry.path, path)
+        })
     })
 }
 
@@ -1572,7 +1676,10 @@ pub(crate) fn leaves_keyboard(path: &str) -> bool {
 /// declaration is retained like a handler).
 pub(crate) fn declares(path: &str, name: &str) -> bool {
     DECLARED_CONTEXTS.with(|contexts| {
-        contexts.borrow().iter().any(|entry| entry.declared.answers(name) && entry.path == path)
+        contexts
+            .borrow()
+            .iter()
+            .any(|entry| entry.declared.answers(name) && entry.path == path)
     })
 }
 
@@ -1626,10 +1733,18 @@ pub(crate) fn context_stack(focus: Option<&str>) -> crate::action::ContextStack 
         // the precedence order, by index into `counted`: the path first,
         // deepest first (a later declaration on one view is the inner one),
         // then the rest, deeper first and in the tree's order
-        let mut order: Vec<usize> = (0..counted.len()).filter(|&at| on_path(counted[at])).rev().collect();
-        let mut off: Vec<usize> = (0..counted.len()).filter(|&at| !on_path(counted[at])).collect();
+        let mut order: Vec<usize> = (0..counted.len())
+            .filter(|&at| on_path(counted[at]))
+            .rev()
+            .collect();
+        let mut off: Vec<usize> = (0..counted.len())
+            .filter(|&at| !on_path(counted[at]))
+            .collect();
         off.sort_by(|&a, &b| {
-            depth(&counted[b].path).cmp(&depth(&counted[a].path)).then_with(|| counted[a].path.cmp(&counted[b].path)).then(b.cmp(&a))
+            depth(&counted[b].path)
+                .cmp(&depth(&counted[a].path))
+                .then_with(|| counted[a].path.cmp(&counted[b].path))
+                .then(b.cmp(&a))
         });
         order.extend(off);
         let mut place = vec![0; counted.len()];
@@ -1641,7 +1756,10 @@ pub(crate) fn context_stack(focus: Option<&str>) -> crate::action::ContextStack 
             .map(|&at| {
                 let entry = counted[at];
                 // the nearest earlier (outer) declaration whose view holds this one
-                let parent = (0..at).rev().find(|&outer| covers(&counted[outer].path, &entry.path)).map(|outer| place[outer]);
+                let parent = (0..at)
+                    .rev()
+                    .find(|&outer| covers(&counted[outer].path, &entry.path))
+                    .map(|outer| place[outer]);
                 crate::action::ContextLevel::new(entry.declared.frame(), parent, on_path(entry))
             })
             .collect();
@@ -1739,8 +1857,12 @@ pub(crate) fn has_handler(id: crate::action::ActionId) -> bool {
 /// Runs the innermost handler for the id. `false` = nobody registered —
 /// the key is NOT consumed (it continues to the field/input system).
 pub(crate) fn run_handler(id: crate::action::ActionId) -> bool {
-    let handler = HANDLERS
-        .with(|handlers| handlers.borrow().get(&id).map(|(_, handler)| handler.clone()));
+    let handler = HANDLERS.with(|handlers| {
+        handlers
+            .borrow()
+            .get(&id)
+            .map(|(_, handler)| handler.clone())
+    });
     match handler {
         Some(handler) => {
             // outside the borrow: the handler can write state freely
@@ -1783,7 +1905,11 @@ pub(crate) fn run_isolated(root: &str) {
         let pass = pass.borrow();
         LIVE.with(|live| {
             let live = live.borrow();
-            pass.dirty.iter().filter(|path| covers(root, path) && !reached(&pass, &live, path)).cloned().collect()
+            pass.dirty
+                .iter()
+                .filter(|path| covers(root, path) && !reached(&pass, &live, path))
+                .cloned()
+                .collect()
         })
     });
     // shallower first, so an ancestor's run covers its dirty descendants —
@@ -1794,13 +1920,18 @@ pub(crate) fn run_isolated(root: &str) {
     pending.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
 
     for path in pending {
-        let already_ran = PASS.with(|pass| LIVE.with(|live| reached(&pass.borrow(), &live.borrow(), &path)));
+        let already_ran =
+            PASS.with(|pass| LIVE.with(|live| reached(&pass.borrow(), &live.borrow(), &path)));
         if already_ran {
             continue;
         }
         let Some((value, ctx, parents)) = RETAINED.with(|retained| {
             retained.borrow().get(path.as_str()).map(|entry| {
-                (entry.value.clone(), entry.ctx.clone(), entry.parent_segments.clone())
+                (
+                    entry.value.clone(),
+                    entry.ctx.clone(),
+                    entry.parent_segments.clone(),
+                )
             })
         }) else {
             continue; // dirty but never mounted (or already swept): nothing to re-run
@@ -1823,7 +1954,12 @@ pub(crate) fn run_isolated(root: &str) {
 /// is read off the slots' stamps, one lookup per boundary between, as the
 /// sweep reads who a skip shelters.
 fn reached(pass: &PassState, live: &Live, path: &str) -> bool {
-    let Some(ran) = pass.body_runs.iter().filter(|ran| covers(ran, path)).max_by_key(|ran| ran.len()) else {
+    let Some(ran) = pass
+        .body_runs
+        .iter()
+        .filter(|ran| covers(ran, path))
+        .max_by_key(|ran| ran.len())
+    else {
         return false;
     };
     let skipped = Visit::now().skipped;
@@ -1832,7 +1968,11 @@ fn reached(pass: &PassState, live: &Live, path: &str) -> bool {
         if at <= ran.len() {
             break;
         }
-        if live.slots.get(&path[..at]).is_some_and(|slot| slot.visit.get() == skipped) {
+        if live
+            .slots
+            .get(&path[..at])
+            .is_some_and(|slot| slot.visit.get() == skipped)
+        {
             return false;
         }
         cut = at;
@@ -1870,7 +2010,11 @@ pub(crate) fn assemble_effects(root: &str) -> Vec<EffectFn> {
 /// answers one window's question with the other's registrations. A
 /// door that looks one path up never needs to: paths are unique.
 fn in_scene(path: &str) -> bool {
-    ASSEMBLED_ROOT.with(|root| root.borrow().as_deref().is_none_or(|root| covers(root, path)))
+    ASSEMBLED_ROOT.with(|root| {
+        root.borrow()
+            .as_deref()
+            .is_none_or(|root| covers(root, path))
+    })
 }
 
 /// Does any view on screen want to hear the pointer arrive? One read,
@@ -1891,7 +2035,11 @@ pub(crate) fn run_action(path: &str, clicks: u8) -> bool {
     run_action_with_modifiers(path, clicks, crate::action::Modifiers::NONE)
 }
 
-pub(crate) fn run_action_with_modifiers(path: &str, clicks: u8, modifiers: crate::action::Modifiers) -> bool {
+pub(crate) fn run_action_with_modifiers(
+    path: &str,
+    clicks: u8,
+    modifiers: crate::action::Modifiers,
+) -> bool {
     let action = LIVE.with(|live| live.borrow().click(path));
     match action {
         Some(action) => {
@@ -1939,7 +2087,12 @@ fn run_webview_report(
     pick: impl Fn(&WebviewHooks) -> Option<WebviewReport>,
     line: &str,
 ) -> bool {
-    let report = LIVE.with(|live| live.borrow().webviews.get(path).and_then(|hooks| pick(hooks)));
+    let report = LIVE.with(|live| {
+        live.borrow()
+            .webviews
+            .get(path)
+            .and_then(|hooks| pick(hooks))
+    });
     match report {
         Some(report) => {
             report(line);
@@ -1961,8 +2114,12 @@ pub(crate) fn run_webview_changed(path: &str, html: &str) -> bool {
 
 /// A paste the app owns, to the document's `on_paste`.
 pub(crate) fn run_webview_pasted(path: &str, html: &str, text: &str) -> bool {
-    let report =
-        LIVE.with(|live| live.borrow().webviews.get(path).and_then(|hooks| hooks.pasted.clone()));
+    let report = LIVE.with(|live| {
+        live.borrow()
+            .webviews
+            .get(path)
+            .and_then(|hooks| hooks.pasted.clone())
+    });
     match report {
         Some(report) => {
             report(html, text);
@@ -1980,8 +2137,12 @@ pub(crate) fn run_webview_navigated(path: &str, url: &str) -> bool {
 /// A refused load, to the page's `on_navigate_failed` — the report
 /// door with two words instead of one.
 pub(crate) fn run_webview_failed(path: &str, url: &str, why: &str) -> bool {
-    let report =
-        LIVE.with(|live| live.borrow().webviews.get(path).and_then(|hooks| hooks.failed.clone()));
+    let report = LIVE.with(|live| {
+        live.borrow()
+            .webviews
+            .get(path)
+            .and_then(|hooks| hooks.failed.clone())
+    });
     match report {
         Some(report) => {
             report(url, why);
@@ -2014,7 +2175,10 @@ pub(crate) fn has_webview_commands() -> bool {
     LIVE.with(|live| {
         live.borrow().webviews.iter().any(|(path, hooks)| {
             in_scene(path)
-                && hooks.commands.as_ref().is_some_and(|queue| !queue.borrow().is_empty())
+                && hooks
+                    .commands
+                    .as_ref()
+                    .is_some_and(|queue| !queue.borrow().is_empty())
         })
     })
 }
@@ -2146,18 +2310,26 @@ fn editor_at(path: &str) -> Option<EditorFn> {
 
 /// Retain history across a render or an unambiguous named-field move.
 pub(crate) fn retained_editor_history(path: &str) -> Option<crate::field_history::FieldHistory> {
-    if let Some(editor) = editor_at(path) { return editor.history; }
+    if let Some(editor) = editor_at(path) {
+        return editor.history;
+    }
     let chain = motor::identity::named_chain(path);
-    if chain.is_empty() { return None; }
+    if chain.is_empty() {
+        return None;
+    }
     // Render is building a new scene while the last assembled scene may be
     // another window. Use this pass's root, not the input registry's marker.
     let root = motor::identity::current_pass_root()?;
     LIVE.with(|live| {
         let live = live.borrow();
-        let mut candidates = live.editors.iter().filter(|(old, _)|
-            covers(&root, old) && motor::identity::named_chain(old) == chain);
+        let mut candidates = live
+            .editors
+            .iter()
+            .filter(|(old, _)| covers(&root, old) && motor::identity::named_chain(old) == chain);
         let (_, editor) = candidates.next()?;
-        if candidates.next().is_some() { return None; }
+        if candidates.next().is_some() {
+            return None;
+        }
         editor.history.clone()
     })
 }
@@ -2169,7 +2341,12 @@ pub(crate) fn editor_history(path: &str) -> Option<crate::field_history::FieldHi
 
 /// The shared text cache carried across renders of the same field.
 pub(crate) fn editor_text(path: &str) -> Option<LentText> {
-    LIVE.with(|live| live.borrow().editors.get(path).map(|editor| editor.text.clone()))
+    LIVE.with(|live| {
+        live.borrow()
+            .editors
+            .get(path)
+            .map(|editor| editor.text.clone())
+    })
 }
 
 /// The field's text, shared: lent by its editor where it can, read
@@ -2353,10 +2530,18 @@ pub(crate) fn input_fingerprint() -> u64 {
                 )
             })
     }));
-    mix(ACTIVE_CONTEXTS.with(|set| set.borrow().iter().fold(0u64, |sum, key| sum.wrapping_add(fingerprint_key(key)))));
+    mix(ACTIVE_CONTEXTS.with(|set| {
+        set.borrow()
+            .iter()
+            .fold(0u64, |sum, key| sum.wrapping_add(fingerprint_key(key)))
+    }));
     mix(DECLARED_CONTEXTS.with(|list| {
         list.borrow().iter().fold(0u64, |sum, entry| {
-            sum.wrapping_add(fingerprint_key(&entry.path) ^ fingerprint_declared(&entry.declared) ^ u64::from(entry.focused))
+            sum.wrapping_add(
+                fingerprint_key(&entry.path)
+                    ^ fingerprint_declared(&entry.declared)
+                    ^ u64::from(entry.focused),
+            )
         })
     }));
     total
@@ -2374,7 +2559,8 @@ pub(crate) fn live_tables_match_retention() -> bool {
     });
     LIVE.with(|live| {
         let live = live.borrow();
-        tables_fingerprint(&live, true) == tables_fingerprint(&scratch, false) && slots_match(&live, &scratch)
+        tables_fingerprint(&live, true) == tables_fingerprint(&scratch, false)
+            && slots_match(&live, &scratch)
     })
 }
 
@@ -2760,7 +2946,9 @@ impl RetainedSnapshot {
             let retained = retained.borrow();
             retained.len() == self.0.len()
                 && self.0.iter().all(|(path, slot)| {
-                    retained.get(path).is_some_and(|entry| Rc::ptr_eq(&entry.slot, slot))
+                    retained
+                        .get(path)
+                        .is_some_and(|entry| Rc::ptr_eq(&entry.slot, slot))
                 })
         })
     }
@@ -2769,7 +2957,13 @@ impl RetainedSnapshot {
 /// Captures live retention only when the caller runs a diagnostic check.
 pub(crate) fn retained_snapshot() -> RetainedSnapshot {
     RETAINED.with(|retained| {
-        RetainedSnapshot(retained.borrow().iter().map(|(path, entry)| (path.clone(), entry.slot.clone())).collect())
+        RetainedSnapshot(
+            retained
+                .borrow()
+                .iter()
+                .map(|(path, entry)| (path.clone(), entry.slot.clone()))
+                .collect(),
+        )
     })
 }
 
@@ -2821,7 +3015,11 @@ pub(crate) fn forget(dead: &[String]) {
 /// them (`P/A` < `P/A!x` < `P/A/c`). Only a path at or past `shelter0`
 /// has left it.
 fn passed(path: &str, shelter: &str) -> bool {
-    !path.starts_with(shelter) || path.as_bytes().get(shelter.len()).is_some_and(|byte| *byte >= b'0')
+    !path.starts_with(shelter)
+        || path
+            .as_bytes()
+            .get(shelter.len())
+            .is_some_and(|byte| *byte >= b'0')
 }
 
 /// The TWIN of the identity sweep, for views with NO state of their
@@ -2844,7 +3042,8 @@ fn passed(path: &str, shelter: &str) -> bool {
 /// where it cost its path hashed into the sets of every run and every
 /// skip of the pass.
 pub(crate) fn sweep_stale(root: &str) {
-    let mut outermost: Vec<Rc<str>> = PASS.with(|pass| std::mem::take(&mut pass.borrow_mut().outermost));
+    let mut outermost: Vec<Rc<str>> =
+        PASS.with(|pass| std::mem::take(&mut pass.borrow_mut().outermost));
     // a run that began with nothing open is outermost by construction;
     // the few are checked against each other all the same
     outermost.sort_by_key(|run| run.len());
@@ -2872,7 +3071,10 @@ pub(crate) fn sweep_stale(root: &str) {
                 if at <= root.len() {
                     break;
                 }
-                if retained.get(&path[..at]).is_some_and(|entry| entry.slot.visit.get() == visit.skipped) {
+                if retained
+                    .get(&path[..at])
+                    .is_some_and(|entry| entry.slot.visit.get() == visit.skipped)
+                {
                     return true;
                 }
                 cut = at;
@@ -2920,7 +3122,10 @@ pub(crate) fn sweep_stale(root: &str) {
     if let Some((before, foreseen)) = foreseen {
         let gone: Vec<Rc<str>> = RETAINED.with(|retained| {
             let retained = retained.borrow();
-            before.into_iter().filter(|path| !retained.contains_key(&**path)).collect()
+            before
+                .into_iter()
+                .filter(|path| !retained.contains_key(&**path))
+                .collect()
         });
         assert!(
             gone == foreseen,
@@ -2961,7 +3166,11 @@ fn foreseen_sweep(root: &str, visit: Visit) -> (Vec<Rc<str>>, Vec<Rc<str>>) {
             }
             true
         };
-        let before: Vec<Rc<str>> = retained.keys().filter(|path| covers(root, path)).cloned().collect();
+        let before: Vec<Rc<str>> = retained
+            .keys()
+            .filter(|path| covers(root, path))
+            .cloned()
+            .collect();
         let foreseen = before.iter().filter(|path| leaves(path)).cloned().collect();
         (before, foreseen)
     })
@@ -3001,7 +3210,10 @@ fn sweep_under(
     let hi = format!("{boundary}0");
     let mut walked = 0;
     {
-        let range = (std::ops::Bound::Included(lo.as_str()), std::ops::Bound::Excluded(hi.as_str()));
+        let range = (
+            std::ops::Bound::Included(lo.as_str()),
+            std::ops::Bound::Excluded(hi.as_str()),
+        );
         // the boundaries the walk stands inside that the pass met, each
         // with what it says of an entry the pass did not meet under it:
         // `true` shelters it (the walk skipped the boundary and stayed
@@ -3009,7 +3221,10 @@ fn sweep_under(
         let mut deciders: Vec<(&str, bool)> = Vec::new();
         for (path, entry) in retained.range::<str, _>(range) {
             walked += 1;
-            while deciders.last().is_some_and(|(decider, _)| passed(path, decider)) {
+            while deciders
+                .last()
+                .is_some_and(|(decider, _)| passed(path, decider))
+            {
                 deciders.pop();
             }
             let stamp = entry.slot.visit.get();
@@ -3059,7 +3274,10 @@ fn sweep_under(
     let (Some(first), Some(last)) = (leaving.first(), leaving.last()) else {
         return;
     };
-    let range = (std::ops::Bound::Included(Rc::clone(first)), std::ops::Bound::Included(Rc::clone(last)));
+    let range = (
+        std::ops::Bound::Included(Rc::clone(first)),
+        std::ops::Bound::Included(Rc::clone(last)),
+    );
     let mut next = 0;
     let taken = retained.extract_if(range, |path, _| {
         let leaves = leaving.get(next).is_some_and(|dead| Rc::ptr_eq(dead, path));
@@ -3206,9 +3424,8 @@ fn parse_ref(line: &str) -> Option<(&str, &str)> {
 /// children (the `Sheet` node the modifier hangs on the boundary).
 pub(crate) fn expand(node: &RenderNode) -> RenderNode {
     if let Some((path, suffix)) = parse_ref(&node.line) {
-        let retained = RETAINED.with(|retained| {
-            retained.borrow().get(path).map(|entry| entry.node.clone())
-        });
+        let retained =
+            RETAINED.with(|retained| retained.borrow().get(path).map(|entry| entry.node.clone()));
         let Some(inner) = retained else {
             debug_assert!(false, "boundary reference without retention: {path}");
             return RenderNode::leaf("");
@@ -3240,13 +3457,17 @@ pub(crate) fn field_key(
     state: &mut CaretState,
 ) -> bool {
     let editor = editor_at(path);
-    editor.and_then(|editor| editor.key).is_some_and(|key| key(stroke, state))
+    editor
+        .and_then(|editor| editor.key)
+        .is_some_and(|key| key(stroke, state))
 }
 
 /// The keys the field at `path` asks a software keyboard for — the
 /// letters when nothing there named any.
 pub(crate) fn field_keyboard(path: &str) -> crate::text_input::KeyboardType {
-    editor_at(path).map(|editor| editor.keyboard).unwrap_or_default()
+    editor_at(path)
+        .map(|editor| editor.keyboard)
+        .unwrap_or_default()
 }
 
 /// The field's own word for the keyboard (`TextField::on_focus`), if the
@@ -3267,12 +3488,19 @@ pub(crate) fn field_caret_shape(path: &str) -> crate::text_input::CaretShape {
 
 pub(crate) fn field_takes_text(path: &str) -> bool {
     let editor = editor_at(path);
-    editor.is_some_and(|editor| editor.policy.as_ref().is_none_or(|policy| policy.takes_text()))
+    editor.is_some_and(|editor| {
+        editor
+            .policy
+            .as_ref()
+            .is_none_or(|policy| policy.takes_text())
+    })
 }
 
 /// Whether this retained field opts into chat-style Enter submission.
 /// The door a pasted picture goes through, when the field opened one.
-pub(crate) fn field_paste_image(path: &str) -> Option<Rc<dyn Fn(crate::clipboard::ClipboardImage)>> {
+pub(crate) fn field_paste_image(
+    path: &str,
+) -> Option<Rc<dyn Fn(crate::clipboard::ClipboardImage)>> {
     editor_at(path).and_then(|editor| editor.paste_image.clone())
 }
 
@@ -3287,7 +3515,12 @@ pub(crate) fn field_intercepts_nav(path: &str) -> bool {
 /// The cell of the beat the field at `path` wears, when it wears one
 /// (`TextField::focus_on`).
 pub(crate) fn field_answered(path: &str) -> Option<Rc<std::cell::Cell<u64>>> {
-    LIVE.with(|live| live.borrow().editors.get(path).and_then(|editor| editor.answered.clone()))
+    LIVE.with(|live| {
+        live.borrow()
+            .editors
+            .get(path)
+            .and_then(|editor| editor.answered.clone())
+    })
 }
 
 pub(crate) fn field_yields_on_submit(path: &str) -> bool {
@@ -3312,7 +3545,11 @@ mod tests {
         RETAINED.with(|retained| {
             let retained = retained.borrow();
             let built = |carries: &dyn Fn(&Entry) -> bool| -> HashSet<String> {
-                retained.iter().filter(|(_, entry)| carries(entry)).map(|(path, _)| path.to_string()).collect()
+                retained
+                    .iter()
+                    .filter(|(_, entry)| carries(entry))
+                    .map(|(path, _)| path.to_string())
+                    .collect()
             };
             let handlers = built(&|entry| !entry.handlers().is_empty());
             let contexts = built(&|entry| !entry.contexts().is_empty());
@@ -3346,7 +3583,12 @@ mod tests {
         impl Component for Carrier {
             fn body(self) -> impl View {
                 if self.armed.get() {
-                    Either::First(text("armed").on_action(POKE, || {}).key_context("carrier").on_appear(|| {}))
+                    Either::First(
+                        text("armed")
+                            .on_action(POKE, || {})
+                            .key_context("carrier")
+                            .on_appear(|| {}),
+                    )
                 } else {
                     Either::Second(text("plain"))
                 }
@@ -3369,17 +3611,31 @@ mod tests {
             }
         }
 
-        let holder = Holder { mounted: State::new(true), armed: State::new(true) };
+        let holder = Holder {
+            mounted: State::new(true),
+            armed: State::new(true),
+        };
         let runtime = Runtime::new();
         runtime.render_stable(&holder);
         let carried = |set: fn(&Live) -> usize| LIVE.with(|live| set(&live.borrow()));
-        assert_eq!(carried(|live| live.handler_entries.len()), 1, "the carrier stands in the set");
+        assert_eq!(
+            carried(|live| live.handler_entries.len()),
+            1,
+            "the carrier stands in the set"
+        );
         assert!(carriers_match_retention(), "mounted, armed");
 
         holder.armed.set(false);
         runtime.render_stable(&holder);
-        assert_eq!(carried(|live| live.handler_entries.len()), 0, "it shed its handler");
-        assert!(carriers_match_retention(), "re-ran and shed its handler, context and effect");
+        assert_eq!(
+            carried(|live| live.handler_entries.len()),
+            0,
+            "it shed its handler"
+        );
+        assert!(
+            carriers_match_retention(),
+            "re-ran and shed its handler, context and effect"
+        );
 
         holder.armed.set(true);
         runtime.render_stable(&holder);
@@ -3389,21 +3645,43 @@ mod tests {
         // only while the body makes them
         let boxed = || {
             RETAINED.with(|retained| {
-                retained.borrow().iter().filter(|(_, entry)| entry.rare.is_some()).map(|(path, _)| path.to_string()).collect::<Vec<_>>()
+                retained
+                    .borrow()
+                    .iter()
+                    .filter(|(_, entry)| entry.rare.is_some())
+                    .map(|(path, _)| path.to_string())
+                    .collect::<Vec<_>>()
             })
         };
-        assert_eq!(boxed().len(), 1, "the armed carrier boxes its rare registrations: {:?}", boxed());
+        assert_eq!(
+            boxed().len(),
+            1,
+            "the armed carrier boxes its rare registrations: {:?}",
+            boxed()
+        );
         holder.armed.set(false);
         runtime.render_stable(&holder);
-        assert!(boxed().is_empty(), "a body that makes none keeps no box: {:?}", boxed());
+        assert!(
+            boxed().is_empty(),
+            "a body that makes none keeps no box: {:?}",
+            boxed()
+        );
         holder.armed.set(true);
         runtime.render_stable(&holder);
 
         holder.mounted.set(false);
         runtime.render_stable(&holder);
-        assert_eq!(carried(|live| live.handler_entries.len()), 0, "the carrier left with its entry");
+        assert_eq!(
+            carried(|live| live.handler_entries.len()),
+            0,
+            "the carrier left with its entry"
+        );
         assert!(carriers_match_retention(), "unmounted");
-        assert_eq!(carried(|live| live.top_level.len()), 1, "the holder alone stands at the top");
+        assert_eq!(
+            carried(|live| live.top_level.len()),
+            1,
+            "the holder alone stands at the top"
+        );
     }
 
     /// A row of a list, its label bound.
@@ -3432,7 +3710,13 @@ mod tests {
     }
 
     fn lines(ids: std::ops::RangeInclusive<usize>) -> Rc<Vec<Line>> {
-        Rc::new(ids.map(|id| Line { id, label: State::new(Rc::from(format!("line {id}").as_str())) }).collect())
+        Rc::new(
+            ids.map(|id| Line {
+                id,
+                label: State::new(Rc::from(format!("line {id}").as_str())),
+            })
+            .collect(),
+        )
     }
 
     /// A body that runs again fills its slot with the tree of today at
@@ -3442,32 +3726,56 @@ mod tests {
     #[test]
     fn a_list_that_runs_again_leaves_the_tree_it_replaced_for_the_idle() {
         let replaced = || REPLACED.with(|replaced| replaced.borrow().len());
-        let page = Lines { lines: State::new(lines(1..=3)) };
+        let page = Lines {
+            lines: State::new(lines(1..=3)),
+        };
         let runtime = Runtime::new();
         let printed = runtime.render(&page);
         assert!(printed.contains("line 3"), "{printed}");
         let _ = collect_garbage();
-        assert!(!runtime.slow_tick_needed(), "the settled scene has no clock work");
+        assert!(
+            !runtime.slow_tick_needed(),
+            "the settled scene has no clock work"
+        );
 
         page.lines.set(lines(4..=5));
         let printed = runtime.render(&page);
-        assert!(printed.contains("line 4") && printed.contains("line 5"), "the tree of today: {printed}");
-        assert!(!printed.contains("line 3"), "and nothing of the last one: {printed}");
-        assert_eq!(runtime.body_runs().len(), 3, "the list and its two new rows ran, the page did not: {:?}", runtime.body_runs());
+        assert!(
+            printed.contains("line 4") && printed.contains("line 5"),
+            "the tree of today: {printed}"
+        );
+        assert!(
+            !printed.contains("line 3"),
+            "and nothing of the last one: {printed}"
+        );
+        assert_eq!(
+            runtime.body_runs().len(),
+            3,
+            "the list and its two new rows ran, the page did not: {:?}",
+            runtime.body_runs()
+        );
         assert_eq!(replaced(), 1, "the list's last tree waits for the idle");
         assert_eq!(graveyard_len(), 3, "with the rows that left");
-        assert!(runtime.slow_tick_needed(), "the idle sweep keeps the slow clock armed");
+        assert!(
+            runtime.slow_tick_needed(),
+            "the idle sweep keeps the slow clock armed"
+        );
 
         assert_eq!(collect_garbage(), 4, "the idle frees the tree and the rows");
         assert!(!runtime.slow_tick_needed(), "the sweep lets the clock park");
         assert_eq!(replaced(), 0);
         let printed = runtime.render(&page);
-        assert!(printed.contains("line 4") && printed.contains("line 5"), "the slot still holds today's tree: {printed}");
+        assert!(
+            printed.contains("line 4") && printed.contains("line 5"),
+            "the slot still holds today's tree: {printed}"
+        );
     }
 
     #[test]
     fn document_pressure_releases_replaced_layouts_without_sweeping_retired_entries() {
-        let page = Lines { lines: State::new(lines(1..=3)) };
+        let page = Lines {
+            lines: State::new(lines(1..=3)),
+        };
         let runtime = Runtime::new();
         runtime.render(&page);
         collect_garbage();
@@ -3479,13 +3787,21 @@ mod tests {
 
         note_replaced_text(REPLACED_TEXT_BUDGET - 1);
         runtime.render(&page);
-        assert_eq!(replaced_len(), 1, "small snapshot pressure still waits for idle");
+        assert_eq!(
+            replaced_len(),
+            1,
+            "small snapshot pressure still waits for idle"
+        );
         note_replaced_text(1);
         let printed = runtime.render(&page);
         assert!(printed.contains("line 4") && printed.contains("line 5"));
         assert_eq!(replaced_len(), 0);
         assert_eq!(graveyard_len(), 3, "the entries stay deferred");
-        assert_eq!(motor::identity::retired_count(), 3, "no read-graph sweep ran");
+        assert_eq!(
+            motor::identity::retired_count(),
+            3,
+            "no read-graph sweep ran"
+        );
         assert_eq!(REPLACED_TEXT_BYTES.with(Cell::get), 0);
         assert_eq!(collect_garbage(), 3);
         assert!(!runtime.slow_tick_needed());
@@ -3503,7 +3819,12 @@ mod tests {
         let earlier = Runtime::new();
         let _ = collect_garbage();
         drop(earlier);
-        let three = (1..=3).map(|id| Line { id, label: State::new(Rc::from("line")) }).collect();
+        let three = (1..=3)
+            .map(|id| Line {
+                id,
+                label: State::new(Rc::from("line")),
+            })
+            .collect();
         let lines = State::new(Rc::new(three));
         let page = Lines { lines };
         let runtime = Runtime::new();
@@ -3527,7 +3848,9 @@ mod tests {
     #[test]
     fn a_quiet_settle_can_collect_previously_retired_entries() {
         crate::paranoid::force(crate::paranoid::SETTLE);
-        let page = Lines { lines: State::new(lines(1..=3)) };
+        let page = Lines {
+            lines: State::new(lines(1..=3)),
+        };
         let runtime = Runtime::new();
         runtime.settle(&page);
         page.lines.set(Rc::new(Vec::new()));
@@ -3537,8 +3860,15 @@ mod tests {
         for _ in 0..GARBAGE_PATIENCE {
             runtime.settle(&page);
         }
-        assert_eq!(graveyard_len(), 0, "the quiet check reached the collection valve");
-        assert!(last_body_runs().is_empty(), "collection rebuilt no live body");
+        assert_eq!(
+            graveyard_len(),
+            0,
+            "the quiet check reached the collection valve"
+        );
+        assert!(
+            last_body_runs().is_empty(),
+            "collection rebuilt no live body"
+        );
         crate::paranoid::release();
     }
 
@@ -3546,17 +3876,27 @@ mod tests {
     /// same path. A live snapshot compares the retained identities.
     #[test]
     fn a_retained_snapshot_detects_replacement_at_the_same_path() {
-        let page = Lines { lines: State::new(lines(1..=3)) };
+        let page = Lines {
+            lines: State::new(lines(1..=3)),
+        };
         let runtime = Runtime::new();
         runtime.render(&page);
         let before = retained_snapshot();
         assert!(before.is_current());
         let count = retained_len();
-        let root = before.0.first().expect("the page retains its root").0.clone();
+        let root = before
+            .0
+            .first()
+            .expect("the page retains its root")
+            .0
+            .clone();
         forget_under(&root);
         runtime.render(&page);
         assert_eq!(retained_len(), count, "the same paths are rebuilt");
-        assert!(!before.is_current(), "new slots at the same paths are different entries");
+        assert!(
+            !before.is_current(),
+            "new slots at the same paths are different entries"
+        );
         assert!(retained_snapshot().is_current());
     }
 
@@ -3593,13 +3933,24 @@ mod tests {
     }
 
     fn pressables(ids: &[usize]) -> Vec<Pressable> {
-        ids.iter().map(|&id| Pressable { id, armed: true, presses: State::new(0) }).collect()
+        ids.iter()
+            .map(|&id| Pressable {
+                id,
+                armed: true,
+                presses: State::new(0),
+            })
+            .collect()
     }
 
     /// The click keys standing in the live table whose path holds `part`.
     fn click_keys(part: &str) -> Vec<String> {
         LIVE.with(|live| {
-            live.borrow().actions.keys().filter(|key| key.contains(part)).map(|key| key.to_string()).collect()
+            live.borrow()
+                .actions
+                .keys()
+                .filter(|key| key.contains(part))
+                .map(|key| key.to_string())
+                .collect()
         })
     }
 
@@ -3622,17 +3973,28 @@ mod tests {
         runtime.render(&page);
         let gone = click_keys("[2]");
         let kept = click_keys("[3]");
-        assert_eq!((gone.len(), kept.len()), (1, 1), "one click per row: {gone:?} {kept:?}");
+        assert_eq!(
+            (gone.len(), kept.len()),
+            (1, 1),
+            "one click per row: {gone:?} {kept:?}"
+        );
         assert!(run_action(&gone[0], 1), "row 2 answers while it stands");
         assert_eq!(all[1].presses.get(), 1);
 
         rows.set(Rc::new(vec![all[0], all[2]]));
         runtime.render(&page);
-        assert_eq!(click_keys("[2]"), gone, "the key of the row that left waits for the idle");
+        assert_eq!(
+            click_keys("[2]"),
+            gone,
+            "the key of the row that left waits for the idle"
+        );
         assert_eq!(buried_actions(), 1);
         assert!(!run_action(&gone[0], 1), "and fires nothing");
         assert_eq!(all[1].presses.get(), 1, "the row that left was not pressed");
-        assert!(live_tables_match_retention(), "a waiting key is not a live one");
+        assert!(
+            live_tables_match_retention(),
+            "a waiting key is not a live one"
+        );
         assert!(run_action(&kept[0], 1), "a row that stayed answers");
         assert_eq!(all[2].presses.get(), 1);
 
@@ -3640,7 +4002,10 @@ mod tests {
         assert!(click_keys("[2]").is_empty(), "the idle took the key out");
         assert_eq!(buried_actions(), 0);
         assert!(!run_action(&gone[0], 1));
-        assert!(run_action(&kept[0], 1), "and left the rows that stayed alone");
+        assert!(
+            run_action(&kept[0], 1),
+            "and left the rows that stayed alone"
+        );
         assert_eq!(all[2].presses.get(), 2);
     }
 
@@ -3677,16 +4042,28 @@ mod tests {
         // it leaves again, and comes back with nothing to click
         rows.set(Rc::new(vec![all[0], all[2]]));
         runtime.render(&page);
-        let plain = Pressable { armed: false, ..all[1] };
+        let plain = Pressable {
+            armed: false,
+            ..all[1]
+        };
         rows.set(Rc::new(vec![all[0], plain, all[2]]));
         runtime.render(&page);
         let back = retained_under("Pressables");
-        assert!(back.iter().any(|path| path.contains("[2]")), "row 2 stands again: {back:?}");
-        assert!(!run_action(&key, 1), "the path stands again, but the key is not the new row's");
+        assert!(
+            back.iter().any(|path| path.contains("[2]")),
+            "row 2 stands again: {back:?}"
+        );
+        assert!(
+            !run_action(&key, 1),
+            "the path stands again, but the key is not the new row's"
+        );
         assert_eq!(all[1].presses.get(), 2);
         assert!(live_tables_match_retention());
         let _ = collect_garbage();
-        assert!(click_keys("[2]").is_empty(), "the idle took the left key out");
+        assert!(
+            click_keys("[2]").is_empty(),
+            "the idle took the left key out"
+        );
     }
 
     /// A host that asks for the collection when it goes idle — the page —
@@ -3721,11 +4098,17 @@ mod tests {
             }
             runtime.render(&page);
             let now = graveyard_len() + REPLACED.with(|replaced| replaced.borrow().len());
-            assert!(now > waiting, "click {click} freed what waited for the idle: {waiting} -> {now}");
+            assert!(
+                now > waiting,
+                "click {click} freed what waited for the idle: {waiting} -> {now}"
+            );
             waiting = now;
         }
         let late_by = PASS_NO.with(Cell::get) - idle_at;
-        assert!(late_by >= GARBAGE_PATIENCE * 3, "the idle was late by {late_by} passes");
+        assert!(
+            late_by >= GARBAGE_PATIENCE * 3,
+            "the idle was late by {late_by} passes"
+        );
         assert_eq!(collect_garbage(), waiting, "the idle frees it all");
         assert_eq!(graveyard_len(), 0);
     }
@@ -3772,17 +4155,32 @@ mod tests {
         let runtime = Runtime::new();
         runtime.render(&page);
         let all = retained_under("Framed");
-        let around: Vec<String> = all.iter().filter(|path| !path.contains("/[")).cloned().collect();
+        let around: Vec<String> = all
+            .iter()
+            .filter(|path| !path.contains("/["))
+            .cloned()
+            .collect();
         assert_eq!(all.len() - around.len(), 12, "a row each: {all:?}");
         let _ = collect_garbage();
 
         rows.set(Rc::new(Vec::new()));
         let printed = runtime.render(&page);
-        assert_eq!(retained_under("Framed"), around, "the rows left, and everything around them stayed");
+        assert_eq!(
+            retained_under("Framed"),
+            around,
+            "the rows left, and everything around them stayed"
+        );
         assert_eq!(graveyard_len(), 12, "to the idle");
-        assert_eq!(motor::identity::retired_count(), 12, "their bindings retired");
+        assert_eq!(
+            motor::identity::retired_count(),
+            12,
+            "their bindings retired"
+        );
         assert!(live_tables_match_retention() && carriers_match_retention());
-        assert!(printed.contains("head") && printed.contains("third") && !printed.contains("line"), "{printed}");
+        assert!(
+            printed.contains("head") && printed.contains("third") && !printed.contains("line"),
+            "{printed}"
+        );
         assert_eq!(collect_garbage(), 13, "the rows and the list's old tree");
     }
 
@@ -3806,19 +4204,28 @@ mod tests {
     /// leave, a list that clears and the retention dropped whole.
     #[test]
     fn the_slot_index_follows_the_retention_through_every_change() {
-        let page = Lines { lines: State::new(lines(1..=4)) };
+        let page = Lines {
+            lines: State::new(lines(1..=4)),
+        };
         let runtime = Runtime::new();
         runtime.render(&page);
         let retained = || RETAINED.with(|retained| retained.borrow().len());
         let indexed = || LIVE.with(|live| live.borrow().slots.len());
-        assert_eq!((retained(), indexed()), (6, 6), "the page, the list and four rows, each indexed");
+        assert_eq!(
+            (retained(), indexed()),
+            (6, 6),
+            "the page, the list and four rows, each indexed"
+        );
         assert!(slot_index_matches_retention(), "mounted");
 
         let mut swapped = (*page.lines.get()).clone();
         swapped.swap(0, 3);
         page.lines.set(Rc::new(swapped));
         runtime.render(&page);
-        assert!(slot_index_matches_retention(), "the list ran again around the rows it kept");
+        assert!(
+            slot_index_matches_retention(),
+            "the list ran again around the rows it kept"
+        );
 
         page.lines.get()[1].label.set(Rc::from("relabeled"));
         runtime.render(&page);
@@ -3828,17 +4235,28 @@ mod tests {
         fewer.remove(1);
         page.lines.set(Rc::new(fewer));
         runtime.render(&page);
-        assert_eq!((retained(), indexed()), (5, 5), "the row that left left the index too");
+        assert_eq!(
+            (retained(), indexed()),
+            (5, 5),
+            "the row that left left the index too"
+        );
         assert!(slot_index_matches_retention(), "a row left");
 
         page.lines.set(Rc::new(Vec::new()));
         runtime.render(&page);
         assert!(slot_index_matches_retention(), "the list cleared");
         let _ = collect_garbage();
-        assert!(slot_index_matches_retention(), "the idle freed what left, the index did not move");
+        assert!(
+            slot_index_matches_retention(),
+            "the idle freed what left, the index did not move"
+        );
 
         clear();
-        assert_eq!(indexed(), 0, "the retention dropped whole takes the index along");
+        assert_eq!(
+            indexed(),
+            0,
+            "the retention dropped whole takes the index along"
+        );
     }
 
     /// A kept row is skipped by its slot's stamp: the decision finds the
@@ -3846,10 +4264,15 @@ mod tests {
     /// range reads the stamp off the entry's slot — so the row stays.
     #[test]
     fn a_kept_row_is_stamped_on_its_slot_and_survives_the_sweep() {
-        let page = Lines { lines: State::new(lines(1..=3)) };
+        let page = Lines {
+            lines: State::new(lines(1..=3)),
+        };
         let runtime = Runtime::new();
         runtime.render(&page);
-        let row = retained_under("Lines").into_iter().find(|path| path.ends_with("[2]/Line")).expect("row 2");
+        let row = retained_under("Lines")
+            .into_iter()
+            .find(|path| path.ends_with("[2]/Line"))
+            .expect("row 2");
         let slot = slot_of(&row);
         let stamp_before = slot.visit.get();
 
@@ -3857,12 +4280,29 @@ mod tests {
         reversed.reverse();
         page.lines.set(Rc::new(reversed));
         runtime.render(&page);
-        assert_eq!(runtime.body_runs().len(), 1, "the list ran, its rows did not: {:?}", runtime.body_runs());
-        assert_eq!(slot.visit.get(), Visit::now().skipped, "the decision stamped the row's slot as skipped");
-        assert_ne!(slot.visit.get(), stamp_before, "a stamp of this pass, not the last one");
+        assert_eq!(
+            runtime.body_runs().len(),
+            1,
+            "the list ran, its rows did not: {:?}",
+            runtime.body_runs()
+        );
+        assert_eq!(
+            slot.visit.get(),
+            Visit::now().skipped,
+            "the decision stamped the row's slot as skipped"
+        );
+        assert_ne!(
+            slot.visit.get(),
+            stamp_before,
+            "a stamp of this pass, not the last one"
+        );
         assert!(Rc::ptr_eq(&slot, &slot_of(&row)), "the row kept its slot");
         assert!(is_retained(&row), "and the sweep kept the row");
-        assert_eq!(retained_under("Lines").len(), 5, "the page, the list and its three rows: nothing left");
+        assert_eq!(
+            retained_under("Lines").len(),
+            5,
+            "the page, the list and its three rows: nothing left"
+        );
     }
 
     /// A row of a list that reads its label in its body.
@@ -3895,8 +4335,13 @@ mod tests {
     /// the rows beside it are kept.
     #[test]
     fn a_kept_row_written_while_its_list_runs_still_runs() {
-        let made = (1..=4).map(|id| ReadingLine { id, label: State::new(Rc::from(format!("line {id}").as_str())) });
-        let page = ReadingLines { lines: State::new(Rc::new(made.collect())) };
+        let made = (1..=4).map(|id| ReadingLine {
+            id,
+            label: State::new(Rc::from(format!("line {id}").as_str())),
+        });
+        let page = ReadingLines {
+            lines: State::new(Rc::new(made.collect())),
+        };
         let runtime = Runtime::new();
         runtime.render(&page);
 
@@ -3905,7 +4350,12 @@ mod tests {
         reversed.reverse();
         page.lines.set(Rc::new(reversed));
         let printed = runtime.render(&page);
-        assert_eq!(runtime.body_runs().len(), 1, "only the list ran: {:?}", runtime.body_runs());
+        assert_eq!(
+            runtime.body_runs().len(),
+            1,
+            "only the list ran: {:?}",
+            runtime.body_runs()
+        );
         assert!(printed.find("line 4") < printed.find("line 1"), "{printed}");
 
         // the list and one of its rows, in one frame
@@ -3916,8 +4366,14 @@ mod tests {
         let printed = runtime.render(&page);
         let runs = runtime.body_runs();
         assert_eq!(runs.len(), 2, "the list and the written row ran: {runs:?}");
-        assert!(runs.iter().any(|run| run.ends_with("[3]/ReadingLine")), "the written row is row 3: {runs:?}");
-        assert!(printed.contains("written") && !printed.contains("line 3"), "and shows what was written: {printed}");
+        assert!(
+            runs.iter().any(|run| run.ends_with("[3]/ReadingLine")),
+            "the written row is row 3: {runs:?}"
+        );
+        assert!(
+            printed.contains("written") && !printed.contains("line 3"),
+            "and shows what was written: {printed}"
+        );
     }
 
     /// The counts the components inside a row made, by row and depth.
@@ -3932,7 +4388,13 @@ mod tests {
 
     impl Component for Holder {
         fn body(self) -> impl View {
-            (text(format!("holder {}", self.id)), Tap { id: self.id, counts: self.counts })
+            (
+                text(format!("holder {}", self.id)),
+                Tap {
+                    id: self.id,
+                    counts: self.counts,
+                },
+            )
         }
     }
 
@@ -3947,7 +4409,13 @@ mod tests {
         fn body(self) -> impl View {
             let taps = State::new(0usize);
             self.counts.borrow_mut().insert((self.id, 1), taps);
-            (text(format!("taps {} {}", self.id, taps.get())), Deep { id: self.id, counts: self.counts })
+            (
+                text(format!("taps {} {}", self.id, taps.get())),
+                Deep {
+                    id: self.id,
+                    counts: self.counts,
+                },
+            )
         }
     }
 
@@ -3975,7 +4443,10 @@ mod tests {
     impl Component for Holders {
         fn body(self) -> impl View {
             let counts = self.counts;
-            let row = move |id: &usize| Holder { id: *id, counts: counts.clone() };
+            let row = move |id: &usize| Holder {
+                id: *id,
+                counts: counts.clone(),
+            };
             let list = crate::views::for_each(self.ids, |id| id.to_string(), row);
             if self.once { list.once_per_key() } else { list }
         }
@@ -3992,7 +4463,11 @@ mod tests {
     fn what_is_dirty_inside_a_kept_row_runs_once_and_inside_a_row_that_left_not_at_all() {
         for once in [false, true] {
             let counts = Counts::default();
-            let page = Holders { ids: State::new(Rc::new(vec![1, 2, 3, 4])), counts: Rc::clone(&counts), once };
+            let page = Holders {
+                ids: State::new(Rc::new(vec![1, 2, 3, 4])),
+                counts: Rc::clone(&counts),
+                once,
+            };
             let runtime = Runtime::new();
             runtime.render(&page);
             let count = |id: usize, depth: u8| counts.borrow()[&(id, depth)];
@@ -4004,20 +4479,47 @@ mod tests {
             let printed = runtime.render(&page);
             let runs = runtime.body_runs();
             let ran = |end: &str| runs.iter().filter(|run| run.ends_with(end)).count();
-            assert_eq!(runs.len(), 4, "the list and three components (once {once}): {runs:?}");
-            let ends = ["/Keyed", "/[2]/Holder/#1/Tap", "/[2]/Holder/#1/Tap/#1/Deep", "/[3]/Holder/#1/Tap/#1/Deep"];
-            assert_eq!(ends.map(ran), [1; 4], "the list, then each dirty component once (once {once}): {runs:?}");
+            assert_eq!(
+                runs.len(),
+                4,
+                "the list and three components (once {once}): {runs:?}"
+            );
+            let ends = [
+                "/Keyed",
+                "/[2]/Holder/#1/Tap",
+                "/[2]/Holder/#1/Tap/#1/Deep",
+                "/[3]/Holder/#1/Tap/#1/Deep",
+            ];
+            assert_eq!(
+                ends.map(ran),
+                [1; 4],
+                "the list, then each dirty component once (once {once}): {runs:?}"
+            );
             for shown in ["taps 2 5", "deep 2 6", "deep 3 7"] {
-                assert!(printed.contains(shown), "{shown:?} shows (once {once}): {printed}");
+                assert!(
+                    printed.contains(shown),
+                    "{shown:?} shows (once {once}): {printed}"
+                );
             }
 
             page.ids.set(Rc::new(vec![1, 3, 2]));
             count(4, 1).set(8);
             let printed = runtime.render(&page);
-            assert_eq!(runtime.body_runs().len(), 1, "only the list ran (once {once}): {:?}", runtime.body_runs());
-            assert!(!printed.contains("holder 4"), "row 4 left (once {once}): {printed}");
+            assert_eq!(
+                runtime.body_runs().len(),
+                1,
+                "only the list ran (once {once}): {:?}",
+                runtime.body_runs()
+            );
+            assert!(
+                !printed.contains("holder 4"),
+                "row 4 left (once {once}): {printed}"
+            );
             let held = retained_under("Holders");
-            assert!(held.iter().all(|path| !path.contains("[4]")), "and all it held with it (once {once}): {held:?}");
+            assert!(
+                held.iter().all(|path| !path.contains("[4]")),
+                "and all it held with it (once {once}): {held:?}"
+            );
         }
     }
 
@@ -4059,7 +4561,13 @@ mod tests {
 
     impl Component for DropHolder {
         fn body(self) -> impl View {
-            (text(format!("holder {}", self.id)), Dropper { id: self.id, counts: self.counts })
+            (
+                text(format!("holder {}", self.id)),
+                Dropper {
+                    id: self.id,
+                    counts: self.counts,
+                },
+            )
         }
     }
 
@@ -4072,10 +4580,14 @@ mod tests {
     impl Component for DropHolders {
         fn body(self) -> impl View {
             let counts = self.counts;
-            crate::views::for_each(self.ids, |id| id.to_string(), move |id: &usize| DropHolder {
-                id: *id,
-                counts: counts.clone(),
-            })
+            crate::views::for_each(
+                self.ids,
+                |id| id.to_string(),
+                move |id: &usize| DropHolder {
+                    id: *id,
+                    counts: counts.clone(),
+                },
+            )
         }
     }
 
@@ -4089,13 +4601,23 @@ mod tests {
         // every sweep below is also asked of the plain rule, entry by entry
         crate::paranoid::force(crate::paranoid::SWEEP);
         let counts = Counts::default();
-        let page = DropHolders { ids: State::new(Rc::new(vec![1, 2, 3])), counts: Rc::clone(&counts) };
+        let page = DropHolders {
+            ids: State::new(Rc::new(vec![1, 2, 3])),
+            counts: Rc::clone(&counts),
+        };
         let runtime = Runtime::new();
         runtime.render(&page);
         let still_of = |id: usize| {
-            retained_under("DropHolders").into_iter().filter(|path| path.contains(&format!("[{id}]")) && path.ends_with("/Still")).count()
+            retained_under("DropHolders")
+                .into_iter()
+                .filter(|path| path.contains(&format!("[{id}]")) && path.ends_with("/Still"))
+                .count()
         };
-        assert_eq!([1, 2, 3].map(still_of), [1, 1, 1], "each row holds its still component");
+        assert_eq!(
+            [1, 2, 3].map(still_of),
+            [1, 1, 1],
+            "each row holds its still component"
+        );
         let shown = |id: usize| counts.borrow()[&(id, 1)];
 
         // the body alone: its parent row is skipped, and the child leaves
@@ -4110,10 +4632,21 @@ mod tests {
         let printed = runtime.render(&page);
         let runs = runtime.body_runs();
         assert_eq!(runs.len(), 2, "the list and the one dirty body: {runs:?}");
-        assert!(runs.iter().any(|run| run.ends_with("[2]/DropHolder/#1/Dropper")), "{runs:?}");
-        assert!(!printed.contains("still 2"), "the print no longer shows it: {printed}");
+        assert!(
+            runs.iter()
+                .any(|run| run.ends_with("[2]/DropHolder/#1/Dropper")),
+            "{runs:?}"
+        );
+        assert!(
+            !printed.contains("still 2"),
+            "the print no longer shows it: {printed}"
+        );
         assert_eq!(still_of(2), 0, "and the retention no longer holds it");
-        assert_eq!(still_of(3), 1, "a row that only moved keeps what is inside it");
+        assert_eq!(
+            still_of(3),
+            1,
+            "a row that only moved keeps what is inside it"
+        );
 
         // a row that leaves takes everything with it, and the list clears
         page.ids.set(Rc::new(vec![3]));
@@ -4128,7 +4661,12 @@ mod tests {
     /// The paths retained under a prefix, sorted.
     fn retained_under(prefix: &str) -> Vec<String> {
         RETAINED.with(|retained| {
-            retained.borrow().keys().filter(|path| path.starts_with(prefix)).map(|path| path.to_string()).collect()
+            retained
+                .borrow()
+                .keys()
+                .filter(|path| path.starts_with(prefix))
+                .map(|path| path.to_string())
+                .collect()
         })
     }
 
@@ -4159,7 +4697,9 @@ mod tests {
 
         impl Component for Row {
             fn body(self) -> impl View {
-                Leaf { word: Rc::clone(&self.key) }
+                Leaf {
+                    word: Rc::clone(&self.key),
+                }
             }
         }
 
@@ -4170,39 +4710,68 @@ mod tests {
 
         impl Component for Page {
             fn body(self) -> impl View {
-                crate::views::for_each(self.keys, |key| key.to_string(), |key| Row { key: Rc::clone(key) })
+                crate::views::for_each(
+                    self.keys,
+                    |key| key.to_string(),
+                    |key| Row {
+                        key: Rc::clone(key),
+                    },
+                )
             }
         }
 
-        let keys: State<Rc<Vec<Rc<str>>>> = State::new(Rc::new(vec![Rc::from("a"), Rc::from("a]/Row!")]));
+        let keys: State<Rc<Vec<Rc<str>>>> =
+            State::new(Rc::new(vec![Rc::from("a"), Rc::from("a]/Row!")]));
         let page = Page { keys };
         let runtime = Runtime::new();
         runtime.render_stable(&page);
-        let leaves = |all: &[String]| all.iter().filter(|path| path.ends_with("/Leaf")).cloned().collect::<Vec<_>>();
+        let leaves = |all: &[String]| {
+            all.iter()
+                .filter(|path| path.ends_with("/Leaf"))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
         let before = retained_under("Page");
         let sheltered = leaves(&before);
         assert_eq!(sheltered.len(), 2, "a leaf in each row: {before:?}");
-        let inner = sheltered.iter().find(|path| path.contains("[a]/Row/")).expect("row a's leaf");
-        let between = before.iter().find(|path| path.ends_with("[a]/Row!]/Row")).expect("the other row");
+        let inner = sheltered
+            .iter()
+            .find(|path| path.contains("[a]/Row/"))
+            .expect("row a's leaf");
+        let between = before
+            .iter()
+            .find(|path| path.ends_with("[a]/Row!]/Row"))
+            .expect("the other row");
         assert!(
             inner.as_str() > between.as_str() && between.as_str() > inner.trim_end_matches("/Leaf"),
             "the other row sorts between row a and its leaf: {before:?}"
         );
 
         // the list re-runs around both rows: they are kept, and skipped
-        keys.set(Rc::new(vec![Rc::from("a"), Rc::from("a]/Row!"), Rc::from("b")]));
+        keys.set(Rc::new(vec![
+            Rc::from("a"),
+            Rc::from("a]/Row!"),
+            Rc::from("b"),
+        ]));
         runtime.render_stable(&page);
         let after = retained_under("Page");
         for leaf in &sheltered {
             assert!(after.contains(leaf), "{leaf} survived the sweep: {after:?}");
         }
-        assert_eq!(after.len(), before.len() + 2, "row b and its leaf joined: {after:?}");
+        assert_eq!(
+            after.len(),
+            before.len() + 2,
+            "row b and its leaf joined: {after:?}"
+        );
 
         // and a row that leaves takes its leaf along
         keys.set(Rc::new(vec![Rc::from("a]/Row!"), Rc::from("b")]));
         runtime.render_stable(&page);
         let gone = retained_under("Page");
-        assert!(!gone.contains(inner) && gone.len() == after.len() - 2, "row a and its leaf left: {gone:?}");
+        assert!(
+            !gone.contains(inner) && gone.len() == after.len() - 2,
+            "row a and its leaf left: {gone:?}"
+        );
     }
 
     /// A frame's pass prints nothing, so the entries it files keep no
@@ -4211,16 +4780,32 @@ mod tests {
     /// anything prints it.
     #[test]
     fn a_frame_files_no_name_and_a_print_after_it_names_every_boundary() {
-        let page = Lines { lines: State::new(lines(1..=2)) };
+        let page = Lines {
+            lines: State::new(lines(1..=2)),
+        };
         let runtime = Runtime::new();
-        let _ = runtime.dom_frame(&page, crate::layout::Size { width: 400.0, height: 300.0 });
+        let _ = runtime.dom_frame(
+            &page,
+            crate::layout::Size {
+                width: 400.0,
+                height: 300.0,
+            },
+        );
         let named: Vec<String> = RETAINED.with(|retained| {
-            retained.borrow().iter().filter(|(_, entry)| !entry.node.line.is_empty()).map(|(path, _)| path.to_string()).collect()
+            retained
+                .borrow()
+                .iter()
+                .filter(|(_, entry)| !entry.node.line.is_empty())
+                .map(|(path, _)| path.to_string())
+                .collect()
         });
         assert!(named.is_empty(), "a frame names no boundary: {named:?}");
         let printed = runtime.render(&page);
         assert!(printed.starts_with("Lines"), "the page is named: {printed}");
-        assert!(printed.matches("Line\n").count() == 2, "and so is each row: {printed}");
+        assert!(
+            printed.matches("Line\n").count() == 2,
+            "and so is each row: {printed}"
+        );
     }
 
     /// Every reference to a boundary, in every retained tree, with the
@@ -4228,7 +4813,9 @@ mod tests {
     fn references() -> Vec<(Rc<str>, Rc<Slot>)> {
         fn walk(node: &LayoutNode, out: &mut Vec<(Rc<str>, Rc<Slot>)>) {
             match node {
-                LayoutNode::BoundaryRef { path, slot, .. } => out.push((Rc::clone(path), Rc::clone(slot))),
+                LayoutNode::BoundaryRef { path, slot, .. } => {
+                    out.push((Rc::clone(path), Rc::clone(slot)))
+                }
                 LayoutNode::Stack { children, .. } | LayoutNode::Boundary { children, .. } => {
                     children.iter().for_each(|child| walk(child, out));
                 }
@@ -4241,7 +4828,9 @@ mod tests {
         let mut out = Vec::new();
         RETAINED.with(|retained| {
             for entry in retained.borrow().values() {
-                entry.slot.with_layout(|tree| tree.into_iter().for_each(|tree| walk(tree, &mut out)));
+                entry
+                    .slot
+                    .with_layout(|tree| tree.into_iter().for_each(|tree| walk(tree, &mut out)));
             }
         });
         out
@@ -4267,7 +4856,11 @@ mod tests {
         impl Component for Toggle {
             fn body(self) -> impl View {
                 TOGGLE_RUNS.with(|runs| runs.set(runs.get() + 1));
-                if self.on.get() { Either::First(text("on")) } else { Either::Second(text("off")) }
+                if self.on.get() {
+                    Either::First(text("on"))
+                } else {
+                    Either::Second(text("off"))
+                }
             }
         }
 
@@ -4278,7 +4871,11 @@ mod tests {
 
         impl Component for Toggles {
             fn body(self) -> impl View {
-                crate::views::for_each(self.toggles, |toggle| toggle.id.to_string(), |toggle| toggle.element("tr"))
+                crate::views::for_each(
+                    self.toggles,
+                    |toggle| toggle.id.to_string(),
+                    |toggle| toggle.element("tr"),
+                )
             }
         }
 
@@ -4288,21 +4885,34 @@ mod tests {
             RETAINED.with(|retained| {
                 let retained = retained.borrow();
                 for (path, slot) in &refs {
-                    let entry = retained.get(&**path).unwrap_or_else(|| panic!("{when}: {path} is retained"));
-                    assert!(Rc::ptr_eq(&entry.slot, slot), "{when}: the reference to {path} holds its entry's slot");
+                    let entry = retained
+                        .get(&**path)
+                        .unwrap_or_else(|| panic!("{when}: {path} is retained"));
+                    assert!(
+                        Rc::ptr_eq(&entry.slot, slot),
+                        "{when}: the reference to {path} holds its entry's slot"
+                    );
                 }
                 for (path, entry) in retained.iter() {
                     let above = cuts(path).any(|prefix| retained.contains_key(prefix));
-                    assert_eq!(entry.top_level, !above, "{when}: {path} stands at the top exactly when nothing is above it");
+                    assert_eq!(
+                        entry.top_level, !above,
+                        "{when}: {path} stands at the top exactly when nothing is above it"
+                    );
                 }
             });
         };
 
         let on = State::new(false);
-        let toggles = State::new(Rc::new((1..=3).map(|id| Toggle { id, on }).collect::<Vec<_>>()));
+        let toggles = State::new(Rc::new(
+            (1..=3).map(|id| Toggle { id, on }).collect::<Vec<_>>(),
+        ));
         let page = Toggles { toggles };
         let runtime = Runtime::new();
-        let size = crate::layout::Size { width: 400.0, height: 300.0 };
+        let size = crate::layout::Size {
+            width: 400.0,
+            height: 300.0,
+        };
         let _ = runtime.dom_frame(&page, size);
         assert_eq!(TOGGLE_RUNS.with(Cell::get), 3, "three rows mounted");
         check("mounted");

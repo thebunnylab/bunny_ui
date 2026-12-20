@@ -205,13 +205,20 @@ impl PartialEq for DomStyle {
 /// The look nobody boxed.
 static NO_LOOK: DomLook = DomLook::NONE;
 /// The marks nobody boxed.
-static NO_MARKS: DomMarks = DomMarks { tooltip: None, group_owner: None };
+static NO_MARKS: DomMarks = DomMarks {
+    tooltip: None,
+    group_owner: None,
+};
 
 impl DomStyle {
     /// A style of its three parts; a default look and empty marks are
     /// held as none.
     pub fn new(interactive: Option<std::rc::Rc<str>>, look: DomLook, marks: DomMarks) -> DomStyle {
-        let mut style = DomStyle { interactive, look: None, marks: None };
+        let mut style = DomStyle {
+            interactive,
+            look: None,
+            marks: None,
+        };
         style.set_look(look);
         if marks != NO_MARKS {
             style.marks = Some(Box::new(marks));
@@ -535,7 +542,10 @@ impl GlassFilter {
         // of the two things this mode leaves behind
         let resolved = glass.resolve(Rect {
             origin: Point { x: 0.0, y: 0.0 },
-            size: crate::layout::Size { width: 0.0, height: 0.0 },
+            size: crate::layout::Size {
+                width: 0.0,
+                height: 0.0,
+            },
         });
         // a pane fading by its own opacity: a browser's blur has no floor,
         // so the blur and the rim fall with it to clear, and the words in
@@ -546,7 +556,9 @@ impl GlassFilter {
             saturation: resolved.saturation,
             brightness: resolved.brightness,
             rim: Color {
-                a: (resolved.highlight.a as f64 * resolved.highlight_intensity.clamp(0.0, 1.0) * opacity)
+                a: (resolved.highlight.a as f64
+                    * resolved.highlight_intensity.clamp(0.0, 1.0)
+                    * opacity)
                     .round() as u8,
                 ..resolved.highlight
             },
@@ -558,11 +570,12 @@ impl GlassFilter {
     /// tint sits under the box's own background, so the background wins
     /// where it is opaque and the tint shows through where it is not.
     pub(crate) fn under(tint: Color, background: Option<Color>) -> Option<Color> {
-        let Some(background) = background else { return Some(tint) };
-        let over = background.a as f64 / 255.0;
-        let channel = |top: u8, under: u8| {
-            (top as f64 * over + under as f64 * (1.0 - over)).round() as u8
+        let Some(background) = background else {
+            return Some(tint);
         };
+        let over = background.a as f64 / 255.0;
+        let channel =
+            |top: u8, under: u8| (top as f64 * over + under as f64 * (1.0 - over)).round() as u8;
         let alpha = over + (tint.a as f64 / 255.0) * (1.0 - over);
         Some(Color {
             r: channel(background.r, tint.r),
@@ -825,7 +838,11 @@ impl DomCapture {
             return;
         }
         crate::stats::note_capture_node();
-        let parent_origin = self.stack.last().map(|(origin, _)| *origin).unwrap_or_default();
+        let parent_origin = self
+            .stack
+            .last()
+            .map(|(origin, _)| *origin)
+            .unwrap_or_default();
         let mut style = match &kind {
             DomKind::Box => DomStyle::default(),
             _ => DomStyle::default(),
@@ -866,9 +883,21 @@ impl DomCapture {
     /// turn rides CSS's `rotate` and `translate`, which compose with the
     /// `transform` that positions every element instead of replacing it.
     /// [`DomCapture::close_turned`] closes both.
-    pub(crate) fn open_turned(&mut self, frame: Rect, upright: Size, turn: crate::angle::QuarterTurn) {
+    pub(crate) fn open_turned(
+        &mut self,
+        frame: Rect,
+        upright: Size,
+        turn: crate::angle::QuarterTurn,
+    ) {
         self.open(DomKind::Box, frame, frame.origin);
-        self.open(DomKind::Box, Rect { origin: frame.origin, size: upright }, frame.origin);
+        self.open(
+            DomKind::Box,
+            Rect {
+                origin: frame.origin,
+                size: upright,
+            },
+            frame.origin,
+        );
         if self.island > 0 {
             return;
         }
@@ -897,11 +926,25 @@ impl DomCapture {
     /// the box takes the pointer back ([`DomSticky::takes_pointer`]) so
     /// the wrapper's glass below it stays the siblings'.
     /// [`DomCapture::close_sticky`] closes both.
-    pub(crate) fn open_sticky(&mut self, props: &VisualProps, frame: Rect, block: Rect, sticky: DomSticky) {
+    pub(crate) fn open_sticky(
+        &mut self,
+        props: &VisualProps,
+        frame: Rect,
+        block: Rect,
+        sticky: DomSticky,
+    ) {
         // what the scope armed is the BOX's — the wrapper only holds it
-        let armed = (self.pending_interactive.take(), self.pending_transition.take(), self.armed_tooltip.take());
+        let armed = (
+            self.pending_interactive.take(),
+            self.pending_transition.take(),
+            self.armed_tooltip.take(),
+        );
         self.open(DomKind::Box, block, block.origin);
-        (self.pending_interactive, self.pending_transition, self.armed_tooltip) = armed;
+        (
+            self.pending_interactive,
+            self.pending_transition,
+            self.armed_tooltip,
+        ) = armed;
         if self.island == 0
             && let Some((_, wrapper)) = self.stack.last_mut()
         {
@@ -919,7 +962,10 @@ impl DomCapture {
             node.layout = Some(DomLayout {
                 width: Some(frame.size.width as f32),
                 height: Some(frame.size.height as f32),
-                placement: Some(Rc::new(DomPlacement { sticky: Some(sticky), ..DomPlacement::default() })),
+                placement: Some(Rc::new(DomPlacement {
+                    sticky: Some(sticky),
+                    ..DomPlacement::default()
+                })),
                 ..DomLayout::default()
             });
         }
@@ -973,12 +1019,17 @@ impl DomCapture {
         if let Some(glass) = props.glass {
             // a pane fading by its own opacity fades its tint with it
             let paint = glass.resolve(frame);
-            let tint = Color { a: (f64::from(paint.tint.a) * paint.opacity).round() as u8, ..paint.tint };
+            let tint = Color {
+                a: (f64::from(paint.tint.a) * paint.opacity).round() as u8,
+                ..paint.tint
+            };
             look.background = GlassFilter::under(tint, look.background);
-            look.hover_background =
-                look.hover_background.and_then(|color| GlassFilter::under(tint, Some(color)));
-            look.pressed_background =
-                look.pressed_background.and_then(|color| GlassFilter::under(tint, Some(color)));
+            look.hover_background = look
+                .hover_background
+                .and_then(|color| GlassFilter::under(tint, Some(color)));
+            look.pressed_background = look
+                .pressed_background
+                .and_then(|color| GlassFilter::under(tint, Some(color)));
         }
         // a background that REPLACES: a page is opaque, so the ground it
         // replaces down to is the canvas, and what lands on the canvas
@@ -993,14 +1044,24 @@ impl DomCapture {
             look.background = Some(look.background.map_or(replaced(canvas, None), |color| {
                 replaced(canvas, Some(color))
             }));
-            look.hover_background = look.hover_background.map(|color| replaced(canvas, Some(color)));
-            look.pressed_background =
-                look.pressed_background.map(|color| replaced(canvas, Some(color)));
+            look.hover_background = look
+                .hover_background
+                .map(|color| replaced(canvas, Some(color)));
+            look.pressed_background = look
+                .pressed_background
+                .map(|color| replaced(canvas, Some(color)));
         }
         if states || inheriting {
             look.color = Some(ink);
         }
-        node.style = DomStyle::new(interactive, look, DomMarks { tooltip, group_owner: None });
+        node.style = DomStyle::new(
+            interactive,
+            look,
+            DomMarks {
+                tooltip,
+                group_owner: None,
+            },
+        );
         if states {
             self.ink_scopes.push(self.stack.len());
         }
@@ -1092,7 +1153,10 @@ impl DomCapture {
         // the pointer through
         let pass_through = self.overlay_depth > 0;
         let (_, node) = self.stack.last_mut().expect("just opened");
-        node.style = DomStyle::of_look(DomLook { pass_through, ..look });
+        node.style = DomStyle::of_look(DomLook {
+            pass_through,
+            ..look
+        });
         self.close();
     }
 
@@ -1376,11 +1440,15 @@ impl DomHints {
     }
 
     pub fn dom_id(&self) -> Option<&str> {
-        self.address.as_deref().and_then(|address| address.dom_id.as_deref())
+        self.address
+            .as_deref()
+            .and_then(|address| address.dom_id.as_deref())
     }
 
     pub fn href(&self) -> Option<&str> {
-        self.address.as_deref().and_then(|address| address.href.as_deref())
+        self.address
+            .as_deref()
+            .and_then(|address| address.href.as_deref())
     }
 
     /// What the control this element answers for IS, as the wire's one
@@ -1394,13 +1462,17 @@ impl DomHints {
 
     /// The name the element answers to, when a view gave it one.
     pub fn label(&self) -> Option<&str> {
-        self.address.as_deref().and_then(|address| address.label.as_deref())
+        self.address
+            .as_deref()
+            .and_then(|address| address.label.as_deref())
     }
 
     /// What else the element says of itself, as the wire's one byte
     /// (`Voice::wire`); zero for an element that says nothing.
     pub fn voice(&self) -> u8 {
-        self.address.as_deref().map_or(0, |address| address.voice.wire())
+        self.address
+            .as_deref()
+            .map_or(0, |address| address.voice.wire())
     }
 }
 
@@ -1471,16 +1543,27 @@ pub enum DomPatch {
     /// A new element under `parent`, placed before sibling `before`
     /// (0 = appended). Under the absolute lowering order only decides
     /// paint stacking; under the flow it IS the layout.
-    Create { id: u32, parent: u32, before: u32, kind: CreateKind, hints: DomHints },
+    Create {
+        id: u32,
+        parent: u32,
+        before: u32,
+        kind: CreateKind,
+        hints: DomHints,
+    },
     /// Removes the element AND its subtree.
-    Remove { id: u32 },
+    Remove {
+        id: u32,
+    },
     /// Empties the element: every child and its subtree leaves in one
     /// op — a list that clears, or replaces its rows, costs one word
     /// instead of one per row. `forget` names the ids that leave, as
     /// ranges: elements are numbered in the order they mount, so a
     /// thousand rows mounted together are ONE range, and the glue
     /// forgets them by counting instead of walking the subtree.
-    RemoveChildren { id: u32, forget: Vec<(u32, u32)> },
+    RemoveChildren {
+        id: u32,
+        forget: Vec<(u32, u32)>,
+    },
     /// A new element cloned from a live one of the same SHAPE — the
     /// template — with its whole subtree; the ids of the copy count up
     /// in pre-order from `id`, the way a fresh mount numbers them. Only
@@ -1489,21 +1572,37 @@ pub enum DomPatch {
     /// and the bases of the groups inside it (`SetBase`) — the copy's
     /// own base rides here, written on the element in hand. Eight
     /// creates and their styles are one word.
-    Clone { id: u32, parent: u32, before: u32, template: u32, base: Option<Rc<str>> },
+    Clone {
+        id: u32,
+        parent: u32,
+        before: u32,
+        template: u32,
+        base: Option<Rc<str>>,
+    },
     /// The action path alone — what a cloned element keeps of its own.
     /// `base_len` is how much of it the element's base already says:
     /// past zero the page shows `~` and the rest, told against the
     /// nearest `data-base` at or above the element (its group's own
     /// path); zero shows the path whole.
-    SetPath { id: u32, path: Option<Rc<str>>, base_len: usize },
+    SetPath {
+        id: u32,
+        path: Option<Rc<str>>,
+        base_len: usize,
+    },
     /// A group's own path, the base the action paths below it are told
     /// against, written on its element as `data-base`: a created group's
     /// after its subtree (the subtree says whether a path leaned on it),
     /// a group's inside a clone, whose copied base names the template's
     /// group and not its own. A clone's root takes its base on the clone.
-    SetBase { id: u32, base: Rc<str> },
+    SetBase {
+        id: u32,
+        base: Rc<str>,
+    },
     /// The words alone, for a text whose font and ink already stand.
-    SetContent { id: u32, text: Arc<str> },
+    SetContent {
+        id: u32,
+        text: Arc<str>,
+    },
     /// A look the page shares: one rule in its sheet, worn by every
     /// element with that look — defined once per distinct look, by the
     /// hash of what the rule carries (the kind, the shared part of the
@@ -1521,7 +1620,10 @@ pub enum DomPatch {
         text: Option<Box<DomText>>,
     },
     /// The element wears the look.
-    UseRule { id: u32, rule: u64 },
+    UseRule {
+        id: u32,
+        rule: u64,
+    },
     /// The element's own geometry — a pinned width or height, a
     /// ceiling, a virtual row's slot — inline, the element's and not a
     /// look's. `None` clears.
@@ -1538,39 +1640,89 @@ pub enum DomPatch {
         sticky: Option<DomSticky>,
     },
     /// The element's own marks: its tooltip and the hover group it owns.
-    SetMarks { id: u32, tooltip: Option<Arc<str>>, group_owner: Option<u64> },
-    SetTransform { id: u32, x: f64, y: f64 },
-    SetSize { id: u32, width: f64, height: f64 },
+    SetMarks {
+        id: u32,
+        tooltip: Option<Arc<str>>,
+        group_owner: Option<u64>,
+    },
+    SetTransform {
+        id: u32,
+        x: f64,
+        y: f64,
+    },
+    SetSize {
+        id: u32,
+        width: f64,
+        height: f64,
+    },
     /// The FULL style record — the glue resets and applies (styles are
     /// small; one write per changed node).
-    SetText { id: u32, text: Box<DomText> },
-    SetField { id: u32, field: Box<DomField> },
-    SetScroll { id: u32, x: f64, y: f64 },
-    SetImage { id: u32, image: DomImage },
-    SetIcon { id: u32, icon: DomIcon },
+    SetText {
+        id: u32,
+        text: Box<DomText>,
+    },
+    SetField {
+        id: u32,
+        field: Box<DomField>,
+    },
+    SetScroll {
+        id: u32,
+        x: f64,
+        y: f64,
+    },
+    SetImage {
+        id: u32,
+        image: DomImage,
+    },
+    SetIcon {
+        id: u32,
+        icon: DomIcon,
+    },
     /// The iframe navigates — the diff only ships a CHANGED src, so
     /// the write is the navigation (writing the same one would
     /// reload).
-    SetIframe { id: u32, src: std::rc::Rc<str>, sealed: bool },
+    SetIframe {
+        id: u32,
+        src: std::rc::Rc<str>,
+        sealed: bool,
+    },
     /// The video's whole record — the diff ships it on ANY change, and
     /// the glue decides what to touch: the fit, the mirror and the
     /// radius are attribute writes, the stream is a rewire it performs
     /// only when the handle changed (a rewrite restarts playback).
-    SetVideo { id: u32, stream: u32, mirrored: bool, cover: bool, radius: f32 },
+    SetVideo {
+        id: u32,
+        stream: u32,
+        mirrored: bool,
+        cover: bool,
+        radius: f32,
+    },
     /// The FULL flow record — the glue resets and applies, the exact
     /// twin of `SetStyle` for the other half of an element's truth.
     /// The element moves before sibling `before` (0 = to the end)
     /// under `parent` — one `insertBefore`, identity intact. Emitted
     /// for flow parents only: absolute children never need it.
-    Move { id: u32, parent: u32, before: u32 },
+    Move {
+        id: u32,
+        parent: u32,
+        before: u32,
+    },
     /// Scroll container `id` brings `target` into view — the browser
     /// computes the offset (dense lists only; a virtual list's rows
     /// may not exist, so its reveal stays an engine `SetScroll`).
-    Reveal { id: u32, target: u32 },
+    Reveal {
+        id: u32,
+        target: u32,
+    },
     /// The popover's anchor relation: the glue positions `id` from
     /// element `anchor`'s real box on `side`, repositioning while
     /// either of them moves. `path` keys the dismissal doors.
-    SetAnchor { id: u32, anchor: u32, side: u8, path: String },
+    SetAnchor {
+        id: u32,
+        anchor: u32,
+        side: u8,
+        path: String,
+    },
     /// The element's LIVE hints changed — class, id, href and what a
     /// control publishes re-attribute in place (the tag never changes
     /// without a recreation).
@@ -1586,12 +1738,19 @@ pub enum DomPatch {
     /// island that reads the other way rides its look instead
     /// (`DomLayout::direction`), because a language has no CSS form and
     /// a direction has.
-    SetLanguage { id: u32, lang: std::rc::Rc<str>, dir: motor::state::LayoutDirection },
+    SetLanguage {
+        id: u32,
+        lang: std::rc::Rc<str>,
+        dir: motor::state::LayoutDirection,
+    },
     /// The keyboard goes to this field: the engine gave it the keys
     /// (`.auto_focus()`, a beat) and the browser, which owns every
     /// `<input>` in this mode, is told to put its focus there. `select`
     /// selects the field's whole text — a beat that asked to replace it.
-    Focus { id: u32, select: bool },
+    Focus {
+        id: u32,
+        select: bool,
+    },
 }
 
 // MARK: - Lowering (retained scene + diff)
@@ -1757,12 +1916,18 @@ impl Templates {
 
     /// The looks of a template's members, in pre-order.
     fn rules_of(&self, root: u32) -> Rc<[u64]> {
-        self.rules_of.get(&root).cloned().unwrap_or_else(|| Rc::from(Vec::new()))
+        self.rules_of
+            .get(&root)
+            .cloned()
+            .unwrap_or_else(|| Rc::from(Vec::new()))
     }
 
     /// The action paths a template's members show, in pre-order.
     fn paths_of(&self, root: u32) -> Rc<[ShownPath]> {
-        self.paths_of.get(&root).cloned().unwrap_or_else(|| Rc::from(Vec::new()))
+        self.paths_of
+            .get(&root)
+            .cloned()
+            .unwrap_or_else(|| Rc::from(Vec::new()))
     }
 
     fn forget_root(&mut self, root: u32) {
@@ -1817,12 +1982,10 @@ impl DomLowering {
     /// The scene comes BY VALUE: a node the diff keeps moves into the
     /// retained tree, so a thousand new rows are moved once, never
     /// copied field by field and then dropped.
-    pub fn lower(
-        &mut self,
-        scene: DomNode,
-        display: &crate::layout::DisplayList,
-    ) -> Vec<DomPatch> {
-        crate::stats::time(crate::stats::Stage::Diff, || self.lower_timed(scene, display))
+    pub fn lower(&mut self, scene: DomNode, display: &crate::layout::DisplayList) -> Vec<DomPatch> {
+        crate::stats::time(crate::stats::Stage::Diff, || {
+            self.lower_timed(scene, display)
+        })
     }
 
     fn lower_timed(
@@ -1834,8 +1997,10 @@ impl DomLowering {
             Vec::with_capacity(std::mem::take(&mut self.fresh_groups) * PATCHES_PER_FRESH_GROUP);
         // a popover is a child of the root, the portal: a scene without
         // one cannot create one
-        let popover_in_scene =
-            scene.children.iter().any(|child| matches!(child.kind, DomKind::Popover { .. }));
+        let popover_in_scene = scene
+            .children
+            .iter()
+            .any(|child| matches!(child.kind, DomKind::Popover { .. }));
         match self.root.as_mut() {
             None => {
                 self.next_id = 1;
@@ -1884,9 +2049,15 @@ impl DomLowering {
         // a popover exists (or just left)
         if !self.anchors_sent.is_empty()
             || (popover_in_scene
-                && patches
-                    .iter()
-                    .any(|patch| matches!(patch, DomPatch::Create { kind: CreateKind::Popover, .. })))
+                && patches.iter().any(|patch| {
+                    matches!(
+                        patch,
+                        DomPatch::Create {
+                            kind: CreateKind::Popover,
+                            ..
+                        }
+                    )
+                }))
         {
             let mut relations: Vec<(u32, u32, u8, String)> = Vec::new();
             if let Some(root) = self.root.as_ref() {
@@ -1898,11 +2069,7 @@ impl DomLowering {
                     }
                     node.children.iter().find_map(|child| group_id(child, path))
                 }
-                fn collect(
-                    node: &DomNode,
-                    root: &DomNode,
-                    out: &mut Vec<(u32, u32, u8, String)>,
-                ) {
+                fn collect(node: &DomNode, root: &DomNode, out: &mut Vec<(u32, u32, u8, String)>) {
                     if let DomKind::Popover { path, anchor, side } = &node.kind
                         && let Some(anchor_id) = group_id(root, anchor)
                     {
@@ -1920,7 +2087,12 @@ impl DomLowering {
             for (id, anchor, side, path) in relations {
                 if self.anchors_sent.get(&id) != Some(&(anchor, side)) {
                     self.anchors_sent.insert(id, (anchor, side));
-                    patches.push(DomPatch::SetAnchor { id, anchor, side, path });
+                    patches.push(DomPatch::SetAnchor {
+                        id,
+                        anchor,
+                        side,
+                        path,
+                    });
                 }
             }
         }
@@ -1939,7 +2111,10 @@ impl DomLowering {
                 }
                 return true;
             }
-            retained.children.iter_mut().any(|child| walk(child, id, x, y))
+            retained
+                .children
+                .iter_mut()
+                .any(|child| walk(child, id, x, y))
         }
         if let Some(root) = self.root.as_mut() {
             walk(root, id, x, y);
@@ -1959,7 +2134,9 @@ impl DomLowering {
             *ctx.next_id += 1;
             match (&node.kind, &node.binding) {
                 (DomKind::Text(text), Some(binding)) => file_binding(id, binding, text, ctx),
-                (DomKind::Group { .. }, Some(binding)) => file_class_binding(id, binding, &node.hints, ctx),
+                (DomKind::Group { .. }, Some(binding)) => {
+                    file_class_binding(id, binding, &node.hints, ctx)
+                }
                 _ => {}
             }
             let rule = look_hash(node);
@@ -2012,7 +2189,11 @@ impl DomLowering {
     /// subtrees were freed.
     pub(crate) fn collect_garbage(&mut self) -> usize {
         self.unpick_buried();
-        let count = self.graveyard.iter().map(|buried| buried.roots().len()).sum();
+        let count = self
+            .graveyard
+            .iter()
+            .map(|buried| buried.roots().len())
+            .sum();
         self.graveyard.clear();
         self.unpicked = 0;
         count
@@ -2063,7 +2244,10 @@ impl DomLowering {
     pub(crate) fn unpicked_len(&self) -> (usize, usize) {
         fn count(retained: &DomNode, lowering: &DomLowering, counts: &mut (usize, usize)) {
             if let Some(binding) = &retained.binding
-                && lowering.bindings.get(binding.key()).is_some_and(|bound| bound.id == retained.id)
+                && lowering
+                    .bindings
+                    .get(binding.key())
+                    .is_some_and(|bound| bound.id == retained.id)
             {
                 counts.0 += 1;
             }
@@ -2077,7 +2261,10 @@ impl DomLowering {
             }
         }
         let mut counts = (0, 0);
-        for root in self.graveyard[self.unpicked..].iter().flat_map(Buried::roots) {
+        for root in self.graveyard[self.unpicked..]
+            .iter()
+            .flat_map(Buried::roots)
+        {
             count(root, self, &mut counts);
         }
         counts
@@ -2091,20 +2278,29 @@ impl DomLowering {
         fn count(retained: &DomNode) -> usize {
             1 + retained.children.iter().map(count).sum::<usize>()
         }
-        self.graveyard.iter().flat_map(Buried::roots).map(count).sum()
+        self.graveyard
+            .iter()
+            .flat_map(Buried::roots)
+            .map(count)
+            .sum()
     }
 
     /// The retained Groups' records — the flow walk consults them
     /// before promising a reuse. Borrowed, never copied: a frame asks
     /// for a thousand rows' worth of them.
-    pub(crate) fn group_paths(&self) -> &motor::hash::FxHashMap<std::rc::Rc<str>, crate::dom_flow::GroupRecord> {
+    pub(crate) fn group_paths(
+        &self,
+    ) -> &motor::hash::FxHashMap<std::rc::Rc<str>, crate::dom_flow::GroupRecord> {
         &self.group_paths
     }
 
     /// The groups a walk lowered, with what it lowered them in: filed
     /// before the diff, so a group the diff mounts is known to the next
     /// walk with its environment.
-    pub(crate) fn note_groups(&mut self, groups: Vec<(std::rc::Rc<str>, crate::dom_flow::GroupRecord)>) {
+    pub(crate) fn note_groups(
+        &mut self,
+        groups: Vec<(std::rc::Rc<str>, crate::dom_flow::GroupRecord)>,
+    ) {
         // sized once for the rows a frame mounts, not rehashed ten times
         // on the way to a thousand
         self.group_paths.reserve(groups.len());
@@ -2147,7 +2343,8 @@ impl DomLowering {
                 }
                 (NodeBinding::Class(binding), Shipped::Hints(shipped)) => {
                     let class = binding.get();
-                    let class: Option<Rc<str>> = (!class.is_empty()).then(|| Rc::from(class.as_str()));
+                    let class: Option<Rc<str>> =
+                        (!class.is_empty()).then(|| Rc::from(class.as_str()));
                     if class != shipped.class {
                         shipped.class = class;
                         patches.push(DomPatch::SetHints {
@@ -2209,7 +2406,9 @@ impl DomLowering {
     /// The element id of the island with this identity path.
     pub fn island_id(&self, path: &str) -> Option<u32> {
         fn walk(retained: &DomNode, path: &str) -> Option<u32> {
-            if let DomKind::Canvas { path: Some(own), .. } = &retained.kind
+            if let DomKind::Canvas {
+                path: Some(own), ..
+            } = &retained.kind
                 && &**own == path
             {
                 return Some(retained.id);
@@ -2264,7 +2463,13 @@ impl DomLowering {
     pub fn island_frames(&self) -> Vec<(u32, Px, Px, Px, Px)> {
         fn walk(retained: &DomNode, out: &mut Vec<(u32, Px, Px, Px, Px)>) {
             if let DomKind::Canvas { origin, .. } = &retained.kind {
-                out.push((retained.id, origin.0, origin.1, retained.width, retained.height));
+                out.push((
+                    retained.id,
+                    origin.0,
+                    origin.1,
+                    retained.width,
+                    retained.height,
+                ));
             }
             for child in &retained.children {
                 walk(child, out);
@@ -2317,12 +2522,18 @@ fn look_style(style: &DomStyle) -> DomLook {
 
 /// A text's face and ink, without its words.
 fn look_text(text: &DomText) -> DomText {
-    DomText { content: Arc::from(""), highlights: None, ..text.clone() }
+    DomText {
+        content: Arc::from(""),
+        highlights: None,
+        ..text.clone()
+    }
 }
 
 fn hash_color(color: Option<Color>, hasher: &mut motor::hash::FxHasher) {
     use std::hash::Hash;
-    color.map(|color| u32::from_be_bytes([color.r, color.g, color.b, color.a])).hash(hasher);
+    color
+        .map(|color| u32::from_be_bytes([color.r, color.g, color.b, color.a]))
+        .hash(hasher);
 }
 
 fn hash_f64(value: Option<f64>, hasher: &mut motor::hash::FxHasher) {
@@ -2415,13 +2626,39 @@ fn look_hash(node: &DomNode) -> u64 {
     hash_color(style.pressed_color, &mut hasher);
     hash_color(style.focus_border, &mut hasher);
     hash_color(style.placeholder_color, &mut hasher);
-    style.border.map(|(color, width)| (u32::from_be_bytes([color.r, color.g, color.b, color.a]), width.to_bits())).hash(&mut hasher);
+    style
+        .border
+        .map(|(color, width)| {
+            (
+                u32::from_be_bytes([color.r, color.g, color.b, color.a]),
+                width.to_bits(),
+            )
+        })
+        .hash(&mut hasher);
     style
         .corner_radius
-        .map(|corners| [corners.top_left.to_bits(), corners.top_right.to_bits(), corners.bottom_right.to_bits(), corners.bottom_left.to_bits()])
+        .map(|corners| {
+            [
+                corners.top_left.to_bits(),
+                corners.top_right.to_bits(),
+                corners.bottom_right.to_bits(),
+                corners.bottom_left.to_bits(),
+            ]
+        })
         .hash(&mut hasher);
-    style.shadow.map(|(radius, color)| (radius.to_bits(), u32::from_be_bytes([color.r, color.g, color.b, color.a]))).hash(&mut hasher);
-    style.transition.map(|(response, damping)| (response.to_bits(), damping.to_bits())).hash(&mut hasher);
+    style
+        .shadow
+        .map(|(radius, color)| {
+            (
+                radius.to_bits(),
+                u32::from_be_bytes([color.r, color.g, color.b, color.a]),
+            )
+        })
+        .hash(&mut hasher);
+    style
+        .transition
+        .map(|(response, damping)| (response.to_bits(), damping.to_bits()))
+        .hash(&mut hasher);
     style.clip.hash(&mut hasher);
     style.hidden.hash(&mut hasher);
     // only a viewport that keeps its thumb hashes it: every other look
@@ -2440,15 +2677,40 @@ fn look_hash(node: &DomNode) -> u64 {
     style.group.hash(&mut hasher);
     style.pass_through.hash(&mut hasher);
     match &style.gradient {
-        Some(crate::layout::Gradient::Radial { center, start, end, aspect, inner, outer }) => {
+        Some(crate::layout::Gradient::Radial {
+            center,
+            start,
+            end,
+            aspect,
+            inner,
+            outer,
+        }) => {
             1u8.hash(&mut hasher);
-            [center.x.to_bits(), center.y.to_bits(), start.to_bits(), end.unwrap_or(-1.0).to_bits(), aspect.to_bits()].hash(&mut hasher);
+            [
+                center.x.to_bits(),
+                center.y.to_bits(),
+                start.to_bits(),
+                end.unwrap_or(-1.0).to_bits(),
+                aspect.to_bits(),
+            ]
+            .hash(&mut hasher);
             hash_color(Some(*inner), &mut hasher);
             hash_color(Some(*outer), &mut hasher);
         }
-        Some(crate::layout::Gradient::Linear { start, end, from, to }) => {
+        Some(crate::layout::Gradient::Linear {
+            start,
+            end,
+            from,
+            to,
+        }) => {
             2u8.hash(&mut hasher);
-            [start.x.to_bits(), start.y.to_bits(), end.x.to_bits(), end.y.to_bits()].hash(&mut hasher);
+            [
+                start.x.to_bits(),
+                start.y.to_bits(),
+                end.x.to_bits(),
+                end.y.to_bits(),
+            ]
+            .hash(&mut hasher);
             hash_color(Some(*from), &mut hasher);
             hash_color(Some(*to), &mut hasher);
         }
@@ -2457,7 +2719,13 @@ fn look_hash(node: &DomNode) -> u64 {
     match &style.glass {
         Some(glass) => {
             1u8.hash(&mut hasher);
-            [glass.blur.to_bits(), glass.saturation.to_bits(), glass.brightness.to_bits(), glass.rim_band.to_bits()].hash(&mut hasher);
+            [
+                glass.blur.to_bits(),
+                glass.saturation.to_bits(),
+                glass.brightness.to_bits(),
+                glass.rim_band.to_bits(),
+            ]
+            .hash(&mut hasher);
             hash_color(Some(glass.rim), &mut hasher);
         }
         None => 0u8.hash(&mut hasher),
@@ -2576,9 +2844,15 @@ fn marks_of(style: &DomStyle) -> (Option<Arc<str>>, Option<u64>) {
 /// rules when something does.
 fn text_words_patch(id: u32, text: &DomText) -> DomPatch {
     if text.highlights.is_some() {
-        DomPatch::SetText { id, text: Box::new(text.clone()) }
+        DomPatch::SetText {
+            id,
+            text: Box::new(text.clone()),
+        }
     } else {
-        DomPatch::SetContent { id, text: Arc::clone(&text.content) }
+        DomPatch::SetContent {
+            id,
+            text: Arc::clone(&text.content),
+        }
     }
 }
 
@@ -2621,35 +2895,70 @@ fn create_kind(kind: &DomKind) -> CreateKind {
 /// The island's slice of the pass's display list, moved to island-
 /// local coordinates (the raster surface starts at zero).
 fn island_commands(node: &DomNode, ctx: &LowerCtx) -> Vec<DrawCommand> {
-    let DomKind::Canvas { origin, display, .. } = &node.kind else {
+    let DomKind::Canvas {
+        origin, display, ..
+    } = &node.kind
+    else {
         return Vec::new();
     };
-    let slice = ctx
-        .display
-        .get(display.0..display.1)
-        .unwrap_or_default();
+    let slice = ctx.display.get(display.0..display.1).unwrap_or_default();
     let (dx, dy) = (-origin.0, -origin.1);
     let shift = |rect: Rect| Rect {
-        origin: Point { x: rect.origin.x + dx, y: rect.origin.y + dy },
+        origin: Point {
+            x: rect.origin.x + dx,
+            y: rect.origin.y + dy,
+        },
         size: rect.size,
     };
     slice
         .iter()
         .cloned()
         .map(|command| match command {
-            DrawCommand::FillRect { rect, color, corner_radius } => {
-                DrawCommand::FillRect { rect: shift(rect), color, corner_radius }
-            }
-            DrawCommand::Knockout { rect, corner_radius, opacity } => {
-                DrawCommand::Knockout { rect: shift(rect), corner_radius, opacity }
-            }
-            DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
-                DrawCommand::StrokeRect { rect: shift(rect), color, width, corner_radius }
-            }
-            DrawCommand::Shadow { rect, radius, color, corner_radius } => {
-                DrawCommand::Shadow { rect: shift(rect), radius, color, corner_radius }
-            }
-            DrawCommand::Backdrop { rect, glass, corner_radius } => DrawCommand::Backdrop {
+            DrawCommand::FillRect {
+                rect,
+                color,
+                corner_radius,
+            } => DrawCommand::FillRect {
+                rect: shift(rect),
+                color,
+                corner_radius,
+            },
+            DrawCommand::Knockout {
+                rect,
+                corner_radius,
+                opacity,
+            } => DrawCommand::Knockout {
+                rect: shift(rect),
+                corner_radius,
+                opacity,
+            },
+            DrawCommand::StrokeRect {
+                rect,
+                color,
+                width,
+                corner_radius,
+            } => DrawCommand::StrokeRect {
+                rect: shift(rect),
+                color,
+                width,
+                corner_radius,
+            },
+            DrawCommand::Shadow {
+                rect,
+                radius,
+                color,
+                corner_radius,
+            } => DrawCommand::Shadow {
+                rect: shift(rect),
+                radius,
+                color,
+                corner_radius,
+            },
+            DrawCommand::Backdrop {
+                rect,
+                glass,
+                corner_radius,
+            } => DrawCommand::Backdrop {
                 rect: shift(rect),
                 glass: glass.shifted(dx, dy),
                 corner_radius,
@@ -2657,36 +2966,65 @@ fn island_commands(node: &DomNode, ctx: &LowerCtx) -> Vec<DrawCommand> {
             DrawCommand::WebBackdrop(web) => {
                 DrawCommand::WebBackdrop(std::sync::Arc::new(web.moved(dx, dy)))
             }
-            DrawCommand::TextLine { origin, content, range, color, font } => {
-                DrawCommand::TextLine {
-                    origin: Point { x: origin.x + dx, y: origin.y + dy },
-                    content,
-                    range,
-                    color,
-                    font,
-                }
-            }
-            DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
-                DrawCommand::TurnedText {
-                    pivot: Point { x: pivot.x + dx, y: pivot.y + dy },
-                    content,
-                    range,
-                    color,
-                    font,
-                    turn,
-                }
-            }
-            DrawCommand::Gradient { rect, paint, corner_radius } => DrawCommand::Gradient {
+            DrawCommand::TextLine {
+                origin,
+                content,
+                range,
+                color,
+                font,
+            } => DrawCommand::TextLine {
+                origin: Point {
+                    x: origin.x + dx,
+                    y: origin.y + dy,
+                },
+                content,
+                range,
+                color,
+                font,
+            },
+            DrawCommand::TurnedText {
+                pivot,
+                content,
+                range,
+                color,
+                font,
+                turn,
+            } => DrawCommand::TurnedText {
+                pivot: Point {
+                    x: pivot.x + dx,
+                    y: pivot.y + dy,
+                },
+                content,
+                range,
+                color,
+                font,
+                turn,
+            },
+            DrawCommand::Gradient {
+                rect,
+                paint,
+                corner_radius,
+            } => DrawCommand::Gradient {
                 rect: shift(rect),
                 paint: paint.shifted(dx, dy),
                 corner_radius,
             },
-            DrawCommand::Image { rect, source, placement } => {
-                DrawCommand::Image { rect: shift(rect), source, placement }
-            }
-            DrawCommand::PushClip { rect, corner_radius } => {
-                DrawCommand::PushClip { rect: shift(rect), corner_radius }
-            }
+            DrawCommand::Image {
+                rect,
+                source,
+                placement,
+            } => DrawCommand::Image {
+                rect: shift(rect),
+                source,
+                placement,
+            },
+            DrawCommand::PushClip {
+                rect,
+                corner_radius,
+            } => DrawCommand::PushClip {
+                rect: shift(rect),
+                corner_radius,
+            },
             DrawCommand::PopClip => DrawCommand::PopClip,
             DrawCommand::Sprite {
                 rect,
@@ -2713,9 +3051,7 @@ fn note_island(id: u32, node: &DomNode, ctx: &mut LowerCtx) {
         height: 0.0,
         dirty: true,
     });
-    if entry.commands != commands
-        || (entry.width, entry.height) != (node.width, node.height)
-    {
+    if entry.commands != commands || (entry.width, entry.height) != (node.width, node.height) {
         entry.commands = commands;
         entry.width = node.width;
         entry.height = node.height;
@@ -2760,7 +3096,10 @@ impl Base {
     /// The base a node opens, when it is a group.
     fn of(node: &DomNode) -> Option<Base> {
         match &node.kind {
-            DomKind::Group { path } => Some(Base { path: Rc::clone(path), leaned_on: false }),
+            DomKind::Group { path } => Some(Base {
+                path: Rc::clone(path),
+                leaned_on: false,
+            }),
             _ => None,
         }
     }
@@ -2836,12 +3175,21 @@ fn clone_subtree(
     let id = *ctx.next_id;
     *ctx.next_id += 1;
     let cloned = patches.len();
-    patches.push(DomPatch::Clone { id, parent, before: 0, template, base: None });
+    patches.push(DomPatch::Clone {
+        id,
+        parent,
+        before: 0,
+        template,
+        base: None,
+    });
     crate::stats::note_clone();
     let rules = ctx.templates.rules_of(template);
     let paths = ctx.templates.paths_of(template);
     let mut at = 0;
-    let shown = Shown { rules: &rules, paths: &paths };
+    let shown = Shown {
+        rules: &rules,
+        paths: &paths,
+    };
     clone_instance(node, id, &shown, &mut at, ctx, patches, None, Some(cloned))
 }
 
@@ -2873,7 +3221,10 @@ fn clone_instance(
     *at += 1;
     let opened = patches.len();
     if let DomKind::Text(text) = &node.kind {
-        patches.push(DomPatch::SetContent { id, text: Arc::clone(&text.content) });
+        patches.push(DomPatch::SetContent {
+            id,
+            text: Arc::clone(&text.content),
+        });
         if let Some(binding) = &node.binding {
             file_binding(id, binding, text, ctx);
         }
@@ -2889,7 +3240,11 @@ fn clone_instance(
         // the template's member shows the same string: the copy took it
         // with the element
         if !shows_already(template.paths, member, path, base_len) {
-            patches.push(DomPatch::SetPath { id, path: Some(Rc::clone(path)), base_len });
+            patches.push(DomPatch::SetPath {
+                id,
+                path: Some(Rc::clone(path)),
+                base_len,
+            });
         }
     }
     if let (DomKind::Group { .. }, Some(binding)) = (&node.kind, &node.binding) {
@@ -2898,7 +3253,16 @@ fn clone_instance(
     for child in &mut node.children {
         let child_id = *ctx.next_id;
         *ctx.next_id += 1;
-        clone_instance(child, child_id, template, at, ctx, patches, base.as_deref_mut(), None);
+        clone_instance(
+            child,
+            child_id,
+            template,
+            at,
+            ctx,
+            patches,
+            base.as_deref_mut(),
+            None,
+        );
     }
     // a group a path leans on carries its OWN path: the base it was
     // copied with names the template's group. The copy's root says it
@@ -2995,7 +3359,11 @@ fn same_shape(node: &DomNode, old: &DomNode) -> bool {
         && node.style.interactive.is_some() == old.style.interactive.is_some()
         && node.binding.is_some() == old.binding.is_some()
         && node.children.len() == old.children.len()
-        && node.children.iter().zip(&old.children).all(|(child, was)| same_shape(child, was))
+        && node
+            .children
+            .iter()
+            .zip(&old.children)
+            .all(|(child, was)| same_shape(child, was))
 }
 
 /// The shared part of two flow records, equal? (What [`look_hash`]
@@ -3164,13 +3532,25 @@ fn create_subtree(
             }
         }
         None => {
-            patches.push(DomPatch::SetTransform { id, x: node.x, y: node.y });
-            patches.push(DomPatch::SetSize { id, width: node.width, height: node.height });
+            patches.push(DomPatch::SetTransform {
+                id,
+                x: node.x,
+                y: node.y,
+            });
+            patches.push(DomPatch::SetSize {
+                id,
+                width: node.width,
+                height: node.height,
+            });
         }
     }
     if node.style.has_marks() {
         let (tooltip, group_owner) = marks_of(&node.style);
-        patches.push(DomPatch::SetMarks { id, tooltip, group_owner });
+        patches.push(DomPatch::SetMarks {
+            id,
+            tooltip,
+            group_owner,
+        });
     }
     // a group is the base of the paths below it, its own included
     let mut own = Base::of(node);
@@ -3180,7 +3560,11 @@ fn create_subtree(
     };
     if let Some(path) = &node.style.interactive {
         let base_len = told_against(path, base.as_deref_mut());
-        patches.push(DomPatch::SetPath { id, path: Some(Rc::clone(path)), base_len });
+        patches.push(DomPatch::SetPath {
+            id,
+            path: Some(Rc::clone(path)),
+            base_len,
+        });
     }
     match &node.kind {
         DomKind::Text(text) => {
@@ -3190,10 +3574,17 @@ fn create_subtree(
             }
         }
         DomKind::Field(field) => {
-            patches.push(DomPatch::SetField { id, field: field.clone() });
+            patches.push(DomPatch::SetField {
+                id,
+                field: field.clone(),
+            });
         }
         DomKind::Scroll { offset, .. } if *offset != (0.0, 0.0) => {
-            patches.push(DomPatch::SetScroll { id, x: offset.0, y: offset.1 });
+            patches.push(DomPatch::SetScroll {
+                id,
+                x: offset.0,
+                y: offset.1,
+            });
         }
         DomKind::Canvas { .. } => note_island(id, node, ctx),
         DomKind::Image(image) => {
@@ -3203,9 +3594,18 @@ fn create_subtree(
             patches.push(DomPatch::SetIcon { id, icon: *icon });
         }
         DomKind::Iframe { src, sealed } => {
-            patches.push(DomPatch::SetIframe { id, src: std::rc::Rc::clone(src), sealed: *sealed });
+            patches.push(DomPatch::SetIframe {
+                id,
+                src: std::rc::Rc::clone(src),
+                sealed: *sealed,
+            });
         }
-        DomKind::Video { stream, mirrored, cover, radius } => {
+        DomKind::Video {
+            stream,
+            mirrored,
+            cover,
+            radius,
+        } => {
             patches.push(DomPatch::SetVideo {
                 id,
                 stream: *stream,
@@ -3265,7 +3665,11 @@ fn collect_members(
         _ => base,
     };
     paths.push(
-        retained.style.interactive.as_ref().map(|path| (Rc::clone(path), base_len(path, base))),
+        retained
+            .style
+            .interactive
+            .as_ref()
+            .map(|path| (Rc::clone(path), base_len(path, base))),
     );
     for child in &retained.children {
         collect_members(child, base, ids, rules, paths);
@@ -3285,7 +3689,14 @@ fn create_children(
     for at in 0..children.len() {
         let (made, rest) = children.split_at_mut(at);
         let sibling = made.last().zip(template);
-        template = create_subtree(&mut rest[0], parent, ctx, patches, sibling, base.as_deref_mut());
+        template = create_subtree(
+            &mut rest[0],
+            parent,
+            ctx,
+            patches,
+            sibling,
+            base.as_deref_mut(),
+        );
     }
 }
 
@@ -3295,7 +3706,11 @@ fn create_children(
 fn file_binding(id: u32, binding: &NodeBinding, shipped: &DomText, ctx: &mut LowerCtx) {
     ctx.bindings.insert(
         Rc::clone(binding.key()),
-        BoundElement { id, binding: binding.clone(), shipped: Shipped::Text(shipped.clone()) },
+        BoundElement {
+            id,
+            binding: binding.clone(),
+            shipped: Shipped::Text(shipped.clone()),
+        },
     );
 }
 
@@ -3303,7 +3718,11 @@ fn file_binding(id: u32, binding: &NodeBinding, shipped: &DomText, ctx: &mut Low
 fn file_class_binding(id: u32, binding: &NodeBinding, shipped: &DomHints, ctx: &mut LowerCtx) {
     ctx.bindings.insert(
         Rc::clone(binding.key()),
-        BoundElement { id, binding: binding.clone(), shipped: Shipped::Hints(shipped.clone()) },
+        BoundElement {
+            id,
+            binding: binding.clone(),
+            shipped: Shipped::Hints(shipped.clone()),
+        },
     );
 }
 
@@ -3355,7 +3774,13 @@ fn remove_all_children(
             let at = forget.partition_point(|&(_, end)| end <= root);
             forget.get(at).is_some_and(|&(start, _)| start <= root)
         };
-        let gone: Vec<u32> = ctx.templates.roots.keys().copied().filter(|&root| inside(root)).collect();
+        let gone: Vec<u32> = ctx
+            .templates
+            .roots
+            .keys()
+            .copied()
+            .filter(|&root| inside(root))
+            .collect();
         for root in gone {
             ctx.templates.forget_root(root);
         }
@@ -3451,7 +3876,8 @@ fn unpick(
         groups.remove(path);
     }
     if let Some(binding) = &retained.binding
-        && let std::collections::hash_map::Entry::Occupied(bound) = bindings.entry(Rc::clone(binding.key()))
+        && let std::collections::hash_map::Entry::Occupied(bound) =
+            bindings.entry(Rc::clone(binding.key()))
         && bound.get().id == retained.id
     {
         bound.remove();
@@ -3496,7 +3922,10 @@ mod forget_tests {
     #[test]
     fn rows_forgotten_as_runs_give_the_ranges_every_id_gave() {
         // three rows of nine nodes, numbered last row first
-        let back_to_front: Vec<u32> = (0..3u32).rev().flat_map(|row| row * 9..row * 9 + 9).collect();
+        let back_to_front: Vec<u32> = (0..3u32)
+            .rev()
+            .flat_map(|row| row * 9..row * 9 + 9)
+            .collect();
         assert_eq!(by_runs(&back_to_front), [(0, 27)]);
         assert_eq!(by_runs(&back_to_front), by_ids(&back_to_front));
         // a mixed order with a hole, and a row split by a node made later
@@ -3527,7 +3956,11 @@ fn diff_node(
         {
             // the stamp changed: the look may have (a flag), the box
             // may have (a pin) — each travels its own road
-            let was = retained.layout.as_ref().map(geometry_of).unwrap_or_default();
+            let was = retained
+                .layout
+                .as_ref()
+                .map(geometry_of)
+                .unwrap_or_default();
             retained.layout = Some(layout.clone());
             let rule = look_hash(retained);
             if rule != retained.rule {
@@ -3582,21 +4015,37 @@ fn diff_node(
                 patches.push(box_patch(id, DomBox::default()));
             }
             if (old.x, old.y) != (new.x, new.y) {
-                patches.push(DomPatch::SetTransform { id, x: new.x, y: new.y });
+                patches.push(DomPatch::SetTransform {
+                    id,
+                    x: new.x,
+                    y: new.y,
+                });
             }
             if (old.width, old.height) != (new.width, new.height) {
-                patches.push(DomPatch::SetSize { id, width: new.width, height: new.height });
+                patches.push(DomPatch::SetSize {
+                    id,
+                    width: new.width,
+                    height: new.height,
+                });
             }
         }
     }
     if old.style.marks() != new.style.marks() {
         let (tooltip, group_owner) = marks_of(&new.style);
-        patches.push(DomPatch::SetMarks { id, tooltip, group_owner });
+        patches.push(DomPatch::SetMarks {
+            id,
+            tooltip,
+            group_owner,
+        });
     }
     // a path that changed on a kept element ships whole: the base it
     // could be told against may never have been written on the page
     if old.style.interactive != new.style.interactive {
-        patches.push(DomPatch::SetPath { id, path: new.style.interactive.clone(), base_len: 0 });
+        patches.push(DomPatch::SetPath {
+            id,
+            path: new.style.interactive.clone(),
+            base_len: 0,
+        });
     }
     let same_binding = same_binding(old, &new);
     if hints_changed(old, &new) {
@@ -3629,7 +4078,10 @@ fn diff_node(
                 // a text that loses its marks is written whole: the words
                 // alone would leave the rules it wore on the element
                 patches.push(match before.highlights {
-                    Some(_) => DomPatch::SetText { id, text: Box::new(after.clone()) },
+                    Some(_) => DomPatch::SetText {
+                        id,
+                        text: Box::new(after.clone()),
+                    },
                     None => text_words_patch(id, after),
                 });
             }
@@ -3639,13 +4091,19 @@ fn diff_node(
             }
         }
         (DomKind::Field(before), DomKind::Field(after)) if before != after => {
-            patches.push(DomPatch::SetField { id, field: after.clone() });
+            patches.push(DomPatch::SetField {
+                id,
+                field: after.clone(),
+            });
         }
-        (
-            DomKind::Scroll { offset: before, .. },
-            DomKind::Scroll { offset: after, .. },
-        ) if before != after => {
-            patches.push(DomPatch::SetScroll { id, x: after.0, y: after.1 });
+        (DomKind::Scroll { offset: before, .. }, DomKind::Scroll { offset: after, .. })
+            if before != after =>
+        {
+            patches.push(DomPatch::SetScroll {
+                id,
+                x: after.0,
+                y: after.1,
+            });
         }
         (_, DomKind::Canvas { .. }) => note_island(id, &new, ctx),
         (DomKind::Image(before), DomKind::Image(after)) if before != after => {
@@ -3655,16 +4113,32 @@ fn diff_node(
             patches.push(DomPatch::SetIcon { id, icon: *after });
         }
         (
-            DomKind::Iframe { src: before, sealed: was },
-            DomKind::Iframe { src: after, sealed: is },
+            DomKind::Iframe {
+                src: before,
+                sealed: was,
+            },
+            DomKind::Iframe {
+                src: after,
+                sealed: is,
+            },
         ) if before != after || was != is => {
-            patches.push(DomPatch::SetIframe { id, src: std::rc::Rc::clone(after), sealed: *is });
+            patches.push(DomPatch::SetIframe {
+                id,
+                src: std::rc::Rc::clone(after),
+                sealed: *is,
+            });
         }
         // the whole record rides on any change; the glue keeps the
         // playback where the stream is the same
-        (DomKind::Video { .. }, DomKind::Video { stream, mirrored, cover, radius })
-            if old.kind != new.kind =>
-        {
+        (
+            DomKind::Video { .. },
+            DomKind::Video {
+                stream,
+                mirrored,
+                cover,
+                radius,
+            },
+        ) if old.kind != new.kind => {
             patches.push(DomPatch::SetVideo {
                 id,
                 stream: *stream,
@@ -3687,9 +4161,18 @@ fn diff_node(
         // rows by the browser's own scrollIntoView
         (
             Some(before),
-            DomKind::Scroll { target: Some(after), .. },
+            DomKind::Scroll {
+                target: Some(after),
+                ..
+            },
         ) if before.as_deref() != Some(after.as_str()) => Some(after.clone()),
-        (None, DomKind::Scroll { target: Some(after), .. }) => Some(after.clone()),
+        (
+            None,
+            DomKind::Scroll {
+                target: Some(after),
+                ..
+            },
+        ) => Some(after.clone()),
         _ => None,
     };
     let flow = new.layout.is_some();
@@ -3732,7 +4215,11 @@ fn reveal_target(retained: &DomNode, target: &str, patches: &mut Vec<DomPatch>) 
             _ => None,
         });
     match slot {
-        Some(y) => patches.push(DomPatch::SetScroll { id: retained.id, x: 0.0, y: y.into() }),
+        Some(y) => patches.push(DomPatch::SetScroll {
+            id: retained.id,
+            x: 0.0,
+            y: y.into(),
+        }),
         None => {
             let row_id = retained
                 .children
@@ -3744,7 +4231,10 @@ fn reveal_target(retained: &DomNode, target: &str, patches: &mut Vec<DomPatch>) 
                     _ => None,
                 });
             if let Some(row) = row_id {
-                patches.push(DomPatch::Reveal { id: retained.id, target: row });
+                patches.push(DomPatch::Reveal {
+                    id: retained.id,
+                    target: row,
+                });
             }
         }
     }
@@ -3769,7 +4259,8 @@ fn diff_children(
     }
     let new_len = new_children.len();
     let old_children = std::mem::take(&mut retained.children);
-    let mut by_path: motor::hash::FxHashMap<std::rc::Rc<str>, DomNode> = motor::hash::FxHashMap::default();
+    let mut by_path: motor::hash::FxHashMap<std::rc::Rc<str>, DomNode> =
+        motor::hash::FxHashMap::default();
     let mut by_index: Vec<Option<DomNode>> = Vec::with_capacity(old_children.len());
     for old in old_children {
         if let DomKind::Group { path } = &old.kind {
@@ -3817,8 +4308,10 @@ fn diff_children(
         }
     }
 
-    let leaving: Vec<DomNode> =
-        by_path.into_values().chain(by_index.into_iter().flatten()).collect();
+    let leaving: Vec<DomNode> = by_path
+        .into_values()
+        .chain(by_index.into_iter().flatten())
+        .collect();
     let left = !leaving.is_empty();
     if survivors == 0 && left {
         // every old child left and none stayed: one op empties the parent
@@ -3911,7 +4404,12 @@ fn diff_children_ordered(
     }
     let mut nodes = new_children.into_iter();
     for old in &mut retained.children[..head] {
-        diff_node(old, nodes.next().expect("the head is in the new list"), ctx, patches);
+        diff_node(
+            old,
+            nodes.next().expect("the head is in the new list"),
+            ctx,
+            patches,
+        );
     }
 
     // INSERTED, and nothing else: the fresh rows mount before the tail
@@ -3926,7 +4424,12 @@ fn diff_children_ordered(
         }
         let mut fresh: Vec<DomNode> = nodes.by_ref().take(new_end - head).collect();
         for old in &mut retained.children[old_end..] {
-            diff_node(old, nodes.next().expect("the tail is in the new list"), ctx, patches);
+            diff_node(
+                old,
+                nodes.next().expect("the tail is in the new list"),
+                ctx,
+                patches,
+            );
         }
         ctx.templates.touched(parent);
         let anchor = retained.children[old_end].id;
@@ -3940,7 +4443,12 @@ fn diff_children_ordered(
     // op — a list that clears its rows says one word, not one per row
     if head == new_end {
         for old in &mut retained.children[old_end..] {
-            diff_node(old, nodes.next().expect("the tail is in the new list"), ctx, patches);
+            diff_node(
+                old,
+                nodes.next().expect("the tail is in the new list"),
+                ctx,
+                patches,
+            );
         }
         if head == 0 && tail == 0 {
             remove_all_children(parent, std::mem::take(&mut retained.children), ctx, patches);
@@ -4012,7 +4520,12 @@ fn diff_children_ordered(
         }
     }
     for old in &mut retained.children[old_end..] {
-        diff_node(old, nodes.next().expect("the tail is in the new list"), ctx, patches);
+        diff_node(
+            old,
+            nodes.next().expect("the tail is in the new list"),
+            ctx,
+            patches,
+        );
     }
     let survivors = plan.len() - fresh.len();
     let next_after = |children: &[DomNode], at: usize| children.get(at).map_or(0, |next| next.id);
@@ -4070,15 +4583,23 @@ fn diff_children_ordered(
     let mut template = None;
     for (at, &position) in plan.iter().enumerate().rev() {
         if position == FRESH {
-            let mut child = fresh.next_back().expect("a fresh node for every fresh entry");
+            let mut child = fresh
+                .next_back()
+                .expect("a fresh node for every fresh entry");
             let sibling = placed.last().zip(template);
             template = create_subtree_before(&mut child, parent, anchor, ctx, patches, sibling);
             anchor = child.id;
             placed.push(child);
         } else {
-            let node = kept[position - head].take().expect("a survivor is placed once");
+            let node = kept[position - head]
+                .take()
+                .expect("a survivor is placed once");
             if !stable[at] {
-                patches.push(DomPatch::Move { id: node.id, parent, before: anchor });
+                patches.push(DomPatch::Move {
+                    id: node.id,
+                    parent,
+                    before: anchor,
+                });
             }
             anchor = node.id;
             template = None;
@@ -4161,7 +4682,11 @@ fn reorder_in_place(
     for (at, &position) in plan.iter().enumerate().rev() {
         let id = middle[position - head].id;
         if !stable[at] {
-            patches.push(DomPatch::Move { id, parent, before: anchor });
+            patches.push(DomPatch::Move {
+                id,
+                parent,
+                before: anchor,
+            });
         }
         anchor = id;
     }
@@ -4195,7 +4720,9 @@ fn create_back_to_front(
 ) {
     let mut template = None;
     for at in (0..fresh.len()).rev() {
-        let (child, below) = fresh[at..].split_first_mut().expect("a child at every place");
+        let (child, below) = fresh[at..]
+            .split_first_mut()
+            .expect("a child at every place");
         let sibling = below.first().zip(template);
         template = create_subtree_before(child, parent, anchor, ctx, patches, sibling);
         anchor = child.id;
@@ -4238,7 +4765,11 @@ fn longest_increasing(plan: &[usize]) -> Vec<bool> {
         // run — the common case, a list that mostly kept its order: no
         // search for the rows that did
         let extends = tails.last().is_none_or(|&last| plan[last] < position);
-        let place = if extends { tails.len() } else { tails.partition_point(|&tail| plan[tail] < position) };
+        let place = if extends {
+            tails.len()
+        } else {
+            tails.partition_point(|&tail| plan[tail] < position)
+        };
         if place > 0 {
             parents[at] = tails[place - 1];
         }
@@ -4256,7 +4787,6 @@ fn longest_increasing(plan: &[usize]) -> Vec<bool> {
     }
     stable
 }
-
 
 // MARK: - The wire encoding
 
@@ -4574,7 +5104,13 @@ fn encode_unclocked(patches: &[DomPatch]) -> Vec<u8> {
     push_u32(&mut out, patches.len() as u32);
     for patch in patches {
         match patch {
-            DomPatch::Create { id, parent, before, kind, hints } => {
+            DomPatch::Create {
+                id,
+                parent,
+                before,
+                kind,
+                hints,
+            } => {
                 out.push(1);
                 push_u32(&mut out, *id);
                 push_u32(&mut out, *parent);
@@ -4592,7 +5128,13 @@ fn encode_unclocked(patches: &[DomPatch]) -> Vec<u8> {
                 out.push(2);
                 push_u32(&mut out, *id);
             }
-            DomPatch::Clone { id, parent, before, template, base } => {
+            DomPatch::Clone {
+                id,
+                parent,
+                before,
+                template,
+                base,
+            } => {
                 out.push(17);
                 push_u32(&mut out, *id);
                 push_u32(&mut out, *parent);
@@ -4666,8 +5208,15 @@ fn encode_unclocked(patches: &[DomPatch]) -> Vec<u8> {
                 push_bytes_u32(&mut out, field.placeholder.as_bytes());
                 push_bytes_u16(&mut out, field.path.as_bytes());
                 out.push(field.secret as u8);
-                out.push(field.autocomplete.map_or(0, crate::text_input::Autocomplete::code));
-                push_bytes_u16(&mut out, field.label.as_deref().unwrap_or_default().as_bytes());
+                out.push(
+                    field
+                        .autocomplete
+                        .map_or(0, crate::text_input::Autocomplete::code),
+                );
+                push_bytes_u16(
+                    &mut out,
+                    field.label.as_deref().unwrap_or_default().as_bytes(),
+                );
             }
             DomPatch::SetScroll { id, x, y } => {
                 out.push(8);
@@ -4735,7 +5284,13 @@ fn encode_unclocked(patches: &[DomPatch]) -> Vec<u8> {
                 out.push(u8::from(*sealed));
                 push_bytes_u32(&mut out, src.as_bytes());
             }
-            DomPatch::SetVideo { id, stream, mirrored, cover, radius } => {
+            DomPatch::SetVideo {
+                id,
+                stream,
+                mirrored,
+                cover,
+                radius,
+            } => {
                 out.push(25);
                 push_u32(&mut out, *id);
                 push_u32(&mut out, *stream);
@@ -4743,7 +5298,14 @@ fn encode_unclocked(patches: &[DomPatch]) -> Vec<u8> {
                 out.push(u8::from(*cover));
                 push_f32(&mut out, *radius as f64);
             }
-            DomPatch::DefineRule { rule, kind, flags, style, layout, text } => {
+            DomPatch::DefineRule {
+                rule,
+                kind,
+                flags,
+                style,
+                layout,
+                text,
+            } => {
                 out.push(21);
                 push_u32(&mut out, (*rule >> 32) as u32);
                 push_u32(&mut out, *rule as u32);
@@ -4817,7 +5379,11 @@ fn encode_unclocked(patches: &[DomPatch]) -> Vec<u8> {
                     out.push(u8::from(sticky.takes_pointer));
                 }
             }
-            DomPatch::SetMarks { id, tooltip, group_owner } => {
+            DomPatch::SetMarks {
+                id,
+                tooltip,
+                group_owner,
+            } => {
                 out.push(24);
                 push_u32(&mut out, *id);
                 let mut mask = 0u8;
@@ -4847,7 +5413,12 @@ fn encode_unclocked(patches: &[DomPatch]) -> Vec<u8> {
                 push_u32(&mut out, *id);
                 push_u32(&mut out, *target);
             }
-            DomPatch::SetAnchor { id, anchor, side, path } => {
+            DomPatch::SetAnchor {
+                id,
+                anchor,
+                side,
+                path,
+            } => {
                 out.push(14);
                 push_u32(&mut out, *id);
                 push_u32(&mut out, *anchor);
@@ -4859,10 +5430,16 @@ fn encode_unclocked(patches: &[DomPatch]) -> Vec<u8> {
                 out.push(15);
                 push_u32(&mut out, *id);
                 push_hint(&mut out, class.as_deref());
-                push_hint(&mut out, address.and_then(|address| address.dom_id.as_deref()));
+                push_hint(
+                    &mut out,
+                    address.and_then(|address| address.dom_id.as_deref()),
+                );
                 push_bytes_u16(
                     &mut out,
-                    address.and_then(|address| address.href.as_deref()).unwrap_or("").as_bytes(),
+                    address
+                        .and_then(|address| address.href.as_deref())
+                        .unwrap_or("")
+                        .as_bytes(),
                 );
                 out.push(
                     address
@@ -4872,7 +5449,10 @@ fn encode_unclocked(patches: &[DomPatch]) -> Vec<u8> {
                 out.push(address.map_or(0, |address| address.voice.wire()));
                 push_bytes_u16(
                     &mut out,
-                    address.and_then(|address| address.label.as_deref()).unwrap_or("").as_bytes(),
+                    address
+                        .and_then(|address| address.label.as_deref())
+                        .unwrap_or("")
+                        .as_bytes(),
                 );
             }
             DomPatch::SetLanguage { id, lang, dir } => {
@@ -5025,7 +5605,14 @@ fn encode_style(out: &mut Vec<u8>, style: &DomLook) {
     }
     if let Some(gradient) = style.gradient {
         match gradient {
-            crate::layout::Gradient::Radial { center, start, end, aspect, inner, outer } => {
+            crate::layout::Gradient::Radial {
+                center,
+                start,
+                end,
+                aspect,
+                inner,
+                outer,
+            } => {
                 out.push(0);
                 push_f32(out, center.x);
                 push_f32(out, center.y);
@@ -5037,7 +5624,12 @@ fn encode_style(out: &mut Vec<u8>, style: &DomLook) {
                 push_u32(out, pack_color(inner));
                 push_u32(out, pack_color(outer));
             }
-            crate::layout::Gradient::Linear { start, end, from, to } => {
+            crate::layout::Gradient::Linear {
+                start,
+                end,
+                from,
+                to,
+            } => {
                 out.push(1);
                 push_f32(out, start.x);
                 push_f32(out, start.y);
@@ -5061,7 +5653,10 @@ fn encode_style(out: &mut Vec<u8>, style: &DomLook) {
         push_u32(out, (group >> 32) as u32);
         push_u32(out, group as u32);
     }
-    if let Some(radii) = style.corner_radius.filter(|radii| radii.uniform().is_none()) {
+    if let Some(radii) = style
+        .corner_radius
+        .filter(|radii| radii.uniform().is_none())
+    {
         push_f32(out, radii.top_left);
         push_f32(out, radii.top_right);
         push_f32(out, radii.bottom_right);
@@ -5305,8 +5900,14 @@ pub(crate) fn text_stretches(content: &str, marks: &TextMarks) -> Vec<Stretch> {
     cuts.windows(2)
         .filter_map(|pair| {
             let (start, end) = (pair[0], pair[1]);
-            let run = marks.runs.iter().find(|run| run.start <= start && end <= run.end);
-            let ink = marks.inks.iter().find(|ink| ink.start <= start && end <= ink.end);
+            let run = marks
+                .runs
+                .iter()
+                .find(|run| run.start <= start && end <= run.end);
+            let ink = marks
+                .inks
+                .iter()
+                .find(|ink| ink.start <= start && end <= ink.end);
             if run.is_none() && ink.is_none() {
                 return None;
             }
@@ -5317,7 +5918,10 @@ pub(crate) fn text_stretches(content: &str, marks: &TextMarks) -> Vec<Stretch> {
                 color: ink.map(|ink| ink.color).or(style.color),
                 background: style.background,
                 weight: style.font.weight,
-                italic: style.font.slant.map(|slant| slant == crate::text_engine::Slant::Italic),
+                italic: style
+                    .font
+                    .slant
+                    .map(|slant| slant == crate::text_engine::Slant::Italic),
                 mono: style.font.design.map(|design| design == FontDesign::Mono),
                 size: style.font.size,
                 family: style.font.family.and_then(|family| family.name()),
@@ -5332,7 +5936,9 @@ pub(crate) fn text_stretches(content: &str, marks: &TextMarks) -> Vec<Stretch> {
 /// of what follows — 1 ink, 2 ground, 4 weight, 8 slant, 16 design, 32
 /// size, 64 rules, 128 family — so a stretch pays for what it changes.
 fn push_marks(out: &mut Vec<u8>, content: &str, marks: Option<&TextMarks>) {
-    let stretches = marks.map(|marks| text_stretches(content, marks)).unwrap_or_default();
+    let stretches = marks
+        .map(|marks| text_stretches(content, marks))
+        .unwrap_or_default();
     let count = stretches.len().min(u16::MAX as usize);
     push_u16(out, count as u16);
     for stretch in stretches.iter().take(count) {
@@ -5372,7 +5978,10 @@ fn push_marks(out: &mut Vec<u8>, content: &str, marks: Option<&TextMarks>) {
             push_bytes_u16(out, family.as_bytes());
         }
     }
-    push_rules(out, marks.map_or(Decoration::NONE, |marks| marks.decoration));
+    push_rules(
+        out,
+        marks.map_or(Decoration::NONE, |marks| marks.decoration),
+    );
 }
 
 /// Rules on the wire: a flag byte (1 underline, 2 its own colour, 4
@@ -5492,9 +6101,12 @@ mod tests {
             _ => None,
         })?;
         patches.iter().find_map(|patch| match patch {
-            DomPatch::DefineRule { rule: at, style, layout, .. } if *at == rule => {
-                Some((&**style, &**layout))
-            }
+            DomPatch::DefineRule {
+                rule: at,
+                style,
+                layout,
+                ..
+            } if *at == rule => Some((&**style, &**layout)),
             _ => None,
         })
     }
@@ -5552,8 +6164,14 @@ mod tests {
 
     fn mini() -> (Runtime, MiniList, Size) {
         let runtime = Runtime::new();
-        let view = MiniList { selected: State::new(0), count: State::new(3) };
-        let size = Size { width: 200.0, height: 150.0 };
+        let view = MiniList {
+            selected: State::new(0),
+            count: State::new(3),
+        };
+        let size = Size {
+            width: 200.0,
+            height: 150.0,
+        };
         (runtime, view, size)
     }
 
@@ -5566,21 +6184,35 @@ mod tests {
         let creates: Vec<_> = patches
             .iter()
             .filter_map(|patch| match patch {
-                DomPatch::Create { id, parent, kind, .. } => Some((*id, *parent, *kind)),
+                DomPatch::Create {
+                    id, parent, kind, ..
+                } => Some((*id, *parent, *kind)),
                 _ => None,
             })
             .collect();
         // one text per row plus the header — a row of a shape already
         // on the page is a clone of it, and its text arrives as a word
-        let texts = creates.iter().filter(|(_, _, kind)| *kind == CreateKind::Text).count();
-        let clones = patches.iter().filter(|patch| matches!(patch, DomPatch::Clone { .. })).count();
+        let texts = creates
+            .iter()
+            .filter(|(_, _, kind)| *kind == CreateKind::Text)
+            .count();
+        let clones = patches
+            .iter()
+            .filter(|patch| matches!(patch, DomPatch::Clone { .. }))
+            .count();
         assert_eq!(texts + clones, 4, "header + three rows: {creates:?}");
         assert_eq!(
-            creates.iter().filter(|(_, _, kind)| *kind == CreateKind::Scroll).count(),
+            creates
+                .iter()
+                .filter(|(_, _, kind)| *kind == CreateKind::Scroll)
+                .count(),
             1
         );
         assert_eq!(
-            creates.iter().filter(|(_, _, kind)| *kind == CreateKind::Content).count(),
+            creates
+                .iter()
+                .filter(|(_, _, kind)| *kind == CreateKind::Content)
+                .count(),
             1
         );
         // parents always exist before their children — the glue applies
@@ -5591,9 +6223,9 @@ mod tests {
             known.push(*id);
         }
         // the interactive rows carry their action paths
-        let interactive = patches.iter().any(|patch| {
-            matches!(patch, DomPatch::SetPath { path: Some(_), .. })
-        });
+        let interactive = patches
+            .iter()
+            .any(|patch| matches!(patch, DomPatch::SetPath { path: Some(_), .. }));
         assert!(interactive, "rows are clickable in the scene");
     }
 
@@ -5621,13 +6253,25 @@ mod tests {
         };
         let (runtime, view, size) = mini();
         let first = runtime.dom_frame(&view, size);
-        assert!(matches!(first[0], DomPatch::SetSize { id: 0, .. }), "the mount's size still leads");
-        assert_eq!(languages(&first), [(0, "en".to_string(), LayoutDirection::LeftToRight)]);
+        assert!(
+            matches!(first[0], DomPatch::SetSize { id: 0, .. }),
+            "the mount's size still leads"
+        );
+        assert_eq!(
+            languages(&first),
+            [(0, "en".to_string(), LayoutDirection::LeftToRight)]
+        );
         let still = runtime.dom_frame(&view, size);
-        assert!(languages(&still).is_empty(), "a still frame says nothing: {still:?}");
+        assert!(
+            languages(&still).is_empty(),
+            "a still frame says nothing: {still:?}"
+        );
         runtime.set_system_locale(Locale::new("ar"));
         let moved = runtime.dom_frame(&view, size);
-        assert_eq!(languages(&moved), [(0, "ar".to_string(), LayoutDirection::RightToLeft)]);
+        assert_eq!(
+            languages(&moved),
+            [(0, "ar".to_string(), LayoutDirection::RightToLeft)]
+        );
     }
 
     /// A direction of an island's own is one byte more on the wire and
@@ -5640,7 +6284,10 @@ mod tests {
             kind: CreateKind::Box,
             flags: 0,
             style: Box::default(),
-            layout: Box::new(DomLayout { direction, ..DomLayout::default() }),
+            layout: Box::new(DomLayout {
+                direction,
+                ..DomLayout::default()
+            }),
             text: None,
         };
         let plain = encode(&[look(None)]);
@@ -5652,8 +6299,15 @@ mod tests {
         inherits.kind = DomKind::Box;
         let mut turned_node = flow_row("a");
         turned_node.kind = DomKind::Box;
-        turned_node.layout = Some(DomLayout { direction: Some(LayoutDirection::LeftToRight), ..DomLayout::default() });
-        assert_ne!(look_hash(&inherits), look_hash(&turned_node), "another rule");
+        turned_node.layout = Some(DomLayout {
+            direction: Some(LayoutDirection::LeftToRight),
+            ..DomLayout::default()
+        });
+        assert_ne!(
+            look_hash(&inherits),
+            look_hash(&turned_node),
+            "another rule"
+        );
     }
 
     #[test]
@@ -5668,13 +6322,23 @@ mod tests {
             .iter()
             .find(|(path, _)| path.contains("[row1]"))
             .map(|(_, rect)| {
-                (rect.origin.x + rect.size.width / 2.0, rect.origin.y + rect.size.height / 2.0)
+                (
+                    rect.origin.x + rect.size.width / 2.0,
+                    rect.origin.y + rect.size.height / 2.0,
+                )
             })
             .expect("row1 is clickable");
-        assert!(runtime.pointer_moved(target.0, target.1, false), "the hover state flipped");
+        assert!(
+            runtime.pointer_moved(target.0, target.1, false),
+            "the hover state flipped"
+        );
 
         let patches = runtime.dom_frame(&view, size);
-        assert_eq!(patches, vec![], "hover is the browser's — the scene never moves");
+        assert_eq!(
+            patches,
+            vec![],
+            "hover is the browser's — the scene never moves"
+        );
     }
 
     #[test]
@@ -5689,11 +6353,17 @@ mod tests {
         // a look the page has not seen is defined once; the rows wear
         for patch in &patches {
             assert!(
-                matches!(patch, DomPatch::DefineRule { .. } | DomPatch::UseRule { .. }),
+                matches!(
+                    patch,
+                    DomPatch::DefineRule { .. } | DomPatch::UseRule { .. }
+                ),
                 "only looks move on a selection change: {patch:?}"
             );
         }
-        let worn = patches.iter().filter(|patch| matches!(patch, DomPatch::UseRule { .. })).count();
+        let worn = patches
+            .iter()
+            .filter(|patch| matches!(patch, DomPatch::UseRule { .. }))
+            .count();
         assert_eq!(worn, 2, "the old row and the new one: {patches:?}");
     }
 
@@ -5705,9 +6375,18 @@ mod tests {
         view.count.set(2);
         let patches = runtime.dom_frame(&view, size);
 
-        let removes = patches.iter().filter(|p| matches!(p, DomPatch::Remove { .. })).count();
-        let creates = patches.iter().filter(|p| matches!(p, DomPatch::Create { .. })).count();
-        assert_eq!(removes, 1, "row2's boundary goes, one subtree remove: {patches:?}");
+        let removes = patches
+            .iter()
+            .filter(|p| matches!(p, DomPatch::Remove { .. }))
+            .count();
+        let creates = patches
+            .iter()
+            .filter(|p| matches!(p, DomPatch::Create { .. }))
+            .count();
+        assert_eq!(
+            removes, 1,
+            "row2's boundary goes, one subtree remove: {patches:?}"
+        );
         assert_eq!(creates, 0, "the surviving rows matched by identity");
     }
 
@@ -5734,13 +6413,22 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let view = Outer { gap: State::new(4.0) };
-        let size = Size { width: 200.0, height: 150.0 };
+        let view = Outer {
+            gap: State::new(4.0),
+        };
+        let size = Size {
+            width: 200.0,
+            height: 150.0,
+        };
         let mount = runtime.dom_frame(&view, size);
         let inner_group = mount
             .iter()
             .filter_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Group, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Group,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .next_back()
@@ -5752,15 +6440,23 @@ mod tests {
         // under the flow the browser reflows: the padded node changes
         // its ONE look (defined, then worn), and the component beside
         // it hears NOTHING — not even a transform
-        let on_inner: Vec<_> =
-            patches.iter().filter(|patch| patch_id(patch) >= inner_group).collect();
-        assert!(on_inner.is_empty(), "the sibling never hears a padding: {patches:?}");
+        let on_inner: Vec<_> = patches
+            .iter()
+            .filter(|patch| patch_id(patch) >= inner_group)
+            .collect();
+        assert!(
+            on_inner.is_empty(),
+            "the sibling never hears a padding: {patches:?}"
+        );
         assert_eq!(patches.len(), 2, "{patches:?}");
         assert!(matches!(
             &patches[0],
             DomPatch::DefineRule { layout, .. } if layout.padding == Some((12.0, 12.0, 12.0, 12.0))
         ));
-        assert!(matches!(&patches[1], DomPatch::UseRule { .. }), "{patches:?}");
+        assert!(
+            matches!(&patches[1], DomPatch::UseRule { .. }),
+            "{patches:?}"
+        );
     }
 
     /// The browser owns the wheel in this mode: a scroll it reported
@@ -5774,7 +6470,11 @@ mod tests {
         let scroll_id = mount
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Scroll, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Scroll,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("a scroll region mounted");
@@ -5807,13 +6507,22 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let page = Page { at: State::new(Point::default()) };
-        let size = Size { width: 200.0, height: 150.0 };
+        let page = Page {
+            at: State::new(Point::default()),
+        };
+        let size = Size {
+            width: 200.0,
+            height: 150.0,
+        };
         let mount = runtime.dom_frame(&page, size);
         let scroll_id = mount
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Scroll, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Scroll,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("a scroll region mounted");
@@ -5846,20 +6555,29 @@ mod tests {
             fn body(self) -> impl View {
                 // the flow's one requirement: the app DECLARES the row
                 // extent (the browser owns layout; nothing measures)
-                virtual_list(10_000, |row| format!("row{row}"), |row| {
-                    text(format!("item {row}"))
-                })
+                virtual_list(
+                    10_000,
+                    |row| format!("row{row}"),
+                    |row| text(format!("item {row}")),
+                )
                 .row_height(20.0)
             }
         }
 
         let runtime = Runtime::new();
-        let size = Size { width: 200.0, height: 150.0 };
+        let size = Size {
+            width: 200.0,
+            height: 150.0,
+        };
         let mount = runtime.dom_frame(&Big, size);
         let scroll_id = mount
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Scroll, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Scroll,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("the region mounted");
@@ -5889,11 +6607,16 @@ mod tests {
             matches!(patch, DomPatch::SetTransform { id, .. } | DomPatch::Move { id, .. }
                 if !created.contains(id))
         });
-        assert!(!moved_survivor, "nothing moves in content coordinates: {patches:?}");
+        assert!(
+            !moved_survivor,
+            "nothing moves in content coordinates: {patches:?}"
+        );
         // the offset was the BROWSER's news — echoing it back would
         // fight the wheel
         assert!(
-            !patches.iter().any(|p| matches!(p, DomPatch::SetScroll { .. })),
+            !patches
+                .iter()
+                .any(|p| matches!(p, DomPatch::SetScroll { .. })),
             "the reported offset never echoes: {patches:?}"
         );
     }
@@ -5916,15 +6639,22 @@ mod tests {
                 vstack!(
                     button(text("save"), || {}),
                     button(text("gone"), || {}).disabled(true),
-                    button(text("pick"), move || picked.set(!picked.get())).plain().checked(picked.get()),
+                    button(text("pick"), move || picked.set(!picked.get()))
+                        .plain()
+                        .checked(picked.get()),
                     text("bare").on_click(|| {}),
                 )
             }
         }
 
         let runtime = Runtime::new();
-        let view = Controls { picked: State::new(false) };
-        let size = Size { width: 300.0, height: 200.0 };
+        let view = Controls {
+            picked: State::new(false),
+        };
+        let size = Size {
+            width: 300.0,
+            height: 200.0,
+        };
         let mount = runtime.dom_frame(&view, size);
         let controls: Vec<u8> = mount
             .iter()
@@ -5943,12 +6673,19 @@ mod tests {
             .iter()
             .filter_map(|patch| match patch {
                 DomPatch::SetHints { address, .. } => Some(
-                    address.as_deref().and_then(|address| address.control).map_or(0, crate::layout::ControlState::wire),
+                    address
+                        .as_deref()
+                        .and_then(|address| address.control)
+                        .map_or(0, crate::layout::ControlState::wire),
                 ),
                 _ => None,
             })
             .collect();
-        assert_eq!(checked, [2 | 8 | 2 << 4], "the checked value re-attributes in place: {moved:?}");
+        assert_eq!(
+            checked,
+            [2 | 8 | 2 << 4],
+            "the checked value re-attributes in place: {moved:?}"
+        );
     }
 
     /// An element's tag is what it was created as. Two faces of an app
@@ -5966,9 +6703,15 @@ mod tests {
         impl Component for Faces {
             fn body(self) -> impl View {
                 if self.signed_in.get() {
-                    erased(hstack!(vstack!(text("rail")).element("nav"), vstack!(text("page")).element("main")))
+                    erased(hstack!(
+                        vstack!(text("rail")).element("nav"),
+                        vstack!(text("page")).element("main")
+                    ))
                 } else {
-                    erased(hstack!(vstack!(text("form")).element("main"), vstack!(text("art"))))
+                    erased(hstack!(
+                        vstack!(text("form")).element("main"),
+                        vstack!(text("art"))
+                    ))
                 }
             }
         }
@@ -5985,8 +6728,13 @@ mod tests {
                 .collect()
         };
         let runtime = Runtime::new();
-        let view = Faces { signed_in: State::new(false) };
-        let size = Size { width: 300.0, height: 200.0 };
+        let view = Faces {
+            signed_in: State::new(false),
+        };
+        let size = Size {
+            width: 300.0,
+            height: 200.0,
+        };
         let mount = runtime.dom_frame(&view, size);
         let [(door, tag)] = tags(&mount).try_into().expect("one tagged element");
         assert_eq!(tag, "main");
@@ -5997,7 +6745,11 @@ mod tests {
         // walk's, the tags are the views'
         let mut made: Vec<String> = tags(&swapped).into_iter().map(|(_, tag)| tag).collect();
         made.sort();
-        assert_eq!(made, ["main", "nav"], "each mounts under its own tag: {swapped:?}");
+        assert_eq!(
+            made,
+            ["main", "nav"],
+            "each mounts under its own tag: {swapped:?}"
+        );
         assert!(
             tags(&swapped).iter().all(|(id, _)| *id != door),
             "the door's element is not handed to the rail: {swapped:?}"
@@ -6022,19 +6774,45 @@ mod tests {
     fn a_controls_state_is_one_byte_of_the_wire() {
         let address = crate::layout::Address::controlling(
             &None,
-            crate::layout::ControlState { enabled: true, checked: Some(true), expanded: None, kind: crate::layout::ControlKind::Switch },
+            crate::layout::ControlState {
+                enabled: true,
+                checked: Some(true),
+                expanded: None,
+                kind: crate::layout::ControlKind::Switch,
+            },
         );
-        let hints = DomHints { address: Some(address.clone()), ..DomHints::default() };
-        let created = encode(&[DomPatch::Create { id: 7, parent: 0, before: 0, kind: CreateKind::Box, hints }]);
+        let hints = DomHints {
+            address: Some(address.clone()),
+            ..DomHints::default()
+        };
+        let created = encode(&[DomPatch::Create {
+            id: 7,
+            parent: 0,
+            before: 0,
+            kind: CreateKind::Box,
+            hints,
+        }]);
         // count, op, id, parent, before, tag, class, id, href(u16),
         // control, voice, name(u16), kind
         assert_eq!(created[4], 1);
         assert_eq!(created[created.len() - 5..], [3 | 8 | 2 << 4, 0, 0, 0, 1]);
-        let live = encode(&[DomPatch::SetHints { id: 7, class: None, address: Some(address) }]);
+        let live = encode(&[DomPatch::SetHints {
+            id: 7,
+            class: None,
+            address: Some(address),
+        }]);
         assert_eq!(live[4], 15);
         assert_eq!(live[live.len() - 4..], [3 | 8 | 2 << 4, 0, 0, 0]);
-        let plain = encode(&[DomPatch::SetHints { id: 7, class: None, address: None }]);
-        assert_eq!(plain[plain.len() - 4..], [0, 0, 0, 0], "an element that is no control and says nothing");
+        let plain = encode(&[DomPatch::SetHints {
+            id: 7,
+            class: None,
+            address: None,
+        }]);
+        assert_eq!(
+            plain[plain.len() - 4..],
+            [0, 0, 0, 0],
+            "an element that is no control and says nothing"
+        );
     }
 
     /// The rest of what an element says (ABI 26): whether what a control
@@ -6043,19 +6821,65 @@ mod tests {
     #[test]
     fn a_name_a_voice_and_an_open_list_are_on_the_wire() {
         use crate::layout::{Address, ControlKind, ControlState, Voice};
-        let opener = ControlState { enabled: true, checked: None, expanded: Some(true), kind: ControlKind::Button };
+        let opener = ControlState {
+            enabled: true,
+            checked: None,
+            expanded: Some(true),
+            kind: ControlKind::Button,
+        };
         assert_eq!(opener.wire(), 1 | 8 | 2 << 6);
-        assert_eq!(ControlState { expanded: Some(false), ..opener }.wire(), 1 | 8 | 1 << 6);
+        assert_eq!(
+            ControlState {
+                expanded: Some(false),
+                ..opener
+            }
+            .wire(),
+            1 | 8 | 1 << 6
+        );
         assert_eq!(Voice::default().wire(), 0);
-        assert_eq!(Voice { hidden: true, live: None }.wire(), 1);
-        assert_eq!(Voice { hidden: false, live: Some(crate::accessibility::Live::Polite) }.wire(), 1 << 1);
-        assert_eq!(Voice { hidden: false, live: Some(crate::accessibility::Live::Assertive) }.wire(), 2 << 1);
+        assert_eq!(
+            Voice {
+                hidden: true,
+                live: None
+            }
+            .wire(),
+            1
+        );
+        assert_eq!(
+            Voice {
+                hidden: false,
+                live: Some(crate::accessibility::Live::Polite)
+            }
+            .wire(),
+            1 << 1
+        );
+        assert_eq!(
+            Voice {
+                hidden: false,
+                live: Some(crate::accessibility::Live::Assertive)
+            }
+            .wire(),
+            2 << 1
+        );
 
-        let address = Address::named(&Some(Address::controlling(&None, opener)), Rc::from("Language"));
-        let address = Address::voiced(&Some(address), |voice| voice.live = Some(crate::accessibility::Live::Polite));
-        let said = encode(&[DomPatch::SetHints { id: 7, class: None, address: Some(address) }]);
+        let address = Address::named(
+            &Some(Address::controlling(&None, opener)),
+            Rc::from("Language"),
+        );
+        let address = Address::voiced(&Some(address), |voice| {
+            voice.live = Some(crate::accessibility::Live::Polite)
+        });
+        let said = encode(&[DomPatch::SetHints {
+            id: 7,
+            class: None,
+            address: Some(address),
+        }]);
         let tail = &said[said.len() - 12..];
-        assert_eq!(tail[..2], [1 | 8 | 2 << 6, 1 << 1], "the control, then the voice");
+        assert_eq!(
+            tail[..2],
+            [1 | 8 | 2 << 6, 1 << 1],
+            "the control, then the voice"
+        );
         assert_eq!(tail[2..4], 8u16.to_le_bytes(), "then the name's length");
         assert_eq!(&tail[4..], b"Language");
     }
@@ -6079,33 +6903,50 @@ mod tests {
             fn body(self) -> impl View {
                 let open = self.open;
                 vstack!(
-                    button(text("×"), || {}).plain().accessibility_label("Close"),
+                    button(text("×"), || {})
+                        .plain()
+                        .accessibility_label("Close"),
                     button(text("English"), move || open.set(!open.get()))
                         .plain()
                         .expanded(open.get())
-                        .accessibility_label(if open.get() { "Language, list shown" } else { "Language" }),
+                        .accessibility_label(if open.get() {
+                            "Language, list shown"
+                        } else {
+                            "Language"
+                        }),
                     text("✦").accessibility_hidden(),
                     text("saved").accessibility_live(Live::Polite),
-                    vstack!(text("access"), text("billing")).element("nav").accessibility_label("Pages"),
-                    text_field("you@example.com", self.email.binding()).accessibility_label("Email"),
+                    vstack!(text("access"), text("billing"))
+                        .element("nav")
+                        .accessibility_label("Pages"),
+                    text_field("you@example.com", self.email.binding())
+                        .accessibility_label("Email"),
                 )
             }
         }
 
         let runtime = Runtime::new();
-        let view = Page { open: State::new(false), email: State::new(String::new()) };
-        let size = Size { width: 300.0, height: 300.0 };
+        let view = Page {
+            open: State::new(false),
+            email: State::new(String::new()),
+        };
+        let size = Size {
+            width: 300.0,
+            height: 300.0,
+        };
         let mount = runtime.dom_frame(&view, size);
         assert!(!speaking(), "the element frame is over");
         let said: Vec<(Option<String>, u8, u8, Option<String>)> = mount
             .iter()
             .filter_map(|patch| match patch {
-                DomPatch::Create { hints, .. } if hints.label().is_some() || hints.voice() != 0 => Some((
-                    hints.label().map(str::to_owned),
-                    hints.voice(),
-                    hints.control(),
-                    hints.tag.as_deref().map(str::to_owned),
-                )),
+                DomPatch::Create { hints, .. } if hints.label().is_some() || hints.voice() != 0 => {
+                    Some((
+                        hints.label().map(str::to_owned),
+                        hints.voice(),
+                        hints.control(),
+                        hints.tag.as_deref().map(str::to_owned),
+                    ))
+                }
                 _ => None,
             })
             .collect();
@@ -6133,7 +6974,10 @@ mod tests {
             .filter_map(|patch| match patch {
                 DomPatch::SetHints { address, .. } => {
                     let address = address.as_deref()?;
-                    Some((address.label.as_deref().map(str::to_owned), address.control.map_or(0, crate::layout::ControlState::wire)))
+                    Some((
+                        address.label.as_deref().map(str::to_owned),
+                        address.control.map_or(0, crate::layout::ControlState::wire),
+                    ))
                 }
                 _ => None,
             })
@@ -6158,15 +7002,24 @@ mod tests {
             fn body(self) -> impl View {
                 let chosen = self.chosen;
                 vstack!(
-                    button(text("English"), move || chosen.set(0)).plain().selected(chosen.get() == 0),
-                    button(text("日本語"), move || chosen.set(1)).plain().selected(chosen.get() == 1),
+                    button(text("English"), move || chosen.set(0))
+                        .plain()
+                        .selected(chosen.get() == 0),
+                    button(text("日本語"), move || chosen.set(1))
+                        .plain()
+                        .selected(chosen.get() == 1),
                 )
             }
         }
 
         let runtime = Runtime::new();
-        let view = Languages { chosen: State::new(0) };
-        let size = Size { width: 300.0, height: 200.0 };
+        let view = Languages {
+            chosen: State::new(0),
+        };
+        let size = Size {
+            width: 300.0,
+            height: 200.0,
+        };
         let mount = runtime.dom_frame(&view, size);
         let controls: Vec<u8> = mount
             .iter()
@@ -6177,7 +7030,10 @@ mod tests {
             .collect();
         // kind 4 is the radio: the chosen one, then the other
         assert_eq!(controls, [4 | 8 | 2 << 4, 4 | 8 | 1 << 4], "{mount:?}");
-        assert!(crate::layout::ControlKind::Radio.enter_activates(), "Enter chooses, as Space does");
+        assert!(
+            crate::layout::ControlKind::Radio.enter_activates(),
+            "Enter chooses, as Space does"
+        );
     }
 
     /// The browser owns every `<input>` in this mode, so a field the
@@ -6198,23 +7054,53 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let view = Door { email: State::new(String::new()) };
-        let size = Size { width: 200.0, height: 60.0 };
+        let view = Door {
+            email: State::new(String::new()),
+        };
+        let size = Size {
+            width: 200.0,
+            height: 60.0,
+        };
         let mount = runtime.dom_frame(&view, size);
         let field = mount
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Field, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Field,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("the field mounts");
         let place = |wanted: &dyn Fn(&DomPatch) -> bool| mount.iter().position(wanted);
-        let dressed = place(&|patch| matches!(patch, DomPatch::SetField { id, .. } if *id == field));
-        let focused = place(&|patch| *patch == DomPatch::Focus { id: field, select: false });
-        assert!(focused.is_some() && focused > dressed, "said after the element stands: {mount:?}");
-        assert_eq!(encode(&[DomPatch::Focus { id: field, select: true }])[4..], [28, field as u8, 0, 0, 0, 1]);
+        let dressed =
+            place(&|patch| matches!(patch, DomPatch::SetField { id, .. } if *id == field));
+        let focused = place(&|patch| {
+            *patch
+                == DomPatch::Focus {
+                    id: field,
+                    select: false,
+                }
+        });
+        assert!(
+            focused.is_some() && focused > dressed,
+            "said after the element stands: {mount:?}"
+        );
+        assert_eq!(
+            encode(&[DomPatch::Focus {
+                id: field,
+                select: true
+            }])[4..],
+            [28, field as u8, 0, 0, 0, 1]
+        );
         let still = runtime.dom_frame(&view, size);
-        assert!(!still.iter().any(|patch| matches!(patch, DomPatch::Focus { .. })), "asked once: {still:?}");
+        assert!(
+            !still
+                .iter()
+                .any(|patch| matches!(patch, DomPatch::Focus { .. })),
+            "asked once: {still:?}"
+        );
     }
 
     /// Where the keyboard is, is the browser's to decide here, and the
@@ -6234,28 +7120,52 @@ mod tests {
             fn body(self) -> impl View {
                 let sent = self.sent;
                 vstack!(
-                    text_field("email", self.email.binding()).on_submit(move || sent.set(sent.get() + 1)),
+                    text_field("email", self.email.binding())
+                        .on_submit(move || sent.set(sent.get() + 1)),
                     text_field("note", self.note.binding()),
                 )
             }
         }
 
         let runtime = Runtime::new();
-        let view = Form { email: State::new(String::new()), note: State::new(String::new()), sent: State::new(0) };
-        let size = Size { width: 200.0, height: 120.0 };
+        let view = Form {
+            email: State::new(String::new()),
+            note: State::new(String::new()),
+            sent: State::new(0),
+        };
+        let size = Size {
+            width: 200.0,
+            height: 120.0,
+        };
         runtime.dom_frame(&view, size);
         let paths: Vec<String> = runtime.dom_action_paths().into_values().collect();
         let [email, note] = paths.as_slice() else {
             panic!("two fields: {paths:?}");
         };
 
-        assert!(runtime.dom_field_focus(note, true), "the browser's focus is the engine's");
+        assert!(
+            runtime.dom_field_focus(note, true),
+            "the browser's focus is the engine's"
+        );
         assert_eq!(runtime.focused().as_deref(), Some(note.as_str()));
-        assert!(!runtime.dom_submit(note), "a field with no handler leaves Enter to the browser");
-        assert!(runtime.dom_submit(email), "the field the key was typed in submits");
+        assert!(
+            !runtime.dom_submit(note),
+            "a field with no handler leaves Enter to the browser"
+        );
+        assert!(
+            runtime.dom_submit(email),
+            "the field the key was typed in submits"
+        );
         assert_eq!(view.sent.get(), 1);
-        assert_eq!(runtime.focused().as_deref(), Some(email.as_str()), "and holds the keyboard");
-        assert!(runtime.dom_field_focus(email, false), "a focus that left frees the keyboard");
+        assert_eq!(
+            runtime.focused().as_deref(),
+            Some(email.as_str()),
+            "and holds the keyboard"
+        );
+        assert!(
+            runtime.dom_field_focus(email, false),
+            "a focus that left frees the keyboard"
+        );
         assert_eq!(runtime.focused(), None);
         assert!(!runtime.dom_field_focus(email, false), "said once");
         assert!(!runtime.dom_submit("no/such/field"));
@@ -6275,8 +7185,13 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let view = WithField { query: State::new(String::new()) };
-        let size = Size { width: 200.0, height: 60.0 };
+        let view = WithField {
+            query: State::new(String::new()),
+        };
+        let size = Size {
+            width: 200.0,
+            height: 60.0,
+        };
         let mount = runtime.dom_frame(&view, size);
         let chrome = mount.iter().any(|patch| {
             matches!(patch, DomPatch::DefineRule { style, .. }
@@ -6286,9 +7201,17 @@ mod tests {
         });
         assert!(chrome, "the input mounts wearing the theme: {mount:?}");
 
-        assert!(runtime.key(crate::text_input::EditCommand::Insert("x".into())).applied);
+        assert!(
+            runtime
+                .key(crate::text_input::EditCommand::Insert("x".into()))
+                .applied
+        );
         let patches = runtime.dom_frame(&view, size);
-        assert_eq!(patches.len(), 1, "the input mirrors the content: {patches:?}");
+        assert_eq!(
+            patches.len(),
+            1,
+            "the input mirrors the content: {patches:?}"
+        );
         match &patches[0] {
             DomPatch::SetField { field, .. } => assert_eq!(field.content.as_ref(), "x"),
             other => panic!("a field patch, not {other:?}"),
@@ -6319,7 +7242,10 @@ mod tests {
             }
         }
 
-        let size = Size { width: 200.0, height: 80.0 };
+        let size = Size {
+            width: 200.0,
+            height: 80.0,
+        };
         fn kind_of(root: &impl View, size: Size) -> CreateKind {
             let runtime = Runtime::new();
             runtime
@@ -6333,8 +7259,24 @@ mod tests {
         }
         // the ELEMENT differs, so the kind does: an input cannot become
         // a textarea in place, and a swapped kind recreates the element
-        assert_eq!(kind_of(&Note { text: State::new(String::new()) }, size), CreateKind::Editor);
-        assert_eq!(kind_of(&Name { text: State::new(String::new()) }, size), CreateKind::Field);
+        assert_eq!(
+            kind_of(
+                &Note {
+                    text: State::new(String::new())
+                },
+                size
+            ),
+            CreateKind::Editor
+        );
+        assert_eq!(
+            kind_of(
+                &Name {
+                    text: State::new(String::new())
+                },
+                size
+            ),
+            CreateKind::Field
+        );
 
         // the wire says 13, behind the flow vocabulary that took 9 —
         // the kind is the LAST byte of a create, after the parent, the
@@ -6382,9 +7324,18 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let view = SignIn { email: State::new(String::new()), password: State::new("hunter2".into()) };
+        let view = SignIn {
+            email: State::new(String::new()),
+            password: State::new("hunter2".into()),
+        };
         let fields: Vec<DomField> = runtime
-            .dom_frame(&view, Size { width: 240.0, height: 160.0 })
+            .dom_frame(
+                &view,
+                Size {
+                    width: 240.0,
+                    height: 160.0,
+                },
+            )
             .into_iter()
             .filter_map(|patch| match patch {
                 DomPatch::SetField { field, .. } => Some(*field),
@@ -6427,10 +7378,19 @@ mod tests {
             autocomplete,
             label: label.map(Arc::from),
         };
-        let wire = |field: DomField| encode(&[DomPatch::SetField { id: 1, field: Box::new(field) }]);
+        let wire = |field: DomField| {
+            encode(&[DomPatch::SetField {
+                id: 1,
+                field: Box::new(field),
+            }])
+        };
 
         let plain = wire(field(false, None, None));
-        assert_eq!(&plain[plain.len() - 4..], &[0, 0, 0, 0], "nothing said: {plain:?}");
+        assert_eq!(
+            &plain[plain.len() - 4..],
+            &[0, 0, 0, 0],
+            "nothing said: {plain:?}"
+        );
 
         let password = wire(field(true, Some(Autocomplete::CurrentPassword), Some("Pw")));
         assert_eq!(
@@ -6440,8 +7400,12 @@ mod tests {
         );
 
         let glue = include_str!("../../bunny_ui_web/glue/glue_dom.js");
-        let op = glue.find("} else if (op === 7) {").expect("the glue reads op 7");
-        let next = glue[op + 1..].find("} else if (op ===").map_or(glue.len(), |at| op + 1 + at);
+        let op = glue
+            .find("} else if (op === 7) {")
+            .expect("the glue reads op 7");
+        let next = glue[op + 1..]
+            .find("} else if (op ===")
+            .map_or(glue.len(), |at| op + 1 + at);
         let body = &glue[op..next];
         let slots = [
             "const path = text(u16());",
@@ -6452,7 +7416,9 @@ mod tests {
         ];
         let mut at = 0;
         for slot in slots {
-            let found = body[at..].find(slot).unwrap_or_else(|| panic!("op 7 reads `{slot}`, in order"));
+            let found = body[at..]
+                .find(slot)
+                .unwrap_or_else(|| panic!("op 7 reads `{slot}`, in order"));
             at += found + slot.len();
         }
         for write in [
@@ -6477,18 +7443,23 @@ mod tests {
         use crate::text_input::Autocomplete;
 
         let glue = include_str!("../../bunny_ui_web/glue/glue_dom.js");
-        let open = glue.find("const AUTOCOMPLETE = [").expect("the glue keeps the table");
+        let open = glue
+            .find("const AUTOCOMPLETE = [")
+            .expect("the glue keeps the table");
         let close = open + glue[open..].find("];").expect("the table closes");
-        let table: Vec<&str> = glue[open..close]
-            .split('"')
-            .skip(1)
-            .step_by(2)
-            .collect();
+        let table: Vec<&str> = glue[open..close].split('"').skip(1).step_by(2).collect();
         let mut expected = vec![""];
         expected.extend(Autocomplete::ALL.iter().map(|value| value.token()));
-        assert_eq!(table, expected, "the glue's table against Autocomplete::ALL");
+        assert_eq!(
+            table, expected,
+            "the glue's table against Autocomplete::ALL"
+        );
         for (place, value) in Autocomplete::ALL.iter().enumerate() {
-            assert_eq!(usize::from(value.code()), place + 1, "{value:?} sits at its code");
+            assert_eq!(
+                usize::from(value.code()),
+                place + 1,
+                "{value:?} sits at its code"
+            );
         }
     }
 
@@ -6508,7 +7479,15 @@ mod tests {
         }
         let runtime = Runtime::new();
         let kind = runtime
-            .dom_frame(&Vault { text: State::new(String::new()) }, Size { width: 200.0, height: 80.0 })
+            .dom_frame(
+                &Vault {
+                    text: State::new(String::new()),
+                },
+                Size {
+                    width: 200.0,
+                    height: 80.0,
+                },
+            )
             .into_iter()
             .find_map(|patch| match patch {
                 DomPatch::Create { kind, .. } if kind != CreateKind::Group => Some(kind),
@@ -6534,7 +7513,13 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let patches = runtime.dom_frame(&Panel, Size { width: 200.0, height: 100.0 });
+        let patches = runtime.dom_frame(
+            &Panel,
+            Size {
+                width: 200.0,
+                height: 100.0,
+            },
+        );
         let style = patches
             .iter()
             .find_map(|patch| match patch {
@@ -6563,11 +7548,20 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let patches = runtime.dom_frame(&Hoverable, Size { width: 100.0, height: 50.0 });
+        let patches = runtime.dom_frame(
+            &Hoverable,
+            Size {
+                width: 100.0,
+                height: 50.0,
+            },
+        );
         let hovered = patches.iter().any(|patch| {
             matches!(patch, DomPatch::DefineRule { style, .. } if style.hover_background.is_some())
         });
-        assert!(hovered, "the :hover alternative reached the patches: {patches:#?}");
+        assert!(
+            hovered,
+            "the :hover alternative reached the patches: {patches:#?}"
+        );
     }
 
     #[test]
@@ -6588,7 +7582,10 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let size = Size { width: 100.0, height: 50.0 };
+        let size = Size {
+            width: 100.0,
+            height: 50.0,
+        };
         let patches = runtime.dom_frame(&CloseGlyph, size);
 
         // the box declares both inks; the browser owns the swap
@@ -6615,11 +7612,21 @@ mod tests {
             .hits
             .last()
             .map(|(_, rect)| {
-                (rect.origin.x + rect.size.width / 2.0, rect.origin.y + rect.size.height / 2.0)
+                (
+                    rect.origin.x + rect.size.width / 2.0,
+                    rect.origin.y + rect.size.height / 2.0,
+                )
             })
             .expect("the glyph is a target");
-        assert!(runtime.pointer_moved(target.0, target.1, false), "the hover state flipped");
-        assert_eq!(runtime.dom_frame(&CloseGlyph, size), vec![], "hover is the browser's");
+        assert!(
+            runtime.pointer_moved(target.0, target.1, false),
+            "the hover state flipped"
+        );
+        assert_eq!(
+            runtime.dom_frame(&CloseGlyph, size),
+            vec![],
+            "hover is the browser's"
+        );
     }
 
     #[cfg(feature = "canvas")]
@@ -6643,21 +7650,40 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let view = WithIsland { level: State::new(10.0) };
-        let size = Size { width: 120.0, height: 80.0 };
+        let view = WithIsland {
+            level: State::new(10.0),
+        };
+        let size = Size {
+            width: 120.0,
+            height: 80.0,
+        };
         let mount = runtime.dom_frame(&view, size);
 
         let canvases = mount
             .iter()
             .filter(|patch| {
-                matches!(patch, DomPatch::Create { kind: CreateKind::Canvas, .. })
+                matches!(
+                    patch,
+                    DomPatch::Create {
+                        kind: CreateKind::Canvas,
+                        ..
+                    }
+                )
             })
             .count();
         assert_eq!(canvases, 1, "one island, one element: {mount:?}");
         // the subtree below the island is PIXELS — no box mounts for it
         let boxes = mount
             .iter()
-            .filter(|patch| matches!(patch, DomPatch::Create { kind: CreateKind::Box, .. }))
+            .filter(|patch| {
+                matches!(
+                    patch,
+                    DomPatch::Create {
+                        kind: CreateKind::Box,
+                        ..
+                    }
+                )
+            })
             .count();
         assert_eq!(boxes, 0, "the styled inside drew, never lowered: {mount:?}");
 
@@ -6669,7 +7695,12 @@ mod tests {
             "the pixels match the island's box"
         );
         assert!(
-            islands[0].rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0),
+            islands[0]
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] > 0),
             "the island has ink"
         );
 
@@ -6686,7 +7717,11 @@ mod tests {
                 .all(|patch| !matches!(patch, DomPatch::Create { .. } | DomPatch::Remove { .. })),
             "no structure churn on a redraw: {patches:?}"
         );
-        assert_eq!(runtime.dom_islands(1).len(), 1, "fresh pixels follow the state");
+        assert_eq!(
+            runtime.dom_islands(1).len(),
+            1,
+            "fresh pixels follow the state"
+        );
     }
 
     /// Rows that each hold an island leave — one alone, then the rest
@@ -6721,21 +7756,50 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let page = Swatches { ids: State::new(Rc::new(vec![1, 2, 3, 4])) };
-        let size = Size { width: 120.0, height: 80.0 };
+        let page = Swatches {
+            ids: State::new(Rc::new(vec![1, 2, 3, 4])),
+        };
+        let size = Size {
+            width: 120.0,
+            height: 80.0,
+        };
         let mount = runtime.dom_frame(&page, size);
-        let canvases = mount.iter().filter(|patch| matches!(patch, DomPatch::Create { kind: CreateKind::Canvas, .. })).count();
+        let canvases = mount
+            .iter()
+            .filter(|patch| {
+                matches!(
+                    patch,
+                    DomPatch::Create {
+                        kind: CreateKind::Canvas,
+                        ..
+                    }
+                )
+            })
+            .count();
         assert_eq!(canvases, 4, "an island a row: {mount:?}");
 
         // one row leaves alone, then the rest together, before a single
         // pixel was asked for
         page.ids.set(Rc::new(vec![1, 3, 4]));
         let patches = runtime.dom_frame(&page, size);
-        assert!(patches.iter().any(|patch| matches!(patch, DomPatch::Remove { .. })), "{patches:?}");
+        assert!(
+            patches
+                .iter()
+                .any(|patch| matches!(patch, DomPatch::Remove { .. })),
+            "{patches:?}"
+        );
         page.ids.set(Rc::new(Vec::new()));
         let patches = runtime.dom_frame(&page, size);
-        assert!(patches.iter().any(|patch| matches!(patch, DomPatch::RemoveChildren { .. })), "{patches:?}");
-        assert!(runtime.dom_islands(1).is_empty(), "the islands that left are not painted");
+        assert!(
+            patches
+                .iter()
+                .any(|patch| matches!(patch, DomPatch::RemoveChildren { .. })),
+            "{patches:?}"
+        );
+        assert!(
+            runtime.dom_islands(1).is_empty(),
+            "the islands that left are not painted"
+        );
         assert!(runtime.island_frames().is_empty());
     }
 
@@ -6768,14 +7832,21 @@ mod tests {
             }
         }
 
-        let size = Size { width: 240.0, height: 120.0 };
+        let size = Size {
+            width: 240.0,
+            height: 120.0,
+        };
         let count = State::new(0usize);
         let runtime = Runtime::new();
         let _ = runtime.dom_frame(&Island { count }, size);
         let first = runtime.dom_islands(1);
         assert_eq!(first.len(), 1, "one island");
         let (width, height) = (first[0].width, first[0].height);
-        assert_eq!(first[0].dirty, (0, 0, width as u32, height as u32), "the first frame is the whole box");
+        assert_eq!(
+            first[0].dirty,
+            (0, 0, width as u32, height as u32),
+            "the first frame is the whole box"
+        );
         assert_eq!(first[0].rgba.len(), width * height * 4);
 
         count.set(1);
@@ -6787,22 +7858,36 @@ mod tests {
             (dirty_height as usize) < height,
             "one line changed: a strip, not the box ({dirty_height} of {height})"
         );
-        assert_eq!(second[0].rgba.len(), dirty_width as usize * dirty_height as usize * 4);
+        assert_eq!(
+            second[0].rgba.len(),
+            dirty_width as usize * dirty_height as usize * 4
+        );
 
         // the strip is what a fresh runtime paints there
         let fresh = Runtime::new();
-        let _ = fresh.dom_frame(&Island { count: State::new(1usize) }, size);
+        let _ = fresh.dom_frame(
+            &Island {
+                count: State::new(1usize),
+            },
+            size,
+        );
         let whole = fresh.dom_islands(1).remove(0);
         let mut expected = Vec::new();
         for row in y..y + dirty_height {
             let from = (row as usize * width + x as usize) * 4;
             expected.extend_from_slice(&whole.rgba[from..from + dirty_width as usize * 4]);
         }
-        assert_eq!(second[0].rgba, expected, "the strip matches a full repaint byte for byte");
+        assert_eq!(
+            second[0].rgba, expected,
+            "the strip matches a full repaint byte for byte"
+        );
 
         // nothing moved: nothing ships
         let _ = runtime.dom_frame(&Island { count }, size);
-        assert!(runtime.dom_islands(1).is_empty(), "an identical frame blits nothing");
+        assert!(
+            runtime.dom_islands(1).is_empty(),
+            "an identical frame blits nothing"
+        );
     }
 
     #[test]
@@ -6822,12 +7907,19 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let size = Size { width: 120.0, height: 80.0 };
+        let size = Size {
+            width: 120.0,
+            height: 80.0,
+        };
         let mount = runtime.dom_frame(&WithFlexIsland, size);
         let canvas_id = mount
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Canvas, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Canvas,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("the island mounted");
@@ -6882,12 +7974,18 @@ mod tests {
             }
         }
 
-        let size = Size { width: 240.0, height: 120.0 };
+        let size = Size {
+            width: 240.0,
+            height: 120.0,
+        };
         let count = State::new(0usize);
         let runtime = Runtime::new();
         let mount = runtime.dom_frame(&FineIsland { count }, size);
         let fine = 24.0 + 2.0 * 0.1;
-        assert!(f64::from(fine as f32) != fine, "the box is finer than an f32");
+        assert!(
+            f64::from(fine as f32) != fine,
+            "the box is finer than an f32"
+        );
         assert!(
             mount.iter().any(|patch| matches!(
                 patch,
@@ -6895,12 +7993,19 @@ mod tests {
             )),
             "the element is pinned at the natural width: {mount:?}"
         );
-        assert_eq!(runtime.dom_island_lists(1).len(), 1, "the island paints once");
+        assert_eq!(
+            runtime.dom_island_lists(1).len(),
+            1,
+            "the island paints once"
+        );
 
         // a walk the island takes part in, with nothing in it changed
         count.set(1);
         let _ = runtime.dom_frame(&FineIsland { count }, size);
-        assert!(runtime.dom_island_lists(1).is_empty(), "the same box, the same pixels");
+        assert!(
+            runtime.dom_island_lists(1).is_empty(),
+            "the same box, the same pixels"
+        );
     }
 
     /// The Scratch pattern: a custom element whose measure EATS the
@@ -6922,7 +8027,10 @@ mod tests {
                 proposal: crate::layout::Proposal,
                 _metrics: &crate::custom::Metrics,
             ) -> Size {
-                Size { width: proposal.width.unwrap_or(24.0), height: 30.0 }
+                Size {
+                    width: proposal.width.unwrap_or(24.0),
+                    height: 30.0,
+                }
             }
             fn paint(&self, ctx: &crate::custom::PaintCtx, painter: &mut crate::custom::Painter) {
                 painter.fill(ctx.bounds(), Color::hex(0x3B82F6));
@@ -6939,12 +8047,19 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let size = Size { width: 240.0, height: 120.0 };
+        let size = Size {
+            width: 240.0,
+            height: 120.0,
+        };
         let mount = runtime.dom_frame(&WithHungryIsland, size);
         let canvas_id = mount
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Canvas, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Canvas,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("the island mounted");
@@ -6957,7 +8072,10 @@ mod tests {
                         if *id == canvas_id && *height == 30.0
                 )
             });
-        assert!(stretched, "width is the browser's, height is pinned: {mount:?}");
+        assert!(
+            stretched,
+            "width is the browser's, height is pinned: {mount:?}"
+        );
         let _ = runtime.dom_islands(1);
 
         // the browser stretched the element and the observer reported
@@ -6982,14 +8100,24 @@ mod tests {
 
         impl Component for Chips {
             fn body(self) -> impl View {
-                crate::hstack!(text("Objective D8"), text("Variables D2:D6"), text("Constraints 2"))
-                    .spacing(6.0)
-                    .line_spacing(4.0)
+                crate::hstack!(
+                    text("Objective D8"),
+                    text("Variables D2:D6"),
+                    text("Constraints 2")
+                )
+                .spacing(6.0)
+                .line_spacing(4.0)
             }
         }
 
         let runtime = Runtime::new();
-        let mount = runtime.dom_frame(&Chips, Size { width: 272.0, height: 200.0 });
+        let mount = runtime.dom_frame(
+            &Chips,
+            Size {
+                width: 272.0,
+                height: 200.0,
+            },
+        );
         let wraps = mount.iter().any(|patch| {
             matches!(
                 patch,
@@ -7023,7 +8151,13 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let mount = runtime.dom_frame(&Page, Size { width: 300.0, height: 200.0 });
+        let mount = runtime.dom_frame(
+            &Page,
+            Size {
+                width: 300.0,
+                height: 200.0,
+            },
+        );
         let looks: Vec<(CreateKind, Option<&DomText>)> = mount
             .iter()
             .filter_map(|patch| match patch {
@@ -7046,11 +8180,14 @@ mod tests {
             .filter_map(|(kind, text)| (*kind == CreateKind::Text).then_some(*text).flatten())
             .collect();
         assert!(
-            texts.iter().any(|text| text.inherits_face && text.font == crate::text_engine::FontSpec::DEFAULT),
+            texts.iter().any(
+                |text| text.inherits_face && text.font == crate::text_engine::FontSpec::DEFAULT
+            ),
             "a text with the default face names none: {texts:?}"
         );
         assert!(
-            texts.iter().any(|text| !text.inherits_face && text.font.size > crate::text_engine::FontSpec::DEFAULT.size),
+            texts.iter().any(|text| !text.inherits_face
+                && text.font.size > crate::text_engine::FontSpec::DEFAULT.size),
             "a title names its face: {texts:?}"
         );
         // the Menlo box declares the family; its texts inherit it
@@ -7060,7 +8197,10 @@ mod tests {
             "the box declares the family it sets: {looks:?}"
         );
         assert!(
-            texts.iter().any(|text| text.inherits_face && text.font.family.name().as_deref() == Some("Menlo")),
+            texts
+                .iter()
+                .any(|text| text.inherits_face
+                    && text.font.family.name().as_deref() == Some("Menlo")),
             "the texts under it inherit it: {texts:?}"
         );
     }
@@ -7083,11 +8223,21 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let mount = runtime.dom_frame(&Cell, Size { width: 100.0, height: 40.0 });
+        let mount = runtime.dom_frame(
+            &Cell,
+            Size {
+                width: 100.0,
+                height: 40.0,
+            },
+        );
         let hints: Vec<&DomHints> = mount
             .iter()
             .filter_map(|patch| match patch {
-                DomPatch::Create { kind: CreateKind::Text, hints, .. } => Some(hints),
+                DomPatch::Create {
+                    kind: CreateKind::Text,
+                    hints,
+                    ..
+                } => Some(hints),
                 _ => None,
             })
             .collect();
@@ -7097,7 +8247,12 @@ mod tests {
         assert_eq!(hints.tag.as_deref(), Some("a"));
         assert_eq!(hints.class.as_deref(), Some("lbl"));
         // and the words are the shared ones
-        assert!(hints.tag.as_ref().is_some_and(|tag| std::rc::Rc::ptr_eq(tag, &crate::modifier::hint("a"))));
+        assert!(
+            hints
+                .tag
+                .as_ref()
+                .is_some_and(|tag| std::rc::Rc::ptr_eq(tag, &crate::modifier::hint("a")))
+        );
     }
 
     /// A link around one word is no flex box: the record says `plain`,
@@ -7114,31 +8269,49 @@ mod tests {
                 crate::hstack!(
                     crate::hstack!(crate::hstack!(empty()).element("span").css_class("glyph"))
                         .element("a"),
-                    crate::hstack!(text("one"), text("two")).element("a").css_class("pair"),
+                    crate::hstack!(text("one"), text("two"))
+                        .element("a")
+                        .css_class("pair"),
                 )
                 .element("td")
             }
         }
 
         let runtime = Runtime::new();
-        let mount = runtime.dom_frame(&Link, Size { width: 300.0, height: 100.0 });
+        let mount = runtime.dom_frame(
+            &Link,
+            Size {
+                width: 300.0,
+                height: 100.0,
+            },
+        );
         let a_ids: Vec<u32> = mount
             .iter()
             .filter_map(|patch| match patch {
-                DomPatch::Create { id, hints, .. } if hints.tag.as_deref() == Some("a") => Some(*id),
+                DomPatch::Create { id, hints, .. } if hints.tag.as_deref() == Some("a") => {
+                    Some(*id)
+                }
                 _ => None,
             })
             .collect();
         assert_eq!(a_ids.len(), 2, "two links: {mount:?}");
         let plain_of = |id: u32| look_of(&mount, id).is_some_and(|(_, layout)| layout.plain);
-        assert!(plain_of(a_ids[0]), "a link around one child is plain: {mount:?}");
-        assert!(!plain_of(a_ids[1]), "a link around two children keeps its flex line: {mount:?}");
+        assert!(
+            plain_of(a_ids[0]),
+            "a link around one child is plain: {mount:?}"
+        );
+        assert!(
+            !plain_of(a_ids[1]),
+            "a link around two children keeps its flex line: {mount:?}"
+        );
         // and the empty span inside the first link: no child, no flex
         // line — the page's stylesheet draws the glyph in its own font
         let span = mount
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, hints, .. } if hints.tag.as_deref() == Some("span") => Some(*id),
+                DomPatch::Create { id, hints, .. } if hints.tag.as_deref() == Some("span") => {
+                    Some(*id)
+                }
                 _ => None,
             })
             .expect("the span mounted");
@@ -7168,23 +8341,46 @@ mod tests {
                         .css_class(class)
                 };
                 crate::vstack!(
-                    table("leading").frame_max(f64::INFINITY, f64::INFINITY, motor::views::Alignment::Leading),
-                    table("centred").frame_max(f64::INFINITY, f64::INFINITY, motor::views::Alignment::Center),
+                    table("leading").frame_max(
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        motor::views::Alignment::Leading
+                    ),
+                    table("centred").frame_max(
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        motor::views::Alignment::Center
+                    ),
                     table("filling")
-                        .frame_max(f64::INFINITY, f64::INFINITY, motor::views::Alignment::Leading)
-                        .frame_max(f64::INFINITY, f64::INFINITY, motor::views::Alignment::Leading),
+                        .frame_max(
+                            f64::INFINITY,
+                            f64::INFINITY,
+                            motor::views::Alignment::Leading
+                        )
+                        .frame_max(
+                            f64::INFINITY,
+                            f64::INFINITY,
+                            motor::views::Alignment::Leading
+                        ),
                 )
             }
         }
 
         let runtime = Runtime::new();
-        let mount = runtime.dom_frame(&Tables, Size { width: 600.0, height: 400.0 });
+        let mount = runtime.dom_frame(
+            &Tables,
+            Size {
+                width: 600.0,
+                height: 400.0,
+            },
+        );
         let parent_of = |class: &str| {
             mount
                 .iter()
                 .find_map(|patch| match patch {
                     DomPatch::Create { parent, hints, .. }
-                        if hints.tag.as_deref() == Some("table") && hints.class.as_deref() == Some(class) =>
+                        if hints.tag.as_deref() == Some("table")
+                            && hints.class.as_deref() == Some(class) =>
                     {
                         Some(*parent)
                     }
@@ -7193,12 +8389,21 @@ mod tests {
                 .unwrap_or_else(|| panic!("the {class} table mounted: {mount:?}"))
         };
         let plain_of = |id: u32| look_of(&mount, id).is_some_and(|(_, layout)| layout.plain);
-        assert!(plain_of(parent_of("leading")), "the leading column is a block: {mount:?}");
-        assert!(!plain_of(parent_of("centred")), "a centred column keeps its flex line: {mount:?}");
+        assert!(
+            plain_of(parent_of("leading")),
+            "the leading column is a block: {mount:?}"
+        );
+        assert!(
+            !plain_of(parent_of("centred")),
+            "a centred column keeps its flex line: {mount:?}"
+        );
         // the inner frame of the doubled one is a block around the table;
         // the outer one holds a block, not a table, and stays a column
         let inner = parent_of("filling");
-        assert!(plain_of(inner), "the frame right around the table is a block: {mount:?}");
+        assert!(
+            plain_of(inner),
+            "the frame right around the table is a block: {mount:?}"
+        );
         let outer = mount
             .iter()
             .find_map(|patch| match patch {
@@ -7206,7 +8411,10 @@ mod tests {
                 _ => None,
             })
             .expect("the inner frame mounted");
-        assert!(!plain_of(outer), "a column around a block is still a column: {mount:?}");
+        assert!(
+            !plain_of(outer),
+            "a column around a block is still a column: {mount:?}"
+        );
         // the block is still an item of the column above it, and still
         // takes that line's offer
         assert!(
@@ -7224,9 +8432,11 @@ mod tests {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("toolbar"),
-                    virtual_list(100, |row| format!("r{row}"), |row| {
-                        text(format!("row {row}"))
-                    })
+                    virtual_list(
+                        100,
+                        |row| format!("r{row}"),
+                        |row| { text(format!("row {row}")) }
+                    )
                 )
                 .padding_length(28.0)
                 .background_color(Color::hex(0x10141B))
@@ -7234,7 +8444,13 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let mount = runtime.dom_frame(&Paned, Size { width: 400.0, height: 300.0 });
+        let mount = runtime.dom_frame(
+            &Paned,
+            Size {
+                width: 400.0,
+                height: 300.0,
+            },
+        );
         // the first element under the root carries the offer
         let first = mount
             .iter()
@@ -7267,7 +8483,10 @@ mod tests {
                 proposal: crate::layout::Proposal,
                 _metrics: &crate::custom::Metrics,
             ) -> Size {
-                Size { width: proposal.width.unwrap_or(0.0), height: 46.0 }
+                Size {
+                    width: proposal.width.unwrap_or(0.0),
+                    height: 46.0,
+                }
             }
             fn paint(&self, ctx: &crate::custom::PaintCtx, painter: &mut crate::custom::Painter) {
                 painter.fill(ctx.bounds(), Color::hex(0x3B82F6));
@@ -7286,20 +8505,29 @@ mod tests {
                         .padding_edge(Edge::Leading, 10.0)
                         .padding_edge(Edge::Trailing, 10.0)
                         .padding_edge(Edge::Bottom, 8.0),
-                    virtual_list(1_000, |row| format!("r{row}"), |row| {
-                        text(format!("row {row}"))
-                    })
+                    virtual_list(
+                        1_000,
+                        |row| format!("r{row}"),
+                        |row| { text(format!("row {row}")) }
+                    )
                 ))
             }
         }
 
         let runtime = Runtime::new();
-        let size = Size { width: 760.0, height: 640.0 };
+        let size = Size {
+            width: 760.0,
+            height: 640.0,
+        };
         let mount = runtime.dom_frame(&Pane, size);
         let canvas_id = mount
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Canvas, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Canvas,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("the island mounted");
@@ -7343,14 +8571,23 @@ mod tests {
                 proposal: crate::layout::Proposal,
                 _metrics: &crate::custom::Metrics,
             ) -> Size {
-                Size { width: proposal.width.unwrap_or(200.0), height: 40.0 }
+                Size {
+                    width: proposal.width.unwrap_or(200.0),
+                    height: 40.0,
+                }
             }
             fn paint(&self, ctx: &crate::custom::PaintCtx, painter: &mut crate::custom::Painter) {
                 painter.fill(ctx.bounds(), Color::hex(0x3B82F6));
                 painter.fill(
                     Rect {
-                        origin: Point { x: self.mark.get(), y: 0.0 },
-                        size: Size { width: 2.0, height: 4.0 },
+                        origin: Point {
+                            x: self.mark.get(),
+                            y: 0.0,
+                        },
+                        size: Size {
+                            width: 2.0,
+                            height: 4.0,
+                        },
                     },
                     Color::hex(0xFFFFFF),
                 );
@@ -7385,13 +8622,19 @@ mod tests {
             fn body(self) -> impl View {
                 crate::vstack!(
                     text("above"),
-                    crate::custom::custom(Pad { mark: self.mark, note: self.note })
+                    crate::custom::custom(Pad {
+                        mark: self.mark,
+                        note: self.note
+                    })
                 )
             }
         }
 
         let runtime = Runtime::new();
-        let size = Size { width: 400.0, height: 200.0 };
+        let size = Size {
+            width: 400.0,
+            height: 200.0,
+        };
         let view = WithPad {
             mark: State::new(0.0),
             note: State::new(std::sync::Arc::from("")),
@@ -7400,7 +8643,11 @@ mod tests {
         let canvas_id = mount
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Canvas, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Canvas,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("the island mounted");
@@ -7408,7 +8655,11 @@ mod tests {
 
         // the press lands in the box's own coordinates
         assert!(runtime.dom_island_pointer(canvas_id, 0, 25.0, 10.0, false));
-        assert_eq!(view.mark.get(), 25.0, "the box heard the press where it happened");
+        assert_eq!(
+            view.mark.get(),
+            25.0,
+            "the box heard the press where it happened"
+        );
         assert!(runtime.dom_island_pointer(canvas_id, 2, 25.0, 10.0, false));
 
         // the release handed it the keyboard: typing reaches the box
@@ -7418,7 +8669,11 @@ mod tests {
 
         // and the pixels follow the state
         let _ = runtime.dom_frame(&view, size);
-        assert_eq!(runtime.dom_islands(1).len(), 1, "fresh pixels follow the press");
+        assert_eq!(
+            runtime.dom_islands(1).len(),
+            1,
+            "fresh pixels follow the press"
+        );
     }
 
     #[test]
@@ -7431,8 +8686,16 @@ mod tests {
                 kind: CreateKind::Box,
                 hints: DomHints::default(),
             },
-            DomPatch::SetTransform { id: 7, x: 10.0, y: 20.0 },
-            DomPatch::SetPath { id: 7, path: Some(std::rc::Rc::from("go")), base_len: 0 },
+            DomPatch::SetTransform {
+                id: 7,
+                x: 10.0,
+                y: 20.0,
+            },
+            DomPatch::SetPath {
+                id: 7,
+                path: Some(std::rc::Rc::from("go")),
+                base_len: 0,
+            },
             DomPatch::Remove { id: 7 },
         ];
         let bytes = encode(&patches);
@@ -7485,13 +8748,26 @@ mod tests {
     #[test]
     fn an_image_mounts_and_retargets_by_key() {
         let runtime = Runtime::new();
-        let view = Gallery { source: State::new(tiny_image(10)) };
-        let size = Size { width: 100.0, height: 60.0 };
+        let view = Gallery {
+            source: State::new(tiny_image(10)),
+        };
+        let size = Size {
+            width: 100.0,
+            height: 60.0,
+        };
 
         let patches = runtime.dom_frame(&view, size);
         let creates = patches
             .iter()
-            .filter(|patch| matches!(patch, DomPatch::Create { kind: CreateKind::Image, .. }))
+            .filter(|patch| {
+                matches!(
+                    patch,
+                    DomPatch::Create {
+                        kind: CreateKind::Image,
+                        ..
+                    }
+                )
+            })
             .count();
         assert_eq!(creates, 1, "one element for one image: {patches:?}");
         assert!(
@@ -7523,15 +8799,22 @@ mod tests {
 
     impl Component for Sized {
         fn body(self) -> impl View {
-            image(tiny_image(10)).resizable().frame(self.width.get(), 24.0)
+            image(tiny_image(10))
+                .resizable()
+                .frame(self.width.get(), 24.0)
         }
     }
 
     #[test]
     fn a_resize_moves_geometry_never_the_image() {
         let runtime = Runtime::new();
-        let view = Sized { width: State::new(24.0) };
-        let size = Size { width: 100.0, height: 60.0 };
+        let view = Sized {
+            width: State::new(24.0),
+        };
+        let size = Size {
+            width: 100.0,
+            height: 60.0,
+        };
         let _ = runtime.dom_frame(&view, size);
 
         view.width.set(48.0);
@@ -7560,7 +8843,11 @@ mod tests {
             if self.image_on.get() {
                 erased(image(tiny_image(10)).resizable().frame(24.0, 24.0))
             } else {
-                erased(spacer().frame(24.0, 24.0).background_color(Color::hex(0x334455)))
+                erased(
+                    spacer()
+                        .frame(24.0, 24.0)
+                        .background_color(Color::hex(0x334455)),
+                )
             }
         }
     }
@@ -7569,13 +8856,22 @@ mod tests {
     #[test]
     fn a_kind_swap_recreates_the_element() {
         let runtime = Runtime::new();
-        let view = Swaps { image_on: State::new(true) };
-        let size = Size { width: 100.0, height: 60.0 };
+        let view = Swaps {
+            image_on: State::new(true),
+        };
+        let size = Size {
+            width: 100.0,
+            height: 60.0,
+        };
         let patches = runtime.dom_frame(&view, size);
         let image_id = patches
             .iter()
             .find_map(|patch| match patch {
-                DomPatch::Create { id, kind: CreateKind::Image, .. } => Some(*id),
+                DomPatch::Create {
+                    id,
+                    kind: CreateKind::Image,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("the image mounted");
@@ -7587,14 +8883,19 @@ mod tests {
         // the only child) and the replacement mounts fresh — nothing
         // ever mutates the old element in place
         assert!(
-            patches
-                .iter()
-                .any(|patch| matches!(patch, DomPatch::Remove { .. } | DomPatch::RemoveChildren { .. })),
+            patches.iter().any(|patch| matches!(
+                patch,
+                DomPatch::Remove { .. } | DomPatch::RemoveChildren { .. }
+            )),
             "the old subtree leaves: {patches:?}"
         );
-        assert!(patches
-            .iter()
-            .any(|patch| matches!(patch, DomPatch::Create { kind: CreateKind::Box, .. })));
+        assert!(patches.iter().any(|patch| matches!(
+            patch,
+            DomPatch::Create {
+                kind: CreateKind::Box,
+                ..
+            }
+        )));
         assert!(
             !patches.iter().any(|patch| matches!(
                 patch,
@@ -7622,18 +8923,31 @@ mod tests {
     #[test]
     fn an_image_inside_an_island_stays_pixels() {
         let runtime = Runtime::new();
-        let size = Size { width: 40.0, height: 20.0 };
+        let size = Size {
+            width: 40.0,
+            height: 20.0,
+        };
         let patches = runtime.dom_frame(&Isle, size);
         assert!(
-            !patches
-                .iter()
-                .any(|patch| matches!(patch, DomPatch::Create { kind: CreateKind::Image, .. })),
+            !patches.iter().any(|patch| matches!(
+                patch,
+                DomPatch::Create {
+                    kind: CreateKind::Image,
+                    ..
+                }
+            )),
             "the island swallows the element: {patches:?}"
         );
         assert_eq!(
             patches
                 .iter()
-                .filter(|patch| matches!(patch, DomPatch::Create { kind: CreateKind::Canvas, .. }))
+                .filter(|patch| matches!(
+                    patch,
+                    DomPatch::Create {
+                        kind: CreateKind::Canvas,
+                        ..
+                    }
+                ))
                 .count(),
             1
         );
@@ -7667,8 +8981,13 @@ mod tests {
     #[test]
     fn a_popover_mounts_under_the_root_and_unmounts_clean() {
         let runtime = Runtime::new();
-        let view = Popped { open: State::new(false) };
-        let size = Size { width: 200.0, height: 120.0 };
+        let view = Popped {
+            open: State::new(false),
+        };
+        let size = Size {
+            width: 200.0,
+            height: 120.0,
+        };
         let mounted: Vec<u32> = runtime
             .dom_frame(&view, size)
             .iter()
@@ -7700,7 +9019,9 @@ mod tests {
             "the popover hangs off the root: {patches:?}"
         );
         assert!(
-            patches.iter().any(|patch| matches!(patch, DomPatch::SetAnchor { .. })),
+            patches
+                .iter()
+                .any(|patch| matches!(patch, DomPatch::SetAnchor { .. })),
             "the anchor relation travels: {patches:?}"
         );
         let fresh: Vec<u32> = top_level.iter().map(|(id, _)| *id).collect();
@@ -7741,15 +9062,24 @@ mod tests {
             fn body(self) -> impl View {
                 use crate::layout::{Gradient, UnitPoint};
                 let violet = Color::hex(0x8B5CF6);
-                spacer().frame(80.0, 40.0).background_color(Color::hex(0x101014)).background_gradient(
-                    Gradient::radial(violet, violet.fade())
-                        .center(UnitPoint::TOP)
-                        .radius(0.0, 120.0),
-                )
+                spacer()
+                    .frame(80.0, 40.0)
+                    .background_color(Color::hex(0x101014))
+                    .background_gradient(
+                        Gradient::radial(violet, violet.fade())
+                            .center(UnitPoint::TOP)
+                            .radius(0.0, 120.0),
+                    )
             }
         }
         let runtime = Runtime::new();
-        let patches = runtime.dom_frame(&Glow, Size { width: 100.0, height: 60.0 });
+        let patches = runtime.dom_frame(
+            &Glow,
+            Size {
+                width: 100.0,
+                height: 60.0,
+            },
+        );
         let style = patches
             .iter()
             .find_map(|patch| match patch {
@@ -7757,9 +9087,14 @@ mod tests {
                 _ => None,
             })
             .expect("the ramp travels as style, not as pixels");
-        assert!(style.background.is_some(), "the flat color rides along under it");
+        assert!(
+            style.background.is_some(),
+            "the flat color rides along under it"
+        );
         match style.gradient.expect("a gradient") {
-            crate::layout::Gradient::Radial { center, start, end, .. } => {
+            crate::layout::Gradient::Radial {
+                center, start, end, ..
+            } => {
                 assert_eq!(center.y, 0.0, "anchored to the top edge");
                 assert_eq!((start, end), (0.0, Some(120.0)));
             }
@@ -7779,7 +9114,10 @@ mod tests {
     fn the_image_encoding_is_byte_stable() {
         let bytes = encode(&[DomPatch::SetImage {
             id: 7,
-            image: DomImage { key: 0x1122_3344_5566_7788, cover: true },
+            image: DomImage {
+                key: 0x1122_3344_5566_7788,
+                cover: true,
+            },
         }]);
         let expected: Vec<u8> = [
             &1u32.to_le_bytes()[..],
@@ -7823,14 +9161,21 @@ mod tests {
             |props| props.glass = Some(crate::layout::Glass::regular()),
         ];
         // an ink alone paints nothing a style records: the text takes it
-        let bare = VisualProps { foreground: Some(ink), ..VisualProps::default() };
+        let bare = VisualProps {
+            foreground: Some(ink),
+            ..VisualProps::default()
+        };
         assert!(!DomLook::paints(&bare));
         assert_eq!(DomLook::from_props(&bare), DomLook::NONE);
         for (at, set) in each.iter().enumerate() {
             let mut props = bare;
             set(&mut props);
             assert!(DomLook::paints(&props), "prop {at} paints");
-            assert_ne!(DomLook::from_props(&props), DomLook::NONE, "prop {at} is recorded");
+            assert_ne!(
+                DomLook::from_props(&props),
+                DomLook::NONE,
+                "prop {at} is recorded"
+            );
         }
     }
 
@@ -7849,7 +9194,10 @@ mod tests {
         assert!(style.has_marks());
         assert_eq!(style.take_tooltip().as_deref(), Some("tip"));
         assert!(style.marks.is_none(), "emptied marks are none again");
-        style.set_look(DomLook { background: Some(Color::BLACK), ..DomLook::default() });
+        style.set_look(DomLook {
+            background: Some(Color::BLACK),
+            ..DomLook::default()
+        });
         assert!(style.look.is_some());
         style.set_look(DomLook::NONE);
         assert!(style.look.is_none());
@@ -7870,7 +9218,10 @@ mod tests {
             kind: CreateKind::FlexColumn,
             flags: 0,
             style: Box::default(),
-            layout: Box::new(DomLayout { padding: Some((1.0, 2.0, 3.0, 4.0)), ..DomLayout::default() }),
+            layout: Box::new(DomLayout {
+                padding: Some((1.0, 2.0, 3.0, 4.0)),
+                ..DomLayout::default()
+            }),
             text: None,
         };
         let bytes = encode(&[rule]);
@@ -7879,7 +9230,9 @@ mod tests {
             expected.extend_from_slice(&side.to_le_bytes());
         }
         assert!(
-            bytes.windows(expected.len()).any(|window| window == expected),
+            bytes
+                .windows(expected.len())
+                .any(|window| window == expected),
             "the four sides cross in record order: {bytes:?}"
         );
     }
@@ -7970,7 +9323,11 @@ mod tests {
 
     #[test]
     fn foreground_blur_has_its_own_payload_after_the_existing_style() {
-        let soft = DomLook { background: Some(Color::WHITE), blur: Some(3.5), ..DomLook::default() };
+        let soft = DomLook {
+            background: Some(Color::WHITE),
+            blur: Some(3.5),
+            ..DomLook::default()
+        };
         let mut encoded = Vec::new();
         encode_style(&mut encoded, &soft);
         assert_eq!(encoded, [1, 0, 0, 2, 255, 255, 255, 255, 0, 0, 96, 64]);
@@ -7983,7 +9340,10 @@ mod tests {
             corner_radius: Some(Corners::all(6.0)),
             ..DomLook::default()
         };
-        let cut = DomLook { clip: true, ..bare.clone() };
+        let cut = DomLook {
+            clip: true,
+            ..bare.clone()
+        };
         let without = encode(&[define(bare)]);
         let with = encode(&[define(cut)]);
         // the first payload-free bit: the streams differ by ONE bit in
@@ -8002,20 +9362,50 @@ mod tests {
     /// as inline ink.
     #[test]
     fn a_hidden_box_sets_the_visibility_bit_and_nothing_else() {
-        let bare = DomLook { background: Some(Color::hex(0x123456)), ..DomLook::default() };
-        let unseen = DomLook { hidden: true, ..bare.clone() };
-        assert_ne!(DomLook { hidden: true, ..DomLook::NONE }, DomLook::NONE, "a hidden-only look is a look");
+        let bare = DomLook {
+            background: Some(Color::hex(0x123456)),
+            ..DomLook::default()
+        };
+        let unseen = DomLook {
+            hidden: true,
+            ..bare.clone()
+        };
+        assert_ne!(
+            DomLook {
+                hidden: true,
+                ..DomLook::NONE
+            },
+            DomLook::NONE,
+            "a hidden-only look is a look"
+        );
         let without = encode(&[define(bare)]);
         let with = encode(&[define(unseen)]);
         assert_eq!(with.len(), without.len(), "the bit carries no payload");
-        let mask = u32::from_le_bytes([with[MASK_AT], with[MASK_AT + 1], with[MASK_AT + 2], with[MASK_AT + 3]]);
+        let mask = u32::from_le_bytes([
+            with[MASK_AT],
+            with[MASK_AT + 1],
+            with[MASK_AT + 2],
+            with[MASK_AT + 3],
+        ]);
         assert_eq!(mask & (1 << 24), 1 << 24, "bit 24 says the box is unseen");
         let mut expected = without.clone();
         expected[MASK_AT + 3] |= 0x01;
         assert_eq!(with, expected);
-        let props = VisualProps { hidden: true, ..VisualProps::default() };
-        assert!(DomLook::paints(&props), "a hidden text keeps its box in the flow, never inline ink");
-        assert_eq!(DomLook::from_props(&props), DomLook { hidden: true, ..DomLook::NONE });
+        let props = VisualProps {
+            hidden: true,
+            ..VisualProps::default()
+        };
+        assert!(
+            DomLook::paints(&props),
+            "a hidden text keeps its box in the flow, never inline ink"
+        );
+        assert_eq!(
+            DomLook::from_props(&props),
+            DomLook {
+                hidden: true,
+                ..DomLook::NONE
+            }
+        );
     }
 
     #[test]
@@ -8029,7 +9419,11 @@ mod tests {
         let bytes = encode(&[define(one)]);
         let mask = u32::from_le_bytes(bytes[MASK_AT..MASK_AT + 4].try_into().unwrap());
         assert_eq!(mask, 1 << 4, "the one radius is bit 4, alone");
-        assert_eq!(bytes.len(), MASK_AT + 4 + 4 + BARE_TAIL, "and it costs one float");
+        assert_eq!(
+            bytes.len(),
+            MASK_AT + 4 + 4 + BARE_TAIL,
+            "and it costs one float"
+        );
 
         // four different ones take bit 22 INSTEAD, with the four in
         // CSS order behind it
@@ -8044,9 +9438,15 @@ mod tests {
         };
         let bytes = encode(&[define(four)]);
         let mask = u32::from_le_bytes(bytes[MASK_AT..MASK_AT + 4].try_into().unwrap());
-        assert_eq!(mask, 1 << 22, "four radii take bit 22, and bit 4 stays clear");
+        assert_eq!(
+            mask,
+            1 << 22,
+            "four radii take bit 22, and bit 4 stays clear"
+        );
         let radii: Vec<f32> = bytes[MASK_AT + 4..MASK_AT + 4 + 16]
-            .as_chunks::<4>().0.iter()
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|word| f32::from_le_bytes([word[0], word[1], word[2], word[3]]))
             .collect();
         assert_eq!(radii, vec![1.0, 2.0, 3.0, 4.0]);
@@ -8060,7 +9460,8 @@ mod tests {
     const MARK_GLYPH: crate::icon::Glyph = crate::icon::Glyph {
         draws: &[crate::icon::Draw {
             paint: crate::icon::Paint::Stroke { width: 2.0 },
-            path: MARK_PATH, tint: None,
+            path: MARK_PATH,
+            tint: None,
         }],
     };
     const MARK: crate::icon::Symbol = crate::icon::Symbol::new("test.mark", &MARK_GLYPH);
@@ -8104,14 +9505,23 @@ mod tests {
         let look = DomLook {
             border: Some((Color::BLACK, 1.0)),
             border_style: Some(crate::shapes::BorderStyle::Dashed),
-            stripes: Some(crate::shapes::Stripes::new(crate::angle::Angle::degrees(135.0), 4.0, 8.0, ink)),
+            stripes: Some(crate::shapes::Stripes::new(
+                crate::angle::Angle::degrees(135.0),
+                4.0,
+                8.0,
+                ink,
+            )),
             turn: Some((crate::angle::QuarterTurn::Counterclockwise, true)),
             ..DomLook::NONE
         };
         let mut out = Vec::new();
         encode_style(&mut out, &look);
         let mask = u32::from_le_bytes(out[0..4].try_into().unwrap());
-        assert_eq!(mask, 1 << 3 | 1 << 28 | 1 << 29 | 1 << 30, "the border, its style, the bands, the turn");
+        assert_eq!(
+            mask,
+            1 << 3 | 1 << 28 | 1 << 29 | 1 << 30,
+            "the border, its style, the bands, the turn"
+        );
         let mut tail = vec![1u8];
         for value in [135.0f32, 4.0, 8.0] {
             tail.extend_from_slice(&value.to_le_bytes());
@@ -8125,7 +9535,10 @@ mod tests {
         for bit in ["mask & 268435456", "mask & 536870912", "mask & 1073741824"] {
             assert!(glue.contains(bit), "glue_dom.js reads {bit}");
         }
-        assert!(glue.contains("stroke-dasharray"), "glue_dom.js hands a dashed pen its rhythm");
+        assert!(
+            glue.contains("stroke-dasharray"),
+            "glue_dom.js hands a dashed pen its rhythm"
+        );
     }
 
     #[test]
@@ -8149,19 +9562,39 @@ mod tests {
             forced: false,
             turn,
         };
-        let upright = encode(&[DomPatch::SetIcon { id: 7, icon: record(MARK, 0.0) }]);
-        let turned = encode(&[DomPatch::SetIcon { id: 7, icon: record(MARK, std::f32::consts::FRAC_PI_2) }]);
+        let upright = encode(&[DomPatch::SetIcon {
+            id: 7,
+            icon: record(MARK, 0.0),
+        }]);
+        let turned = encode(&[DomPatch::SetIcon {
+            id: 7,
+            icon: record(MARK, std::f32::consts::FRAC_PI_2),
+        }]);
         assert_ne!(upright, turned, "the path travels turned");
         let centre = crate::icon::ICON_GRID / 2.0;
-        let path = crate::icon::to_svg_path(&crate::icon::turned(MARK_PATH, std::f64::consts::FRAC_PI_2, (centre, centre)));
-        assert!(turned.windows(path.len()).any(|window| window == path.as_bytes()));
-        let dashed = encode(&[DomPatch::SetIcon { id: 7, icon: record(DASHED_MARK, 0.0) }]);
+        let path = crate::icon::to_svg_path(&crate::icon::turned(
+            MARK_PATH,
+            std::f64::consts::FRAC_PI_2,
+            (centre, centre),
+        ));
+        assert!(
+            turned
+                .windows(path.len())
+                .any(|window| window == path.as_bytes())
+        );
+        let dashed = encode(&[DomPatch::SetIcon {
+            id: 7,
+            icon: record(DASHED_MARK, 0.0),
+        }]);
         let mut rhythm = vec![3u8];
         for value in [2.0f32, 3.0, 1.0, 0.0] {
             rhythm.extend_from_slice(&value.to_le_bytes());
         }
         rhythm.push(1);
-        assert!(dashed.windows(rhythm.len()).any(|window| window == rhythm), "paint 3, the pen, its rhythm and its cap");
+        assert!(
+            dashed.windows(rhythm.len()).any(|window| window == rhythm),
+            "paint 3, the pen, its rhythm and its cap"
+        );
     }
 
     #[test]
@@ -8183,8 +9616,14 @@ mod tests {
             forced,
             turn: 0.0,
         };
-        let plain = encode(&[DomPatch::SetIcon { id: 7, icon: record(false) }]);
-        let forced = encode(&[DomPatch::SetIcon { id: 7, icon: record(true) }]);
+        let plain = encode(&[DomPatch::SetIcon {
+            id: 7,
+            icon: record(false),
+        }]);
+        let forced = encode(&[DomPatch::SetIcon {
+            id: 7,
+            icon: record(true),
+        }]);
         // the tinted stream carries the flag AND four colour bytes the
         // forced one never sends
         assert_eq!(plain.len(), forced.len() + 4);
@@ -8210,7 +9649,10 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let size = Size { width: 100.0, height: 50.0 };
+        let size = Size {
+            width: 100.0,
+            height: 50.0,
+        };
         let patches = runtime.dom_frame(&CloseButton, size);
 
         // the box declares both inks; the browser owns the swap
@@ -8226,9 +9668,9 @@ mod tests {
         assert_eq!(ink, (Some(FAINT), Some(BRIGHT)));
         // and the glyph takes NO color of its own — currentColor
         // inherits through, exactly the law the text keeps
-        let inherits = patches.iter().any(|patch| {
-            matches!(patch, DomPatch::SetIcon { icon, .. } if icon.inherits_ink)
-        });
+        let inherits = patches
+            .iter()
+            .any(|patch| matches!(patch, DomPatch::SetIcon { icon, .. } if icon.inherits_ink));
         assert!(inherits, "the glyph inherits its ink: {patches:#?}");
 
         // the LAW still holds: hovering patches nothing
@@ -8237,11 +9679,21 @@ mod tests {
             .hits
             .last()
             .map(|(_, rect)| {
-                (rect.origin.x + rect.size.width / 2.0, rect.origin.y + rect.size.height / 2.0)
+                (
+                    rect.origin.x + rect.size.width / 2.0,
+                    rect.origin.y + rect.size.height / 2.0,
+                )
             })
             .expect("the glyph is a target");
-        assert!(runtime.pointer_moved(target.0, target.1, false), "the hover state flipped");
-        assert_eq!(runtime.dom_frame(&CloseButton, size), vec![], "hover is the browser's");
+        assert!(
+            runtime.pointer_moved(target.0, target.1, false),
+            "the hover state flipped"
+        );
+        assert_eq!(
+            runtime.dom_frame(&CloseButton, size),
+            vec![],
+            "hover is the browser's"
+        );
     }
 
     #[test]
@@ -8258,12 +9710,25 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let view = Tinted { ink: State::new(Color::hex(0x333333)) };
-        let size = Size { width: 60.0, height: 40.0 };
+        let view = Tinted {
+            ink: State::new(Color::hex(0x333333)),
+        };
+        let size = Size {
+            width: 60.0,
+            height: 40.0,
+        };
         let mount = runtime.dom_frame(&view, size);
         let creates = mount
             .iter()
-            .filter(|patch| matches!(patch, DomPatch::Create { kind: CreateKind::Icon, .. }))
+            .filter(|patch| {
+                matches!(
+                    patch,
+                    DomPatch::Create {
+                        kind: CreateKind::Icon,
+                        ..
+                    }
+                )
+            })
             .count();
         assert_eq!(creates, 1, "one element for one glyph: {mount:?}");
 
@@ -8296,7 +9761,13 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let patches = runtime.dom_frame(&Panel, Size { width: 200.0, height: 80.0 });
+        let patches = runtime.dom_frame(
+            &Panel,
+            Size {
+                width: 200.0,
+                height: 80.0,
+            },
+        );
         let glass = patches
             .iter()
             .find_map(|patch| match patch {
@@ -8307,7 +9778,10 @@ mod tests {
         assert_eq!(glass.blur, crate::layout::Glass::TUNED_BLUR);
         assert_eq!(glass.saturation, crate::layout::Glass::TUNED_SATURATION);
         assert_eq!(glass.brightness, 1.0);
-        assert!(glass.rim_band > 0.0, "the rim rides along as an inset shadow");
+        assert!(
+            glass.rim_band > 0.0,
+            "the rim rides along as an inset shadow"
+        );
 
         // the TINT is not on the wire: an element has one background
         // colour, and the tint sits under whatever the box paints
@@ -8331,30 +9805,64 @@ mod tests {
     #[test]
     fn a_background_that_replaces_is_one_solid_colour_on_a_page() {
         let canvas = Color::hex(0x101014);
-        let veil = Color { r: 255, g: 255, b: 255, a: 128 };
+        let veil = Color {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 128,
+        };
         let landed = replaced(canvas, Some(veil));
         assert_eq!(landed.a, 255, "solid, whatever alpha the veil names");
-        assert_eq!(landed, Color { r: 136, g: 136, b: 138, a: 255 }, "the veil over the canvas alone");
+        assert_eq!(
+            landed,
+            Color {
+                r: 136,
+                g: 136,
+                b: 138,
+                a: 255
+            },
+            "the veil over the canvas alone"
+        );
         // the alpha a theme thinned its canvas to is not the page's
         assert_eq!(replaced(Color { a: 90, ..canvas }, Some(veil)), landed);
-        assert_eq!(replaced(canvas, None), canvas, "a ramp alone lies on the canvas");
-        assert_eq!(replaced(canvas, Some(Color::hex(0x203040))), Color::hex(0x203040));
+        assert_eq!(
+            replaced(canvas, None),
+            canvas,
+            "a ramp alone lies on the canvas"
+        );
+        assert_eq!(
+            replaced(canvas, Some(Color::hex(0x203040))),
+            Color::hex(0x203040)
+        );
     }
 
     #[test]
     fn a_background_under_glass_paints_over_the_tint() {
         // the tint is UNDER the box's own paint: an opaque background
         // hides it, a translucent one lets it through
-        let tint = Color { r: 255, g: 255, b: 255, a: 51 };
+        let tint = Color {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 51,
+        };
         let opaque = Color::hex(0x203040);
         assert_eq!(
             GlassFilter::under(tint, Some(opaque)),
             Some(opaque),
             "an opaque background wins outright"
         );
-        let veil = Color { r: 0, g: 0, b: 0, a: 128 };
+        let veil = Color {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 128,
+        };
         let folded = GlassFilter::under(tint, Some(veil)).expect("a colour");
-        assert!(folded.r > 0 && folded.r < 255, "a veil mixes with the tint: {folded:?}");
+        assert!(
+            folded.r > 0 && folded.r < 255,
+            "a veil mixes with the tint: {folded:?}"
+        );
         assert!(folded.a > veil.a, "and the two alphas compose: {folded:?}");
     }
 
@@ -8385,12 +9893,20 @@ mod tests {
             }
         }
 
-        let size = Size { width: 120.0, height: 60.0 };
+        let size = Size {
+            width: 120.0,
+            height: 60.0,
+        };
 
         // world one, alive and invalidating
-        let first = Lamp { on: State::new(false) };
+        let first = Lamp {
+            on: State::new(false),
+        };
         let elder = Runtime::new();
-        assert!(!elder.dom_frame(&first, size).is_empty(), "the first world mounts");
+        assert!(
+            !elder.dom_frame(&first, size).is_empty(),
+            "the first world mounts"
+        );
         first.on.set(true);
         assert!(
             !elder.dom_frame(&first, size).is_empty(),
@@ -8398,9 +9914,14 @@ mod tests {
         );
 
         // world two: the same shape, new states, a new runtime
-        let second = Lamp { on: State::new(false) };
+        let second = Lamp {
+            on: State::new(false),
+        };
         let newborn = Runtime::new();
-        assert!(!newborn.dom_frame(&second, size).is_empty(), "the second world mounts");
+        assert!(
+            !newborn.dom_frame(&second, size).is_empty(),
+            "the second world mounts"
+        );
         second.on.set(true);
         let patches = newborn.dom_frame(&second, size);
         assert!(
@@ -8415,7 +9936,10 @@ mod tests {
     /// own road and says nothing here.
     #[test]
     fn a_kept_rows_hints_move_by_tag_and_id_and_not_by_a_class_that_reads_for_itself() {
-        let binding = NodeBinding::Class(crate::bind::Bound::new(Rc::from("row/#class"), Rc::new(String::new)));
+        let binding = NodeBinding::Class(crate::bind::Bound::new(
+            Rc::from("row/#class"),
+            Rc::new(String::new),
+        ));
         let hinted = |tag: &str, class: &str, id: &str, bound: bool| {
             let mut node = flow_row("row");
             node.hints = DomHints {
@@ -8433,12 +9957,27 @@ mod tests {
             node
         };
         let was = hinted("tr", "a", "x", true);
-        assert!(!hints_changed(&was, &hinted("tr", "a", "x", true)), "nothing moved");
-        assert!(!hints_changed(&was, &hinted("tr", "b", "x", true)), "the bound class rides its own road");
-        assert!(hints_changed(&was, &hinted("td", "a", "x", true)), "the tag moved");
-        assert!(hints_changed(&was, &hinted("tr", "a", "y", true)), "the id moved");
+        assert!(
+            !hints_changed(&was, &hinted("tr", "a", "x", true)),
+            "nothing moved"
+        );
+        assert!(
+            !hints_changed(&was, &hinted("tr", "b", "x", true)),
+            "the bound class rides its own road"
+        );
+        assert!(
+            hints_changed(&was, &hinted("td", "a", "x", true)),
+            "the tag moved"
+        );
+        assert!(
+            hints_changed(&was, &hinted("tr", "a", "y", true)),
+            "the id moved"
+        );
         let plain = hinted("tr", "a", "x", false);
-        assert!(hints_changed(&plain, &hinted("tr", "b", "x", false)), "a class that does not read for itself moved");
+        assert!(
+            hints_changed(&plain, &hinted("tr", "b", "x", false)),
+            "a class that does not read for itself moved"
+        );
     }
 
     /// The rows that need no move are found the same with the search and
@@ -8490,7 +10029,9 @@ mod tests {
         for length in [1usize, 2, 7, 64, 300] {
             let mut scramble: Vec<usize> = (0..length).collect();
             for at in (1..length).rev() {
-                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                seed = seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
                 scramble.swap(at, (seed >> 33) as usize % (at + 1));
                 if seed.is_multiple_of(11) {
                     scramble[at] = FRESH;
@@ -8508,7 +10049,9 @@ mod tests {
 
     fn flow_row(path: &str) -> DomNode {
         DomNode {
-            kind: DomKind::Group { path: std::rc::Rc::from(path) },
+            kind: DomKind::Group {
+                path: std::rc::Rc::from(path),
+            },
             x: 0.0,
             y: 0.0,
             width: 0.0,
@@ -8532,7 +10075,10 @@ mod tests {
             width: 400.0,
             height: 300.0,
             style: DomStyle::default(),
-            layout: Some(DomLayout { gap: Some(8.0), ..DomLayout::default() }),
+            layout: Some(DomLayout {
+                gap: Some(8.0),
+                ..DomLayout::default()
+            }),
             hints: DomHints::default(),
             children,
             binding: None,
@@ -8541,7 +10087,6 @@ mod tests {
             rule: 0,
         }
     }
-
 
     /// The reorder law, in bulk: whatever a keyed list becomes — rows
     /// swapped, moved, inserted, removed, replaced, reversed, kept by
@@ -8571,7 +10116,9 @@ mod tests {
                     .map(|(at, path)| {
                         let mut row = flow_row(path);
                         if promised(at) {
-                            row.kind = DomKind::Reuse { path: std::rc::Rc::from(path.as_str()) };
+                            row.kind = DomKind::Reuse {
+                                path: std::rc::Rc::from(path.as_str()),
+                            };
                         }
                         row
                     })
@@ -8599,14 +10146,30 @@ mod tests {
                 // the page, as the browser would be left by the patches
                 for patch in &patches {
                     match patch {
-                        DomPatch::Create { id, parent: 0, before, .. }
-                        | DomPatch::Clone { id, parent: 0, before, .. } => {
-                            let at = page.iter().position(|el| el == before).unwrap_or(page.len());
+                        DomPatch::Create {
+                            id,
+                            parent: 0,
+                            before,
+                            ..
+                        }
+                        | DomPatch::Clone {
+                            id,
+                            parent: 0,
+                            before,
+                            ..
+                        } => {
+                            let at = page
+                                .iter()
+                                .position(|el| el == before)
+                                .unwrap_or(page.len());
                             page.insert(at, *id);
                         }
                         DomPatch::Move { id, before, .. } => {
                             page.retain(|el| el != id);
-                            let at = page.iter().position(|el| el == before).unwrap_or(page.len());
+                            let at = page
+                                .iter()
+                                .position(|el| el == before)
+                                .unwrap_or(page.len());
                             page.insert(at, *id);
                         }
                         DomPatch::Remove { id } => page.retain(|el| el != id),
@@ -8630,10 +10193,15 @@ mod tests {
                 );
                 // the fewest moves: the survivors off the longest
                 // increasing run of their old positions
-                let old_at: std::collections::HashMap<&String, usize> =
-                    was.iter().enumerate().map(|(at, path)| (path, at)).collect();
-                let survivors: Vec<usize> =
-                    order.iter().filter_map(|path| old_at.get(path).copied()).collect();
+                let old_at: std::collections::HashMap<&String, usize> = was
+                    .iter()
+                    .enumerate()
+                    .map(|(at, path)| (path, at))
+                    .collect();
+                let survivors: Vec<usize> = order
+                    .iter()
+                    .filter_map(|path| old_at.get(path).copied())
+                    .collect();
                 let mut tails: Vec<usize> = Vec::new();
                 for &position in &survivors {
                     let place = tails.partition_point(|&tail| tail < position);
@@ -8643,7 +10211,10 @@ mod tests {
                         tails[place] = position;
                     }
                 }
-                let moves = patches.iter().filter(|p| matches!(p, DomPatch::Move { .. })).count();
+                let moves = patches
+                    .iter()
+                    .filter(|p| matches!(p, DomPatch::Move { .. }))
+                    .count();
                 assert_eq!(
                     moves,
                     survivors.len() - tails.len(),
@@ -8714,8 +10285,10 @@ mod tests {
         );
 
         let swapped = lowering.lower(rows(&["a", "d", "c", "b", "e"]), &display);
-        let moves: Vec<_> =
-            swapped.iter().filter(|p| matches!(p, DomPatch::Move { .. })).collect();
+        let moves: Vec<_> = swapped
+            .iter()
+            .filter(|p| matches!(p, DomPatch::Move { .. }))
+            .collect();
         assert_eq!(moves.len(), 2, "a swap is two moves: {swapped:#?}");
         assert!(
             !swapped.iter().any(|p| matches!(
@@ -8738,7 +10311,10 @@ mod tests {
         let display = crate::layout::DisplayList::default();
         let page = |src: &str| {
             flow_root(vec![DomNode {
-                kind: DomKind::Iframe { src: std::rc::Rc::from(src), sealed: false },
+                kind: DomKind::Iframe {
+                    src: std::rc::Rc::from(src),
+                    sealed: false,
+                },
                 x: 0.0,
                 y: 0.0,
                 width: 0.0,
@@ -8762,7 +10338,10 @@ mod tests {
         assert!(
             mount.iter().any(|patch| matches!(
                 patch,
-                DomPatch::Create { kind: CreateKind::Iframe, .. }
+                DomPatch::Create {
+                    kind: CreateKind::Iframe,
+                    ..
+                }
             )),
             "the element mounts as an iframe: {mount:#?}"
         );
@@ -8775,7 +10354,10 @@ mod tests {
         );
 
         let steady = lowering.lower(page("https://a.test/"), &display);
-        assert!(steady.is_empty(), "an unchanged page ships nothing: {steady:#?}");
+        assert!(
+            steady.is_empty(),
+            "an unchanged page ships nothing: {steady:#?}"
+        );
 
         let moved = lowering.lower(page("https://b.test/"), &display);
         assert_eq!(moved.len(), 1, "a navigation is ONE patch: {moved:#?}");
@@ -8797,7 +10379,10 @@ mod tests {
         let display = crate::layout::DisplayList::default();
         let page = |src: &str, sealed: bool| {
             flow_root(vec![DomNode {
-                kind: DomKind::Iframe { src: std::rc::Rc::from(src), sealed },
+                kind: DomKind::Iframe {
+                    src: std::rc::Rc::from(src),
+                    sealed,
+                },
                 x: 0.0,
                 y: 0.0,
                 width: 0.0,
@@ -8830,7 +10415,10 @@ mod tests {
         // element survives, its powers change
         let opened = lowering.lower(page("<meta><p>a letter</p>", false), &display);
         assert_eq!(opened.len(), 1, "{opened:#?}");
-        assert!(matches!(&opened[0], DomPatch::SetIframe { sealed: false, .. }));
+        assert!(matches!(
+            &opened[0],
+            DomPatch::SetIframe { sealed: false, .. }
+        ));
 
         // the wire: op, id, the seal byte, then the page
         let wire = encode(&[DomPatch::SetIframe {
@@ -8838,7 +10426,10 @@ mod tests {
             src: std::rc::Rc::from("<p>"),
             sealed: true,
         }]);
-        assert_eq!(&wire[4..], &[16, 7, 0, 0, 0, 1, 3, 0, 0, 0, b'<', b'p', b'>']);
+        assert_eq!(
+            &wire[4..],
+            &[16, 7, 0, 0, 0, 1, 3, 0, 0, 0, b'<', b'p', b'>']
+        );
     }
 
     /// A video mounts ONCE and its stream rides the mount; a frame that
@@ -8853,7 +10444,12 @@ mod tests {
         let display = crate::layout::DisplayList::default();
         let feed = |stream: u32, mirrored: bool| {
             flow_root(vec![DomNode {
-                kind: DomKind::Video { stream, mirrored, cover: true, radius: 12.0 },
+                kind: DomKind::Video {
+                    stream,
+                    mirrored,
+                    cover: true,
+                    radius: 12.0,
+                },
                 x: 0.0,
                 y: 0.0,
                 width: 0.0,
@@ -8877,7 +10473,13 @@ mod tests {
         assert_eq!(
             mount
                 .iter()
-                .filter(|patch| matches!(patch, DomPatch::Create { kind: CreateKind::Video, .. }))
+                .filter(|patch| matches!(
+                    patch,
+                    DomPatch::Create {
+                        kind: CreateKind::Video,
+                        ..
+                    }
+                ))
                 .count(),
             1,
             "the element mounts once, as a video: {mount:#?}"
@@ -8885,23 +10487,42 @@ mod tests {
         assert!(
             mount.iter().any(|patch| matches!(
                 patch,
-                DomPatch::SetVideo { stream: 3, mirrored: false, cover: true, .. }
+                DomPatch::SetVideo {
+                    stream: 3,
+                    mirrored: false,
+                    cover: true,
+                    ..
+                }
             )),
             "the stream rides the mount: {mount:#?}"
         );
 
         let steady = lowering.lower(feed(3, false), &display);
-        assert!(steady.is_empty(), "an unchanged feed ships nothing: {steady:#?}");
+        assert!(
+            steady.is_empty(),
+            "an unchanged feed ships nothing: {steady:#?}"
+        );
 
         let flipped = lowering.lower(feed(3, true), &display);
         assert_eq!(flipped.len(), 1, "a flip is ONE patch: {flipped:#?}");
         assert!(
-            matches!(&flipped[0], DomPatch::SetVideo { stream: 3, mirrored: true, .. }),
+            matches!(
+                &flipped[0],
+                DomPatch::SetVideo {
+                    stream: 3,
+                    mirrored: true,
+                    ..
+                }
+            ),
             "the flip carries the same stream, so the glue leaves the playback alone: {flipped:#?}"
         );
 
         let switched = lowering.lower(feed(4, true), &display);
-        assert_eq!(switched.len(), 1, "a new stream is ONE patch: {switched:#?}");
+        assert_eq!(
+            switched.len(),
+            1,
+            "a new stream is ONE patch: {switched:#?}"
+        );
         assert!(
             matches!(&switched[0], DomPatch::SetVideo { stream: 4, .. }),
             "the element survives, its stream changes: {switched:#?}"
@@ -8915,7 +10536,10 @@ mod tests {
             cover: false,
             radius: 12.0,
         }]);
-        assert_eq!(&wire[4..], &[25, 7, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0x40, 0x41]);
+        assert_eq!(
+            &wire[4..],
+            &[25, 7, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0x40, 0x41]
+        );
 
         // the glue's gate: the handle is compared before the element is
         // rewired, so a flag alone never restarts the playback
@@ -8982,8 +10606,14 @@ mod tests {
         let row = |id: usize| {
             let mut row = flow_row(&format!("L/[{id}]/Item"));
             let mut cells = Vec::with_capacity(8);
-            cells.push(DomNode { kind: DomKind::Box, ..flow_row("") });
-            cells.push(DomNode { kind: DomKind::Box, ..flow_row("") });
+            cells.push(DomNode {
+                kind: DomKind::Box,
+                ..flow_row("")
+            });
+            cells.push(DomNode {
+                kind: DomKind::Box,
+                ..flow_row("")
+            });
             row.children = cells;
             row
         };
@@ -9016,12 +10646,21 @@ mod tests {
         }
 
         let mount = lowering.lower(rows(&[1, 2, 3, 4]), &display);
-        assert!(mount.iter().any(|p| matches!(p, DomPatch::Clone { .. })), "{mount:#?}");
-        assert_tight(lowering.root.as_ref().expect("mounted"), &mut std::collections::HashSet::new());
+        assert!(
+            mount.iter().any(|p| matches!(p, DomPatch::Clone { .. })),
+            "{mount:#?}"
+        );
+        assert_tight(
+            lowering.root.as_ref().expect("mounted"),
+            &mut std::collections::HashSet::new(),
+        );
         lowering.lower(rows(&[]), &display);
         // into nothing: the scene's list is the retention's
         lowering.lower(rows(&[1, 2, 3, 4]), &display);
-        assert_tight(lowering.root.as_ref().expect("mounted"), &mut std::collections::HashSet::new());
+        assert_tight(
+            lowering.root.as_ref().expect("mounted"),
+            &mut std::collections::HashSet::new(),
+        );
         // at the end and before the tail: the list itself grows as a
         // list grows, its rows hold no more than theirs
         lowering.lower(rows(&[1, 2, 3, 4, 5, 6]), &display);
@@ -9030,8 +10669,16 @@ mod tests {
         assert_eq!(rows_tight(&lowering), 8);
         // replaced whole: the fresh rows and the list they wait in
         let replaced = lowering.lower(rows(&[9, 10, 11]), &display);
-        assert!(replaced.iter().any(|p| matches!(p, DomPatch::RemoveChildren { .. })), "{replaced:#?}");
-        assert_tight(lowering.root.as_ref().expect("mounted"), &mut std::collections::HashSet::new());
+        assert!(
+            replaced
+                .iter()
+                .any(|p| matches!(p, DomPatch::RemoveChildren { .. })),
+            "{replaced:#?}"
+        );
+        assert_tight(
+            lowering.root.as_ref().expect("mounted"),
+            &mut std::collections::HashSet::new(),
+        );
     }
 
     /// A row that holds a template is none itself — so when the rows
@@ -9043,7 +10690,10 @@ mod tests {
     fn a_template_inside_a_row_leaves_with_the_row() {
         let mut lowering = DomLowering::default();
         let display = crate::layout::DisplayList::default();
-        let leaf = || DomNode { kind: DomKind::Box, ..flow_row("") };
+        let leaf = || DomNode {
+            kind: DomKind::Box,
+            ..flow_row("")
+        };
         // each row a component holding one of its own after a leaf
         let rows = |ids: std::ops::Range<usize>| {
             flow_root(
@@ -9071,17 +10721,29 @@ mod tests {
                 walk(root, &mut live);
             }
             for root in lowering.templates.roots.keys() {
-                assert!(live.contains(root), "template {root} stands on a removed element");
+                assert!(
+                    live.contains(root),
+                    "template {root} stands on a removed element"
+                );
             }
             for patch in patches {
                 if let DomPatch::Clone { template, .. } = patch {
-                    assert!(live.contains(template), "a copy of a removed template {template}");
+                    assert!(
+                        live.contains(template),
+                        "a copy of a removed template {template}"
+                    );
                 }
             }
         }
         let built = |patches: &[DomPatch]| {
-            let creates = patches.iter().filter(|p| matches!(p, DomPatch::Create { .. })).count();
-            let clones = patches.iter().filter(|p| matches!(p, DomPatch::Clone { .. })).count();
+            let creates = patches
+                .iter()
+                .filter(|p| matches!(p, DomPatch::Create { .. }))
+                .count();
+            let clones = patches
+                .iter()
+                .filter(|p| matches!(p, DomPatch::Clone { .. }))
+                .count();
             (creates, clones)
         };
 
@@ -9092,9 +10754,17 @@ mod tests {
         assert_eq!(built(&mount), (6, 3), "{mount:#?}");
 
         let cleared = lowering.lower(rows(5..5), &display);
-        assert!(cleared.iter().any(|p| matches!(p, DomPatch::RemoveChildren { .. })), "{cleared:#?}");
+        assert!(
+            cleared
+                .iter()
+                .any(|p| matches!(p, DomPatch::RemoveChildren { .. })),
+            "{cleared:#?}"
+        );
         assert_live(&lowering, &cleared);
-        assert!(lowering.templates.roots.is_empty(), "no row is left to be a template");
+        assert!(
+            lowering.templates.roots.is_empty(),
+            "no row is left to be a template"
+        );
         assert!(lowering.templates.members.is_empty());
 
         // a run after the clear builds as the mount did
@@ -9111,7 +10781,10 @@ mod tests {
         let display = crate::layout::DisplayList::default();
         let with_gap = |gap: f32| {
             let mut root = flow_root(vec![flow_row("a")]);
-            root.layout = Some(DomLayout { gap: Some(gap), ..DomLayout::default() });
+            root.layout = Some(DomLayout {
+                gap: Some(gap),
+                ..DomLayout::default()
+            });
             root
         };
 
@@ -9123,7 +10796,10 @@ mod tests {
             &regapped[0],
             DomPatch::DefineRule { layout, .. } if layout.gap == Some(12.0)
         ));
-        assert!(matches!(&regapped[1], DomPatch::UseRule { id: 0, .. }), "{regapped:#?}");
+        assert!(
+            matches!(&regapped[1], DomPatch::UseRule { id: 0, .. }),
+            "{regapped:#?}"
+        );
     }
 
     #[test]
@@ -9245,7 +10921,10 @@ mod tests {
             slot_y: None,
             at: None,
             span: None,
-            sticky: Some(DomSticky { top: 12.0, takes_pointer: true }),
+            sticky: Some(DomSticky {
+                top: 12.0,
+                takes_pointer: true,
+            }),
         };
         let expected: Vec<u8> = [
             &1u32.to_le_bytes()[..],
@@ -9259,13 +10938,27 @@ mod tests {
         .concat();
         assert_eq!(encode(&[patch]), expected);
         let plain = DomLayout::default();
-        let stick = DomSticky { top: 0.0, takes_pointer: false };
+        let stick = DomSticky {
+            top: 0.0,
+            takes_pointer: false,
+        };
         let stuck = DomLayout {
-            placement: Some(Rc::new(DomPlacement { sticky: Some(stick), ..DomPlacement::default() })),
+            placement: Some(Rc::new(DomPlacement {
+                sticky: Some(stick),
+                ..DomPlacement::default()
+            })),
             ..DomLayout::default()
         };
-        assert_eq!(look_layout(&stuck), look_layout(&plain), "the look never hears of the stick");
-        assert_eq!(geometry_of(&stuck).sticky, Some(stick), "the box patch carries it");
+        assert_eq!(
+            look_layout(&stuck),
+            look_layout(&plain),
+            "the look never hears of the stick"
+        );
+        assert_eq!(
+            geometry_of(&stuck).sticky,
+            Some(stick),
+            "the box patch carries it"
+        );
     }
 
     /// The box an element owns, a move and a reveal, pinned byte for
@@ -9284,7 +10977,11 @@ mod tests {
                 span: None,
                 sticky: None,
             },
-            DomPatch::Move { id: 5, parent: 1, before: 9 },
+            DomPatch::Move {
+                id: 5,
+                parent: 1,
+                before: 9,
+            },
             DomPatch::Reveal { id: 3, target: 44 },
         ];
         let bytes = encode(&patches);
@@ -9322,11 +11019,19 @@ mod tests {
                     background: Some(Color::hex(0x112233)),
                     ..DomLook::default()
                 }),
-                layout: Box::new(DomLayout { gap: Some(8.0), grow: true, ..DomLayout::default() }),
+                layout: Box::new(DomLayout {
+                    gap: Some(8.0),
+                    grow: true,
+                    ..DomLayout::default()
+                }),
                 text: None,
             },
             DomPatch::UseRule { id: 5, rule },
-            DomPatch::SetMarks { id: 5, tooltip: Some(Arc::from("Hi")), group_owner: Some(7) },
+            DomPatch::SetMarks {
+                id: 5,
+                tooltip: Some(Arc::from("Hi")),
+                group_owner: Some(7),
+            },
         ];
         let bytes = encode(&patches);
         let expected: Vec<u8> = [
@@ -9369,17 +11074,24 @@ mod tests {
         impl Component for Follows {
             fn body(self) -> impl View {
                 let selected = self.selected.get();
-                virtual_list(1_000, |row| format!("r{row}"), |row| {
-                    text(format!("item {row}"))
-                })
+                virtual_list(
+                    1_000,
+                    |row| format!("r{row}"),
+                    |row| text(format!("item {row}")),
+                )
                 .row_height(20.0)
                 .reveal(selected)
             }
         }
 
         let runtime = Runtime::new();
-        let view = Follows { selected: State::new(0) };
-        let size = Size { width: 200.0, height: 100.0 };
+        let view = Follows {
+            selected: State::new(0),
+        };
+        let size = Size {
+            width: 200.0,
+            height: 100.0,
+        };
         let _ = runtime.dom_frame(&view, size);
 
         view.selected.set(500);
@@ -9388,7 +11100,11 @@ mod tests {
             DomPatch::SetScroll { y, .. } => Some(*y),
             _ => None,
         });
-        assert_eq!(scrolled, Some(500.0 * 20.0), "the region jumps to the slot: {patches:?}");
+        assert_eq!(
+            scrolled,
+            Some(500.0 * 20.0),
+            "the region jumps to the slot: {patches:?}"
+        );
     }
 
     /// The LAW, pinned: a flow frame never asks the text engine for a
@@ -9413,8 +11129,13 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let view = Wordy { flip: State::new(false) };
-        let size = Size { width: 120.0, height: 200.0 };
+        let view = Wordy {
+            flip: State::new(false),
+        };
+        let size = Size {
+            width: 120.0,
+            height: 200.0,
+        };
         let _ = crate::stats::take();
         let _ = runtime.dom_frame(&view, size);
         let mount = crate::stats::take();
@@ -9424,7 +11145,11 @@ mod tests {
         view.flip.set(true);
         let _ = runtime.dom_frame(&view, size);
         let update = crate::stats::take();
-        assert_eq!(update.measure_misses + update.measure_hits, 0, "nor the update");
+        assert_eq!(
+            update.measure_misses + update.measure_hits,
+            0,
+            "nor the update"
+        );
     }
 
     /// The O(change) proof, pinned by NUMBER: an untouched component
@@ -9468,8 +11193,13 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let view = Grid { cells: std::rc::Rc::new((0..50).map(|_| State::new(false)).collect()) };
-        let size = Size { width: 200.0, height: 400.0 };
+        let view = Grid {
+            cells: std::rc::Rc::new((0..50).map(|_| State::new(false)).collect()),
+        };
+        let size = Size {
+            width: 200.0,
+            height: 400.0,
+        };
         let _ = runtime.dom_frame(&view, size);
 
         let _ = crate::stats::take();
@@ -9477,7 +11207,11 @@ mod tests {
         let patches = runtime.dom_frame(&view, size);
         let stats = crate::stats::take();
 
-        assert_eq!(patches.len(), 3, "the flip is a look defined, worn, and the words: {patches:?}");
+        assert_eq!(
+            patches.len(),
+            3,
+            "the flip is a look defined, worn, and the words: {patches:?}"
+        );
         assert!(
             stats.diff_visited < 20,
             "the diff visited {} nodes for one flipped cell",
@@ -9520,12 +11254,17 @@ mod tests {
         }
 
         let runtime = Runtime::new();
-        let size = Size { width: 200.0, height: 200.0 };
+        let size = Size {
+            width: 200.0,
+            height: 200.0,
+        };
         let patches = runtime.dom_frame(&Mixed, size);
 
         // the exact interior speaks geometry: transforms and sizes
-        let transforms =
-            patches.iter().filter(|p| matches!(p, DomPatch::SetTransform { .. })).count();
+        let transforms = patches
+            .iter()
+            .filter(|p| matches!(p, DomPatch::SetTransform { .. }))
+            .count();
         assert!(
             transforms >= 2,
             "the exact interior is positioned by our numbers: {patches:#?}"
@@ -9569,7 +11308,13 @@ mod tests {
     }
 
     fn counted(ids: std::ops::Range<usize>) -> Rc<Vec<Counted>> {
-        Rc::new(ids.map(|id| Counted { id, value: State::new(id * 10) }).collect())
+        Rc::new(
+            ids.map(|id| Counted {
+                id,
+                value: State::new(id * 10),
+            })
+            .collect(),
+        )
     }
 
     /// The rows kept, and fresh ones after them.
@@ -9587,8 +11332,12 @@ mod tests {
         fn body(self) -> impl View {
             let value = self.value;
             crate::hstack!(
-                text("-").on_click(move || value.set(value.get().saturating_sub(1))).id("less"),
-                text("+").on_click(move || value.set(value.get() + 1)).id("more"),
+                text("-")
+                    .on_click(move || value.set(value.get().saturating_sub(1)))
+                    .id("less"),
+                text("+")
+                    .on_click(move || value.set(value.get() + 1))
+                    .id("more"),
             )
         }
     }
@@ -9602,7 +11351,9 @@ mod tests {
         fn body(self) -> impl View {
             let value = self.row.value;
             crate::hstack!(
-                text(format!("row {}", self.row.id)).on_click(move || value.set(0)).id("reset"),
+                text(format!("row {}", self.row.id))
+                    .on_click(move || value.set(0))
+                    .id("reset"),
                 Stepper { value },
             )
         }
@@ -9630,8 +11381,13 @@ mod tests {
     /// another row's counter.
     #[test]
     fn a_group_inside_a_clone_is_told_its_own_base() {
-        let size = Size { width: 400.0, height: 400.0 };
-        let page = Counters { rows: State::new(counted(1..5)) };
+        let size = Size {
+            width: 400.0,
+            height: 400.0,
+        };
+        let page = Counters {
+            rows: State::new(counted(1..5)),
+        };
         let runtime = Runtime::new();
         let mount = runtime.dom_frame(&page, size);
         let mut replay = crate::ssr::Replay::new(size);
@@ -9644,25 +11400,41 @@ mod tests {
         let clones: Vec<&str> = mount
             .iter()
             .filter_map(|patch| match patch {
-                DomPatch::Clone { base, .. } => Some(base.as_deref().expect("every copy here is a base")),
+                DomPatch::Clone { base, .. } => {
+                    Some(base.as_deref().expect("every copy here is a base"))
+                }
                 _ => None,
             })
             .collect();
         assert_eq!(clones.len(), 3, "{mount:#?}");
-        assert!(clones[0].contains("[2]") && clones[0].ends_with("/Stepper"), "{clones:?}");
+        assert!(
+            clones[0].contains("[2]") && clones[0].ends_with("/Stepper"),
+            "{clones:?}"
+        );
         for (row, base) in (3..).zip(&clones[1..]) {
-            assert!(base.contains(&format!("[{row}]")) && base.ends_with("/CounterRow"), "{clones:?}");
+            assert!(
+                base.contains(&format!("[{row}]")) && base.ends_with("/CounterRow"),
+                "{clones:?}"
+            );
         }
         // the paths of the two rows built cross told against their
         // groups; the copies ship none
         let paths: Vec<(&str, usize)> = mount
             .iter()
             .filter_map(|patch| match patch {
-                DomPatch::SetPath { path: Some(path), base_len, .. } => Some((&**path, *base_len)),
+                DomPatch::SetPath {
+                    path: Some(path),
+                    base_len,
+                    ..
+                } => Some((&**path, *base_len)),
                 _ => None,
             })
             .collect();
-        assert_eq!(paths.len(), 4, "row 1's three, row 2's own reset: {paths:?}");
+        assert_eq!(
+            paths.len(),
+            4,
+            "row 1's three, row 2's own reset: {paths:?}"
+        );
         assert!(paths.iter().all(|(_, base_len)| *base_len > 0), "{paths:?}");
         // a group built is told its base after its subtree; the stepper
         // inside each copied row is told its own, once
@@ -9686,7 +11458,10 @@ mod tests {
 
         // a click on row 3's "+" reaches row 3's counter, and no other
         let more = target_of(&replay, "more", 3);
-        assert!(runtime.dom_action(&more, 1), "the resolved path is a live action: {more}");
+        assert!(
+            runtime.dom_action(&more, 1),
+            "the resolved path is a live action: {more}"
+        );
         let rows = page.rows.get();
         let values: Vec<usize> = rows.iter().map(|row| row.value.get()).collect();
         assert_eq!(values, [10, 20, 31, 40]);
@@ -9697,7 +11472,10 @@ mod tests {
         replay.apply(&appended);
         assert_clicks_resolve(&replay, &runtime);
         assert_eq!(
-            appended.iter().filter(|patch| matches!(patch, DomPatch::SetBase { .. })).count(),
+            appended
+                .iter()
+                .filter(|patch| matches!(patch, DomPatch::SetBase { .. }))
+                .count(),
             2,
             "{appended:#?}"
         );
@@ -9709,8 +11487,13 @@ mod tests {
     /// action — the stepper inside each row included.
     #[test]
     fn a_run_after_a_clear_resolves_as_the_mount_did() {
-        let size = Size { width: 400.0, height: 400.0 };
-        let page = Counters { rows: State::new(counted(1..5)) };
+        let size = Size {
+            width: 400.0,
+            height: 400.0,
+        };
+        let page = Counters {
+            rows: State::new(counted(1..5)),
+        };
         let runtime = Runtime::new();
         let mut replay = crate::ssr::Replay::new(size);
         let mount = runtime.dom_frame(&page, size);
@@ -9719,7 +11502,10 @@ mod tests {
 
         page.rows.set(Rc::new(Vec::new()));
         replay.apply(&runtime.dom_frame(&page, size));
-        assert!(runtime.dom_action_paths().is_empty(), "the clear leaves no target");
+        assert!(
+            runtime.dom_action_paths().is_empty(),
+            "the clear leaves no target"
+        );
         assert!(replay.action_paths().is_empty(), "{}", replay.html());
 
         page.rows.set(counted(5..9));
@@ -9731,7 +11517,8 @@ mod tests {
         // of it (three), two copies of row 6 — and the mount's copies,
         // bases and paths, told again
         let built = |patches: &[DomPatch]| {
-            let count = |wanted: fn(&DomPatch) -> bool| patches.iter().filter(|p| wanted(p)).count();
+            let count =
+                |wanted: fn(&DomPatch) -> bool| patches.iter().filter(|p| wanted(p)).count();
             [
                 count(|p| matches!(p, DomPatch::Create { .. })),
                 count(|p| matches!(p, DomPatch::Clone { .. })),
@@ -9788,8 +11575,14 @@ mod tests {
     /// says its own path — the template's would be another row's.
     #[test]
     fn a_path_armed_above_its_group_ships_whole() {
-        let size = Size { width: 400.0, height: 400.0 };
-        let page = Badges { rows: State::new(counted(1..5)), picked: State::new(0) };
+        let size = Size {
+            width: 400.0,
+            height: 400.0,
+        };
+        let page = Badges {
+            rows: State::new(counted(1..5)),
+            picked: State::new(0),
+        };
         let runtime = Runtime::new();
         let mount = runtime.dom_frame(&page, size);
         let mut replay = crate::ssr::Replay::new(size);
@@ -9799,16 +11592,42 @@ mod tests {
         let paths: Vec<(&str, usize)> = mount
             .iter()
             .filter_map(|patch| match patch {
-                DomPatch::SetPath { path: Some(path), base_len, .. } => Some((&**path, *base_len)),
+                DomPatch::SetPath {
+                    path: Some(path),
+                    base_len,
+                    ..
+                } => Some((&**path, *base_len)),
                 _ => None,
             })
             .collect();
         assert_eq!(paths.len(), 4, "every row says its own: {paths:?}");
-        assert!(paths.iter().all(|(path, base_len)| *base_len == 0 && !path.contains("/Badge/")), "{paths:?}");
-        assert!(mount.iter().any(|patch| matches!(patch, DomPatch::Clone { base: None, .. })), "{mount:#?}");
-        assert!(!mount.iter().any(|patch| matches!(patch, DomPatch::Clone { base: Some(_), .. })));
-        assert!(!mount.iter().any(|patch| matches!(patch, DomPatch::SetBase { .. })));
-        assert!(!replay.html().contains("data-path=\"~"), "{}", replay.html());
+        assert!(
+            paths
+                .iter()
+                .all(|(path, base_len)| *base_len == 0 && !path.contains("/Badge/")),
+            "{paths:?}"
+        );
+        assert!(
+            mount
+                .iter()
+                .any(|patch| matches!(patch, DomPatch::Clone { base: None, .. })),
+            "{mount:#?}"
+        );
+        assert!(
+            !mount
+                .iter()
+                .any(|patch| matches!(patch, DomPatch::Clone { base: Some(_), .. }))
+        );
+        assert!(
+            !mount
+                .iter()
+                .any(|patch| matches!(patch, DomPatch::SetBase { .. }))
+        );
+        assert!(
+            !replay.html().contains("data-path=\"~"),
+            "{}",
+            replay.html()
+        );
 
         let third = replay
             .action_paths()
@@ -9838,7 +11657,9 @@ mod tests {
                     .on_click(move || open.set(!open.get()))
                     .id(if opened { "fold" } else { "unfold" }),
                 // a target born inside a kept row
-                opened.then(|| text("details").on_click(move || hits.set(hits.get() + 1)).id("details")),
+                opened.then(|| text("details")
+                    .on_click(move || hits.set(hits.get() + 1))
+                    .id("details")),
             )
         }
     }
@@ -9850,13 +11671,22 @@ mod tests {
 
     impl Component for Folds {
         fn body(self) -> impl View {
-            crate::vstack!(crate::views::for_each(self.rows, |row| row.id.to_string(), |row| *row))
+            crate::vstack!(crate::views::for_each(
+                self.rows,
+                |row| row.id.to_string(),
+                |row| *row
+            ))
         }
     }
 
     fn folds(ids: std::ops::Range<usize>) -> Rc<Vec<Folding>> {
         Rc::new(
-            ids.map(|id| Folding { id, open: State::new(false), hits: State::new(0) }).collect(),
+            ids.map(|id| Folding {
+                id,
+                open: State::new(false),
+                hits: State::new(0),
+            })
+            .collect(),
         )
     }
 
@@ -9867,8 +11697,13 @@ mod tests {
     /// mounted after the change included.
     #[test]
     fn a_row_that_changes_its_structure_still_resolves() {
-        let size = Size { width: 400.0, height: 400.0 };
-        let page = Folds { rows: State::new(folds(1..5)) };
+        let size = Size {
+            width: 400.0,
+            height: 400.0,
+        };
+        let page = Folds {
+            rows: State::new(folds(1..5)),
+        };
         let runtime = Runtime::new();
         let mut replay = crate::ssr::Replay::new(size);
         replay.apply(&runtime.dom_frame(&page, size));
@@ -9886,7 +11721,11 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(paths, [0, 0], "the moved path and the new one, whole: {patches:#?}");
+            assert_eq!(
+                paths,
+                [0, 0],
+                "the moved path and the new one, whole: {patches:#?}"
+            );
             replay.apply(&patches);
             assert_clicks_resolve(&replay, &runtime);
         }
@@ -9895,7 +11734,10 @@ mod tests {
         let details = target_of(&replay, "details", 2);
         assert!(runtime.dom_action(&details, 1));
         let rows = page.rows.get();
-        assert_eq!(rows.iter().map(|row| row.hits.get()).collect::<Vec<_>>(), [0, 1, 0, 0]);
+        assert_eq!(
+            rows.iter().map(|row| row.hits.get()).collect::<Vec<_>>(),
+            [0, 1, 0, 0]
+        );
 
         // rows mounted after the change, and a row closing again
         page.rows.set(appended(&rows, &folds(5..8)));
@@ -9910,7 +11752,10 @@ mod tests {
         assert!(runtime.dom_action(&unfold, 1));
         replay.apply(&runtime.dom_frame(&page, size));
         assert_clicks_resolve(&replay, &runtime);
-        assert!(page.rows.get()[5].open.get(), "row 6 opened through its resolved path");
+        assert!(
+            page.rows.get()[5].open.get(),
+            "row 6 opened through its resolved path"
+        );
     }
 
     /// A served page carries the same relative paths and bases as a
@@ -9918,8 +11763,13 @@ mod tests {
     /// that hydrated takes later frames on top of the served tree.
     #[test]
     fn a_served_page_resolves_clicks_as_a_mounted_one() {
-        let size = Size { width: 400.0, height: 400.0 };
-        let page = Counters { rows: State::new(counted(1..4)) };
+        let size = Size {
+            width: 400.0,
+            height: 400.0,
+        };
+        let page = Counters {
+            rows: State::new(counted(1..4)),
+        };
         let served = crate::ssr::render(&page, size);
         assert!(served.html.contains("data-base=\""), "{}", served.html);
         assert!(served.html.contains("data-path=\"~/"), "{}", served.html);
@@ -9927,7 +11777,11 @@ mod tests {
         let runtime = Runtime::new();
         let mut replay = crate::ssr::Replay::new(size);
         replay.apply(&runtime.dom_frame(&page, size));
-        assert_eq!(replay.html(), served.html, "the mount and the served page are one tree");
+        assert_eq!(
+            replay.html(),
+            served.html,
+            "the mount and the served page are one tree"
+        );
         assert_clicks_resolve(&replay, &runtime);
 
         // the browser adopts the served page, and the next change lands
@@ -9949,9 +11803,22 @@ mod tests {
     #[test]
     fn a_relative_path_and_its_bases_cross_the_wire() {
         let patches = vec![
-            DomPatch::Clone { id: 9, parent: 0, before: 1, template: 1, base: Some(Rc::from("A/[2]")) },
-            DomPatch::SetPath { id: 3, path: Some(Rc::from("A/[1]/#0")), base_len: 5 },
-            DomPatch::SetBase { id: 12, base: Rc::from("A/[2]/B") },
+            DomPatch::Clone {
+                id: 9,
+                parent: 0,
+                before: 1,
+                template: 1,
+                base: Some(Rc::from("A/[2]")),
+            },
+            DomPatch::SetPath {
+                id: 3,
+                path: Some(Rc::from("A/[1]/#0")),
+                base_len: 5,
+            },
+            DomPatch::SetBase {
+                id: 12,
+                base: Rc::from("A/[2]/B"),
+            },
         ];
         let expected: Vec<u8> = [
             &3u32.to_le_bytes()[..],
@@ -9974,8 +11841,18 @@ mod tests {
         .concat();
         assert_eq!(encode(&patches), expected);
         let whole = encode(&[
-            DomPatch::Clone { id: 9, parent: 0, before: 0, template: 1, base: None },
-            DomPatch::SetPath { id: 2, path: Some(Rc::from("A/#0")), base_len: 0 },
+            DomPatch::Clone {
+                id: 9,
+                parent: 0,
+                before: 0,
+                template: 1,
+                base: None,
+            },
+            DomPatch::SetPath {
+                id: 2,
+                path: Some(Rc::from("A/#0")),
+                base_len: 0,
+            },
         ]);
         let expected: Vec<u8> = [
             &2u32.to_le_bytes()[..],
@@ -10003,24 +11880,51 @@ mod tests {
     fn the_glue_tells_a_relative_path_against_the_nearest_base() {
         let glue = include_str!("../../bunny_ui_web/glue/glue_dom.js");
         for (line, why) in [
-            ("if (base) el.setAttribute(\"data-base\", base);", "a copy's base lands on the element in hand"),
-            ("if (path === null || path.charCodeAt(0) !== 126) return path || \"\";", "a path without `~` is whole"),
-            ("const home = el.closest(\"[data-base]\");", "the base at or above the element, itself included"),
-            ("return home ? home.getAttribute(\"data-base\") + path.slice(1) : \"\";", "the base, then the rest"),
-            ("const path = target ? actionPath(target) : \"\";", "a click sends the path resolved"),
-            ("window.__bunnyPath = actionPath;", "drivers and probes read paths whole"),
+            (
+                "if (base) el.setAttribute(\"data-base\", base);",
+                "a copy's base lands on the element in hand",
+            ),
+            (
+                "if (path === null || path.charCodeAt(0) !== 126) return path || \"\";",
+                "a path without `~` is whole",
+            ),
+            (
+                "const home = el.closest(\"[data-base]\");",
+                "the base at or above the element, itself included",
+            ),
+            (
+                "return home ? home.getAttribute(\"data-base\") + path.slice(1) : \"\";",
+                "the base, then the rest",
+            ),
+            (
+                "const path = target ? actionPath(target) : \"\";",
+                "a click sends the path resolved",
+            ),
+            (
+                "window.__bunnyPath = actionPath;",
+                "drivers and probes read paths whole",
+            ),
         ] {
             assert!(glue.contains(line), "glue_dom.js: {why}");
         }
-        let clone = glue.find("} else if (op === 17) {").expect("the glue reads the clone op");
-        let next = glue[clone + 1..].find("} else if (op ===").map_or(glue.len(), |at| clone + 1 + at);
+        let clone = glue
+            .find("} else if (op === 17) {")
+            .expect("the glue reads the clone op");
+        let next = glue[clone + 1..]
+            .find("} else if (op ===")
+            .map_or(glue.len(), |at| clone + 1 + at);
         let body = &glue[clone..next];
-        let read = body.find("const base = text(u16());").expect("op 17 reads the copy's base");
+        let read = body
+            .find("const base = text(u16());")
+            .expect("op 17 reads the copy's base");
         assert!(
             read < body.find("if (source) {").expect("the clone"),
             "op 17 reads its base whether or not the template stands"
         );
-        assert!(glue.contains("} else if (op === 26) {"), "glue_dom.js reads op 26");
+        assert!(
+            glue.contains("} else if (op === 26) {"),
+            "glue_dom.js reads op 26"
+        );
     }
 
     // MARK: - The ABI handshake
@@ -10041,19 +11945,35 @@ mod tests {
                 start: 2,
                 end: 6,
                 style: RunStyle {
-                    font: crate::text_engine::FontPatch { weight: Some(Weight::Light), ..Default::default() },
+                    font: crate::text_engine::FontPatch {
+                        weight: Some(Weight::Light),
+                        ..Default::default()
+                    },
                     ..RunStyle::default()
                 },
             }],
-            inks: vec![InkSpan { start: 4, end: 8, color: red }],
-            decoration: Decoration { underline: Some(RuleInk::Text), ..Decoration::NONE },
+            inks: vec![InkSpan {
+                start: 4,
+                end: 8,
+                color: red,
+            }],
+            decoration: Decoration {
+                underline: Some(RuleInk::Text),
+                ..Decoration::NONE
+            },
         };
         let stretches = text_stretches("abcdefgh", &marks);
-        let shape: Vec<(usize, usize, Option<Weight>, Option<Color>)> =
-            stretches.iter().map(|s| (s.start, s.end, s.weight, s.color)).collect();
+        let shape: Vec<(usize, usize, Option<Weight>, Option<Color>)> = stretches
+            .iter()
+            .map(|s| (s.start, s.end, s.weight, s.color))
+            .collect();
         assert_eq!(
             shape,
-            [(2, 4, Some(Weight::Light), None), (4, 6, Some(Weight::Light), Some(red)), (6, 8, None, Some(red))],
+            [
+                (2, 4, Some(Weight::Light), None),
+                (4, 6, Some(Weight::Light), Some(red)),
+                (6, 8, None, Some(red))
+            ],
             "cut at every boundary, the plain words left out"
         );
         let mut bytes = Vec::new();
@@ -10115,7 +12035,10 @@ mod tests {
         // one applier, and it is the shell's
         assert_eq!(shell.matches("function applyPatches(").count(), 1);
         for decoder in ["function applyPatches(", "getUint32(", "} else if (op ==="] {
-            assert!(!module.contains(decoder), "esm/bunny.js decodes no patch (`{decoder}`)");
+            assert!(
+                !module.contains(decoder),
+                "esm/bunny.js decodes no patch (`{decoder}`)"
+            );
         }
 
         // the door: the module asks for the shell, and the shell tells a
@@ -10128,7 +12051,9 @@ mod tests {
         assert!(shell.contains("globalThis.bunnyDom = {"));
         assert!(shell.contains("border: imports[\"./bunny.js\"],"));
         // the ABI gate stands between the borrowed instance and its start
-        let gate = shell.find("if (abi !== EXPECTED_ABI) {").expect("the shell's gate");
+        let gate = shell
+            .find("if (abi !== EXPECTED_ABI) {")
+            .expect("the shell's gate");
         let start = shell.find("if (start) start(").expect("the borrowed entry");
         assert!(gate < start, "a refused ABI never reaches the app's entry");
 
@@ -10147,8 +12072,14 @@ mod tests {
             "js_measure_text",
             "js_raster_text",
         ] {
-            assert!(module.contains(&format!("dom.{verb}(")), "esm/bunny.js forwards {verb}");
-            assert!(shell.contains(&format!("    {verb}(")), "glue_dom.js answers {verb}");
+            assert!(
+                module.contains(&format!("dom.{verb}(")),
+                "esm/bunny.js forwards {verb}"
+            );
+            assert!(
+                shell.contains(&format!("    {verb}(")),
+                "glue_dom.js answers {verb}"
+            );
         }
         // an island's pixels reach its element through the shell's door
         let gpu = include_str!("../../bunny_ui_web/glue/esm/bunny_gpu.js");
@@ -10162,14 +12093,29 @@ mod tests {
     #[test]
     fn the_glues_report_the_languages() {
         for (name, glue) in [
-            ("glue_dom.js", include_str!("../../bunny_ui_web/glue/glue_dom.js")),
+            (
+                "glue_dom.js",
+                include_str!("../../bunny_ui_web/glue/glue_dom.js"),
+            ),
             ("glue.js", include_str!("../../bunny_ui_web/glue/glue.js")),
-            ("esm/bunny.js", include_str!("../../bunny_ui_web/glue/esm/bunny.js")),
+            (
+                "esm/bunny.js",
+                include_str!("../../bunny_ui_web/glue/esm/bunny.js"),
+            ),
         ] {
-            assert!(glue.contains("if (wasm.bunny_set_languages)"), "{name} reports the languages");
-            assert!(glue.contains("\"languagechange\""), "{name} hears them change");
+            assert!(
+                glue.contains("if (wasm.bunny_set_languages)"),
+                "{name} reports the languages"
+            );
+            assert!(
+                glue.contains("\"languagechange\""),
+                "{name} hears them change"
+            );
             let send = glue.find("sendLanguages(").expect(name);
-            let start = glue.find("START_EXPORT](").or_else(|| glue.find("start(rect.width")).expect(name);
+            let start = glue
+                .find("START_EXPORT](")
+                .or_else(|| glue.find("start(rect.width"))
+                .expect(name);
             assert!(send < start, "{name} sends the languages before the start");
         }
     }
@@ -10185,19 +12131,35 @@ mod tests {
     #[test]
     fn a_string_crosses_as_bytes_and_only_ascii_passes_the_decoder_by() {
         // "é" is two bytes and one char: the count says three
-        let wire = encode(&[DomPatch::SetContent { id: 7, text: Arc::from("é1") }]);
+        let wire = encode(&[DomPatch::SetContent {
+            id: 7,
+            text: Arc::from("é1"),
+        }]);
         assert_eq!(&wire[4..], &[20, 7, 0, 0, 0, 3, 0, 0, 0, 0xc3, 0xa9, b'1']);
 
         let glue = include_str!("../../bunny_ui_web/glue/glue_dom.js");
         for (line, why) in [
-            ("if (count === 0) return \"\";", "an empty string takes no view and no decoder"),
-            ("if (byte >= 0x80) break;", "a byte from 0x80 up hands the string to the decoder"),
-            ("return decoder.decode(bytes(count));", "the decoder reads what the loop gives up"),
+            (
+                "if (count === 0) return \"\";",
+                "an empty string takes no view and no decoder",
+            ),
+            (
+                "if (byte >= 0x80) break;",
+                "a byte from 0x80 up hands the string to the decoder",
+            ),
+            (
+                "return decoder.decode(bytes(count));",
+                "the decoder reads what the loop gives up",
+            ),
         ] {
             assert!(glue.contains(line), "glue_dom.js: {why}");
         }
-        let words = glue.find("} else if (op === 20) {").expect("the glue reads the words op");
-        let next = glue[words + 1..].find("} else if (op ===").map_or(glue.len(), |at| words + 1 + at);
+        let words = glue
+            .find("} else if (op === 20) {")
+            .expect("the glue reads the words op");
+        let next = glue[words + 1..]
+            .find("} else if (op ===")
+            .map_or(glue.len(), |at| words + 1 + at);
         assert!(
             glue[words..next].contains("at += count;"),
             "glue_dom.js: the words op steps over the bytes of an element it cannot find"
@@ -10223,9 +12185,11 @@ mod tests {
         for source in sources {
             for line in source.lines() {
                 // an extern declaration: `fn js_x(` / `fn gl_x(`, never a body
-                let Some(rest) = line.trim_start().strip_prefix("fn ").or_else(|| {
-                    line.trim_start().strip_prefix("pub(crate) fn ")
-                }) else {
+                let Some(rest) = line
+                    .trim_start()
+                    .strip_prefix("fn ")
+                    .or_else(|| line.trim_start().strip_prefix("pub(crate) fn "))
+                else {
                     continue;
                 };
                 let name = rest.split('(').next().unwrap_or("");
@@ -10234,7 +12198,10 @@ mod tests {
                 }
             }
         }
-        assert!(names.len() > 50, "the import scan found too few verbs: {names:?}");
+        assert!(
+            names.len() > 50,
+            "the import scan found too few verbs: {names:?}"
+        );
         let esm = [
             include_str!("../../bunny_ui_web/glue/esm/bunny.js"),
             include_str!("../../bunny_ui_web/glue/esm/bunny_gpu.js"),
@@ -10281,10 +12248,22 @@ mod tests {
         .concat();
         let glues = [
             ("glue.js", include_str!("../../bunny_ui_web/glue/glue.js")),
-            ("glue_gl.js", include_str!("../../bunny_ui_web/glue/glue_gl.js")),
-            ("glue_dom.js", include_str!("../../bunny_ui_web/glue/glue_dom.js")),
-            ("esm/bunny.js", include_str!("../../bunny_ui_web/glue/esm/bunny.js")),
-            ("esm/bunny_gpu.js", include_str!("../../bunny_ui_web/glue/esm/bunny_gpu.js")),
+            (
+                "glue_gl.js",
+                include_str!("../../bunny_ui_web/glue/glue_gl.js"),
+            ),
+            (
+                "glue_dom.js",
+                include_str!("../../bunny_ui_web/glue/glue_dom.js"),
+            ),
+            (
+                "esm/bunny.js",
+                include_str!("../../bunny_ui_web/glue/esm/bunny.js"),
+            ),
+            (
+                "esm/bunny_gpu.js",
+                include_str!("../../bunny_ui_web/glue/esm/bunny_gpu.js"),
+            ),
         ];
         let mut asked = 0;
         for (file, source) in glues {
@@ -10305,7 +12284,10 @@ mod tests {
         // the phone's doors are among them, on both canvas roads
         for name in ["bunny_touch", "bunny_keyboard", "bunny_keyboard_dismissed"] {
             for glue in [glues[0].1, glues[3].1] {
-                assert!(glue.contains(&format!(".{name}(")), "a canvas glue never calls `{name}`");
+                assert!(
+                    glue.contains(&format!(".{name}(")),
+                    "a canvas glue never calls `{name}`"
+                );
             }
         }
     }
@@ -10386,9 +12368,15 @@ mod size_tests {
             "DomNode grew: box the rare record, not the node"
         );
         // the action path inline, the look and the marks boxed
-        assert!(size_of::<super::DomStyle>() <= 32, "DomStyle grew: a look's field belongs in DomLook");
+        assert!(
+            size_of::<super::DomStyle>() <= 32,
+            "DomStyle grew: a look's field belongs in DomLook"
+        );
         // no kind wider than a text, the commonest: a wider one is boxed
-        assert!(size_of::<super::DomKind>() <= 72, "DomKind grew: box the new payload");
+        assert!(
+            size_of::<super::DomKind>() <= 72,
+            "DomKind grew: box the new payload"
+        );
         assert!(size_of::<super::DomText>() <= 72, "DomText grew");
         // The flow record holds f32s and one pointer for rare placement parameters.
         assert!(
@@ -10407,9 +12395,15 @@ mod size_tests {
         );
         // a patch list is thousands long on a create: its slot must stay
         // small, the fat records boxed
-        assert!(size_of::<super::DomPatch>() <= 96, "DomPatch grew: box the record, not the list");
+        assert!(
+            size_of::<super::DomPatch>() <= 96,
+            "DomPatch grew: box the record, not the list"
+        );
         // a view holds one per modifier, and a row's body is built and
         // moved whole in every run: the rare wide payload is boxed
-        assert!(size_of::<crate::modifier::Modifier>() <= 80, "Modifier grew: box the wide payload");
+        assert!(
+            size_of::<crate::modifier::Modifier>() <= 80,
+            "Modifier grew: box the wide payload"
+        );
     }
 }

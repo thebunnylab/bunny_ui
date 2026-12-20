@@ -14,7 +14,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 fn viewport() -> Proposal {
-    Proposal::exact(Size { width: 400.0, height: 300.0 })
+    Proposal::exact(Size {
+        width: 400.0,
+        height: 300.0,
+    })
 }
 
 /// A box that declines text, as a modal editor in its command mode does:
@@ -75,9 +78,11 @@ struct Workbench {
 
 impl Component for Workbench {
     fn body(self) -> impl View {
-        let editor = custom(Modal { heard: Rc::clone(&self.heard) })
-            .id("editor")
-            .key_context_focused_with(ContextFrame::new("Editor").fact("mode", self.mode.get()));
+        let editor = custom(Modal {
+            heard: Rc::clone(&self.heard),
+        })
+        .id("editor")
+        .key_context_focused_with(ContextFrame::new("Editor").fact("mode", self.mode.get()));
         vstack!(
             hstack!(text("tabs"), editor).key_context("pane"),
             text("terminal").key_context("terminal"),
@@ -87,7 +92,10 @@ impl Component for Workbench {
 }
 
 fn workbench() -> Workbench {
-    Workbench { heard: Rc::default(), mode: State::new("normal") }
+    Workbench {
+        heard: Rc::default(),
+        mode: State::new("normal"),
+    }
 }
 
 #[test]
@@ -108,13 +116,35 @@ fn the_declaration_nearest_the_keyboard_wins_a_key_several_bind() {
     // the stack reads innermost first: the path, deepest first, then the
     // mounted view the keyboard is not in
     let stack = runtime.context_stack();
-    let names: Vec<&str> = stack.levels().iter().map(|level| level.frame().idents()[0]).collect();
+    let names: Vec<&str> = stack
+        .levels()
+        .iter()
+        .map(|level| level.frame().idents()[0])
+        .collect();
     assert_eq!(names, ["Editor", "pane", "workspace", "terminal"]);
-    assert!(stack.levels()[..3].iter().all(|level| level.on_focus_path()));
-    assert!(!stack.levels()[3].on_focus_path(), "the terminal is mounted, not focused");
-    let chain: Vec<&str> = stack.ancestry(0).map(|level| level.frame().idents()[0]).collect();
-    assert_eq!(chain, ["Editor", "pane", "workspace"], "each level knows the declaration holding it");
-    assert_eq!(stack.levels()[3].parent(), Some(2), "the terminal hangs on the workspace too");
+    assert!(
+        stack.levels()[..3]
+            .iter()
+            .all(|level| level.on_focus_path())
+    );
+    assert!(
+        !stack.levels()[3].on_focus_path(),
+        "the terminal is mounted, not focused"
+    );
+    let chain: Vec<&str> = stack
+        .ancestry(0)
+        .map(|level| level.frame().idents()[0])
+        .collect();
+    assert_eq!(
+        chain,
+        ["Editor", "pane", "workspace"],
+        "each level knows the declaration holding it"
+    );
+    assert_eq!(
+        stack.levels()[3].parent(),
+        Some(2),
+        "the terminal hangs on the workspace too"
+    );
 
     // innermost wins, every time, whatever order the tables were filled in
     for _ in 0..8 {
@@ -126,17 +156,32 @@ fn the_declaration_nearest_the_keyboard_wins_a_key_several_bind() {
     runtime.clear_bindings_in("Editor");
     assert_eq!(runtime.chord(escape), KeyMatch::Action(PANE));
     runtime.clear_bindings_in("pane");
-    assert_eq!(runtime.chord(escape), KeyMatch::Action(WORKSPACE), "the path beats a view off it");
+    assert_eq!(
+        runtime.chord(escape),
+        KeyMatch::Action(WORKSPACE),
+        "the path beats a view off it"
+    );
     runtime.clear_bindings_in("workspace");
-    assert_eq!(runtime.chord(escape), KeyMatch::Action(TERMINAL), "and a mounted view still answers");
+    assert_eq!(
+        runtime.chord(escape),
+        KeyMatch::Action(TERMINAL),
+        "and a mounted view still answers"
+    );
 
     // with nobody holding the keyboard the focused frame is gone, and
     // every declaration is off the path: deeper first
     runtime.bind_in("Editor", escape, EDITOR);
     runtime.bind_in("workspace", escape, WORKSPACE);
     runtime.blur();
-    assert!(!runtime.context_stack().has_ident("Editor"), "a focused frame needs the keyboard");
-    assert_eq!(runtime.chord(escape), KeyMatch::Action(TERMINAL), "the deeper mounted view first");
+    assert!(
+        !runtime.context_stack().has_ident("Editor"),
+        "a focused frame needs the keyboard"
+    );
+    assert_eq!(
+        runtime.chord(escape),
+        KeyMatch::Action(TERMINAL),
+        "the deeper mounted view first"
+    );
 }
 
 #[test]
@@ -150,7 +195,8 @@ fn a_resolver_reads_the_live_frames_and_a_disabled_key_is_spent() {
         let read = Rc::clone(&read);
         runtime.set_key_resolver(move |strokes: &[Stroke], contexts: &ContextStack| {
             let innermost = contexts.levels().first().map(|level| level.frame());
-            read.borrow_mut().push(innermost.map(ToString::to_string).unwrap_or_default());
+            read.borrow_mut()
+                .push(innermost.map(ToString::to_string).unwrap_or_default());
             let mode = innermost.and_then(|frame| frame.fact_value("mode"));
             match (strokes, mode) {
                 ([stroke], Some("normal")) if stroke.pattern == KeyPattern::key(Key::F(5)) => {
@@ -172,15 +218,26 @@ fn a_resolver_reads_the_live_frames_and_a_disabled_key_is_spent() {
 
     let f5 = Stroke::from(KeyPattern::key(Key::F(5)));
     assert!(runtime.offer_key(f5), "the resolver's action ran");
-    assert_eq!((deleted.get(), floor.get()), (1, 0), "the resolver answers before the tables");
-    assert_eq!(read.borrow().last().map(String::as_str), Some("Editor mode=normal"));
+    assert_eq!(
+        (deleted.get(), floor.get()),
+        (1, 0),
+        "the resolver answers before the tables"
+    );
+    assert_eq!(
+        read.borrow().last().map(String::as_str),
+        Some("Editor mode=normal")
+    );
 
     // the fact moves with the view: the next stroke reads the next render
     bench.mode.set("insert");
     runtime.render_stable(&bench);
     assert_eq!(runtime.chord(f5), KeyMatch::Disabled);
     assert!(runtime.offer_key(f5), "a disabled key is consumed");
-    assert_eq!((deleted.get(), floor.get()), (1, 0), "and nothing ran — not even the table's binding");
+    assert_eq!(
+        (deleted.get(), floor.get()),
+        (1, 0),
+        "and nothing ran — not even the table's binding"
+    );
 
     // a key the resolver leaves unbound falls to the tables, the floor
     assert!(runtime.offer_key(Stroke::from(KeyPattern::key(Key::F(6)))));
@@ -188,11 +245,23 @@ fn a_resolver_reads_the_live_frames_and_a_disabled_key_is_spent() {
 
     // the pure lookup reads the resolver too: a disabled key means nothing,
     // and what the resolver binds is what `match_key` names
-    assert_eq!(runtime.match_key(&KeyPattern::key(Key::F(5))), None, "disabled in insert");
-    assert_eq!(runtime.match_key(&KeyPattern::key(Key::F(6))), Some(FLOOR), "the floor still answers");
+    assert_eq!(
+        runtime.match_key(&KeyPattern::key(Key::F(5))),
+        None,
+        "disabled in insert"
+    );
+    assert_eq!(
+        runtime.match_key(&KeyPattern::key(Key::F(6))),
+        Some(FLOOR),
+        "the floor still answers"
+    );
     bench.mode.set("normal");
     runtime.render_stable(&bench);
-    assert_eq!(runtime.match_key(&KeyPattern::key(Key::F(5))), Some(DELETE), "the resolver's action");
+    assert_eq!(
+        runtime.match_key(&KeyPattern::key(Key::F(5))),
+        Some(DELETE),
+        "the resolver's action"
+    );
 
     // taken down, the tables answer alone again
     runtime.clear_key_resolver();
@@ -209,12 +278,22 @@ fn a_sequence_completes_through_the_character_its_stroke_typed() {
     let g = KeyPattern::key(Key::Char('g'));
     // spelled by what the key TYPES: `~`, `}` — the layout's business
     runtime.bind_sequence(&[g, KeyPattern::key(Key::Char('~'))], CASE);
-    runtime.bind_sequence(&[KeyPattern::key(Key::Char(']')), KeyPattern::key(Key::Char('}'))], BRACE);
+    runtime.bind_sequence(
+        &[
+            KeyPattern::key(Key::Char(']')),
+            KeyPattern::key(Key::Char('}')),
+        ],
+        BRACE,
+    );
 
     // a US keyboard: `~` is shift and the grave key
     let tilde = Stroke::new(KeyPattern::shift(Key::Char('`')), Some('~'));
     assert_eq!(runtime.chord(typed('g')), KeyMatch::Pending);
-    assert_eq!(runtime.chord(tilde), KeyMatch::Action(CASE), "the second stroke matched by its character");
+    assert_eq!(
+        runtime.chord(tilde),
+        KeyMatch::Action(CASE),
+        "the second stroke matched by its character"
+    );
     // and `}` is shift and the bracket key
     let brace = Stroke::new(KeyPattern::shift(Key::Char(']')), Some('}'));
     assert_eq!(runtime.chord(typed(']')), KeyMatch::Pending);
@@ -238,11 +317,19 @@ fn a_lone_prefix_reaches_the_text_door_when_the_wait_ends() {
 
     // the keymap holds `g` for `g g` …
     assert!(runtime.offer_key(typed('g')), "the prefix is spent");
-    assert_eq!(bench.heard.borrow().as_str(), "", "and nothing reached the box yet");
+    assert_eq!(
+        bench.heard.borrow().as_str(),
+        "",
+        "and nothing reached the box yet"
+    );
     // … and when the slow clock runs out, the box hears the `g` it held
     assert!(!runtime.chord_tick());
     assert!(runtime.chord_tick());
-    assert_eq!(bench.heard.borrow().as_str(), "g", "the timed-out `g` was replayed to the focused box");
+    assert_eq!(
+        bench.heard.borrow().as_str(),
+        "g",
+        "the timed-out `g` was replayed to the focused box"
+    );
     assert!(runtime.pending_chord().is_empty());
 
     // a stroke that leads nowhere replays the prefix, then offers itself
@@ -250,7 +337,11 @@ fn a_lone_prefix_reaches_the_text_door_when_the_wait_ends() {
     bench.heard.borrow_mut().clear();
     assert!(runtime.offer_key(typed('g')));
     assert!(runtime.offer_key(typed('x')), "the dead end is spent");
-    assert_eq!(bench.heard.borrow().as_str(), "gx", "both reached the box, in order");
+    assert_eq!(
+        bench.heard.borrow().as_str(),
+        "gx",
+        "both reached the box, in order"
+    );
 
     // and a completed sequence never reaches it at all
     bench.heard.borrow_mut().clear();
@@ -273,19 +364,35 @@ fn the_longest_prefix_bound_alone_fires_when_the_wait_ends() {
     focus_the_box(&runtime, &bench);
 
     assert!(runtime.offer_key(typed('j')));
-    assert_eq!(runtime.pending_chord(), vec![j], "`j` waits: `j k` may follow");
+    assert_eq!(
+        runtime.pending_chord(),
+        vec![j],
+        "`j` waits: `j k` may follow"
+    );
     assert!(runtime.offer_key(typed('k')));
-    assert_eq!((down.get(), escaped.get()), (0, 1), "the sequence completed, and `j` alone never ran");
+    assert_eq!(
+        (down.get(), escaped.get()),
+        (0, 1),
+        "the sequence completed, and `j` alone never ran"
+    );
 
     assert!(runtime.offer_key(typed('j')));
     assert!(!runtime.chord_tick());
     assert!(runtime.chord_tick());
-    assert_eq!(down.get(), 1, "the wait ended and `j` meant what it means alone");
+    assert_eq!(
+        down.get(),
+        1,
+        "the wait ended and `j` meant what it means alone"
+    );
 
     assert!(runtime.offer_key(typed('j')));
     assert!(runtime.offer_key(typed('x')));
     assert_eq!(down.get(), 2, "a dead end too");
-    assert_eq!(bench.heard.borrow().as_str(), "x", "and the stroke after it went on its way");
+    assert_eq!(
+        bench.heard.borrow().as_str(),
+        "x",
+        "and the stroke after it went on its way"
+    );
 }
 
 #[test]
@@ -322,12 +429,18 @@ fn a_lone_modifier_let_go_alone_is_a_stroke() {
     runtime.bind_sequence(&[shift, shift], SEARCH);
     let searched = counter(&runtime, SEARCH);
     let tap = |runtime: &Runtime| {
-        assert!(!runtime.modifiers_changed(Modifiers::SHIFT).tap_taken, "a press is no tap yet");
+        assert!(
+            !runtime.modifiers_changed(Modifiers::SHIFT).tap_taken,
+            "a press is no tap yet"
+        );
         runtime.modifiers_changed(Modifiers::NONE)
     };
 
     let first = tap(&runtime);
-    assert!(first.tap_taken && first.present, "the first tap opens the sequence");
+    assert!(
+        first.tap_taken && first.present,
+        "the first tap opens the sequence"
+    );
     assert_eq!(runtime.pending_chord(), vec![shift]);
     let second = tap(&runtime);
     assert!(second.tap_taken);
@@ -340,7 +453,10 @@ fn a_lone_modifier_let_go_alone_is_a_stroke() {
     // a second modifier joining makes a chord of them, and a click is the
     // hand leaving the keyboard
     let _ = runtime.modifiers_changed(Modifiers::SHIFT);
-    let _ = runtime.modifiers_changed(Modifiers { command: true, ..Modifiers::SHIFT });
+    let _ = runtime.modifiers_changed(Modifiers {
+        command: true,
+        ..Modifiers::SHIFT
+    });
     let _ = runtime.modifiers_changed(Modifiers::SHIFT);
     assert!(!runtime.modifiers_changed(Modifiers::NONE).tap_taken);
     let _ = runtime.modifiers_changed(Modifiers::SHIFT);
@@ -360,8 +476,15 @@ fn a_lone_modifier_never_reaches_the_focused_box() {
     let bench = workbench();
     let runtime = Runtime::new();
     focus_the_box(&runtime, &bench);
-    assert!(!runtime.offer_key(KeyPattern::key(Key::Shift)), "unbound, the platform's own road goes on");
-    assert_eq!(bench.heard.borrow().as_str(), "", "and the box heard nothing");
+    assert!(
+        !runtime.offer_key(KeyPattern::key(Key::Shift)),
+        "unbound, the platform's own road goes on"
+    );
+    assert_eq!(
+        bench.heard.borrow().as_str(),
+        "",
+        "and the box heard nothing"
+    );
 }
 
 /// A box that writes down the keys of the board it hears, and whether
@@ -396,14 +519,20 @@ struct Keyboard {
 
 impl Component for Keyboard {
     fn body(self) -> impl View {
-        let board = Board { heard: Rc::clone(&self.heard), strokes: Rc::clone(&self.strokes) };
+        let board = Board {
+            heard: Rc::clone(&self.heard),
+            strokes: Rc::clone(&self.strokes),
+        };
         vstack!(custom(board).id("board"))
     }
 }
 
 #[test]
 fn a_stroke_offered_from_the_board_says_its_key_follows() {
-    let keyboard = Keyboard { heard: Rc::default(), strokes: Rc::default() };
+    let keyboard = Keyboard {
+        heard: Rc::default(),
+        strokes: Rc::default(),
+    };
     let runtime = Runtime::new();
     runtime.render_stable(&keyboard);
     focus_the_box(&runtime, &keyboard);
@@ -429,7 +558,10 @@ fn shift_left(phase: crate::custom::KeyPhase) -> crate::custom::PhysicalKey {
 
 #[test]
 fn a_key_of_the_board_reaches_the_box_holding_the_keyboard_alone() {
-    let keyboard = Keyboard { heard: Rc::default(), strokes: Rc::default() };
+    let keyboard = Keyboard {
+        heard: Rc::default(),
+        strokes: Rc::default(),
+    };
     let runtime = Runtime::new();
     runtime.render_stable(&keyboard);
     assert!(

@@ -51,7 +51,11 @@ pub fn sizes(size: (u32, u32)) -> [(u32, u32); LEVELS] {
 /// The weight of a texel of the 4 × 4 block a step down reads around its
 /// own 2 × 2: five for the middle four, one for the ring — 32 in all.
 pub fn down_weight(dx: i64, dy: i64) -> u32 {
-    if (0..=1).contains(&dx) && (0..=1).contains(&dy) { 5 } else { 1 }
+    if (0..=1).contains(&dx) && (0..=1).contains(&dy) {
+        5
+    } else {
+        1
+    }
 }
 
 /// One picture of the chain: whole codes, alpha apart.
@@ -101,7 +105,12 @@ fn up16(lower: &Level, x: i64, y: i64) -> [u32; 3] {
     let (mx, my) = (x / 2, y / 2);
     let ox = if x % 2 == 0 { -1 } else { 1 };
     let oy = if y % 2 == 0 { -1 } else { 1 };
-    let (near, across, below, far) = (lower.at(mx, my), lower.at(mx + ox, my), lower.at(mx, my + oy), lower.at(mx + ox, my + oy));
+    let (near, across, below, far) = (
+        lower.at(mx, my),
+        lower.at(mx + ox, my),
+        lower.at(mx, my + oy),
+        lower.at(mx + ox, my + oy),
+    );
     [0, 1, 2].map(|k| 9 * near[k] + 3 * across[k] + 3 * below[k] + far[k])
 }
 
@@ -118,7 +127,11 @@ fn up(level: &Level, lower: &Level, below: u32) -> Level {
             rgb.push([0, 1, 2].map(|k| (16 * own[k] + below * read[k] + whole / 2) / whole));
         }
     }
-    Level { width: level.width, height: level.height, rgb }
+    Level {
+        width: level.width,
+        height: level.height,
+        rgb,
+    }
 }
 
 /// The 4×4 ordered dither's index at a pixel, `0..16`.
@@ -145,12 +158,17 @@ pub fn screen(c: u32, s: u32) -> u32 {
 /// `glow` one byte a pixel, `strength` in 256ths.
 pub fn apply(color: &mut [[u8; 4]], glow: &[u8], size: (u32, u32), strength: u32) {
     let (width, height) = size;
-    if width == 0 || height == 0 || color.len() != (width * height) as usize || glow.len() != color.len() {
+    if width == 0
+        || height == 0
+        || color.len() != (width * height) as usize
+        || glow.len() != color.len()
+    {
         return;
     }
     // the glowing colours, a step down: each texel's codes times its glow
     let read = |x: i64, y: i64| {
-        let i = (y.clamp(0, height as i64 - 1) as u32 * width + x.clamp(0, width as i64 - 1) as u32) as usize;
+        let i = (y.clamp(0, height as i64 - 1) as u32 * width + x.clamp(0, width as i64 - 1) as u32)
+            as usize;
         let (c, g) = (color[i], glow[i] as u32);
         [c[0] as u32 * g, c[1] as u32 * g, c[2] as u32 * g]
     };
@@ -170,7 +188,13 @@ pub fn apply(color: &mut [[u8; 4]], glow: &[u8], size: (u32, u32), strength: u32
     for y in 0..height {
         for x in 0..width {
             let i = (y * width + x) as usize;
-            let s = spill(up16(&top, x as i64, y as i64), glow[i] as u32, strength, x, y);
+            let s = spill(
+                up16(&top, x as i64, y as i64),
+                glow[i] as u32,
+                strength,
+                x,
+                y,
+            );
             let pixel = &mut color[i];
             for k in 0..3 {
                 pixel[k] = screen(pixel[k] as u32, s[k]) as u8;
@@ -187,7 +211,9 @@ mod tests {
     #[test]
     fn a_picture_that_does_not_glow_is_left_alone() {
         let size = (37, 23);
-        let mut color: Vec<[u8; 4]> = (0..size.0 * size.1).map(|i| [(i * 7 % 256) as u8, (i * 13 % 256) as u8, 90, 255]).collect();
+        let mut color: Vec<[u8; 4]> = (0..size.0 * size.1)
+            .map(|i| [(i * 7 % 256) as u8, (i * 13 % 256) as u8, 90, 255])
+            .collect();
         let before = color.clone();
         apply(&mut color, &vec![0; (size.0 * size.1) as usize], size, 256);
         assert_eq!(color, before);
@@ -206,11 +232,22 @@ mod tests {
         }
         apply(&mut color, &glow, size, 154);
         let at = |x: usize, y: usize| color[y * 64 + x];
-        assert!(at(29, 24)[0] > 40, "the light spills next door: {:?}", at(29, 24));
+        assert!(
+            at(29, 24)[0] > 40,
+            "the light spills next door: {:?}",
+            at(29, 24)
+        );
         assert!(at(26, 24)[0] > at(20, 24)[0], "and fades with the distance");
-        assert!(at(26, 24)[0] - 20 > at(26, 24)[2] - 30, "in the light's own colour: {:?}", at(26, 24));
+        assert!(
+            at(26, 24)[0] - 20 > at(26, 24)[2] - 30,
+            "in the light's own colour: {:?}",
+            at(26, 24)
+        );
         assert_eq!(at(0, 0), [20, 20, 30, 255], "a far corner keeps its colour");
-        assert!(color.iter().all(|pixel| pixel[3] == 255), "an opaque picture stays opaque");
+        assert!(
+            color.iter().all(|pixel| pixel[3] == 255),
+            "an opaque picture stays opaque"
+        );
     }
 
     #[test]
@@ -221,7 +258,10 @@ mod tests {
             apply(&mut color, &vec![255; count], size, 256);
             assert!(color.iter().all(|pixel| pixel[0] >= 200));
         }
-        assert_eq!(sizes((1920, 1080)), [(960, 540), (480, 270), (240, 135), (120, 68)]);
+        assert_eq!(
+            sizes((1920, 1080)),
+            [(960, 540), (480, 270), (240, 135), (120, 68)]
+        );
     }
 
     #[test]
@@ -230,6 +270,8 @@ mod tests {
         assert_eq!(screen(255, 255), 255);
         assert_eq!(screen(100, 0), 100);
         assert_eq!(screen(0, 77), 77);
-        assert!((0..=255).all(|c| (0..=255).all(|s| screen(c, s) >= c.max(s) && screen(c, s) <= 255)));
+        assert!(
+            (0..=255).all(|c| (0..=255).all(|s| screen(c, s) >= c.max(s) && screen(c, s) <= 255))
+        );
     }
 }

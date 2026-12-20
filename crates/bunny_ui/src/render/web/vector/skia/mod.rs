@@ -140,7 +140,9 @@ impl SkiaRasterizer {
         let canvas = Canvas::new(area, clip).clipped(clip.left > ir.left || clip.right < ir.right);
         let rle = force_rle || sink.force_rle();
         let canvas = if can_use_mask(ir) && !rle {
-            let rect = path.rect.or_else(|| rect_contour(&path.verbs).map(|contour| contour.rect));
+            let rect = path
+                .rect
+                .or_else(|| rect_contour(&path.verbs).map(|contour| contour.rect));
             match rect.map(|rect| fat_rect(rect, clip)) {
                 Some(FatRect::Empty) => canvas,
                 Some(FatRect::Fat(rect, bounds)) => {

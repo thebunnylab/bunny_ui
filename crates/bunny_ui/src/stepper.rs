@@ -112,7 +112,10 @@ impl StepValue for f32 {
     fn to_f64(self) -> f64 {
         f64::from(self)
     }
-    #[allow(clippy::cast_possible_truncation, reason = "the nearest f32 is the value the binding can hold")]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the nearest f32 is the value the binding can hold"
+    )]
     fn from_f64(value: f64) -> Self {
         value as f32
     }
@@ -136,11 +139,18 @@ pub struct Stepper {
 #[must_use]
 pub fn stepper<T: StepValue>(value: Binding<T>, bounds: RangeInclusive<T>) -> Stepper {
     let (lower, upper) = bounds.into_inner();
-    let range = SliderRange::new(lower.to_f64()..=upper.to_f64()).and_then(|range| range.with_step(1.0));
-    debug_assert!(range.is_ok(), "stepper bounds must be finite and increasing: {range:?}");
+    let range =
+        SliderRange::new(lower.to_f64()..=upper.to_f64()).and_then(|range| range.with_step(1.0));
+    debug_assert!(
+        range.is_ok(),
+        "stepper bounds must be finite and increasing: {range:?}"
+    );
     let (read, write) = (value.clone(), value);
     Stepper {
-        value: Binding::new(move || read.wrappedValue().to_f64(), move |number| write.set(T::from_f64(number))),
+        value: Binding::new(
+            move || read.wrappedValue().to_f64(),
+            move |number| write.set(T::from_f64(number)),
+        ),
         range: range.ok(),
         disabled: false,
     }
@@ -151,10 +161,13 @@ impl Stepper {
     /// coarse enough to count between the bounds.
     #[must_use]
     pub fn step(mut self, step: f64) -> Self {
-        let stepped = self
-            .range
-            .map(|range| SliderRange::new(range.lower()..=range.upper()).and_then(|range| range.with_step(step)));
-        debug_assert!(!matches!(stepped, Some(Err(_))), "stepper step must be positive and countable: {stepped:?}");
+        let stepped = self.range.map(|range| {
+            SliderRange::new(range.lower()..=range.upper()).and_then(|range| range.with_step(step))
+        });
+        debug_assert!(
+            !matches!(stepped, Some(Err(_))),
+            "stepper step must be positive and countable: {stepped:?}"
+        );
         self.range = stepped.and_then(Result::ok);
         self
     }
@@ -171,7 +184,10 @@ impl Component for Stepper {
     fn body(self) -> impl View {
         // the half the pointer holds down: `Some(true)` is the step up
         let pressed = crate::model::view_model(|| Rc::new(Cell::new(None::<bool>)));
-        crate::custom::custom(StepperElement { stepper: self, pressed })
+        crate::custom::custom(StepperElement {
+            stepper: self,
+            pressed,
+        })
     }
 }
 
@@ -216,7 +232,10 @@ impl CustomElement for StepperElement {
         false
     }
     fn measure(&self, _proposal: Proposal, _metrics: &Metrics<'_>) -> Size {
-        Size { width: WIDTH, height: HEIGHT }
+        Size {
+            width: WIDTH,
+            height: HEIGHT,
+        }
     }
     fn accepts_keys(&self) -> bool {
         self.live().is_some()
@@ -226,7 +245,10 @@ impl CustomElement for StepperElement {
     }
     fn accessibility_range(&self) -> Option<crate::accessibility::RangeValue> {
         let range = self.stepper.range?;
-        Some(crate::accessibility::RangeValue::new(range, self.stepper.value.wrappedValue()))
+        Some(crate::accessibility::RangeValue::new(
+            range,
+            self.stepper.value.wrappedValue(),
+        ))
     }
     fn accessibility_action(
         &self,
@@ -257,34 +279,71 @@ impl CustomElement for StepperElement {
         let theme = crate::theme::current();
         let rtl = ctx.direction == LayoutDirection::RightToLeft;
         let live = self.live();
-        let whole = Rect { origin: Point { x: 0.0, y: 0.0 }, size };
+        let whole = Rect {
+            origin: Point { x: 0.0, y: 0.0 },
+            size,
+        };
         painter.fill_rounded(whole, theme.control, RADIUS);
-        let half = Size { width: size.width / 2.0, height: size.height };
+        let half = Size {
+            width: size.width / 2.0,
+            height: size.height,
+        };
         let value = self.stepper.value.wrappedValue();
         for increasing in [false, true] {
             // the step down stands on the leading side
             let on_the_right = increasing != rtl;
-            let rect = Rect { origin: Point { x: if on_the_right { half.width } else { 0.0 }, y: 0.0 }, size: half };
+            let rect = Rect {
+                origin: Point {
+                    x: if on_the_right { half.width } else { 0.0 },
+                    y: 0.0,
+                },
+                size: half,
+            };
             if live.is_some() && self.pressed.get() == Some(increasing) {
                 painter.fill_rounded(rect, theme.control_pressed, RADIUS);
             }
             // a half with no step left to take is drawn faint
             let spent = self.stepper.range.is_some_and(|range| {
-                if increasing { value >= range.upper() } else { value <= range.lower() }
+                if increasing {
+                    value >= range.upper()
+                } else {
+                    value <= range.lower()
+                }
             });
-            let ink = if live.is_none() || spent { theme.fg_faint } else { theme.fg };
+            let ink = if live.is_none() || spent {
+                theme.fg_faint
+            } else {
+                theme.fg
+            };
             let glyph = Rect {
                 origin: Point {
                     x: rect.origin.x + (half.width - GLYPH) / 2.0,
                     y: (size.height - GLYPH) / 2.0,
                 },
-                size: Size { width: GLYPH, height: GLYPH },
+                size: Size {
+                    width: GLYPH,
+                    height: GLYPH,
+                },
             };
-            painter.icon(glyph, if increasing { symbol::PLUS } else { symbol::MINUS }, ink);
+            painter.icon(
+                glyph,
+                if increasing {
+                    symbol::PLUS
+                } else {
+                    symbol::MINUS
+                },
+                ink,
+            );
         }
         let rule = Rect {
-            origin: Point { x: half.width - 0.5, y: 5.0 },
-            size: Size { width: 1.0, height: (size.height - 10.0).max(0.0) },
+            origin: Point {
+                x: half.width - 0.5,
+                y: 5.0,
+            },
+            size: Size {
+                width: 1.0,
+                height: (size.height - 10.0).max(0.0),
+            },
         };
         painter.fill(rule, theme.divider);
         if ctx.focused && live.is_some() {

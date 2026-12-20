@@ -6,14 +6,20 @@ extern crate bunny_ui_core as bunny_ui;
 use bunny_ui::layout::{Proposal, Rect, Size};
 use bunny_ui::prelude::*;
 
-const WINDOW: Size = Size { width: 400.0, height: 300.0 };
+const WINDOW: Size = Size {
+    width: 400.0,
+    height: 300.0,
+};
 
 fn room() -> Proposal {
     Proposal::exact(WINDOW)
 }
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
-    Rect { origin: Point { x, y }, size: Size { width, height } }
+    Rect {
+        origin: Point { x, y },
+        size: Size { width, height },
+    }
 }
 
 /// A tab strip over a toolbar: inset, buttons, then the field.
@@ -77,14 +83,22 @@ fn a_frame_at_rest_is_not_news_and_a_move_is() {
     let view = toolbar(60.0);
     let _ = runtime.settled_layout(&view, room());
     let _ = runtime.settled_layout(&view, room());
-    assert_eq!((view.frames.get(), view.sizes.get()), (1, 1), "a view at rest says nothing");
+    assert_eq!(
+        (view.frames.get(), view.sizes.get()),
+        (1, 1),
+        "a view at rest says nothing"
+    );
 
     // a wider row of buttons moves the field and keeps its size: the
     // frame probe hears it, the size probe on the same view does not
     view.buttons.set(90.0);
     let _ = runtime.settled_layout(&view, room());
     assert_eq!(view.field.get(), rect(108.0, 38.0, 200.0, 24.0));
-    assert_eq!((view.frames.get(), view.sizes.get()), (2, 1), "moved, same size");
+    assert_eq!(
+        (view.frames.get(), view.sizes.get()),
+        (2, 1),
+        "moved, same size"
+    );
 }
 
 /// Forty rows of 20 pt in a region; row 10 says where it is.
@@ -98,18 +112,21 @@ impl Component for Rows {
         let row = self.row;
         vstack!(
             text("header").frame(400.0, 50.0),
-            scroll(vstack!(for_each(
-                (0..40).collect::<Vec<usize>>(),
-                |index| index.to_string(),
-                move |index| {
-                    let line = text(format!("row {index}")).frame(400.0, 20.0);
-                    if *index == 10 {
-                        Either::First(line.on_frame(move |frame| row.set(frame)))
-                    } else {
-                        Either::Second(line)
-                    }
-                },
-            )).spacing(0.0))
+            scroll(
+                vstack!(for_each(
+                    (0..40).collect::<Vec<usize>>(),
+                    |index| index.to_string(),
+                    move |index| {
+                        let line = text(format!("row {index}")).frame(400.0, 20.0);
+                        if *index == 10 {
+                            Either::First(line.on_frame(move |frame| row.set(frame)))
+                        } else {
+                            Either::Second(line)
+                        }
+                    },
+                ))
+                .spacing(0.0)
+            )
             .id("rows"),
         )
         .spacing(0.0)
@@ -119,15 +136,25 @@ impl Component for Rows {
 #[test]
 fn a_scrolled_view_reports_where_the_travel_left_it() {
     let runtime = Runtime::new();
-    let view = Rows { row: State::new(Rect::default()) };
+    let view = Rows {
+        row: State::new(Rect::default()),
+    };
     let layout = runtime.settled_layout(&view, room());
     // the region starts under the header; row 10 is 200 pt into it
     assert_eq!(view.row.get(), rect(0.0, 250.0, 400.0, 20.0));
 
-    let region = layout.scrolls.iter().find(|region| region.path.ends_with("[rows]")).expect("the region");
+    let region = layout
+        .scrolls
+        .iter()
+        .find(|region| region.path.ends_with("[rows]"))
+        .expect("the region");
     runtime.set_scroll_offset(&region.path, Point { x: 0.0, y: 120.0 });
     let _ = runtime.settled_layout(&view, room());
-    assert_eq!(view.row.get(), rect(0.0, 130.0, 400.0, 20.0), "120 pt of travel up");
+    assert_eq!(
+        view.row.get(),
+        rect(0.0, 130.0, 400.0, 20.0),
+        "120 pt of travel up"
+    );
 
     // the wheel is travel too: a turn toward the reader shows what is below
     assert!(runtime.wheel(200.0, 200.0, 0.0, -30.0));
@@ -155,7 +182,9 @@ impl Component for Dropdown {
             text("tabs").frame(400.0, 30.0),
             hstack!(
                 text("back").frame(44.0, 24.0),
-                text("address").frame(240.0, 24.0).on_frame(move |frame| field.set(frame)),
+                text("address")
+                    .frame(240.0, 24.0)
+                    .on_frame(move |frame| field.set(frame)),
             )
             .spacing(6.0)
             .padding_edge(Edge::Leading, 12.0)
@@ -179,12 +208,18 @@ impl Component for Dropdown {
 #[test]
 fn a_layer_hangs_under_the_frame_it_heard_in_the_same_frame() {
     let runtime = Runtime::new();
-    let view = Dropdown { field: State::new(Rect::default()) };
+    let view = Dropdown {
+        field: State::new(Rect::default()),
+    };
     let layout = runtime.settled_layout(&view, room());
     assert_eq!(view.field.get(), rect(62.0, 36.0, 240.0, 24.0));
     // the layout that heard the frame already placed the list under it:
     // the first frame painted never shows the list at the origin
-    let (_, list) = layout.hits.iter().find(|(path, _)| path.contains("[suggestions]")).expect("the list");
+    let (_, list) = layout
+        .hits
+        .iter()
+        .find(|(path, _)| path.contains("[suggestions]"))
+        .expect("the list");
     assert_eq!(*list, rect(62.0, 62.0, 240.0, 60.0));
 }
 
@@ -212,8 +247,17 @@ fn a_frame_probe_and_a_size_probe_on_one_view_both_hear() {
         }
     }
     let runtime = Runtime::new();
-    let view = Both { frame: State::new(Rect::default()), size: State::new(Size::default()) };
+    let view = Both {
+        frame: State::new(Rect::default()),
+        size: State::new(Size::default()),
+    };
     let _ = runtime.settled_layout(&view, room());
-    assert_eq!(view.size.get(), Size { width: 120.0, height: 30.0 });
+    assert_eq!(
+        view.size.get(),
+        Size {
+            width: 120.0,
+            height: 30.0
+        }
+    );
     assert_eq!(view.frame.get(), rect(0.0, 40.0, 120.0, 30.0));
 }

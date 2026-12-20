@@ -401,7 +401,14 @@ mod tests {
         let pacer = FramePacer::new();
         assert!(!pacer.warm(), "born cold");
         assert_eq!(pacer.ask(WHEEL, Urgency::Soon, false), Verdict::Draw);
-        assert_eq!(pacer.drew(), Asked { first: WHEEL, all: 1 << WHEEL, count: 1 });
+        assert_eq!(
+            pacer.drew(),
+            Asked {
+                first: WHEEL,
+                all: 1 << WHEEL,
+                count: 1
+            }
+        );
         assert!(pacer.warm(), "the shell starts the beat now");
     }
 
@@ -420,7 +427,11 @@ mod tests {
         let asked = pacer.drew();
         assert_eq!(asked.count, 20);
         assert_eq!(asked.first, WHEEL, "the tape still says who asked first");
-        assert_eq!(asked.all, (1 << WHEEL) | (1 << WAKE), "and everyone who did");
+        assert_eq!(
+            asked.all,
+            (1 << WHEEL) | (1 << WAKE),
+            "and everyone who did"
+        );
         assert_eq!(pacer.beat(false), Beat::Quiet, "nothing is left");
     }
 
@@ -431,7 +442,10 @@ mod tests {
         pacer.drew();
         assert!(pacer.warm(), "a drawn beat opens a warm period");
         pacer.rest();
-        assert!(!pacer.warm(), "the click's release closes it: no empty beats follow");
+        assert!(
+            !pacer.warm(),
+            "the click's release closes it: no empty beats follow"
+        );
         // an ask that still waits keeps its beat, rest or not
         pacer.set_beating(true);
         assert_eq!(pacer.ask(WHEEL, Urgency::Soon, false), Verdict::Wait);
@@ -449,7 +463,10 @@ mod tests {
             assert!(pacer.warm(), "still warm before beat {beat}");
             assert_eq!(pacer.beat(false), Beat::Quiet);
         }
-        assert!(!pacer.warm(), "the shell lets the beat stop: nothing runs at rest");
+        assert!(
+            !pacer.warm(),
+            "the shell lets the beat stop: nothing runs at rest"
+        );
 
         // a drawn beat is not a quiet one: a stream with gaps stays warm
         pacer.set_beating(false);
@@ -471,16 +488,30 @@ mod tests {
         pacer.drew();
         pacer.set_beating(true);
         assert_eq!(pacer.ask(WHEEL, Urgency::Soon, false), Verdict::Wait);
-        assert_eq!(pacer.ask(KEY, Urgency::Now, false), Verdict::Draw, "a key never waits for a beat");
+        assert_eq!(
+            pacer.ask(KEY, Urgency::Now, false),
+            Verdict::Draw,
+            "a key never waits for a beat"
+        );
         let asked = pacer.drew();
-        assert_eq!(asked.count, 2, "the wheel that waited rides the key's frame");
-        assert_eq!(pacer.beat(false), Beat::Quiet, "and the beat finds nothing to draw");
+        assert_eq!(
+            asked.count, 2,
+            "the wheel that waited rides the key's frame"
+        );
+        assert_eq!(
+            pacer.beat(false),
+            Beat::Quiet,
+            "and the beat finds nothing to draw"
+        );
 
         // typing never starts the beat
         let typing = FramePacer::new();
         assert_eq!(typing.ask(KEY, Urgency::Now, false), Verdict::Draw);
         typing.drew();
-        assert!(!typing.warm(), "a frame that could not wait opens no warm period");
+        assert!(
+            !typing.warm(),
+            "a frame that could not wait opens no warm period"
+        );
     }
 
     #[test]
@@ -495,8 +526,16 @@ mod tests {
         // that present waited for the display: the line in front of it is full
         pacer.congested();
         pacer.ask(WHEEL, Urgency::Soon, false);
-        assert_eq!(pacer.beat(false), Beat::Hold, "one beat is held, and the line drains");
-        assert_eq!(pacer.pending().count, 1, "what waited is still owed its frame");
+        assert_eq!(
+            pacer.beat(false),
+            Beat::Hold,
+            "one beat is held, and the line drains"
+        );
+        assert_eq!(
+            pacer.pending().count,
+            1,
+            "what waited is still owed its frame"
+        );
         assert!(pacer.warm(), "and the beat keeps running for it");
         assert_eq!(pacer.beat(false), Beat::Draw, "the beat after draws it");
         pacer.drew();
@@ -733,7 +772,11 @@ mod tests {
         assert!(!pacer.warm());
         pacer.set_beating(true);
         assert_eq!(pacer.ask(WHEEL, Urgency::Soon, true), Verdict::Wait);
-        assert_eq!(pacer.beat(true), Beat::Hold, "a beat presents nothing mid-gesture");
+        assert_eq!(
+            pacer.beat(true),
+            Beat::Hold,
+            "a beat presents nothing mid-gesture"
+        );
         // the resize step itself cannot wait
         assert_eq!(pacer.ask(KEY, Urgency::Now, true), Verdict::Draw);
     }

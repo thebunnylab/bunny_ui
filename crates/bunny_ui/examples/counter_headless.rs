@@ -34,11 +34,11 @@ fn portrait(bitmap: &Bitmap) -> String {
     let mut out = String::new();
     for y in (0..bitmap.height()).step_by(2) {
         for x in (0..bitmap.width()).step_by(2) {
-            let ink = [(0, 0), (1, 0), (0, 1), (1, 1)]
-                .iter()
-                .any(|&(dx, dy)| {
-                    bitmap.pixel(x + dx, y + dy).is_some_and(|pixel| pixel != white)
-                });
+            let ink = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().any(|&(dx, dy)| {
+                bitmap
+                    .pixel(x + dx, y + dy)
+                    .is_some_and(|pixel| pixel != white)
+            });
             out.push(if ink { '#' } else { '.' });
         }
         out.push('\n');
@@ -47,11 +47,16 @@ fn portrait(bitmap: &Bitmap) -> String {
 }
 
 fn main() {
-    let counter = Counter { count: State::new(0) };
+    let counter = Counter {
+        count: State::new(0),
+    };
     let runtime = Runtime::new();
     runtime.render_stable(&counter);
 
-    let size = Size { width: 160.0, height: 72.0 };
+    let size = Size {
+        width: 160.0,
+        height: 72.0,
+    };
     println!("── count = 0 ──");
     print!("{}", portrait(&runtime.paint(&counter, size)));
 

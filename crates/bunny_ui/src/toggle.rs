@@ -89,14 +89,20 @@ impl<L: View + Clone> View for Toggle<L> {
                 .padding_length(KNOB_INSET)
                 .frame(TRACK_WIDTH, TRACK_HEIGHT);
             let track = if on {
-                track.background_color(theme.accent).background_hovered(theme.accent).background_pressed(theme.accent)
+                track
+                    .background_color(theme.accent)
+                    .background_hovered(theme.accent)
+                    .background_pressed(theme.accent)
             } else {
                 track
                     .background_color(theme.control)
                     .background_hovered(theme.control_hovered)
                     .background_pressed(theme.control_pressed)
             };
-            let switch = track.corner_radius(TRACK_HEIGHT / 2.0).animated(Spring::snappy()).accessibility_hidden();
+            let switch = track
+                .corner_radius(TRACK_HEIGHT / 2.0)
+                .animated(Spring::snappy())
+                .accessibility_hidden();
             let row = hstack((Written(self.label.clone()), spacer(), switch)).spacing(GAP);
             control(
                 row,
@@ -122,5 +128,10 @@ impl<L: View + Clone> View for Toggle<L> {
 /// [The module](self) has the keys, the role and how it is made.
 #[track_caller]
 pub fn toggle<L: View + Clone>(label: L, value: Binding<bool>) -> Toggle<L> {
-    Toggle { label, value, disabled: false, site: crate::provenance::here() }
+    Toggle {
+        label,
+        value,
+        disabled: false,
+        site: crate::provenance::here(),
+    }
 }

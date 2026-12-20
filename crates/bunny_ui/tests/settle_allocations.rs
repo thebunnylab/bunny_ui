@@ -63,7 +63,10 @@ fn clock() -> f64 {
 
 // MARK: - The scene
 
-const SIZE: Size = Size { width: 1200.0, height: 800.0 };
+const SIZE: Size = Size {
+    width: 1200.0,
+    height: 800.0,
+};
 
 /// What a row is made from: an id, and the two values a row of a table
 /// reads for itself — its label and whether it is selected.
@@ -105,7 +108,11 @@ where
 {
     fn body(self) -> impl View {
         let body = self.body;
-        for_each(self.items, |item| item.id.to_string(), move |item| Row { item: *item, body })
+        for_each(
+            self.items,
+            |item| item.id.to_string(),
+            move |item| Row { item: *item, body },
+        )
     }
 }
 
@@ -131,7 +138,10 @@ where
     stats::set_clock(Some(clock));
     stats::set_alloc_probe(Some(made));
     let runtime = Runtime::new();
-    let page = Page { items: State::new(Rc::new(Vec::new())), body };
+    let page = Page {
+        items: State::new(Rc::new(Vec::new())),
+        body,
+    };
     let _ = runtime.dom_frame(&page, SIZE);
     page.items.set(items(count));
     let _ = stats::take();
@@ -180,7 +190,10 @@ const KEY_CHECK: u64 = if cfg!(debug_assertions) { 2 } else { 0 };
 #[test]
 fn a_row_that_mounts_pays_for_its_entry_and_nothing_else() {
     let cost = per_row(|_| empty());
-    assert!(cost <= 6 + KEY_CHECK, "an empty row costs the settle {cost} allocations");
+    assert!(
+        cost <= 6 + KEY_CHECK,
+        "an empty row costs the settle {cost} allocations"
+    );
 }
 
 /// What a row costs beyond the empty row: the measure of one feature.
@@ -201,7 +214,10 @@ where
 #[test]
 fn a_bound_label_files_its_reads_without_a_set() {
     let cost = beyond_empty(|item| text!(item.label));
-    assert!(cost <= 5, "a bound label costs the settle {cost} allocations beyond the empty row");
+    assert!(
+        cost <= 5,
+        "a bound label costs the settle {cost} allocations beyond the empty row"
+    );
 }
 
 /// A `text!` of a value that is no state reads nothing, and is no
@@ -213,7 +229,10 @@ fn a_text_that_reads_nothing_pays_for_its_words_alone() {
         let id = item.id;
         text!("{id}")
     });
-    assert!(cost <= 3, "a text of no state costs the settle {cost} allocations beyond the empty row");
+    assert!(
+        cost <= 3,
+        "a text of no state costs the settle {cost} allocations beyond the empty row"
+    );
 }
 
 /// A body of five cells holds its five nodes in one list, made once for
@@ -223,9 +242,15 @@ fn a_text_that_reads_nothing_pays_for_its_words_alone() {
 #[test]
 fn a_body_takes_the_room_its_tuple_says_and_no_more() {
     let five = beyond_empty(|_| (text("a"), text("b"), text("c"), text("d"), text("e")));
-    assert!(five <= 6, "five fixed cells cost the settle {five} allocations beyond the empty row");
+    assert!(
+        five <= 6,
+        "five fixed cells cost the settle {five} allocations beyond the empty row"
+    );
     let hollow = beyond_empty(|_| hstack!(empty()));
-    assert!(hollow <= 1, "a stack of nothing costs the settle {hollow} allocations beyond the empty row");
+    assert!(
+        hollow <= 1,
+        "a stack of nothing costs the settle {hollow} allocations beyond the empty row"
+    );
 }
 
 /// The class a row's own element wears while it is selected is a
@@ -238,10 +263,16 @@ fn a_body_takes_the_room_its_tuple_says_and_no_more() {
 #[test]
 fn a_bound_class_beside_a_bound_label_files_without_a_list() {
     let class = beyond_empty(|item| boundary_class_when(item.on, "selected"));
-    assert!(class <= 4, "a bound class costs the settle {class} allocations beyond the empty row");
+    assert!(
+        class <= 4,
+        "a bound class costs the settle {class} allocations beyond the empty row"
+    );
     let label = beyond_empty(|item| text!(item.label));
     let both = beyond_empty(|item| (boundary_class_when(item.on, "selected"), text!(item.label)));
-    assert!(both <= class + label, "the two bindings of one body cost {both}, apart {class} + {label}");
+    assert!(
+        both <= class + label,
+        "the two bindings of one body cost {both}, apart {class} + {label}"
+    );
 }
 
 /// A cell in an ink of its own wears the look the rows before it were
@@ -257,7 +288,10 @@ fn a_styled_cell_shares_the_look_of_the_rows_before_it() {
             .background_color(Color::hex(0x112233))
             .corner_radius(4.0)
     });
-    assert!(styled <= plain + 1, "a styled cell costs the settle {styled} allocations, a plain one {plain}");
+    assert!(
+        styled <= plain + 1,
+        "a styled cell costs the settle {styled} allocations, a plain one {plain}"
+    );
 }
 
 /// A row hints a cell, a link and a glyph in every body it runs, and
@@ -267,15 +301,29 @@ fn a_styled_cell_shares_the_look_of_the_rows_before_it() {
 #[test]
 fn a_hint_rides_the_node_it_names() {
     let text_bare = beyond_empty(|_| text("a"));
-    let text_hinted = beyond_empty(|_| text("a").element("td").css_class("cell").element_id("first"));
-    assert!(text_hinted <= text_bare, "a hinted text costs {text_hinted}, a bare one {text_bare}");
+    let text_hinted = beyond_empty(|_| {
+        text("a")
+            .element("td")
+            .css_class("cell")
+            .element_id("first")
+    });
+    assert!(
+        text_hinted <= text_bare,
+        "a hinted text costs {text_hinted}, a bare one {text_bare}"
+    );
     let stack_bare = beyond_empty(|_| hstack!(empty()));
     let stack_hinted = beyond_empty(|_| hstack!(empty()).element("span").css_class("glyph"));
-    assert!(stack_hinted <= stack_bare, "a hinted stack costs {stack_hinted}, a bare one {stack_bare}");
+    assert!(
+        stack_hinted <= stack_bare,
+        "a hinted stack costs {stack_hinted}, a bare one {stack_bare}"
+    );
     let ink = Color::hex(0x336699);
     let styled_bare = beyond_empty(move |_| text("a").foreground_color(ink));
     let styled_hinted = beyond_empty(move |_| text("a").foreground_color(ink).element("td"));
-    assert!(styled_hinted <= styled_bare, "a hinted style costs {styled_hinted}, a bare one {styled_bare}");
+    assert!(
+        styled_hinted <= styled_bare,
+        "a hinted style costs {styled_hinted}, a bare one {styled_bare}"
+    );
 }
 
 /// The row of the keyed benchmark: its own class, an id cell, a cell
@@ -286,11 +334,17 @@ fn benchmark_row(item: Item) -> impl View {
     (
         boundary_class_when(item.on, "danger"),
         text(id.to_string()).element("td").css_class("col-md-1"),
-        hstack!(text!(item.label).element("a").on_click(|| {})).element("td").css_class("col-md-4"),
+        hstack!(text!(item.label).element("a").on_click(|| {}))
+            .element("td")
+            .css_class("col-md-4"),
         hstack!(
-            hstack!(hstack!(empty()).element("span").css_class("glyphicon glyphicon-remove"))
-                .element("a")
-                .on_click(|| {})
+            hstack!(
+                hstack!(empty())
+                    .element("span")
+                    .css_class("glyphicon glyphicon-remove")
+            )
+            .element("a")
+            .on_click(|| {})
         )
         .element("td")
         .css_class("col-md-1"),
@@ -305,7 +359,10 @@ fn benchmark_row(item: Item) -> impl View {
 #[test]
 fn a_row_of_the_benchmark_pays_for_its_bindings_and_its_clicks() {
     let cost = beyond_empty(benchmark_row);
-    assert!(cost <= 18, "a row of the benchmark costs the settle {cost} allocations beyond the empty row");
+    assert!(
+        cost <= 18,
+        "a row of the benchmark costs the settle {cost} allocations beyond the empty row"
+    );
 }
 
 // MARK: - The lowering
@@ -323,7 +380,10 @@ fn a_row_that_mounts_is_kept_as_the_scene_made_it() {
     let once = mount_of(Stage::Diff, ROWS, benchmark_row);
     let twice = mount_of(Stage::Diff, 2 * ROWS, benchmark_row);
     let per_row = (twice.saturating_sub(once) as f64 / ROWS as f64).round() as u64;
-    assert_eq!(per_row, 0, "a row that mounts costs the diff {per_row} allocations ({once} for {ROWS}, {twice} for twice)");
+    assert_eq!(
+        per_row, 0,
+        "a row that mounts costs the diff {per_row} allocations ({once} for {ROWS}, {twice} for twice)"
+    );
 }
 
 /// A row's links are armed in every body it runs, and the action rides
@@ -334,8 +394,18 @@ fn a_row_that_mounts_is_kept_as_the_scene_made_it() {
 fn a_click_rides_the_node_it_arms() {
     let bare = beyond_empty(|_| text("a").element("a"));
     let armed = beyond_empty(|_| text("a").element("a").on_click(|| {}));
-    assert!(armed <= bare + 3, "a link that clicks costs {armed}, one that does not {bare}");
+    assert!(
+        armed <= bare + 3,
+        "a link that clicks costs {armed}, one that does not {bare}"
+    );
     let bare = beyond_empty(|_| hstack!(hstack!(empty()).element("span")).element("a"));
-    let armed = beyond_empty(|_| hstack!(hstack!(empty()).element("span")).element("a").on_click(|| {}));
-    assert!(armed <= bare + 3, "a stack that clicks costs {armed}, one that does not {bare}");
+    let armed = beyond_empty(|_| {
+        hstack!(hstack!(empty()).element("span"))
+            .element("a")
+            .on_click(|| {})
+    });
+    assert!(
+        armed <= bare + 3,
+        "a stack that clicks costs {armed}, one that does not {bare}"
+    );
 }

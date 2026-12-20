@@ -14,9 +14,9 @@ use std::collections::BTreeMap;
 
 use crate::dom::{CreateKind, DomPatch};
 use crate::layout::{Color, Size};
-use motor::state::Locale;
 use crate::runtime::Runtime;
 use crate::view::View;
+use motor::state::Locale;
 
 /// One rendered page: the body markup and the pseudo-state rules.
 pub struct SsrPage {
@@ -69,7 +69,11 @@ pub fn render_in(root: &impl View, size: Size, locale: &Locale) -> SsrPage {
         html: tree.serialize_root(),
         css: css.join("\n"),
         lang: runtime.locale().identifier().to_string(),
-        dir: if runtime.layout_direction().is_rtl() { "rtl" } else { "ltr" },
+        dir: if runtime.layout_direction().is_rtl() {
+            "rtl"
+        } else {
+            "ltr"
+        },
     }
 }
 
@@ -115,7 +119,9 @@ pub struct Replay {
 
 impl Replay {
     pub fn new(size: Size) -> Replay {
-        Replay { tree: Tree::new(size) }
+        Replay {
+            tree: Tree::new(size),
+        }
     }
 
     /// One frame's patches, in order.
@@ -244,7 +250,10 @@ impl Tree {
         root.style.insert("flex-direction", "column".into());
         let mut elements = BTreeMap::new();
         elements.insert(0, root);
-        Tree { elements, rules: BTreeMap::new() }
+        Tree {
+            elements,
+            rules: BTreeMap::new(),
+        }
     }
 
     /// The glue's `createElementOf`, mirrored.
@@ -314,7 +323,13 @@ impl Tree {
 
     fn apply(&mut self, patch: &DomPatch) {
         match patch {
-            DomPatch::Create { id, parent, before, kind, hints } => {
+            DomPatch::Create {
+                id,
+                parent,
+                before,
+                kind,
+                hints,
+            } => {
                 self.create(*id, *kind, hints);
                 let parent = self.elements.get_mut(parent).expect("the parent exists");
                 match before {
@@ -335,7 +350,13 @@ impl Tree {
                 }
                 self.elements.remove(id);
             }
-            DomPatch::Clone { id, parent, before, template, base } => {
+            DomPatch::Clone {
+                id,
+                parent,
+                before,
+                template,
+                base,
+            } => {
                 // the copy takes the template's subtree with ids counted
                 // in pre-order from its own, as the lowering numbered them
                 let mut next = *id;
@@ -367,7 +388,9 @@ impl Tree {
                         // as the page shows it: `~` and the rest when
                         // the path lies under its base
                         Some(path) => {
-                            element.attrs.insert("data-path", crate::dom::shown_path(path, *base_len));
+                            element
+                                .attrs
+                                .insert("data-path", crate::dom::shown_path(path, *base_len));
                         }
                         None => {
                             element.attrs.remove("data-path");
@@ -421,7 +444,13 @@ impl Tree {
                     }
                 }
             }
-            DomPatch::SetVideo { id, mirrored, cover, radius, .. } => {
+            DomPatch::SetVideo {
+                id,
+                mirrored,
+                cover,
+                radius,
+                ..
+            } => {
                 // the stream is a runtime object the page registers
                 // after boot — nothing of it serializes; the fit, the
                 // mirror and the radius do, as the glue writes them
@@ -434,7 +463,9 @@ impl Tree {
                         element.style.remove("scale");
                     }
                     if *radius > 0.0 {
-                        element.style.insert("border-radius", px(f64::from(*radius)));
+                        element
+                            .style
+                            .insert("border-radius", px(f64::from(*radius)));
                     } else {
                         element.style.remove("border-radius");
                     }
@@ -449,9 +480,23 @@ impl Tree {
                     element.style.insert("height", px(*height));
                 }
             }
-            DomPatch::DefineRule { rule, kind, flags, style, layout, text } => {
+            DomPatch::DefineRule {
+                rule,
+                kind,
+                flags,
+                style,
+                layout,
+                text,
+            } => {
                 let class = rule_class(*rule);
-                let css = rule_text(&class, *kind, *flags & 1 != 0, style, layout, text.as_deref());
+                let css = rule_text(
+                    &class,
+                    *kind,
+                    *flags & 1 != 0,
+                    style,
+                    layout,
+                    text.as_deref(),
+                );
                 self.rules.insert(*rule, css);
             }
             DomPatch::UseRule { id, rule } => {
@@ -560,7 +605,11 @@ impl Tree {
                     }
                 }
             }
-            DomPatch::SetMarks { id, tooltip, group_owner } => {
+            DomPatch::SetMarks {
+                id,
+                tooltip,
+                group_owner,
+            } => {
                 let Some(element) = self.elements.get_mut(id) else {
                     return;
                 };
@@ -588,14 +637,21 @@ impl Tree {
                 };
                 element.text.clear();
                 let raw = text.content.as_bytes();
-                let words = |from: usize, to: usize| String::from_utf8_lossy(&raw[from..to]).into_owned();
+                let words =
+                    |from: usize, to: usize| String::from_utf8_lossy(&raw[from..to]).into_owned();
                 let marks = text.highlights.as_deref();
                 let mut cursor = 0usize;
-                for stretch in marks.map(|marks| crate::dom::text_stretches(&text.content, marks)).unwrap_or_default() {
+                for stretch in marks
+                    .map(|marks| crate::dom::text_stretches(&text.content, marks))
+                    .unwrap_or_default()
+                {
                     if stretch.start > cursor {
                         element.text.push((words(cursor, stretch.start), None));
                     }
-                    element.text.push((words(stretch.start, stretch.end), Some(stretch_css(&stretch))));
+                    element.text.push((
+                        words(stretch.start, stretch.end),
+                        Some(stretch_css(&stretch)),
+                    ));
                     cursor = stretch.end;
                 }
                 if cursor < raw.len() || element.text.is_empty() {
@@ -606,7 +662,9 @@ impl Tree {
                     Some((line, rule_color)) => {
                         element.style.insert("text-decoration-line", line);
                         match rule_color {
-                            Some(rule_color) => element.style.insert("text-decoration-color", rule_color),
+                            Some(rule_color) => {
+                                element.style.insert("text-decoration-color", rule_color)
+                            }
                             None => element.style.remove("text-decoration-color"),
                         };
                     }
@@ -623,7 +681,9 @@ impl Tree {
                 element.style.insert("font", css_font(&field.font));
                 element.style.insert("color", color(field.color));
                 element.attrs.insert("value", field.content.to_string());
-                element.attrs.insert("placeholder", field.placeholder.to_string());
+                element
+                    .attrs
+                    .insert("placeholder", field.placeholder.to_string());
                 element.attrs.insert("data-path", field.path.clone());
                 // what the field is — the glue's op 7, mirrored: a secret
                 // is a password box, and the two attributes a field does
@@ -633,7 +693,9 @@ impl Tree {
                     element.attrs.insert("type", kind.to_string());
                 }
                 match field.autocomplete {
-                    Some(holds) => element.attrs.insert("autocomplete", holds.token().to_string()),
+                    Some(holds) => element
+                        .attrs
+                        .insert("autocomplete", holds.token().to_string()),
                     None => element.attrs.remove("autocomplete"),
                 };
                 match &field.label {
@@ -706,7 +768,9 @@ impl Tree {
             DomPatch::SetLanguage { id, lang, dir } => {
                 if let Some(element) = self.elements.get_mut(id) {
                     element.attrs.insert("lang", lang.to_string());
-                    element.attrs.insert("dir", if dir.is_rtl() { "rtl" } else { "ltr" }.to_string());
+                    element
+                        .attrs
+                        .insert("dir", if dir.is_rtl() { "rtl" } else { "ltr" }.to_string());
                 }
             }
             DomPatch::SetScroll { .. }
@@ -897,13 +961,22 @@ fn kind_shape(kind: CreateKind) -> (&'static str, &'static [(&'static str, &'sta
         // fill flag)
         CreateKind::Rectangle => (
             "div",
-            &[("box-sizing", "border-box"), ("min-width", "0"), ("min-height", "0"),
-              ("background", "currentColor")],
+            &[
+                ("box-sizing", "border-box"),
+                ("min-width", "0"),
+                ("min-height", "0"),
+                ("background", "currentColor"),
+            ],
         ),
         CreateKind::Ellipse => (
             "div",
-            &[("box-sizing", "border-box"), ("min-width", "0"), ("min-height", "0"),
-              ("background", "currentColor"), ("border-radius", "50%")],
+            &[
+                ("box-sizing", "border-box"),
+                ("min-width", "0"),
+                ("min-height", "0"),
+                ("background", "currentColor"),
+                ("border-radius", "50%"),
+            ],
         ),
         CreateKind::Group | CreateKind::Box => (
             "div",
@@ -995,7 +1068,11 @@ fn rule_text(
     // a named vertical edge: a frame's column places its child along its
     // main axis, a layer pile and a grid hold every cell's child on the
     // block axis
-    if let Some(edge) = layout.align.map(|align| align >> 4).filter(|edge| *edge > 0) {
+    if let Some(edge) = layout
+        .align
+        .map(|align| align >> 4)
+        .filter(|edge| *edge > 0)
+    {
         let edge = match edge {
             2 => "center",
             3 => "flex-end",
@@ -1010,13 +1087,19 @@ fn rule_text(
     // right-to-left mount puts the leading inset on the right by itself
     if let Some((top, trailing, bottom, leading)) = layout.padding {
         base.insert("padding-block", format!("{} {}", px(top), px(bottom)));
-        base.insert("padding-inline", format!("{} {}", px(leading), px(trailing)));
+        base.insert(
+            "padding-inline",
+            format!("{} {}", px(leading), px(trailing)),
+        );
     }
     // an island that reads the other way: the browser orders its rows,
     // aligns its `start` and shapes its words that way, isolated from
     // the text around it
     if let Some(direction) = layout.direction {
-        base.insert("direction", if direction.is_rtl() { "rtl" } else { "ltr" }.into());
+        base.insert(
+            "direction",
+            if direction.is_rtl() { "rtl" } else { "ltr" }.into(),
+        );
         base.insert("unicode-bidi", "isolate".into());
     }
     if layout.grow {
@@ -1058,10 +1141,18 @@ fn rule_text(
         base.insert("background-color", color(background));
     }
     if let Some(hover) = style.hover_background {
-        states.push(format!("{}{{background-color:{}}}", on("hover"), color(hover)));
+        states.push(format!(
+            "{}{{background-color:{}}}",
+            on("hover"),
+            color(hover)
+        ));
     }
     if let Some(pressed) = style.pressed_background {
-        states.push(format!("{}{{background-color:{}}}", on("active"), color(pressed)));
+        states.push(format!(
+            "{}{{background-color:{}}}",
+            on("active"),
+            color(pressed)
+        ));
     }
     if let Some((border, width)) = style.border {
         base.insert("border", format!("{} solid {}", px(width), color(border)));
@@ -1093,17 +1184,29 @@ fn rule_text(
     if let Some((response, _)) = style.transition {
         // every colour the engine's springs move — the fill, the ink,
         // the border, the halo — and the transform
-        let eased: Vec<String> = ["background-color", "color", "border-color", "box-shadow", "transform"]
-            .iter()
-            .map(|property| format!("{property} {response}s ease-out"))
-            .collect();
+        let eased: Vec<String> = [
+            "background-color",
+            "color",
+            "border-color",
+            "box-shadow",
+            "transform",
+        ]
+        .iter()
+        .map(|property| format!("{property} {response}s ease-out"))
+        .collect();
         base.insert("transition", eased.join(", "));
     }
     if let Some(focus) = style.focus_border {
-        states.push(format!("{selector}:focus{{border-color:{c};caret-color:{c}}}", c = color(focus)));
+        states.push(format!(
+            "{selector}:focus{{border-color:{c};caret-color:{c}}}",
+            c = color(focus)
+        ));
     }
     if let Some(placeholder) = style.placeholder_color {
-        states.push(format!("{selector}::placeholder{{color:{}}}", color(placeholder)));
+        states.push(format!(
+            "{selector}::placeholder{{color:{}}}",
+            color(placeholder)
+        ));
     }
     if let Some(ink) = style.color {
         base.insert("color", color(ink));
@@ -1125,7 +1228,8 @@ fn rule_text(
             "scrollbar-width",
             match indicators {
                 crate::layout::ScrollIndicators::Never => "none",
-                crate::layout::ScrollIndicators::Hidden | crate::layout::ScrollIndicators::Visible => "thin",
+                crate::layout::ScrollIndicators::Hidden
+                | crate::layout::ScrollIndicators::Visible => "thin",
             }
             .into(),
         );
@@ -1163,8 +1267,12 @@ fn rule_text(
             let spread = glass.rim_band.max(1.0);
             let soft = spread * 1.5;
             let rim = color(glass.rim);
-            shadows.push(format!("inset {spread}px {spread}px {soft}px -{spread}px {rim}"));
-            shadows.push(format!("inset -{spread}px -{spread}px {soft}px -{spread}px {rim}"));
+            shadows.push(format!(
+                "inset {spread}px {spread}px {soft}px -{spread}px {rim}"
+            ));
+            shadows.push(format!(
+                "inset -{spread}px -{spread}px {soft}px -{spread}px {rim}"
+            ));
         }
     }
     if !shadows.is_empty() {
@@ -1212,7 +1320,10 @@ fn rule_text(
             base.insert("white-space", "nowrap".into());
         }
     }
-    let declarations: Vec<String> = base.iter().map(|(name, value)| format!("{name}:{value}")).collect();
+    let declarations: Vec<String> = base
+        .iter()
+        .map(|(name, value)| format!("{name}:{value}"))
+        .collect();
     let mut out = format!("{selector}{{{}}}", declarations.join(";"));
     for state in states {
         out.push('\n');
@@ -1234,7 +1345,10 @@ fn stretch_css(stretch: &crate::dom::Stretch) -> String {
         declarations.push(format!("font-weight:{}", weight.number()));
     }
     if let Some(italic) = stretch.italic {
-        declarations.push(format!("font-style:{}", if italic { "italic" } else { "normal" }));
+        declarations.push(format!(
+            "font-style:{}",
+            if italic { "italic" } else { "normal" }
+        ));
     }
     match (&stretch.family, stretch.mono) {
         (Some(family), mono) => declarations.push(format!(
@@ -1268,10 +1382,13 @@ fn rules_css(decoration: crate::layout::Decoration) -> Option<(String, Option<St
         (None, Some(_)) => "line-through",
         (Some(_), Some(_)) => "underline line-through",
     };
-    let own = [decoration.underline, decoration.strikethrough].into_iter().flatten().find_map(|rule| match rule {
-        RuleInk::Color(rule_color) => Some(color(rule_color)),
-        RuleInk::Text => None,
-    });
+    let own = [decoration.underline, decoration.strikethrough]
+        .into_iter()
+        .flatten()
+        .find_map(|rule| match rule {
+            RuleInk::Color(rule_color) => Some(color(rule_color)),
+            RuleInk::Text => None,
+        });
     Some((line.to_string(), own))
 }
 
@@ -1319,7 +1436,14 @@ fn css_font(font: &crate::text_engine::FontSpec) -> String {
 /// line, a reach that spells farthest-corner when the box decides it.
 fn css_gradient(gradient: &crate::layout::Gradient) -> String {
     match gradient {
-        crate::layout::Gradient::Radial { center, start, end, inner, outer, aspect } => {
+        crate::layout::Gradient::Radial {
+            center,
+            start,
+            end,
+            inner,
+            outer,
+            aspect,
+        } => {
             let reach = match end {
                 Some(radius) => px(*radius),
                 None => "farthest-corner".to_string(),
@@ -1351,16 +1475,27 @@ fn css_gradient(gradient: &crate::layout::Gradient) -> String {
                 ),
             }
         }
-        crate::layout::Gradient::Linear { start, end, from, to } => {
-            let degrees =
-                ((end.x - start.x).atan2(-(end.y - start.y))).to_degrees();
-            format!("linear-gradient({degrees:.2}deg, {}, {})", color(*from), color(*to))
+        crate::layout::Gradient::Linear {
+            start,
+            end,
+            from,
+            to,
+        } => {
+            let degrees = ((end.x - start.x).atan2(-(end.y - start.y))).to_degrees();
+            format!(
+                "linear-gradient({degrees:.2}deg, {}, {})",
+                color(*from),
+                color(*to)
+            )
         }
     }
 }
 
 fn escape_text(value: &str) -> String {
-    value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn escape_attr(value: &str) -> String {
@@ -1372,11 +1507,61 @@ fn escape_attr(value: &str) -> String {
 /// mounted page calls a `<section>`. A static table keeps the toy tree's
 /// tags `&'static`; an unknown word still serves as a `<div>`.
 const SERVED_TAGS: &[&str] = &[
-    "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "a", "span", "button",
-    "h1", "h2", "h3", "h4", "h5", "h6", "p", "code", "pre", "kbd", "samp", "b", "strong", "i",
-    "em", "small", "mark", "abbr", "cite", "q", "sub", "sup", "time", "var", "u", "s", "label",
-    "nav", "header", "footer", "main", "section", "article", "aside", "figure", "figcaption",
-    "blockquote", "ol", "ul", "li", "dl", "dt", "dd", "address",
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "td",
+    "th",
+    "caption",
+    "a",
+    "span",
+    "button",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "p",
+    "code",
+    "pre",
+    "kbd",
+    "samp",
+    "b",
+    "strong",
+    "i",
+    "em",
+    "small",
+    "mark",
+    "abbr",
+    "cite",
+    "q",
+    "sub",
+    "sup",
+    "time",
+    "var",
+    "u",
+    "s",
+    "label",
+    "nav",
+    "header",
+    "footer",
+    "main",
+    "section",
+    "article",
+    "aside",
+    "figure",
+    "figcaption",
+    "blockquote",
+    "ol",
+    "ul",
+    "li",
+    "dl",
+    "dt",
+    "dd",
+    "address",
 ];
 
 /// The tags the browser already makes a control of: their role and their
@@ -1389,7 +1574,15 @@ const NATIVE_CONTROLS: &[&str] = &["button", "a", "input", "select", "textarea",
 /// an element it creates, so a served page and a mounted one agree. Zero
 /// takes them all off: the element stopped being a control.
 fn write_control(element: &mut Element, control: u8) {
-    for name in ["role", "tabindex", "aria-disabled", "aria-checked", "aria-selected", "aria-haspopup", "aria-expanded"] {
+    for name in [
+        "role",
+        "tabindex",
+        "aria-disabled",
+        "aria-checked",
+        "aria-selected",
+        "aria-haspopup",
+        "aria-expanded",
+    ] {
         element.attrs.remove(name);
     }
     if control == 0 {
@@ -1398,7 +1591,9 @@ fn write_control(element: &mut Element, control: u8) {
     let (kind, enabled, checked) = (control & 7, control & 8 != 0, (control >> 4) & 3);
     let expanded = control >> 6;
     if expanded != 0 {
-        element.attrs.insert("aria-expanded", (expanded == 2).to_string());
+        element
+            .attrs
+            .insert("aria-expanded", (expanded == 2).to_string());
     }
     if !NATIVE_CONTROLS.contains(&element.tag) {
         let role = match kind {
@@ -1420,7 +1615,11 @@ fn write_control(element: &mut Element, control: u8) {
         element.attrs.insert("aria-disabled", "true".to_string());
     }
     if checked != 0 {
-        let name = if kind == 5 { "aria-selected" } else { "aria-checked" };
+        let name = if kind == 5 {
+            "aria-selected"
+        } else {
+            "aria-checked"
+        };
         element.attrs.insert(name, (checked == 2).to_string());
     }
 }
@@ -1463,7 +1662,11 @@ fn write_voice(element: &mut Element, voice: u8, label: Option<&str>) {
 }
 
 fn leak_tag(tag: &str) -> &'static str {
-    SERVED_TAGS.iter().find(|served| **served == tag).copied().unwrap_or("div")
+    SERVED_TAGS
+        .iter()
+        .find(|served| **served == tag)
+        .copied()
+        .unwrap_or("div")
 }
 
 #[cfg(test)]
@@ -1490,7 +1693,10 @@ mod tests {
             None,
         );
         assert!(rule.contains("padding-block:1px 3px"), "{rule}");
-        assert!(rule.contains("padding-inline:4px 2px"), "leading first: {rule}");
+        assert!(
+            rule.contains("padding-inline:4px 2px"),
+            "leading first: {rule}"
+        );
         assert!(!rule.contains("padding:"), "no physical padding: {rule}");
     }
 
@@ -1518,15 +1724,30 @@ mod tests {
                 )
             }
         }
-        let view = SignIn { email: State::new(String::new()), password: State::new(String::new()) };
-        let page = render(&view, Size { width: 240.0, height: 120.0 });
+        let view = SignIn {
+            email: State::new(String::new()),
+            password: State::new(String::new()),
+        };
+        let page = render(
+            &view,
+            Size {
+                width: 240.0,
+                height: 120.0,
+            },
+        );
         let inputs: Vec<&str> = page.html.split("<input").skip(1).collect();
         assert_eq!(inputs.len(), 2, "{}", page.html);
         let (plain, password) = (inputs[0], inputs[1]);
         assert!(plain.contains(" type=\"text\""), "{plain}");
-        assert!(!plain.contains("autocomplete=") && !plain.contains("aria-label="), "{plain}");
+        assert!(
+            !plain.contains("autocomplete=") && !plain.contains("aria-label="),
+            "{plain}"
+        );
         assert!(password.contains(" type=\"password\""), "{password}");
-        assert!(password.contains(" autocomplete=\"current-password\""), "{password}");
+        assert!(
+            password.contains(" autocomplete=\"current-password\""),
+            "{password}"
+        );
         assert!(password.contains(" aria-label=\"Password\""), "{password}");
     }
 
@@ -1558,7 +1779,10 @@ mod tests {
         let trailing = rule(Some(TextAlignment::Trailing));
         assert!(trailing.contains("text-align:end"), "{trailing}");
         assert!(!trailing.contains("right"), "{trailing}");
-        assert!(!rule(None).contains("text-align"), "leading is the browser's own start");
+        assert!(
+            !rule(None).contains("text-align"),
+            "leading is the browser's own start"
+        );
         assert!(rule(Some(TextAlignment::Center)).contains("text-align:center"));
     }
 
@@ -1571,18 +1795,44 @@ mod tests {
             run("payable within "),
             run("thirty").strikethrough(Some(clay)),
             run(" "),
-            run("forty-five").weight(crate::text_engine::Weight::Light).monospaced(),
+            run("forty-five")
+                .weight(crate::text_engine::Weight::Light)
+                .monospaced(),
         ]);
-        let page = render(&paragraph, Size { width: 400.0, height: 100.0 });
+        let page = render(
+            &paragraph,
+            Size {
+                width: 400.0,
+                height: 100.0,
+            },
+        );
         assert!(page.html.contains("payable within <span"), "{}", page.html);
         assert!(
-            page.html.contains(&format!("text-decoration-line:line-through;text-decoration-color:{}", color(clay))),
+            page.html.contains(&format!(
+                "text-decoration-line:line-through;text-decoration-color:{}",
+                color(clay)
+            )),
             "{}",
             page.html
         );
-        assert!(page.html.contains("font-weight:300;font-family:ui-monospace"), "{}", page.html);
-        let underlined = render(&text("link").underline(None), Size { width: 100.0, height: 40.0 });
-        assert!(underlined.html.contains("text-decoration-line:underline"), "{}", underlined.html);
+        assert!(
+            page.html
+                .contains("font-weight:300;font-family:ui-monospace"),
+            "{}",
+            page.html
+        );
+        let underlined = render(
+            &text("link").underline(None),
+            Size {
+                width: 100.0,
+                height: 40.0,
+            },
+        );
+        assert!(
+            underlined.html.contains("text-decoration-line:underline"),
+            "{}",
+            underlined.html
+        );
     }
 
     /// A served page's mount wears its language and the way it reads:
@@ -1590,8 +1840,16 @@ mod tests {
     /// when the runtime says so.
     #[test]
     fn the_mount_wears_the_language_and_the_direction() {
-        let size = Size { width: 300.0, height: 200.0 };
-        let page = render(&Page { on: State::new(false) }, size);
+        let size = Size {
+            width: 300.0,
+            height: 200.0,
+        };
+        let page = render(
+            &Page {
+                on: State::new(false),
+            },
+            size,
+        );
         assert!(page.html.contains("lang=\"en\""), "{}", page.html);
         assert!(page.html.contains("dir=\"ltr\""), "{}", page.html);
     }
@@ -1633,16 +1891,40 @@ mod tests {
     #[test]
     fn the_page_and_the_glue_write_the_same_logical_properties() {
         let glue = include_str!("../../bunny_ui_web/glue/glue_dom.js");
-        assert!(glue.contains("if (mask & 16777216) style.hidden = true;"), "the glue reads the hidden bit");
-        assert!(glue.contains("if (style.hidden) decl.visibility = \"hidden\";"), "and keeps the box's place with visibility");
+        assert!(
+            glue.contains("if (mask & 16777216) style.hidden = true;"),
+            "the glue reads the hidden bit"
+        );
+        assert!(
+            glue.contains("if (style.hidden) decl.visibility = \"hidden\";"),
+            "and keeps the box's place with visibility"
+        );
         for name in ["padding-block", "padding-inline"] {
-            assert!(glue.contains(&format!("decl[\"{name}\"]")), "the glue writes {name}");
+            assert!(
+                glue.contains(&format!("decl[\"{name}\"]")),
+                "the glue writes {name}"
+            );
         }
-        assert!(glue.contains("decl[\"text-align\"] = \"end\""), "the glue aligns to end");
-        assert!(!glue.contains("decl[\"text-align\"] = \"right\""), "and never to right");
-        assert!(!glue.contains("decl.padding ="), "and writes no physical padding");
-        assert!(glue.contains("decl.direction ="), "the glue writes an island's direction");
-        assert!(glue.contains("decl[\"unicode-bidi\"] = \"isolate\""), "isolated");
+        assert!(
+            glue.contains("decl[\"text-align\"] = \"end\""),
+            "the glue aligns to end"
+        );
+        assert!(
+            !glue.contains("decl[\"text-align\"] = \"right\""),
+            "and never to right"
+        );
+        assert!(
+            !glue.contains("decl.padding ="),
+            "and writes no physical padding"
+        );
+        assert!(
+            glue.contains("decl.direction ="),
+            "the glue writes an island's direction"
+        );
+        assert!(
+            glue.contains("decl[\"unicode-bidi\"] = \"isolate\""),
+            "isolated"
+        );
     }
 
     #[derive(Clone)]
@@ -1678,53 +1960,117 @@ mod tests {
     /// after it would move up.
     #[test]
     fn a_hidden_box_keeps_its_place_unseen() {
-        let page = render(&Unseen, Size { width: 300.0, height: 200.0 });
+        let page = render(
+            &Unseen,
+            Size {
+                width: 300.0,
+                height: 200.0,
+            },
+        );
         assert!(page.css.contains("visibility:hidden"), "{}", page.css);
-        assert!(page.html.contains("unseen"), "the box is in the markup: {}", page.html);
+        assert!(
+            page.html.contains("unseen"),
+            "the box is in the markup: {}",
+            page.html
+        );
         assert!(!page.css.contains("display:none"), "{}", page.css);
     }
 
     #[test]
     fn a_page_renders_to_stable_html() {
-        let size = Size { width: 300.0, height: 200.0 };
-        let first = render(&Page { on: State::new(false) }, size);
-        let second = render(&Page { on: State::new(false) }, size);
+        let size = Size {
+            width: 300.0,
+            height: 200.0,
+        };
+        let first = render(
+            &Page {
+                on: State::new(false),
+            },
+            size,
+        );
+        let second = render(
+            &Page {
+                on: State::new(false),
+            },
+            size,
+        );
         assert_eq!(first.html, second.html, "deterministic bytes");
         assert!(first.html.contains("data-hydrate=\"1\""));
         assert!(first.html.contains("data-width=\"300\""), "the served box");
         assert!(first.html.contains("data-height=\"200\""), "the served box");
         assert!(first.html.contains("hello, prerender"));
         assert!(first.html.contains("display:flex"));
-        assert!(!first.html.contains("position:absolute"), "a flow page ships in the flow");
+        assert!(
+            !first.html.contains("position:absolute"),
+            "a flow page ships in the flow"
+        );
     }
 
     /// A page rendered in a locale is laid out and worded in it, and says
     /// so on its mount and its document root — Arabic reads right to left.
     #[test]
     fn a_served_page_in_arabic_is_already_rtl() {
-        let size = Size { width: 300.0, height: 200.0 };
-        let page = render_in(&Page { on: State::new(false) }, size, &Locale::new("ar"));
+        let size = Size {
+            width: 300.0,
+            height: 200.0,
+        };
+        let page = render_in(
+            &Page {
+                on: State::new(false),
+            },
+            size,
+            &Locale::new("ar"),
+        );
         assert_eq!((page.lang.as_str(), page.dir), ("ar", "rtl"));
         assert!(page.html.contains("lang=\"ar\""), "{}", page.html);
         assert!(page.html.contains("dir=\"rtl\""), "{}", page.html);
         let document = render_document_in(
-            &Page { on: State::new(false) },
+            &Page {
+                on: State::new(false),
+            },
             size,
             "page.wasm",
             "glue_dom.js",
             &Locale::parse("ar,en"),
         );
-        assert!(document.contains("<html lang=\"ar\" dir=\"rtl\">"), "{document}");
-        let english = render(&Page { on: State::new(false) }, size);
+        assert!(
+            document.contains("<html lang=\"ar\" dir=\"rtl\">"),
+            "{document}"
+        );
+        let english = render(
+            &Page {
+                on: State::new(false),
+            },
+            size,
+        );
         assert_eq!((english.lang.as_str(), english.dir), ("en", "ltr"));
-        assert!(render_document(&Page { on: State::new(false) }, size, "w", "g").contains("<html lang=\"en\" dir=\"ltr\">"));
+        assert!(
+            render_document(
+                &Page {
+                    on: State::new(false)
+                },
+                size,
+                "w",
+                "g"
+            )
+            .contains("<html lang=\"en\" dir=\"ltr\">")
+        );
     }
 
     /// The locale a page is sealed in is the whole list's first tag.
     #[test]
     fn a_page_is_sealed_in_its_language() {
-        let size = Size { width: 300.0, height: 200.0 };
-        let page = render_in(&Page { on: State::new(false) }, size, &Locale::parse("pt-BR,en"));
+        let size = Size {
+            width: 300.0,
+            height: 200.0,
+        };
+        let page = render_in(
+            &Page {
+                on: State::new(false),
+            },
+            size,
+            &Locale::parse("pt-BR,en"),
+        );
         assert_eq!((page.lang.as_str(), page.dir), ("pt-BR", "ltr"));
         assert!(page.html.contains("lang=\"pt-BR\""));
     }
@@ -1734,25 +2080,41 @@ mod tests {
     /// sent again.
     #[test]
     fn an_adopted_page_keeps_its_language_in_silence() {
-        let size = Size { width: 300.0, height: 200.0 };
-        let built = Page { on: State::new(false) };
+        let size = Size {
+            width: 300.0,
+            height: 200.0,
+        };
+        let built = Page {
+            on: State::new(false),
+        };
         let runtime = Runtime::new();
         runtime.set_locale(Some(Locale::new("ar")));
         let mount = runtime.dom_frame(&built, size);
-        assert!(mount.iter().any(|patch| matches!(patch, DomPatch::SetLanguage { .. })));
+        assert!(
+            mount
+                .iter()
+                .any(|patch| matches!(patch, DomPatch::SetLanguage { .. }))
+        );
 
-        let served = Page { on: State::new(false) };
+        let served = Page {
+            on: State::new(false),
+        };
         let fresh = Runtime::new();
         fresh.set_locale(Some(Locale::new("ar")));
         fresh.dom_adopt(&served, size);
         let first = fresh.dom_frame(&served, size);
-        assert!(first.is_empty(), "the adopted page is already true, language included: {first:?}");
+        assert!(
+            first.is_empty(),
+            "the adopted page is already true, language included: {first:?}"
+        );
         // the reader's own report moves it: one patch on the mount
         fresh.set_locale(None);
         assert!(fresh.set_system_locale(Locale::new("en")));
         let moved = fresh.dom_frame(&served, size);
         assert!(
-            moved.iter().any(|patch| matches!(patch, DomPatch::SetLanguage { dir, .. } if !dir.is_rtl())),
+            moved
+                .iter()
+                .any(|patch| matches!(patch, DomPatch::SetLanguage { dir, .. } if !dir.is_rtl())),
             "{moved:?}"
         );
     }
@@ -1761,18 +2123,28 @@ mod tests {
     /// and its first frame says NOTHING — the page was already true.
     #[test]
     fn adoption_diffs_to_silence() {
-        let size = Size { width: 300.0, height: 200.0 };
-        let built = Page { on: State::new(false) };
+        let size = Size {
+            width: 300.0,
+            height: 200.0,
+        };
+        let built = Page {
+            on: State::new(false),
+        };
         let runtime = Runtime::new();
         let mount = runtime.dom_frame(&built, size);
         assert!(!mount.is_empty());
 
         // the same state, a new world: adopt, then diff
-        let served = Page { on: State::new(false) };
+        let served = Page {
+            on: State::new(false),
+        };
         let fresh = Runtime::new();
         fresh.dom_adopt(&served, size);
         let first = fresh.dom_frame(&served, size);
-        assert!(first.is_empty(), "the adopted page is already true: {first:?}");
+        assert!(
+            first.is_empty(),
+            "the adopted page is already true: {first:?}"
+        );
 
         // and the page is LIVE: a state change speaks normally
         served.on.set(true);
@@ -1796,16 +2168,24 @@ mod tests {
                     text("flow above"),
                     crate::vstack!(
                         text("pinned"),
-                        text("x").padding_length(7.8).background_color(Color::hex(0x3B82F6)),
+                        text("x")
+                            .padding_length(7.8)
+                            .background_color(Color::hex(0x3B82F6)),
                     )
-                        .frame(120.3, 60.7)
-                        .layout(crate::layout::LayoutMode::Exact),
+                    .frame(120.3, 60.7)
+                    .layout(crate::layout::LayoutMode::Exact),
                     text("flow below"),
                 )
             }
         }
 
-        let page = render(&Placed, Size { width: 200.0, height: 200.0 });
+        let page = render(
+            &Placed,
+            Size {
+                width: 200.0,
+                height: 200.0,
+            },
+        );
         for served in [
             // the flow's wrapper: a pinned box, at the wire's precision
             "style=\"height:60.70000076293945px;width:120.30000305175781px\"",
@@ -1834,7 +2214,13 @@ mod tests {
             }
         }
 
-        let page = render(&Badge, Size { width: 200.0, height: 200.0 });
+        let page = render(
+            &Badge,
+            Size {
+                width: 200.0,
+                height: 200.0,
+            },
+        );
         assert!(page.css.contains(">*{grid-area:1/1}"), "{}", page.css);
         assert!(page.css.contains("justify-items:center"), "{}", page.css);
     }
@@ -1852,11 +2238,14 @@ mod tests {
             }
         }
 
-        let source = crate::image_engine::ImageSource::bytes_keyed(
-            (7u64 << 32) | 9,
-            vec![0u8; 4],
+        let source = crate::image_engine::ImageSource::bytes_keyed((7u64 << 32) | 9, vec![0u8; 4]);
+        let page = render(
+            &Picture(source),
+            Size {
+                width: 200.0,
+                height: 200.0,
+            },
         );
-        let page = render(&Picture(source), Size { width: 200.0, height: 200.0 });
         assert!(page.html.contains("data-img=\"7:9\""), "{}", page.html);
     }
 
@@ -1882,10 +2271,31 @@ mod tests {
             }
         }
 
-        let page = render(&Controls, Size { width: 300.0, height: 300.0 });
-        assert_eq!(page.html.matches("role=\"button\"").count(), 2, "{}", page.html);
-        assert_eq!(page.html.matches("tabindex=\"0\"").count(), 2, "the enabled ones stop a Tab: {}", page.html);
-        assert_eq!(page.html.matches("aria-disabled=\"true\"").count(), 1, "{}", page.html);
+        let page = render(
+            &Controls,
+            Size {
+                width: 300.0,
+                height: 300.0,
+            },
+        );
+        assert_eq!(
+            page.html.matches("role=\"button\"").count(),
+            2,
+            "{}",
+            page.html
+        );
+        assert_eq!(
+            page.html.matches("tabindex=\"0\"").count(),
+            2,
+            "the enabled ones stop a Tab: {}",
+            page.html
+        );
+        assert_eq!(
+            page.html.matches("aria-disabled=\"true\"").count(),
+            1,
+            "{}",
+            page.html
+        );
         assert!(page.html.contains("role=\"checkbox\""), "{}", page.html);
         assert!(page.html.contains("aria-checked=\"true\""), "{}", page.html);
         assert_eq!(page.html.matches("<button ").count(), 1, "{}", page.html);
@@ -1902,18 +2312,28 @@ mod tests {
         impl Component for Page {
             fn body(self) -> impl View {
                 crate::vstack!(
-                    button(text("×"), || {}).plain().accessibility_label("Close"),
+                    button(text("×"), || {})
+                        .plain()
+                        .accessibility_label("Close"),
                     button(text("English"), || {}).plain().expanded(false),
                     button(text("日本語"), || {}).plain().selected(true),
                     text("✦").accessibility_hidden(),
                     text("saved").accessibility_live(crate::accessibility::Live::Polite),
                     text("gone wrong").accessibility_live(crate::accessibility::Live::Assertive),
-                    crate::vstack!(text("access")).element("nav").accessibility_label("Pages"),
+                    crate::vstack!(text("access"))
+                        .element("nav")
+                        .accessibility_label("Pages"),
                 )
             }
         }
 
-        let page = render(&Page, Size { width: 300.0, height: 300.0 });
+        let page = render(
+            &Page,
+            Size {
+                width: 300.0,
+                height: 300.0,
+            },
+        );
         for said in [
             "aria-label=\"Close\"",
             "aria-expanded=\"false\"",
@@ -1947,9 +2367,16 @@ mod tests {
             }
         }
 
-        let page = render(&Links, Size { width: 200.0, height: 200.0 });
+        let page = render(
+            &Links,
+            Size {
+                width: 200.0,
+                height: 200.0,
+            },
+        );
         assert!(
-            page.html.contains("href=\"https://example.com/a?b=1&amp;c=2\""),
+            page.html
+                .contains("href=\"https://example.com/a?b=1&amp;c=2\""),
             "{}",
             page.html
         );
@@ -1971,7 +2398,13 @@ mod tests {
             }
         }
 
-        let page = render(&Eyebrow, Size { width: 200.0, height: 200.0 });
+        let page = render(
+            &Eyebrow,
+            Size {
+                width: 200.0,
+                height: 200.0,
+            },
+        );
         assert!(page.css.contains("letter-spacing:2px"), "{}", page.css);
     }
 
@@ -1993,7 +2426,13 @@ mod tests {
             }
         }
 
-        let page = render(&Link, Size { width: 200.0, height: 200.0 });
+        let page = render(
+            &Link,
+            Size {
+                width: 200.0,
+                height: 200.0,
+            },
+        );
         let rule = page
             .css
             .lines()
@@ -2021,11 +2460,18 @@ mod tests {
             }
         }
 
-        let size = Size { width: 1200.0, height: 800.0 };
+        let size = Size {
+            width: 1200.0,
+            height: 800.0,
+        };
         let built = Runtime::new();
         assert!(!built.dom_frame(&Shaped, size).is_empty());
         let fresh = Runtime::new();
         fresh.dom_adopt(&Shaped, size);
-        assert_eq!(fresh.dom_frame(&Shaped, size), Vec::new(), "the served page is already true");
+        assert_eq!(
+            fresh.dom_frame(&Shaped, size),
+            Vec::new(),
+            "the served page is already true"
+        );
     }
 }

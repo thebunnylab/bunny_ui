@@ -114,7 +114,12 @@ impl Loans {
     /// Forgets the borrowers that left. One that lent in turn hands its
     /// own lender down, so a chain survives its middle leaving first.
     pub(crate) fn settle(&mut self, lives: impl Fn(&str) -> bool) {
-        let gone: Vec<String> = self.lent.keys().filter(|borrower| !lives(borrower)).cloned().collect();
+        let gone: Vec<String> = self
+            .lent
+            .keys()
+            .filter(|borrower| !lives(borrower))
+            .cloned()
+            .collect();
         for borrower in gone {
             // read at removal, not at collection: an earlier removal in
             // this walk may have re-pointed this very entry
@@ -156,10 +161,25 @@ mod tests {
         let mut book = Loans::default();
         book.lend("inner", "outer");
         book.lend("outer", "editor");
-        assert_eq!(book.heir("inner", alive(&["outer", "editor"])), Some("outer"));
-        assert_eq!(book.heir("inner", alive(&["editor"])), Some("editor"), "a lender that left is walked past");
-        assert_eq!(book.heir("inner", alive(&[])), None, "nothing on the chain lives: nothing is revived");
-        assert_eq!(book.heir("editor", alive(&["editor"])), None, "an input that borrowed nothing is owed nothing");
+        assert_eq!(
+            book.heir("inner", alive(&["outer", "editor"])),
+            Some("outer")
+        );
+        assert_eq!(
+            book.heir("inner", alive(&["editor"])),
+            Some("editor"),
+            "a lender that left is walked past"
+        );
+        assert_eq!(
+            book.heir("inner", alive(&[])),
+            None,
+            "nothing on the chain lives: nothing is revived"
+        );
+        assert_eq!(
+            book.heir("editor", alive(&["editor"])),
+            None,
+            "an input that borrowed nothing is owed nothing"
+        );
     }
 
     #[test]
@@ -171,7 +191,11 @@ mod tests {
         // two links leave at once, in whatever order the map walks them
         book.settle(alive(&["inner", "editor"]));
         assert_eq!(book.heir("inner", alive(&["editor"])), Some("editor"));
-        assert_eq!(book.heir("middle", alive(&["editor"])), None, "a borrower that left is forgotten");
+        assert_eq!(
+            book.heir("middle", alive(&["editor"])),
+            None,
+            "a borrower that left is forgotten"
+        );
     }
 
     #[test]
@@ -189,8 +213,15 @@ mod tests {
         book.lend("inner", "query");
         book.follow("query", "split/query");
         assert_eq!(book.heir("split/query", alive(&["editor"])), Some("editor"));
-        assert_eq!(book.heir("inner", alive(&["split/query"])), Some("split/query"));
-        assert_eq!(book.heir("query", alive(&["editor"])), None, "the old house owes nothing");
+        assert_eq!(
+            book.heir("inner", alive(&["split/query"])),
+            Some("split/query")
+        );
+        assert_eq!(
+            book.heir("query", alive(&["editor"])),
+            None,
+            "the old house owes nothing"
+        );
     }
 
     #[test]

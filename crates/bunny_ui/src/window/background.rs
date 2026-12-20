@@ -63,24 +63,48 @@ mod tests {
         assert_eq!(WindowBackground::default(), WindowBackground::Opaque);
         assert!(!WindowBackground::Opaque.is_translucent());
         for (alpha, blur) in [(false, false), (false, true), (true, false), (true, true)] {
-            assert_eq!(WindowBackground::Opaque.resolve(alpha, blur), WindowBackground::Opaque);
+            assert_eq!(
+                WindowBackground::Opaque.resolve(alpha, blur),
+                WindowBackground::Opaque
+            );
         }
     }
 
     #[test]
     fn a_clear_window_needs_only_the_alpha() {
-        assert_eq!(WindowBackground::Clear.resolve(true, false), WindowBackground::Clear);
-        assert_eq!(WindowBackground::Clear.resolve(true, true), WindowBackground::Clear);
-        assert_eq!(WindowBackground::Clear.resolve(false, true), WindowBackground::Opaque);
+        assert_eq!(
+            WindowBackground::Clear.resolve(true, false),
+            WindowBackground::Clear
+        );
+        assert_eq!(
+            WindowBackground::Clear.resolve(true, true),
+            WindowBackground::Clear
+        );
+        assert_eq!(
+            WindowBackground::Clear.resolve(false, true),
+            WindowBackground::Opaque
+        );
         assert!(WindowBackground::Clear.is_translucent());
     }
 
     #[test]
     fn a_blur_the_system_cannot_give_is_opaque_and_never_clear() {
-        assert_eq!(WindowBackground::Blurred.resolve(true, true), WindowBackground::Blurred);
-        assert_eq!(WindowBackground::Blurred.resolve(true, false), WindowBackground::Opaque);
-        assert_eq!(WindowBackground::Blurred.resolve(false, true), WindowBackground::Opaque);
-        assert_eq!(WindowBackground::Blurred.resolve(false, false), WindowBackground::Opaque);
+        assert_eq!(
+            WindowBackground::Blurred.resolve(true, true),
+            WindowBackground::Blurred
+        );
+        assert_eq!(
+            WindowBackground::Blurred.resolve(true, false),
+            WindowBackground::Opaque
+        );
+        assert_eq!(
+            WindowBackground::Blurred.resolve(false, true),
+            WindowBackground::Opaque
+        );
+        assert_eq!(
+            WindowBackground::Blurred.resolve(false, false),
+            WindowBackground::Opaque
+        );
         assert!(WindowBackground::Blurred.is_translucent());
     }
 }

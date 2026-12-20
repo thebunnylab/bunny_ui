@@ -60,13 +60,25 @@ pub const DEFORM_MORPH_SHIFT: u32 = 5;
 /// Two morph weights as an instance carries them: each in `[0, 1]`, a
 /// 16-bit share, the first in the low half.
 pub fn pack_morph(weights: [f32; 2]) -> u32 {
-    let share = |weight: f32| if weight.is_finite() { (weight.clamp(0.0, 1.0) * 65535.0).round() as u32 } else { 0 };
+    let share = |weight: f32| {
+        if weight.is_finite() {
+            (weight.clamp(0.0, 1.0) * 65535.0).round() as u32
+        } else {
+            0
+        }
+    };
     share(weights[0]) | share(weights[1]) << 16
 }
 
 /// A vertex of a mesh with morph targets at the weights an instance packs:
 /// each target's change weighed in order — the shaders' arithmetic.
-pub(crate) fn morph_vertex(data: &MeshData, vertex: usize, weights: u32, mut p: [f32; 3], mut n: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+pub(crate) fn morph_vertex(
+    data: &MeshData,
+    vertex: usize,
+    weights: u32,
+    mut p: [f32; 3],
+    mut n: [f32; 3],
+) -> ([f32; 3], [f32; 3]) {
     for (k, morph) in data.morphs.iter().enumerate() {
         let w = ((weights >> (16 * k)) & 0xFFFF) as f32 / 65535.0;
         let moved = morph.positions[vertex];
@@ -161,7 +173,11 @@ pub struct MeshData {
 
 impl MeshData {
     fn channel<T: Copy>(list: &[T], count: usize, index: usize, default: T) -> T {
-        if list.len() == count { list[index] } else { default }
+        if list.len() == count {
+            list[index]
+        } else {
+            default
+        }
     }
 
     /// A copy where each triangle owns its three corners and they carry
@@ -178,7 +194,8 @@ impl MeshData {
             if triangle.iter().any(|&i| i as usize >= count) {
                 continue;
             }
-            let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(|i| self.positions[i as usize]);
+            let [a, b, c] =
+                [triangle[0], triangle[1], triangle[2]].map(|i| self.positions[i as usize]);
             let normal = face_normal(a, b, c);
             for &index in triangle {
                 let i = index as usize;
@@ -187,9 +204,12 @@ impl MeshData {
                 out.positions.push(self.positions[i]);
                 out.normals.push(normal);
                 out.uvs.push(Self::channel(&self.uvs, count, i, [0.0, 0.0]));
-                out.colors.push(Self::channel(&self.colors, count, i, [255; 4]));
-                out.materials.push(Self::channel(&self.materials, count, i, 0));
-                out.occlusion.push(Self::channel(&self.occlusion, count, i, 255));
+                out.colors
+                    .push(Self::channel(&self.colors, count, i, [255; 4]));
+                out.materials
+                    .push(Self::channel(&self.materials, count, i, 0));
+                out.occlusion
+                    .push(Self::channel(&self.occlusion, count, i, 255));
                 out.parts.push(Self::channel(&self.parts, count, i, 0));
                 if self.joints.len() == count && self.weights.len() == count {
                     out.joints.push(self.joints[i]);
@@ -203,7 +223,10 @@ impl MeshData {
                 continue;
             }
             let positions = sources.iter().map(|&i| morph.positions[i]).collect();
-            out.morphs.push(Morph { positions, normals: Vec::new() });
+            out.morphs.push(Morph {
+                positions,
+                normals: Vec::new(),
+            });
         }
         out
     }
@@ -268,18 +291,31 @@ impl Mesh {
         // every shape the morphs give: a vertex moves by each target's
         // share, so its farthest places are the corners of the weights
         let corners = 1usize << data.morphs.len();
-        let bounds = Aabb::from_points(data.positions.iter().enumerate().flat_map(|(vertex, &p)| {
-            let morphs = &data.morphs;
-            (0..corners).map(move |corner| {
-                let moved = morphs.iter().enumerate().filter(|(k, _)| corner >> k & 1 == 1).fold(p, |at, (_, morph)| {
-                    let delta = morph.positions[vertex];
-                    [at[0] + delta[0], at[1] + delta[1], at[2] + delta[2]]
-                });
-                to_vec(moved)
-            })
-        }));
+        let bounds =
+            Aabb::from_points(data.positions.iter().enumerate().flat_map(|(vertex, &p)| {
+                let morphs = &data.morphs;
+                (0..corners).map(move |corner| {
+                    let moved = morphs
+                        .iter()
+                        .enumerate()
+                        .filter(|(k, _)| corner >> k & 1 == 1)
+                        .fold(p, |at, (_, morph)| {
+                            let delta = morph.positions[vertex];
+                            [at[0] + delta[0], at[1] + delta[1], at[2] + delta[2]]
+                        });
+                    to_vec(moved)
+                })
+            }));
         let runs = material_runs(&data);
-        Mesh(Rc::new(MeshInner { id, generation, data, bounds, runs, bvh: std::cell::OnceCell::new(), parts: std::cell::OnceCell::new() }))
+        Mesh(Rc::new(MeshInner {
+            id,
+            generation,
+            data,
+            bounds,
+            runs,
+            bvh: std::cell::OnceCell::new(),
+            parts: std::cell::OnceCell::new(),
+        }))
     }
 
     /// The same mesh with a new shape: the identity stays, the
@@ -316,7 +352,9 @@ impl Mesh {
     /// Whether the mesh's vertices hang from joints.
     pub fn is_skinned(&self) -> bool {
         let data = &self.0.data;
-        !data.positions.is_empty() && data.joints.len() == data.positions.len() && data.weights.len() == data.positions.len()
+        !data.positions.is_empty()
+            && data.joints.len() == data.positions.len()
+            && data.weights.len() == data.positions.len()
     }
 
     /// How many morph targets the mesh carries.
@@ -326,7 +364,8 @@ impl Mesh {
 
     /// The layout of the second stream, as a draw's flags carry it.
     pub fn deform_flags(&self) -> u32 {
-        (if self.is_skinned() { DEFORM_SKIN } else { 0 }) | (self.morph_count() as u32) << DEFORM_MORPH_SHIFT
+        (if self.is_skinned() { DEFORM_SKIN } else { 0 })
+            | (self.morph_count() as u32) << DEFORM_MORPH_SHIFT
     }
 
     /// The mesh's second stream, the same words for each vertex: its skin
@@ -359,13 +398,23 @@ impl Mesh {
     pub fn part_count(&self) -> u32 {
         *self.0.parts.get_or_init(|| {
             let data = &self.0.data;
-            if data.parts.len() == data.positions.len() { data.parts.iter().map(|&part| part as u32 + 1).max().unwrap_or(1) } else { 1 }
+            if data.parts.len() == data.positions.len() {
+                data.parts
+                    .iter()
+                    .map(|&part| part as u32 + 1)
+                    .max()
+                    .unwrap_or(1)
+            } else {
+                1
+            }
         })
     }
 
     /// The mesh's bounding volume hierarchy, built on first use.
     pub(crate) fn bvh(&self) -> &super::pick::Bvh {
-        self.0.bvh.get_or_init(|| super::pick::Bvh::build(&self.0.data))
+        self.0
+            .bvh
+            .get_or_init(|| super::pick::Bvh::build(&self.0.data))
     }
 
     pub fn vertex_count(&self) -> usize {
@@ -403,7 +452,12 @@ impl Mesh {
 
     /// The triangles as little-endian `u32` indices.
     pub fn index_bytes(&self) -> Vec<u8> {
-        self.0.data.indices.iter().flat_map(|i| i.to_le_bytes()).collect()
+        self.0
+            .data
+            .indices
+            .iter()
+            .flat_map(|i| i.to_le_bytes())
+            .collect()
     }
 
     /// The edges a drawing shows: an edge with one face (the rim of an
@@ -439,14 +493,21 @@ impl Mesh {
                 let [a, b, c] = corners.map(|place| to_vec(places[place as usize]));
                 (b - a).cross(c - a).normalized()
             };
-            for (a, b) in [(corners[0], corners[1]), (corners[1], corners[2]), (corners[2], corners[0])] {
-                faces_at.entry((a.min(b), a.max(b))).or_default().push(normal);
+            for (a, b) in [
+                (corners[0], corners[1]),
+                (corners[1], corners[2]),
+                (corners[2], corners[0]),
+            ] {
+                faces_at
+                    .entry((a.min(b), a.max(b)))
+                    .or_default()
+                    .push(normal);
             }
         }
         let mut keys: Vec<(u32, u32)> = faces_at
             .iter()
             .filter(|(_, normals)| match normals.as_slice() {
-                [_, ] => true,
+                [_] => true,
                 [a, b] => a.dot(*b) < cos_limit,
                 _ => true,
             })
@@ -454,7 +515,11 @@ impl Mesh {
             .collect();
         // a stable order: the same mesh always gives the same lines
         keys.sort_unstable();
-        Lines::new(keys.into_iter().map(|(a, b)| [places[a as usize], places[b as usize]]).collect())
+        Lines::new(
+            keys.into_iter()
+                .map(|(a, b)| [places[a as usize], places[b as usize]])
+                .collect(),
+        )
     }
 }
 
@@ -535,7 +600,11 @@ fn material_runs(data: &MeshData) -> Vec<(u8, u32, u32)> {
     let count = data.positions.len();
     let mut runs: Vec<(u8, u32, u32)> = Vec::new();
     for (at, triangle) in data.indices.as_chunks::<3>().0.iter().enumerate() {
-        let slot = if data.materials.len() == count { data.materials[triangle[0] as usize] } else { 0 };
+        let slot = if data.materials.len() == count {
+            data.materials[triangle[0] as usize]
+        } else {
+            0
+        };
         match runs.last_mut() {
             Some(run) if run.0 == slot => run.2 += 3,
             _ => runs.push((slot, at as u32 * 3, 3)),
@@ -551,13 +620,19 @@ fn material_runs(data: &MeshData) -> Vec<(u8, u32, u32)> {
 fn quad(data: &mut MeshData, center: Vec3, u: Vec3, v: Vec3) {
     let normal = u.cross(v).normalized().to_f32();
     let base = data.positions.len() as u32;
-    let corners = [(center - u - v, [0.0, 1.0]), (center + u - v, [1.0, 1.0]), (center + u + v, [1.0, 0.0]), (center - u + v, [0.0, 0.0])];
+    let corners = [
+        (center - u - v, [0.0, 1.0]),
+        (center + u - v, [1.0, 1.0]),
+        (center + u + v, [1.0, 0.0]),
+        (center - u + v, [0.0, 0.0]),
+    ];
     for (corner, uv) in corners {
         data.positions.push(corner.to_f32());
         data.normals.push(normal);
         data.uvs.push(uv);
     }
-    data.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    data.indices
+        .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
 }
 
 impl Mesh {
@@ -566,12 +641,42 @@ impl Mesh {
     pub fn cuboid(width: f64, height: f64, depth: f64) -> Mesh {
         let (x, y, z) = (width * 0.5, height * 0.5, depth * 0.5);
         let mut data = MeshData::default();
-        quad(&mut data, vec3(x, 0.0, 0.0), vec3(0.0, 0.0, -z), vec3(0.0, y, 0.0));
-        quad(&mut data, vec3(-x, 0.0, 0.0), vec3(0.0, 0.0, z), vec3(0.0, y, 0.0));
-        quad(&mut data, vec3(0.0, y, 0.0), vec3(x, 0.0, 0.0), vec3(0.0, 0.0, -z));
-        quad(&mut data, vec3(0.0, -y, 0.0), vec3(x, 0.0, 0.0), vec3(0.0, 0.0, z));
-        quad(&mut data, vec3(0.0, 0.0, z), vec3(x, 0.0, 0.0), vec3(0.0, y, 0.0));
-        quad(&mut data, vec3(0.0, 0.0, -z), vec3(-x, 0.0, 0.0), vec3(0.0, y, 0.0));
+        quad(
+            &mut data,
+            vec3(x, 0.0, 0.0),
+            vec3(0.0, 0.0, -z),
+            vec3(0.0, y, 0.0),
+        );
+        quad(
+            &mut data,
+            vec3(-x, 0.0, 0.0),
+            vec3(0.0, 0.0, z),
+            vec3(0.0, y, 0.0),
+        );
+        quad(
+            &mut data,
+            vec3(0.0, y, 0.0),
+            vec3(x, 0.0, 0.0),
+            vec3(0.0, 0.0, -z),
+        );
+        quad(
+            &mut data,
+            vec3(0.0, -y, 0.0),
+            vec3(x, 0.0, 0.0),
+            vec3(0.0, 0.0, z),
+        );
+        quad(
+            &mut data,
+            vec3(0.0, 0.0, z),
+            vec3(x, 0.0, 0.0),
+            vec3(0.0, y, 0.0),
+        );
+        quad(
+            &mut data,
+            vec3(0.0, 0.0, -z),
+            vec3(-x, 0.0, 0.0),
+            vec3(0.0, y, 0.0),
+        );
         Mesh::new(data)
     }
 
@@ -579,7 +684,12 @@ impl Mesh {
     /// centered on the origin, facing up.
     pub fn plane(width: f64, depth: f64) -> Mesh {
         let mut data = MeshData::default();
-        quad(&mut data, Vec3::ZERO, vec3(width * 0.5, 0.0, 0.0), vec3(0.0, 0.0, -depth * 0.5));
+        quad(
+            &mut data,
+            Vec3::ZERO,
+            vec3(width * 0.5, 0.0, 0.0),
+            vec3(0.0, 0.0, -depth * 0.5),
+        );
         Mesh::new(data)
     }
 
@@ -602,11 +712,16 @@ impl Mesh {
                 let direction = match ring {
                     0 => Vec3::Y,
                     r if r == rings => -Vec3::Y,
-                    _ => vec3(theta.sin() * phi.sin(), theta.cos(), theta.sin() * phi.cos()),
+                    _ => vec3(
+                        theta.sin() * phi.sin(),
+                        theta.cos(),
+                        theta.sin() * phi.cos(),
+                    ),
                 };
                 data.positions.push((direction * radius).to_f32());
                 data.normals.push(direction.to_f32());
-                data.uvs.push([segment as f32 / segments as f32, ring as f32 / rings as f32]);
+                data.uvs
+                    .push([segment as f32 / segments as f32, ring as f32 / rings as f32]);
             }
         }
         let row = segments + 1;
@@ -647,9 +762,13 @@ impl Mesh {
         for segment in 0..=segments {
             let direction = around(segment);
             for y in [half, -half] {
-                data.positions.push((direction * radius + vec3(0.0, y, 0.0)).to_f32());
+                data.positions
+                    .push((direction * radius + vec3(0.0, y, 0.0)).to_f32());
                 data.normals.push(direction.to_f32());
-                data.uvs.push([segment as f32 / segments as f32, if y > 0.0 { 0.0 } else { 1.0 }]);
+                data.uvs.push([
+                    segment as f32 / segments as f32,
+                    if y > 0.0 { 0.0 } else { 1.0 },
+                ]);
             }
         }
         for segment in 0..segments {
@@ -659,16 +778,24 @@ impl Mesh {
         }
         // the caps: a fan around each center, flat
         for (y, up) in [(half, true), (-half, false)] {
-            let normal = if up { [0.0, 1.0, 0.0] } else { [0.0, -1.0, 0.0] };
+            let normal = if up {
+                [0.0, 1.0, 0.0]
+            } else {
+                [0.0, -1.0, 0.0]
+            };
             let center = data.positions.len() as u32;
             data.positions.push([0.0, y as f32, 0.0]);
             data.normals.push(normal);
             data.uvs.push([0.5, 0.5]);
             for segment in 0..segments {
                 let direction = around(segment);
-                data.positions.push((direction * radius + vec3(0.0, y, 0.0)).to_f32());
+                data.positions
+                    .push((direction * radius + vec3(0.0, y, 0.0)).to_f32());
                 data.normals.push(normal);
-                data.uvs.push([0.5 + 0.5 * direction.x as f32, 0.5 + 0.5 * direction.z as f32]);
+                data.uvs.push([
+                    0.5 + 0.5 * direction.x as f32,
+                    0.5 + 0.5 * direction.z as f32,
+                ]);
             }
             for segment in 0..segments {
                 let (p, q) = (center + 1 + segment, center + 1 + (segment + 1) % segments);
@@ -695,7 +822,10 @@ impl Mesh {
         let at = |p: Vec2, y: f64| [p.x as f32, y as f32, p.y as f32];
         // the caps: counter-clockwise in (x, z) faces DOWN, because +z
         // runs toward the eye of someone looking down at the ground
-        for (y, normal, flip) in [(height, [0.0, 1.0, 0.0], true), (0.0, [0.0, -1.0, 0.0], false)] {
+        for (y, normal, flip) in [
+            (height, [0.0, 1.0, 0.0], true),
+            (0.0, [0.0, -1.0, 0.0], false),
+        ] {
             let base = data.positions.len() as u32;
             for &p in &points {
                 data.positions.push(at(p, y));
@@ -704,7 +834,8 @@ impl Mesh {
             }
             for t in &triangles {
                 let [a, b, c] = t.map(|i| base + i);
-                data.indices.extend_from_slice(&if flip { [a, c, b] } else { [a, b, c] });
+                data.indices
+                    .extend_from_slice(&if flip { [a, c, b] } else { [a, b, c] });
             }
         }
         // the walls: each ring walked so that the solid stays on one side
@@ -717,7 +848,11 @@ impl Mesh {
             let area = super::polygon::signed_area(&ring);
             // the outline counter-clockwise, a hole clockwise, in (x, z)
             let reverse = (is_outline && area < 0.0) || (!is_outline && area > 0.0);
-            let ring: Vec<Vec2> = if reverse { ring.into_iter().rev().collect() } else { ring };
+            let ring: Vec<Vec2> = if reverse {
+                ring.into_iter().rev().collect()
+            } else {
+                ring
+            };
             for i in 0..ring.len() {
                 let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
                 if p == q {
@@ -729,13 +864,25 @@ impl Mesh {
                 let base = data.positions.len() as u32;
                 // seen from outside, q stands on the left and p on the right;
                 // the corners are the caps' own points, so the seams close
-                let corners = [(q, 0.0, [0.0, 1.0]), (p, 0.0, [1.0, 1.0]), (p, height, [1.0, 0.0]), (q, height, [0.0, 0.0])];
+                let corners = [
+                    (q, 0.0, [0.0, 1.0]),
+                    (p, 0.0, [1.0, 1.0]),
+                    (p, height, [1.0, 0.0]),
+                    (q, height, [0.0, 0.0]),
+                ];
                 for (point, y, uv) in corners {
                     data.positions.push(at(point, y));
                     data.normals.push(normal);
                     data.uvs.push(uv);
                 }
-                data.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+                data.indices.extend_from_slice(&[
+                    base,
+                    base + 1,
+                    base + 2,
+                    base,
+                    base + 2,
+                    base + 3,
+                ]);
             }
         }
         Mesh::new(data)
@@ -778,16 +925,25 @@ impl Lines {
     }
 
     fn with_identity(id: u64, generation: u64, segments: Vec<[[f32; 3]; 2]>) -> Lines {
-        let segments: Vec<[[f32; 3]; 2]> =
-            segments.into_iter().filter(|s| s.iter().flatten().all(|v| v.is_finite())).collect();
+        let segments: Vec<[[f32; 3]; 2]> = segments
+            .into_iter()
+            .filter(|s| s.iter().flatten().all(|v| v.is_finite()))
+            .collect();
         let bounds = Aabb::from_points(segments.iter().flatten().map(|&p| to_vec(p)));
-        Lines(Rc::new(LinesInner { id, generation, segments, bounds }))
+        Lines(Rc::new(LinesInner {
+            id,
+            generation,
+            segments,
+            bounds,
+        }))
     }
 
     /// A path through `points`, closed back to the first when `closed`.
     pub fn path(points: &[Vec3], closed: bool) -> Lines {
-        let mut segments: Vec<[[f32; 3]; 2]> =
-            points.windows(2).map(|pair| [pair[0].to_f32(), pair[1].to_f32()]).collect();
+        let mut segments: Vec<[[f32; 3]; 2]> = points
+            .windows(2)
+            .map(|pair| [pair[0].to_f32(), pair[1].to_f32()])
+            .collect();
         if closed && points.len() > 2 {
             segments.push([points[points.len() - 1].to_f32(), points[0].to_f32()]);
         }
@@ -848,7 +1004,9 @@ mod tests {
                 *directed.entry((key(a), key(b))).or_default() += 1;
             }
         }
-        directed.iter().all(|(&(a, b), &count)| count == 1 && directed.get(&(b, a)) == Some(&1))
+        directed
+            .iter()
+            .all(|(&(a, b), &count)| count == 1 && directed.get(&(b, a)) == Some(&1))
     }
 
     #[test]
@@ -857,9 +1015,16 @@ mod tests {
         assert_eq!(mesh.vertex_count(), 24);
         assert_eq!(mesh.triangle_count(), 12);
         assert!(is_closed(&mesh));
-        assert!((signed_volume(&mesh) - 24.0).abs() < 1e-6, "{}", signed_volume(&mesh));
+        assert!(
+            (signed_volume(&mesh) - 24.0).abs() < 1e-6,
+            "{}",
+            signed_volume(&mesh)
+        );
         let bounds = mesh.bounds();
-        assert_eq!((bounds.min, bounds.max), (vec3(-1.0, -1.5, -2.0), vec3(1.0, 1.5, 2.0)));
+        assert_eq!(
+            (bounds.min, bounds.max),
+            (vec3(-1.0, -1.5, -2.0), vec3(1.0, 1.5, 2.0))
+        );
         // each stored normal points the way its face turns
         let data = mesh.data();
         for t in data.indices.as_chunks::<3>().0 {
@@ -872,10 +1037,18 @@ mod tests {
     #[test]
     fn a_sphere_has_unit_normals() {
         let mesh = Mesh::sphere(2.0);
-        assert!(mesh.data().normals.iter().all(|n| (to_vec(*n).length() - 1.0).abs() < 1e-6));
+        assert!(
+            mesh.data()
+                .normals
+                .iter()
+                .all(|n| (to_vec(*n).length() - 1.0).abs() < 1e-6)
+        );
         let volume = signed_volume(&mesh);
         let exact = 4.0 / 3.0 * std::f64::consts::PI * 8.0;
-        assert!(volume > 0.97 * exact && volume < exact, "faces out, close to the ball: {volume} vs {exact}");
+        assert!(
+            volume > 0.97 * exact && volume < exact,
+            "faces out, close to the ball: {volume} vs {exact}"
+        );
         // and the triangles turn the way the normals point
         let data = mesh.data();
         for t in data.indices.as_chunks::<3>().0 {
@@ -890,22 +1063,50 @@ mod tests {
         let mesh = Mesh::cylinder_with(1.0, 2.0, 24);
         let volume = signed_volume(&mesh);
         let exact = std::f64::consts::PI * 2.0;
-        assert!(volume > 0.97 * exact && volume < exact, "{volume} vs {exact}");
+        assert!(
+            volume > 0.97 * exact && volume < exact,
+            "{volume} vs {exact}"
+        );
     }
 
     #[test]
     fn an_extruded_l_has_its_volume() {
-        let l = [vec2(0.0, 0.0), vec2(4.0, 0.0), vec2(4.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 3.0), vec2(0.0, 3.0)];
+        let l = [
+            vec2(0.0, 0.0),
+            vec2(4.0, 0.0),
+            vec2(4.0, 1.0),
+            vec2(1.0, 1.0),
+            vec2(1.0, 3.0),
+            vec2(0.0, 3.0),
+        ];
         for outline in [l.to_vec(), l.iter().rev().copied().collect()] {
             let mesh = Mesh::extrude(&outline, &[], 2.5);
             assert!(is_closed(&mesh), "the walls meet the caps");
-            assert!((signed_volume(&mesh) - 6.0 * 2.5).abs() < 1e-5, "{}", signed_volume(&mesh));
+            assert!(
+                (signed_volume(&mesh) - 6.0 * 2.5).abs() < 1e-5,
+                "{}",
+                signed_volume(&mesh)
+            );
         }
-        let ring = [vec2(0.0, 0.0), vec2(5.0, 0.0), vec2(5.0, 5.0), vec2(0.0, 5.0)];
-        let hole = [vec2(2.0, 2.0), vec2(3.0, 2.0), vec2(3.0, 3.0), vec2(2.0, 3.0)];
+        let ring = [
+            vec2(0.0, 0.0),
+            vec2(5.0, 0.0),
+            vec2(5.0, 5.0),
+            vec2(0.0, 5.0),
+        ];
+        let hole = [
+            vec2(2.0, 2.0),
+            vec2(3.0, 2.0),
+            vec2(3.0, 3.0),
+            vec2(2.0, 3.0),
+        ];
         let mesh = Mesh::extrude(&ring, &[&hole], 1.0);
         assert!(is_closed(&mesh), "the hole's walls close it too");
-        assert!((signed_volume(&mesh) - 24.0).abs() < 1e-5, "{}", signed_volume(&mesh));
+        assert!(
+            (signed_volume(&mesh) - 24.0).abs() < 1e-5,
+            "{}",
+            signed_volume(&mesh)
+        );
     }
 
     #[test]
@@ -916,22 +1117,42 @@ mod tests {
         assert_eq!(second.generation(), first.generation() + 1);
         assert_ne!(first, second, "a new revision is a new picture");
         assert_eq!(first, first.clone());
-        assert_ne!(Mesh::cuboid(1.0, 1.0, 1.0).id(), first.id(), "a new mesh is a new identity");
+        assert_ne!(
+            Mesh::cuboid(1.0, 1.0, 1.0).id(),
+            first.id(),
+            "a new mesh is a new identity"
+        );
     }
 
     #[test]
     fn missing_normals_become_flat_faces_and_bad_triangles_go() {
         let data = MeshData {
-            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]],
+            positions: vec![
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [1.0, 1.0, 0.0],
+            ],
             colors: vec![[10, 20, 30, 255]; 4],
             indices: vec![0, 1, 2, 1, 3, 2, 0, 1, 99],
             ..MeshData::default()
         };
         let mesh = Mesh::new(data);
-        assert_eq!(mesh.triangle_count(), 2, "the triangle naming vertex 99 is dropped");
-        assert_eq!(mesh.vertex_count(), 6, "each flat triangle owns its corners");
+        assert_eq!(
+            mesh.triangle_count(),
+            2,
+            "the triangle naming vertex 99 is dropped"
+        );
+        assert_eq!(
+            mesh.vertex_count(),
+            6,
+            "each flat triangle owns its corners"
+        );
         assert!(mesh.data().normals.iter().all(|n| *n == [0.0, 0.0, 1.0]));
-        assert!(mesh.data().colors.iter().all(|c| *c == [10, 20, 30, 255]), "colors travel with corners");
+        assert!(
+            mesh.data().colors.iter().all(|c| *c == [10, 20, 30, 255]),
+            "colors travel with corners"
+        );
     }
 
     #[test]
@@ -941,15 +1162,25 @@ mod tests {
             normals: vec![[0.0, 0.0, 1.0]; 3],
             indices: vec![0, 1, 2],
             morphs: vec![
-                Morph { positions: vec![[0.0, 0.0, 2.0], [0.0; 3], [0.0; 3]], normals: vec![] },
-                Morph { positions: vec![[0.0, 0.0, 1.0], [-3.0, 0.0, 0.0], [0.0; 3]], normals: vec![] },
+                Morph {
+                    positions: vec![[0.0, 0.0, 2.0], [0.0; 3], [0.0; 3]],
+                    normals: vec![],
+                },
+                Morph {
+                    positions: vec![[0.0, 0.0, 1.0], [-3.0, 0.0, 0.0], [0.0; 3]],
+                    normals: vec![],
+                },
             ],
             ..MeshData::default()
         };
         let bounds = Mesh::new(data).bounds();
         assert_eq!(bounds.max.z, 3.0, "both targets at full weight");
         assert_eq!(bounds.min.x, -2.0, "the second alone");
-        assert_eq!((bounds.min.z, bounds.max.x, bounds.max.y), (0.0, 1.0, 1.0), "and the rest shape");
+        assert_eq!(
+            (bounds.min.z, bounds.max.x, bounds.max.y),
+            (0.0, 1.0, 1.0),
+            "and the rest shape"
+        );
     }
 
     #[test]
@@ -964,7 +1195,10 @@ mod tests {
             parts: vec![513],
             joints: vec![[3, 1, 0, 0]],
             weights: vec![[100, 100, 0, 0]],
-            morphs: vec![Morph { positions: vec![[0.5, 0.0, -1.0]], normals: vec![] }],
+            morphs: vec![Morph {
+                positions: vec![[0.5, 0.0, -1.0]],
+                normals: vec![],
+            }],
             indices: vec![],
         };
         let mesh = Mesh::new(data);
@@ -981,21 +1215,33 @@ mod tests {
         assert_eq!(bytes.len(), VERTEX_STRIDE);
         let f32_at = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
         let i16_at = |at: usize| i16::from_le_bytes(bytes[at..at + 2].try_into().unwrap());
-        assert_eq!([f32_at(offset::POSITION), f32_at(offset::POSITION + 4), f32_at(offset::POSITION + 8)], [1.5, -2.0, 3.25]);
+        assert_eq!(
+            [
+                f32_at(offset::POSITION),
+                f32_at(offset::POSITION + 4),
+                f32_at(offset::POSITION + 8)
+            ],
+            [1.5, -2.0, 3.25]
+        );
         let folded = [i16_at(offset::NORMAL), i16_at(offset::NORMAL + 2)];
         assert_eq!(unfold_normal(folded), [0.0, 0.0, -1.0]);
         assert_eq!([f32_at(offset::UV), f32_at(offset::UV + 4)], [0.25, 0.75]);
         assert_eq!(&bytes[offset::COLOR..offset::COLOR + 4], &[1, 2, 3, 4]);
         assert_eq!(bytes[offset::MATERIAL], 7);
         assert_eq!(bytes[offset::OCCLUSION], 200);
-        assert_eq!(u16::from_le_bytes([bytes[offset::PART], bytes[offset::PART + 1]]), 513);
+        assert_eq!(
+            u16::from_le_bytes([bytes[offset::PART], bytes[offset::PART + 1]]),
+            513
+        );
     }
 
     #[test]
     fn the_triangles_of_a_material_stand_together() {
         let mut data = Mesh::cuboid(1.0, 1.0, 1.0).data().clone();
         // faces alternate between slots 0 and 1
-        data.materials = (0..data.positions.len()).map(|i| ((i / 4) % 2) as u8).collect();
+        data.materials = (0..data.positions.len())
+            .map(|i| ((i / 4) % 2) as u8)
+            .collect();
         let mesh = Mesh::new(data);
         assert_eq!(mesh.material_runs(), &[(0, 0, 18), (1, 18, 18)]);
         let data = mesh.data();
@@ -1004,7 +1250,11 @@ mod tests {
                 assert_eq!(data.materials[index as usize], slot);
             }
         }
-        assert_eq!(Mesh::sphere(1.0).material_runs().len(), 1, "no slots: one run");
+        assert_eq!(
+            Mesh::sphere(1.0).material_runs().len(),
+            1,
+            "no slots: one run"
+        );
     }
 
     #[test]
@@ -1033,8 +1283,16 @@ mod tests {
     #[test]
     fn a_cube_has_twelve_feature_edges() {
         assert_eq!(Mesh::cuboid(1.0, 2.0, 3.0).edges(30.0).segments().len(), 12);
-        assert_eq!(Mesh::plane(2.0, 2.0).edges(30.0).segments().len(), 4, "the rim of an open sheet");
-        assert_eq!(Mesh::sphere(1.0).edges(30.0).segments().len(), 0, "a smooth ball has no crease");
+        assert_eq!(
+            Mesh::plane(2.0, 2.0).edges(30.0).segments().len(),
+            4,
+            "the rim of an open sheet"
+        );
+        assert_eq!(
+            Mesh::sphere(1.0).edges(30.0).segments().len(),
+            0,
+            "a smooth ball has no crease"
+        );
         let cylinder = Mesh::cylinder_with(1.0, 1.0, 16).edges(30.0);
         assert_eq!(cylinder.segments().len(), 32, "two rims of sixteen edges");
         // the same mesh gives the same lines, in the same order

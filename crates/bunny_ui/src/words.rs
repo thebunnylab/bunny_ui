@@ -475,40 +475,91 @@ mod tests {
 
     #[test]
     fn brazilian_and_european_portuguese_are_two_tables() {
-        assert_eq!(Words::for_locale(&Locale::new("pt-BR")).get(Word::Quit), "Encerrar {app}");
-        assert_eq!(Words::for_locale(&Locale::new("pt")).get(Word::Quit), "Encerrar {app}");
-        assert_eq!(Words::for_locale(&Locale::new("pt-PT")).get(Word::Quit), "Sair de {app}");
+        assert_eq!(
+            Words::for_locale(&Locale::new("pt-BR")).get(Word::Quit),
+            "Encerrar {app}"
+        );
+        assert_eq!(
+            Words::for_locale(&Locale::new("pt")).get(Word::Quit),
+            "Encerrar {app}"
+        );
+        assert_eq!(
+            Words::for_locale(&Locale::new("pt-PT")).get(Word::Quit),
+            "Sair de {app}"
+        );
         assert_eq!(Words::for_locale(&Locale::new("pt-BR")).tag(), "pt");
-        assert_eq!(Words::for_locale(&Locale::new("pt-AO")).tag(), "pt", "another region falls to the language");
+        assert_eq!(
+            Words::for_locale(&Locale::new("pt-AO")).tag(),
+            "pt",
+            "another region falls to the language"
+        );
     }
 
     #[test]
     fn a_word_with_the_app_in_it_is_titled_in_the_languages_order() {
         assert_eq!(Words::english().titled(Word::Quit, "Bunny"), "Quit Bunny");
-        assert_eq!(Words::for_locale(&Locale::new("de")).titled(Word::Quit, "Bunny"), "Bunny beenden");
-        assert_eq!(Words::for_locale(&Locale::new("ja")).titled(Word::Hide, "Bunny"), "Bunnyを非表示");
-        assert_eq!(Words::for_locale(&Locale::new("pt-BR")).titled(Word::About, "Bunny"), "Sobre o Bunny");
-        assert_eq!(Words::for_locale(&Locale::new("en")).titled(Word::Copy, "Bunny"), "Copy", "no name, no change");
+        assert_eq!(
+            Words::for_locale(&Locale::new("de")).titled(Word::Quit, "Bunny"),
+            "Bunny beenden"
+        );
+        assert_eq!(
+            Words::for_locale(&Locale::new("ja")).titled(Word::Hide, "Bunny"),
+            "Bunnyを非表示"
+        );
+        assert_eq!(
+            Words::for_locale(&Locale::new("pt-BR")).titled(Word::About, "Bunny"),
+            "Sobre o Bunny"
+        );
+        assert_eq!(
+            Words::for_locale(&Locale::new("en")).titled(Word::Copy, "Bunny"),
+            "Copy",
+            "no name, no change"
+        );
     }
 
     #[test]
     fn an_unknown_language_falls_to_english_and_chinese_regions_find_their_script() {
         assert_eq!(Words::for_locale(&Locale::new("eo")).tag(), "en");
-        assert_eq!(Words::for_locale(&Locale::new("zh-TW")).get(Word::Window), "視窗");
-        assert_eq!(Words::for_locale(&Locale::new("zh-CN")).get(Word::Window), "窗口");
-        assert_eq!(Words::for_locale(&Locale::parse("gsw,fr")).get(Word::Window), "Fenêtre");
+        assert_eq!(
+            Words::for_locale(&Locale::new("zh-TW")).get(Word::Window),
+            "視窗"
+        );
+        assert_eq!(
+            Words::for_locale(&Locale::new("zh-CN")).get(Word::Window),
+            "窗口"
+        );
+        assert_eq!(
+            Words::for_locale(&Locale::parse("gsw,fr")).get(Word::Window),
+            "Fenêtre"
+        );
     }
 
     #[test]
     fn an_installed_hook_outranks_the_table_and_a_none_leaves_it() {
         install(|word, locale| {
-            (word == Word::Quit && locale.language() == "pt").then_some(Cow::Borrowed("Sair do {app}"))
+            (word == Word::Quit && locale.language() == "pt")
+                .then_some(Cow::Borrowed("Sair do {app}"))
         });
         let words = Words::for_locale(&Locale::new("pt-BR"));
-        assert_eq!(words.titled(Word::Quit, "Bunny"), "Sair do Bunny", "the app's wording");
-        assert_eq!(words.get(Word::Copy), "Copiar", "a None leaves the table to speak");
-        assert_eq!(Words::english().titled(Word::Quit, "Bunny"), "Quit Bunny", "another locale is not answered");
+        assert_eq!(
+            words.titled(Word::Quit, "Bunny"),
+            "Sair do Bunny",
+            "the app's wording"
+        );
+        assert_eq!(
+            words.get(Word::Copy),
+            "Copiar",
+            "a None leaves the table to speak"
+        );
+        assert_eq!(
+            Words::english().titled(Word::Quit, "Bunny"),
+            "Quit Bunny",
+            "another locale is not answered"
+        );
         uninstall();
-        assert_eq!(Words::for_locale(&Locale::new("pt-BR")).titled(Word::Quit, "Bunny"), "Encerrar Bunny");
+        assert_eq!(
+            Words::for_locale(&Locale::new("pt-BR")).titled(Word::Quit, "Bunny"),
+            "Encerrar Bunny"
+        );
     }
 }

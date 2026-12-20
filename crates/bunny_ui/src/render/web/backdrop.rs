@@ -18,20 +18,24 @@ pub type Window = (i64, i64, i64, i64);
 /// The filters in device pixels at `scale`, and how far past what they
 /// filter they read: each blur's three sigmas rounded up, plus one.
 pub fn chain(filters: &[WebFilter], scale: f64) -> Chain {
-    #[allow(clippy::cast_possible_truncation, reason = "reaches are a few hundred pixels")]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "reaches are a few hundred pixels"
+    )]
     let margin = filters
         .iter()
         .map(|filter| match filter {
             WebFilter::Blur(sigma) => (sigma * 3.0 * scale).ceil() as i64,
-            WebFilter::Matrix(_) => 0,
+            WebFilter::Matrix(_) | WebFilter::Over(_) => 0,
         })
         .sum::<i64>()
         + 1;
     let filters = filters
         .iter()
-        .map(|filter| match *filter {
-            WebFilter::Blur(sigma) => Filter::Blur(sigma * scale),
-            WebFilter::Matrix(matrix) => Filter::Matrix(matrix),
+        .filter_map(|filter| match filter {
+            WebFilter::Blur(sigma) => Some(Filter::Blur(sigma * scale)),
+            WebFilter::Matrix(matrix) => Some(Filter::Matrix(*matrix)),
+            WebFilter::Over(_) => None,
         })
         .collect();
     Chain { filters, margin }
@@ -72,12 +76,21 @@ fn snapped(rect: Rect, scale: f64) -> Area {
     }
     let (left, right) = side(rect.origin.x, rect.size.width);
     let (top, bottom) = side(rect.origin.y, rect.size.height);
-    Area { left, top, right, bottom }
+    Area {
+        left,
+        top,
+        right,
+        bottom,
+    }
 }
 
 /// The whole device pixels `backdrop` reads and lays back in a target of
 /// `size` device pixels drawn at `scale`; `None` when it shows nowhere.
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "device pixels")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "device pixels"
+)]
 pub fn window(backdrop: &WebBackdrop, scale: f64, size: (usize, usize)) -> Option<Window> {
     let reads = area(backdrop.rect, scale);
     let x0 = (reads.left.floor() as i64).max(0);
@@ -104,11 +117,31 @@ pub fn filtered(backdrop: &WebBackdrop, scale: f64, window: Window, under: &[u8]
     if under.len() != width as usize * height as usize * 4 {
         return under.to_vec();
     }
-    let pixels =
-        under.as_chunks::<4>().0.iter().map(|p| Rgba::new(p[0], p[1], p[2], p[3])).collect();
+    if let [WebFilter::Over(over)] = backdrop.filters.as_slice() {
+        let corner = (
+            x0 as f64 - backdrop.rect.origin.x * scale,
+            y0 as f64 - backdrop.rect.origin.y * scale,
+        );
+        let drawn = (over.0)(corner, (width, height), scale, under);
+        return if drawn.len() == under.len() {
+            drawn
+        } else {
+            under.to_vec()
+        };
+    }
+    let pixels = under
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| Rgba::new(p[0], p[1], p[2], p[3]))
+        .collect();
     let mut recorder = Recorder::new(Surface::Plain { width, height });
     recorder.push(Command::Lay {
-        pixels: Arc::new(Pixmap { width, height, pixels }),
+        pixels: Arc::new(Pixmap {
+            width,
+            height,
+            pixels,
+        }),
         left: 0,
         top: 0,
         opacity: 255,
@@ -121,19 +154,35 @@ pub fn filtered(backdrop: &WebBackdrop, scale: f64, window: Window, under: &[u8]
         bottom: area.bottom - dy,
     };
     let reads = local(area(backdrop.rect, scale)).intersect(recorder.clip());
-    let shape = backdrop.clip.filter(|(_, radii)| radii.iter().any(|&(x, y)| x > 0.0 || y > 0.0));
+    let shape = backdrop
+        .clip
+        .filter(|(_, radii)| radii.iter().any(|&(x, y)| x > 0.0 || y > 0.0));
     if let Some((clip, radii)) = shape {
-        let corners = radii
-            .map(|(x, y)| if x <= 0.0 || y <= 0.0 { (0.0, 0.0) } else { (x * scale, y * scale) });
-        recorder.push(Command::PushRoundedClip(Rounded::new(local(snapped(clip, scale)), corners)));
+        let corners = radii.map(|(x, y)| {
+            if x <= 0.0 || y <= 0.0 {
+                (0.0, 0.0)
+            } else {
+                (x * scale, y * scale)
+            }
+        });
+        recorder.push(Command::PushRoundedClip(Rounded::new(
+            local(snapped(clip, scale)),
+            corners,
+        )));
     }
-    recorder
-        .push(Command::Backdrop { area: reads, chain: Arc::new(chain(&backdrop.filters, scale)) });
+    recorder.push(Command::Backdrop {
+        area: reads,
+        chain: Arc::new(chain(&backdrop.filters, scale)),
+    });
     if shape.is_some() {
         recorder.push(Command::PopClip);
     }
     let drawn = Cpu::alone().execute(&recorder.finish());
-    drawn.pixels.iter().flat_map(|pixel| pixel.premultiplied()).collect()
+    drawn
+        .pixels
+        .iter()
+        .flat_map(|pixel| pixel.premultiplied())
+        .collect()
 }
 
 /// What a presenter's page backdrops read and laid on its last frame, so that
@@ -176,7 +225,10 @@ pub fn resolve(
     resolved: &mut Resolved,
     mut read: impl FnMut(&DisplayList, Window) -> Vec<u8>,
 ) -> Option<DisplayList> {
-    if !display.iter().any(|command| matches!(command, DrawCommand::WebBackdrop(_))) {
+    if !display
+        .iter()
+        .any(|command| matches!(command, DrawCommand::WebBackdrop(_)))
+    {
         return None;
     }
     let factor = scale as f64;
@@ -192,11 +244,20 @@ pub fn resolve(
         };
         let (x0, y0, x1, y1) = window;
         let shows = Rect {
-            origin: Point { x: x0 as f64 / factor, y: y0 as f64 / factor },
-            size: Size { width: (x1 - x0) as f64 / factor, height: (y1 - y0) as f64 / factor },
+            origin: Point {
+                x: x0 as f64 / factor,
+                y: y0 as f64 / factor,
+            },
+            size: Size {
+                width: (x1 - x0) as f64 / factor,
+                height: (y1 - y0) as f64 / factor,
+            },
         };
-        let reads: Vec<DrawCommand> =
-            out.iter().filter(|command| command.may_reach(shows)).cloned().collect();
+        let reads: Vec<DrawCommand> = out
+            .iter()
+            .filter(|command| command.may_reach(shows))
+            .cloned()
+            .collect();
         let held = kept.next().filter(|held| {
             held.window == window && *held.backdrop == **backdrop && held.reads == reads
         });
@@ -217,7 +278,12 @@ pub fn resolve(
             source: picture.clone(),
             placement: ImagePlacement::Pixel,
         });
-        resolved.kept.push(Kept { backdrop: Arc::clone(backdrop), window, reads, picture });
+        resolved.kept.push(Kept {
+            backdrop: Arc::clone(backdrop),
+            window,
+            reads,
+            picture,
+        });
     }
     Some(DisplayList::from(out))
 }
@@ -227,7 +293,13 @@ mod tests {
     use super::*;
 
     fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
-        Rect { origin: Point { x, y }, size: Size { width: w, height: h } }
+        Rect {
+            origin: Point { x, y },
+            size: Size {
+                width: w,
+                height: h,
+            },
+        }
     }
 
     #[test]
@@ -285,10 +357,16 @@ mod tests {
 
     #[test]
     fn the_window_is_the_whole_pixels_the_box_touches_inside_the_target() {
-        let backdrop =
-            WebBackdrop { rect: rect(-3.0, 10.25, 50.0, 20.0), clip: None, filters: vec![] };
+        let backdrop = WebBackdrop {
+            rect: rect(-3.0, 10.25, 50.0, 20.0),
+            clip: None,
+            filters: vec![],
+        };
         assert_eq!(window(&backdrop, 2.0, (80, 100)), Some((0, 20, 80, 61)));
-        let away = WebBackdrop { rect: rect(100.0, 0.0, 5.0, 5.0), ..backdrop };
+        let away = WebBackdrop {
+            rect: rect(100.0, 0.0, 5.0, 5.0),
+            ..backdrop
+        };
         assert_eq!(window(&away, 2.0, (80, 100)), None);
     }
 
@@ -315,8 +393,15 @@ mod tests {
         let out = filtered(&backdrop, 1.0, (0, 0, 40, 30), &under);
         let at = |x: usize, y: usize| &out[(y * w + x) * 4..(y * w + x) * 4 + 4];
         assert_eq!(at(0, 0), &[90, 90, 90, 255], "outside the corner stays");
-        assert_eq!(at(3, 15), &[90, 90, 90, 255], "flat ground far from the stripe");
-        assert!(at(20, 15)[0] < 255 && at(20, 15)[0] > 90, "the stripe spreads");
+        assert_eq!(
+            at(3, 15),
+            &[90, 90, 90, 255],
+            "flat ground far from the stripe"
+        );
+        assert!(
+            at(20, 15)[0] < 255 && at(20, 15)[0] > 90,
+            "the stripe spreads"
+        );
         assert_eq!(at(19, 15), at(21, 15), "symmetric");
     }
 
@@ -340,17 +425,33 @@ mod tests {
             filters: vec![WebFilter::Blur(1.5), WebFilter::Matrix(saturate)],
         };
         let out = filtered(&backdrop, 2.0, (0, 0, 24, 16), &under);
-        let mut page = Recorder::new(Surface::Plain { width: w, height: h });
-        let pixels =
-            under.as_chunks::<4>().0.iter().map(|p| Rgba::new(p[0], p[1], p[2], p[3])).collect();
+        let mut page = Recorder::new(Surface::Plain {
+            width: w,
+            height: h,
+        });
+        let pixels = under
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| Rgba::new(p[0], p[1], p[2], p[3]))
+            .collect();
         page.push(Command::Lay {
-            pixels: Arc::new(Pixmap { width: w, height: h, pixels }),
+            pixels: Arc::new(Pixmap {
+                width: w,
+                height: h,
+                pixels,
+            }),
             left: 0,
             top: 0,
             opacity: 255,
         });
         page.push(Command::Backdrop {
-            area: Area { left: 5.0, top: 2.0, right: 21.0, bottom: 14.0 },
+            area: Area {
+                left: 5.0,
+                top: 2.0,
+                right: 21.0,
+                bottom: 14.0,
+            },
             chain: Arc::new(Chain {
                 filters: vec![Filter::Blur(3.0), Filter::Matrix(saturate)],
                 margin: 10,

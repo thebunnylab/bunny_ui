@@ -65,8 +65,14 @@ impl<K: Key, const N: usize> Catalog<K, N> {
         const {
             assert!(N == K::COUNT, "a catalog's tables hold one entry per key");
         }
-        assert!(!tables.is_empty(), "a catalog holds at least its source language");
-        Catalog { tables, _key: PhantomData }
+        assert!(
+            !tables.is_empty(),
+            "a catalog holds at least its source language"
+        );
+        Catalog {
+            tables,
+            _key: PhantomData,
+        }
     }
 
     /// The languages spoken, in the tables' order.
@@ -84,7 +90,11 @@ impl<K: Key, const N: usize> Catalog<K, N> {
     /// every [`Strings::get`] after it is an index.
     pub fn pick(&self, locale: &Locale) -> Strings<K, N> {
         let index = locale.pick_in(self.tags()).unwrap_or(0);
-        Strings { table: &self.tables[index], source: &self.tables[0], _key: PhantomData }
+        Strings {
+            table: &self.tables[index],
+            source: &self.tables[0],
+            _key: PhantomData,
+        }
     }
 }
 
@@ -106,7 +116,11 @@ impl<K: Key, const N: usize> Strings<K, N> {
     pub fn get(&self, key: K) -> &'static str {
         let index = key.index();
         let entry = self.table.entries[index];
-        if entry.is_empty() { self.source.entries[index] } else { entry }
+        if entry.is_empty() {
+            self.source.entries[index]
+        } else {
+            entry
+        }
     }
 }
 
@@ -158,9 +172,18 @@ mod tests {
     }
 
     static LABELS: Catalog<Label, 2> = Catalog::new(&[
-        Table { tag: "en", entries: ["Save", "Cancel"] },
-        Table { tag: "pt", entries: ["Salvar", "Cancelar"] },
-        Table { tag: "pt-PT", entries: ["Guardar", ""] },
+        Table {
+            tag: "en",
+            entries: ["Save", "Cancel"],
+        },
+        Table {
+            tag: "pt",
+            entries: ["Salvar", "Cancelar"],
+        },
+        Table {
+            tag: "pt-PT",
+            entries: ["Guardar", ""],
+        },
     ]);
 
     #[test]
@@ -168,8 +191,15 @@ mod tests {
         let strings = LABELS.pick(&Locale::new("pt-BR"));
         assert_eq!(strings.tag(), "pt");
         assert_eq!(strings.get(Label::Save), "Salvar");
-        assert_eq!(LABELS.pick(&Locale::new("pt-PT")).get(Label::Save), "Guardar");
-        assert_eq!(LABELS.pick(&Locale::parse("fr,pt")).tag(), "pt", "the second preference speaks");
+        assert_eq!(
+            LABELS.pick(&Locale::new("pt-PT")).get(Label::Save),
+            "Guardar"
+        );
+        assert_eq!(
+            LABELS.pick(&Locale::parse("fr,pt")).tag(),
+            "pt",
+            "the second preference speaks"
+        );
         assert_eq!(LABELS.tags().collect::<Vec<_>>(), ["en", "pt", "pt-PT"]);
         assert_eq!(LABELS.tables().len(), 3);
     }
@@ -184,7 +214,11 @@ mod tests {
     #[test]
     fn an_empty_entry_falls_to_the_first_tables_word() {
         let strings = LABELS.pick(&Locale::new("pt-PT"));
-        assert_eq!(strings.get(Label::Cancel), "Cancel", "not yet translated: the source speaks");
+        assert_eq!(
+            strings.get(Label::Cancel),
+            "Cancel",
+            "not yet translated: the source speaks"
+        );
         assert_eq!(strings.get(Label::Save), "Guardar");
     }
 
@@ -201,6 +235,10 @@ mod tests {
     fn fill_keeps_a_name_it_was_not_given() {
         assert_eq!(fill("Quit {app}", &[]), "Quit {app}");
         assert_eq!(fill("{x} {app}", &[("app", "Bunny")]), "{x} Bunny");
-        assert_eq!(fill("a { b", &[("b", "2")]), "a { b", "an open brace alone is text");
+        assert_eq!(
+            fill("a { b", &[("b", "2")]),
+            "a { b",
+            "an open brace alone is text"
+        );
     }
 }

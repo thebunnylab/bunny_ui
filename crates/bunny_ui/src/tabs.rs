@@ -100,7 +100,12 @@ where
     T: Clone + PartialEq + 'static,
     O: IntoChoices<T>,
 {
-    Tabs { selection, choices: options.into_choices(), disabled: false, site: crate::provenance::here() }
+    Tabs {
+        selection,
+        choices: options.into_choices(),
+        disabled: false,
+        site: crate::provenance::here(),
+    }
 }
 
 /// One tab of a [`tab_view`]: its value, its words and its page ([`tab`]).
@@ -113,7 +118,11 @@ pub struct TabItem<T, C> {
 
 /// One tab of a [`tab_view`]: `tab(Pane::General, "General", general())`.
 pub fn tab<T, C: View>(value: T, label: impl Into<Arc<str>>, content: C) -> TabItem<T, C> {
-    TabItem { value, label: label.into(), content }
+    TabItem {
+        value,
+        label: label.into(),
+        content,
+    }
 }
 
 /// The tabs of a [`tab_view`]: a tuple of one to eight [`tab`]s.
@@ -181,8 +190,14 @@ impl<T: Clone + PartialEq + 'static> View for BarOf<T> {
     type Arity = Single;
 
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
-        Bar { selection: &self.selection, choices: &self.choices, disabled: self.disabled, tabs: true, site: self.site }
-            .render(ctx, out);
+        Bar {
+            selection: &self.selection,
+            choices: &self.choices,
+            disabled: self.disabled,
+            tabs: true,
+            site: self.site,
+        }
+        .render(ctx, out);
     }
 }
 
@@ -217,8 +232,17 @@ impl<T: Clone + PartialEq + 'static, P: TabPages<T>> View for TabView<T, P> {
             let choices = self.pages.choices();
             let current = self.selection.wrappedValue();
             let selected = choices.iter().position(|choice| *choice.value() == current);
-            let bar = BarOf { selection: self.selection.clone(), choices, disabled: self.disabled, site: self.site };
-            let page = PageOf { pages: self.pages.clone(), selected, of: std::marker::PhantomData };
+            let bar = BarOf {
+                selection: self.selection.clone(),
+                choices,
+                disabled: self.disabled,
+                site: self.site,
+            };
+            let page = PageOf {
+                pages: self.pages.clone(),
+                selected,
+                of: std::marker::PhantomData,
+            };
             vstack((bar, page)).spacing(0.0).render_into(ctx, out);
         });
         crate::provenance::seal(ctx, out, mark, self.site, NodeKind::TabView, None);
@@ -242,5 +266,10 @@ where
     T: Clone + PartialEq + 'static,
     P: TabPages<T>,
 {
-    TabView { selection, pages, disabled: false, site: crate::provenance::here() }
+    TabView {
+        selection,
+        pages,
+        disabled: false,
+        site: crate::provenance::here(),
+    }
 }

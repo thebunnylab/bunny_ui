@@ -66,7 +66,11 @@ impl ProgressView {
 
 /// The value as the bar shows it.
 fn clamped(value: f32) -> f32 {
-    if value.is_nan() { 0.0 } else { value.clamp(0.0, 1.0) }
+    if value.is_nan() {
+        0.0
+    } else {
+        value.clamp(0.0, 1.0)
+    }
 }
 
 /// The tracks the fill covers for a clamped value.
@@ -81,7 +85,10 @@ impl View for ProgressView {
         let Some(value) = self.value else {
             out.push(RenderNode::leaf(crate::view::print_label("ProgressView")));
             out.push_layout(LayoutNode::Leaf {
-                size: LayoutSize { width: 20.0, height: 20.0 },
+                size: LayoutSize {
+                    width: 20.0,
+                    height: 20.0,
+                },
             });
             return;
         };

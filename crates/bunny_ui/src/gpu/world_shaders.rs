@@ -73,8 +73,14 @@ float encode_code(float linear) {
 /// The sRGB table, for the vertex stage: written at runtime from the
 /// core's own table, so each value parses back to the same bits.
 pub fn srgb_table() -> String {
-    let values: Vec<String> = crate::world::shade::SRGB_DECODE.iter().map(|value| format!("{value:?}")).collect();
-    format!("const float SRGB_DECODE[256] = float[256]({});\n", values.join(", "))
+    let values: Vec<String> = crate::world::shade::SRGB_DECODE
+        .iter()
+        .map(|value| format!("{value:?}"))
+        .collect();
+    format!(
+        "const float SRGB_DECODE[256] = float[256]({});\n",
+        values.join(", ")
+    )
 }
 
 /// The frame's part table, for the vertex stages: one texel a part, its
@@ -886,13 +892,23 @@ mod tests {
     #[test]
     fn no_rust_leaks_into_the_world_shaders() {
         const RUST_ONLY: [&str; 6] = ["pub ", "fn ", "let ", "->", "&str", "r#\""];
-        for (name, body) in BODIES.iter().chain([("BACKDROP_VERT", BACKDROP_VERT)].iter()) {
+        for (name, body) in BODIES
+            .iter()
+            .chain([("BACKDROP_VERT", BACKDROP_VERT)].iter())
+        {
             for (number, line) in body.lines().enumerate() {
                 for word in RUST_ONLY {
-                    assert!(!line.contains(word), "{name} line {} carries `{word}`: {line}", number + 1);
+                    assert!(
+                        !line.contains(word),
+                        "{name} line {} carries `{word}`: {line}",
+                        number + 1
+                    );
                 }
             }
-            assert!(!body.contains("#version"), "{name} names a version of its own");
+            assert!(
+                !body.contains("#version"),
+                "{name} names a version of its own"
+            );
         }
         for prelude in [PRELUDE_330, PRELUDE_300ES] {
             assert!(prelude.starts_with("#version "));
@@ -905,7 +921,12 @@ mod tests {
         let values: Vec<f32> = table
             .split_once('(')
             .and_then(|(_, rest)| rest.rsplit_once(')'))
-            .map(|(inner, _)| inner.split(", ").map(|v| v.parse::<f32>().expect("a float")).collect())
+            .map(|(inner, _)| {
+                inner
+                    .split(", ")
+                    .map(|v| v.parse::<f32>().expect("a float"))
+                    .collect()
+            })
             .expect("an array");
         assert_eq!(values.len(), 256);
         for (ours, theirs) in values.iter().zip(crate::world::shade::SRGB_DECODE.iter()) {
@@ -919,12 +940,17 @@ mod tests {
     fn the_bloom_steps_keep_the_oracles_numbers() {
         use crate::world::bloom;
         assert_eq!(bloom::GAIN, 4);
-        assert!(BLOOM_SPILL_FRAG.contains("* 4u *") && BLOOM_SPILL_FRAG.contains("1044480u") && BLOOM_SPILL_FRAG.contains("65280u"));
+        assert!(
+            BLOOM_SPILL_FRAG.contains("* 4u *")
+                && BLOOM_SPILL_FRAG.contains("1044480u")
+                && BLOOM_SPILL_FRAG.contains("65280u")
+        );
         assert!(BLOOM_DOWN_FRAG.contains("8160u") && BLOOM_DOWN_FRAG.contains("? 5u : 1u"));
         assert_eq!(bloom::LEVELS, 4);
         assert_eq!(bloom::GLOW_PER_LIGHT, 0.25);
         assert!(MESH_FRAG_COMMON.contains("* 0.25, 0.0, 1.0)"));
-        let table = "uint[16](0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u)";
+        let table =
+            "uint[16](0u, 8u, 2u, 10u, 12u, 4u, 14u, 6u, 3u, 11u, 1u, 9u, 15u, 7u, 13u, 5u)";
         assert!(BLOOM_COMMON.contains(table));
         for y in 0..4 {
             for x in 0..4 {
@@ -936,7 +962,13 @@ mod tests {
 
     #[test]
     fn the_depth_constants_are_the_oracles() {
-        assert_eq!("0.99999994".parse::<f32>().unwrap().to_bits(), crate::world::soft::DEPTH_CEILING.to_bits());
-        assert_eq!("2.384185791015625e-7".parse::<f32>().unwrap().to_bits(), crate::world::soft::DEPTH_TIE.to_bits());
+        assert_eq!(
+            "0.99999994".parse::<f32>().unwrap().to_bits(),
+            crate::world::soft::DEPTH_CEILING.to_bits()
+        );
+        assert_eq!(
+            "2.384185791015625e-7".parse::<f32>().unwrap().to_bits(),
+            crate::world::soft::DEPTH_TIE.to_bits()
+        );
     }
 }

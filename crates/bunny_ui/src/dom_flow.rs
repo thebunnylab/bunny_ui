@@ -263,7 +263,8 @@ impl<'a> ChangedIndex<'a> {
     /// an identity scope with no body of its own (a list's row) is the
     /// run's content, and moves with it.
     fn run_above(&self, path: &str) -> bool {
-        path.match_indices('/').any(|(at, _)| self.exact.contains(&path[..at]))
+        path.match_indices('/')
+            .any(|(at, _)| self.exact.contains(&path[..at]))
     }
 }
 
@@ -393,7 +394,10 @@ fn stamp_position(
                 }),
                 span: None,
                 // the box's own stick survives the stack's stamp
-                sticky: layout.placement.as_ref().and_then(|placement| placement.sticky),
+                sticky: layout
+                    .placement
+                    .as_ref()
+                    .and_then(|placement| placement.sticky),
             }));
             layout.grow = false;
             layout.stretch = false;
@@ -420,14 +424,22 @@ fn promise(path: &std::rc::Rc<str>, record: &GroupRecord) -> DomNode {
     // a reuse marker is a promise, not a built node: the capture counter
     // tracks real construction, and does not count it
     DomNode {
-        kind: DomKind::Reuse { path: std::rc::Rc::clone(path) },
+        kind: DomKind::Reuse {
+            path: std::rc::Rc::clone(path),
+        },
         x: 0.0,
         y: 0.0,
         width: 0.0,
         height: 0.0,
         style: DomStyle::default(),
-        layout: Some(DomLayout { stretch: record.own_stretch, ..DomLayout::default() }),
-        hints: DomHints { class: record.own_class.clone(), ..DomHints::default() },
+        layout: Some(DomLayout {
+            stretch: record.own_stretch,
+            ..DomLayout::default()
+        }),
+        hints: DomHints {
+            class: record.own_class.clone(),
+            ..DomHints::default()
+        },
         children: Vec::new(),
         binding: record
             .class_binding()
@@ -565,7 +577,10 @@ impl Walk<'_> {
     fn current_ink(&self) -> Color {
         // the theme is read only when no ink is open: every boundary
         // asks, and the whole theme is copied out to answer
-        self.ink.last().copied().unwrap_or_else(|| crate::theme::current().fg)
+        self.ink
+            .last()
+            .copied()
+            .unwrap_or_else(|| crate::theme::current().fg)
     }
 
     /// A shared record of this face: the thread's for the default
@@ -616,8 +631,10 @@ impl Walk<'_> {
             if let Some(control) = hints.address.as_deref().and_then(|address| address.control) {
                 for lowered in &mut out[opened..] {
                     if lowered.style.interactive.is_some() {
-                        lowered.hints.address =
-                            Some(crate::layout::Address::controlling(&lowered.hints.address, control));
+                        lowered.hints.address = Some(crate::layout::Address::controlling(
+                            &lowered.hints.address,
+                            control,
+                        ));
                     }
                 }
             }
@@ -638,7 +655,9 @@ impl Walk<'_> {
                 let container = placed(out, node(DomKind::Grid));
                 container.style.interactive = self.pending_interactive.take();
                 container.style.set_tooltip(self.pending_tooltip.take());
-                container.style.set_transition(self.pending_transition.take());
+                container
+                    .style
+                    .set_transition(self.pending_transition.take());
                 let layout = container.layout.as_mut().expect("flow node");
                 let columns = (*columns).clamp(1, u16::MAX as usize);
                 layout.columns = Some(columns as u16);
@@ -660,7 +679,10 @@ impl Walk<'_> {
                                 at: None,
                                 span: Some(span),
                                 // a sticky cell keeps its stick
-                                sticky: layout.placement.as_ref().and_then(|placement| placement.sticky),
+                                sticky: layout
+                                    .placement
+                                    .as_ref()
+                                    .and_then(|placement| placement.sticky),
                             }));
                             layout.grow = false;
                             layout.fill = false;
@@ -669,7 +691,13 @@ impl Walk<'_> {
                     }
                 }
             }
-            LayoutNode::Stack { axis, spacing, align, children, .. } => {
+            LayoutNode::Stack {
+                axis,
+                spacing,
+                align,
+                children,
+                ..
+            } => {
                 let kind = match axis {
                     Axis::Vertical => DomKind::FlexColumn,
                     Axis::Horizontal => DomKind::FlexRow,
@@ -681,7 +709,9 @@ impl Walk<'_> {
                 // lands here the way it lands on a styled box
                 container.style.interactive = self.pending_interactive.take();
                 container.style.set_tooltip(self.pending_tooltip.take());
-                container.style.set_transition(self.pending_transition.take());
+                container
+                    .style
+                    .set_transition(self.pending_transition.take());
                 let layout = container.layout.as_mut().expect("flow node");
                 if *spacing != 0.0 {
                     layout.gap = Some(*spacing as f32);
@@ -749,11 +779,18 @@ impl Walk<'_> {
             // a row that wraps is the browser's own: a flex row that
             // wraps its items, with the gaps in both directions — the
             // lines break where the items' own widths say, as here
-            LayoutNode::Flow { spacing, line_spacing, align, children } => {
+            LayoutNode::Flow {
+                spacing,
+                line_spacing,
+                align,
+                children,
+            } => {
                 let container = placed(out, node(DomKind::FlexRow));
                 container.style.interactive = self.pending_interactive.take();
                 container.style.set_tooltip(self.pending_tooltip.take());
-                container.style.set_transition(self.pending_transition.take());
+                container
+                    .style
+                    .set_transition(self.pending_transition.take());
                 let layout = container.layout.as_mut().expect("flow node");
                 if *spacing != 0.0 {
                     layout.gap = Some(*spacing as f32);
@@ -784,7 +821,12 @@ impl Walk<'_> {
                 self.lower_into(child, &mut container.children);
                 self.lower_into(content, &mut container.children);
             }
-            LayoutNode::Layered { align, vertical, children, .. } => {
+            LayoutNode::Layered {
+                align,
+                vertical,
+                children,
+                ..
+            } => {
                 let container = placed(out, node(DomKind::Layers));
                 let layout = container.layout.as_mut().expect("flow node");
                 layout.align = Some(align_both(*align, *vertical));
@@ -797,7 +839,12 @@ impl Walk<'_> {
                 }
             }
             LayoutNode::Padding { edges, child } => {
-                let Edges { top, leading, bottom, trailing } = *edges;
+                let Edges {
+                    top,
+                    leading,
+                    bottom,
+                    trailing,
+                } = *edges;
                 let mut lowered = Vec::new();
                 self.lower_into(child, &mut lowered);
                 // FOLD: a padding around one pure layout node becomes
@@ -832,7 +879,13 @@ impl Walk<'_> {
                 Self::stamp_fill(child, &mut container.children);
                 Self::inherit_stretch(container);
             }
-            LayoutNode::Frame { width, height, align, vertical, child } => {
+            LayoutNode::Frame {
+                width,
+                height,
+                align,
+                vertical,
+                child,
+            } => {
                 let outer_slot = self.slot;
                 self.slot = (*width, *height);
                 let outer_unbounded = self.unbounded;
@@ -864,13 +917,20 @@ impl Walk<'_> {
             // node passes through and the child lowers as itself.
             LayoutNode::Hug { child, .. } => self.lower_into(child, out),
 
-            LayoutNode::MaxFrame { max_width, max_height, align, vertical, child } => {
+            LayoutNode::MaxFrame {
+                max_width,
+                max_height,
+                align,
+                vertical,
+                child,
+            } => {
                 let container = placed(out, node(DomKind::FlexColumn));
                 {
                     let layout = container.layout.as_mut().expect("flow node");
                     // the wire carries f32: a ceiling past what it holds
                     // (`f64::MAX`, "no ceiling, but not open") is none
-                    let ceiling = |length: f64| Some(length as f32).filter(|length| length.is_finite());
+                    let ceiling =
+                        |length: f64| Some(length as f32).filter(|length| length.is_finite());
                     layout.max_width = ceiling(*max_width);
                     layout.max_height = ceiling(*max_height);
                     // a frame open on BOTH axes fills whatever holds it.
@@ -894,7 +954,12 @@ impl Walk<'_> {
             // honoured here yet — the flow layout carries no minimum, so a
             // pane narrower than a table's floors squeezes the lanes on the
             // web where the desktop scrolls them. Recorded, not hidden.
-            LayoutNode::FlexFrame { align, vertical, child, .. } => {
+            LayoutNode::FlexFrame {
+                align,
+                vertical,
+                child,
+                ..
+            } => {
                 let container = placed(out, node(DomKind::FlexColumn));
                 {
                     let layout = container.layout.as_mut().expect("flow node");
@@ -948,12 +1013,13 @@ impl Walk<'_> {
                 // a style that turns the direction opens an ISLAND: its box
                 // says so, and the browser reads everything under it the
                 // island's way
-                let turned = props.direction.filter(|direction| *direction != outer_direction);
+                let turned = props
+                    .direction
+                    .filter(|direction| *direction != outer_direction);
 
-                let states = props.foreground_hovered.is_some()
-                    || props.foreground_pressed.is_some();
-                let inheriting =
-                    !self.ink_scopes.is_empty() && props.foreground.is_some();
+                let states =
+                    props.foreground_hovered.is_some() || props.foreground_pressed.is_some();
+                let inheriting = !self.ink_scopes.is_empty() && props.foreground.is_some();
                 // an ink-only style over a text owns no element: the text
                 // takes the ink itself, as it always did, and the box
                 // that would have carried nothing is not made. A state
@@ -972,7 +1038,8 @@ impl Walk<'_> {
                     && self.pending_transition.is_none()
                     && !DomLook::paints(props)
                 {
-                    self.ink.push(props.foreground.unwrap_or_else(|| self.current_ink()));
+                    self.ink
+                        .push(props.foreground.unwrap_or_else(|| self.current_ink()));
                     self.lower_into(child, out);
                     self.ink.pop();
                     self.font = outer_font;
@@ -991,7 +1058,10 @@ impl Walk<'_> {
                     // siblings, the engine's containing block too
                     if let Some(top) = props.sticky.filter(|top| top.is_finite()) {
                         layout.placement = Some(std::rc::Rc::new(crate::dom::DomPlacement {
-                            sticky: Some(crate::dom::DomSticky { top: top as f32, takes_pointer: false }),
+                            sticky: Some(crate::dom::DomSticky {
+                                top: top as f32,
+                                takes_pointer: false,
+                            }),
                             ..layout.placement.as_deref().cloned().unwrap_or_default()
                         }));
                     }
@@ -1000,7 +1070,8 @@ impl Walk<'_> {
                 let mut look = DomLook {
                     // a layer that asks for nothing lets the click
                     // reach whatever it covers
-                    pass_through: props.passive || (self.overlay_depth > 0 && interactive.is_none()),
+                    pass_through: props.passive
+                        || (self.overlay_depth > 0 && interactive.is_none()),
                     group: self.groups.last().copied(),
                     transition: self.pending_transition.take(),
                     ..DomLook::from_props(props)
@@ -1010,13 +1081,21 @@ impl Walk<'_> {
                 if self.direction.is_rtl() {
                     look.gradient = look.gradient.map(crate::layout::Gradient::flipped);
                 }
-                let marks = DomMarks { tooltip: self.pending_tooltip.take(), group_owner: None };
+                let marks = DomMarks {
+                    tooltip: self.pending_tooltip.take(),
+                    group_owner: None,
+                };
                 // the tint is the half of the material an ELEMENT owns:
                 // it sits under whatever the box paints itself, because
                 // an element has one background colour. The tint never
                 // rides the wire on its own — it folds in here
                 if let Some(glass) = props.glass {
-                    let tint = glass.resolve(crate::layout::Rect { origin: crate::layout::Point { x: 0.0, y: 0.0 }, size: crate::layout::Size::default() }).tint;
+                    let tint = glass
+                        .resolve(crate::layout::Rect {
+                            origin: crate::layout::Point { x: 0.0, y: 0.0 },
+                            size: crate::layout::Size::default(),
+                        })
+                        .tint;
                     look.background = crate::dom::GlassFilter::under(tint, look.background);
                     look.hover_background = look
                         .hover_background
@@ -1058,22 +1137,30 @@ impl Walk<'_> {
                 Self::stamp_fill(child, &mut boxed.children);
                 Self::inherit_stretch(boxed);
             }
-            LayoutNode::Text { content, highlights, truncation, .. } => {
+            LayoutNode::Text {
+                content,
+                highlights,
+                truncation,
+                ..
+            } => {
                 // a text that reads for itself carries its binding into
                 // the scene: the lowering patches it by key when a write
                 // reaches it, and no walk comes this way for that
                 let binding = content.bound().cloned();
-                let text = placed(out, node(DomKind::Text(DomText {
-                    content: content.get(),
-                    color: self.current_ink(),
-                    inherits_ink: !self.ink_scopes.is_empty(),
-                    font: self.font,
-                    line_height: self.line_height.map(|height| height as f32),
-                    text_align: self.text_align,
-                    highlights: highlights.clone(),
-                    truncation: *truncation,
-                    inherits_face: self.font == self.declared,
-                })));
+                let text = placed(
+                    out,
+                    node(DomKind::Text(DomText {
+                        content: content.get(),
+                        color: self.current_ink(),
+                        inherits_ink: !self.ink_scopes.is_empty(),
+                        font: self.font,
+                        line_height: self.line_height.map(|height| height as f32),
+                        text_align: self.text_align,
+                        highlights: highlights.clone(),
+                        truncation: *truncation,
+                        inherits_face: self.font == self.declared,
+                    })),
+                );
                 text.style.interactive = self.pending_interactive.take();
                 text.style.set_tooltip(self.pending_tooltip.take());
                 text.binding = binding.map(crate::dom::NodeBinding::Text);
@@ -1097,17 +1184,20 @@ impl Walk<'_> {
             } => {
                 self.fields.push((path.clone(), *auto_focus));
                 let theme = crate::theme::current();
-                let field = placed(out, node(DomKind::Field(Box::new(crate::dom::DomField {
-                    path: path.clone(),
-                    content: content.clone(),
-                    placeholder: placeholder.clone(),
-                    secret: *secret,
-                    autocomplete: *autocomplete,
-                    label: label.clone(),
-                    font: self.font,
-                    color: self.current_ink(),
-                    multiline: *multiline,
-                }))));
+                let field = placed(
+                    out,
+                    node(DomKind::Field(Box::new(crate::dom::DomField {
+                        path: path.clone(),
+                        content: content.clone(),
+                        placeholder: placeholder.clone(),
+                        secret: *secret,
+                        autocomplete: *autocomplete,
+                        label: label.clone(),
+                        font: self.font,
+                        color: self.current_ink(),
+                        multiline: *multiline,
+                    }))),
+                );
                 field.style = DomStyle::of_look(DomLook {
                     background: (!*bare).then_some(theme.field),
                     border: (!*bare).then_some((theme.field_border, 1.0)),
@@ -1120,7 +1210,12 @@ impl Walk<'_> {
                 // the glue gives an `<input>` the house inset; another one
                 // rides the record's own padding, which overrides it
                 if let Some(inset) = inset.as_deref() {
-                    let crate::layout::Edges { top, trailing, bottom, leading } = *inset;
+                    let crate::layout::Edges {
+                        top,
+                        trailing,
+                        bottom,
+                        leading,
+                    } = *inset;
                     field.layout.as_mut().expect("flow node").padding =
                         Some((top as f32, trailing as f32, bottom as f32, leading as f32));
                 }
@@ -1128,14 +1223,24 @@ impl Walk<'_> {
             // a feed has no bytes an `<img>` could name: it is painted,
             // as an island, by the road that scales it on the GPU
             #[cfg(feature = "canvas")]
-            LayoutNode::Image { source: Some(crate::image_engine::ImageSource::Feed { .. }), .. } => {
+            LayoutNode::Image {
+                source: Some(crate::image_engine::ImageSource::Feed { .. }),
+                ..
+            } => {
                 out.push(self.island(tree, None));
             }
             #[cfg(not(feature = "canvas"))]
-            LayoutNode::Image { source: Some(crate::image_engine::ImageSource::Feed { .. }), .. } => {
+            LayoutNode::Image {
+                source: Some(crate::image_engine::ImageSource::Feed { .. }),
+                ..
+            } => {
                 out.push(node(DomKind::Box));
             }
-            LayoutNode::Image { source, fit, resizable } => {
+            LayoutNode::Image {
+                source,
+                fit,
+                resizable,
+            } => {
                 match source {
                     Some(source) => {
                         // the walk never measures, so nothing else asks
@@ -1145,10 +1250,7 @@ impl Walk<'_> {
                         if let Some(env) = &self.env.layout {
                             let _ = crate::image_engine::intrinsic_of(env.images, source);
                         }
-                        let cover = matches!(
-                            fit,
-                            Some(motor::views::ContentMode::Fill)
-                        );
+                        let cover = matches!(fit, Some(motor::views::ContentMode::Fill));
                         let mut picture = node(DomKind::Image(crate::dom::DomImage {
                             key: source.key(),
                             cover,
@@ -1170,7 +1272,12 @@ impl Walk<'_> {
                     None => out.push(node(DomKind::Box)),
                 }
             }
-            LayoutNode::Icon { symbol, forced, turn, .. } => {
+            LayoutNode::Icon {
+                symbol,
+                forced,
+                turn,
+                ..
+            } => {
                 out.push(node(DomKind::Icon(crate::dom::DomIcon {
                     key: symbol.key,
                     symbol: *symbol,
@@ -1180,7 +1287,16 @@ impl Walk<'_> {
                     turn: *turn,
                 })));
             }
-            LayoutNode::Scroll { path, target, commanded, child, axes, fill, indicators, .. } => {
+            LayoutNode::Scroll {
+                path,
+                target,
+                commanded,
+                child,
+                axes,
+                fill,
+                indicators,
+                ..
+            } => {
                 // a region the app holds in a binding takes the app's
                 // value: here the BROWSER is the clamp and the scroll
                 // observer writes back what it settled on, so a value
@@ -1194,11 +1310,14 @@ impl Walk<'_> {
                         .copied()
                         .unwrap_or_default()
                 });
-                let scroll = placed(out, node(DomKind::Scroll {
-                    path: path.clone(),
-                    offset: (offset.x, offset.y),
-                    target: target.as_ref().map(|target| target.id.clone()),
-                }));
+                let scroll = placed(
+                    out,
+                    node(DomKind::Scroll {
+                        path: path.clone(),
+                        offset: (offset.x, offset.y),
+                        target: target.as_ref().map(|target| target.id.clone()),
+                    }),
+                );
                 {
                     let layout = scroll.layout.as_mut().expect("flow node");
                     // the leftover length is the scroller's, and the
@@ -1230,7 +1349,13 @@ impl Walk<'_> {
                     }
                 }
             }
-            LayoutNode::VirtualStack { row_extent, count, children, heights, measured } => {
+            LayoutNode::VirtualStack {
+                row_extent,
+                count,
+                children,
+                heights,
+                measured,
+            } => {
                 // the ONE number the browser cannot give: each row's
                 // slot and the total, prefix sums — arithmetic, never
                 // measure. Summed once and read for every row on the
@@ -1273,7 +1398,12 @@ impl Walk<'_> {
                     }
                 }
             }
-            LayoutNode::Split { axis, at: seam, children, .. } => {
+            LayoutNode::Split {
+                axis,
+                at: seam,
+                children,
+                ..
+            } => {
                 let at = &seam.value();
                 let kind = match axis {
                     Axis::Horizontal => DomKind::FlexRow,
@@ -1335,7 +1465,10 @@ impl Walk<'_> {
                 // and the tree, a thousand of them in as many places in
                 // memory for a list, is not read
                 self.promised_fill = if slot.holds() {
-                    debug_assert!(crate::reconciler::is_retained(path), "the frame reached a boundary that left: {path}");
+                    debug_assert!(
+                        crate::reconciler::is_retained(path),
+                        "the frame reached a boundary that left: {path}"
+                    );
                     self.promise(path, true, out)
                 } else {
                     None
@@ -1359,7 +1492,9 @@ impl Walk<'_> {
                         None => false,
                     });
                     if !found {
-                        out.push(node(DomKind::Group { path: std::rc::Rc::clone(path) }));
+                        out.push(node(DomKind::Group {
+                            path: std::rc::Rc::clone(path),
+                        }));
                     }
                     // what the walk below left here is not this
                     // reference's: it was lowered, not promised
@@ -1369,10 +1504,10 @@ impl Walk<'_> {
                 // as the wrapper they replace would stamp them
                 if !hints.is_empty() {
                     let (dom_id, href) = match hints.address.as_deref() {
-                Some(address) => (address.dom_id.clone(), address.href.clone()),
-                None => (None, None),
-            };
-            Self::stamp_hints(&mut out[opened..], &hints.tag, &hints.class, &dom_id, &href);
+                        Some(address) => (address.dom_id.clone(), address.href.clone()),
+                        None => (None, None),
+                    };
+                    Self::stamp_hints(&mut out[opened..], &hints.tag, &hints.class, &dom_id, &href);
                 }
             }
             LayoutNode::Interactive { path, child } => {
@@ -1411,7 +1546,12 @@ impl Walk<'_> {
                     owner.style.set_group_owner(Some(key));
                 }
             }
-            LayoutNode::Overlay { behind, layer, child, .. } => {
+            LayoutNode::Overlay {
+                behind,
+                layer,
+                child,
+                ..
+            } => {
                 // one grid cell, both in it — the browser stacks them
                 // in document order
                 let cell = placed(out, node(DomKind::Layers));
@@ -1447,8 +1587,12 @@ impl Walk<'_> {
                 self.lower_into(child, out);
             }
             LayoutNode::DropTarget { child, .. } => {
-                let ringed =
-                    self.env.drop_rings.get(self.drops_seen).copied().unwrap_or(false);
+                let ringed = self
+                    .env
+                    .drop_rings
+                    .get(self.drops_seen)
+                    .copied()
+                    .unwrap_or(false);
                 self.drops_seen += 1;
                 self.lower_into(child, out);
                 // element mode never reads the draw list, so the ring
@@ -1474,7 +1618,13 @@ impl Walk<'_> {
                 // the browser keeps its own safe area outside the tab
                 self.lower_into(child, out);
             }
-            LayoutNode::Hinted { tag, class, dom_id, href, child } => {
+            LayoutNode::Hinted {
+                tag,
+                class,
+                dom_id,
+                href,
+                child,
+            } => {
                 let opened = out.len();
                 self.lower_into(child, out);
                 Self::stamp_hints(&mut out[opened..], tag, class, dom_id, href);
@@ -1519,29 +1669,38 @@ impl Walk<'_> {
             // and the island contract is the one the DOM already
             // enforces
             LayoutNode::Host { spec, .. } => {
-                let frame = placed(out, node(match spec {
-                    // a document rides SEALED: the browser's sandbox
-                    // with no powers holds it as `srcdoc`, its policy at
-                    // its head — never the url, which the policy forbade
-                    crate::host::HostSpec::Webview { url, document, .. } => match document {
-                        Some(document) => DomKind::Iframe {
-                            src: std::rc::Rc::from(document.sealed()),
-                            sealed: true,
+                let frame = placed(
+                    out,
+                    node(match spec {
+                        // a document rides SEALED: the browser's sandbox
+                        // with no powers holds it as `srcdoc`, its policy at
+                        // its head — never the url, which the policy forbade
+                        crate::host::HostSpec::Webview { url, document, .. } => match document {
+                            Some(document) => DomKind::Iframe {
+                                src: std::rc::Rc::from(document.sealed()),
+                                sealed: true,
+                            },
+                            None => DomKind::Iframe {
+                                src: std::rc::Rc::clone(url),
+                                sealed: false,
+                            },
                         },
-                        None => DomKind::Iframe { src: std::rc::Rc::clone(url), sealed: false },
-                    },
-                    // the stream rides by its handle; the glue finds it
-                    // in the page's registry — the stream itself never
-                    // crossed into the engine
-                    crate::host::HostSpec::Video { stream, mirrored, cover, corner_radius } => {
-                        DomKind::Video {
+                        // the stream rides by its handle; the glue finds it
+                        // in the page's registry — the stream itself never
+                        // crossed into the engine
+                        crate::host::HostSpec::Video {
+                            stream,
+                            mirrored,
+                            cover,
+                            corner_radius,
+                        } => DomKind::Video {
                             stream: stream.0,
                             mirrored: *mirrored,
                             cover: *cover,
                             radius: *corner_radius as f32,
-                        }
-                    }
-                }));
+                        },
+                    }),
+                );
                 let layout = frame.layout.as_mut().expect("flow node");
                 // a host is a filler on both axes by construction — it
                 // grows along the stack and stretches across it; a
@@ -1549,12 +1708,23 @@ impl Walk<'_> {
                 layout.grow = true;
                 layout.stretch = true;
             }
-            LayoutNode::Anchored { path, side, overlay, child, .. } => {
+            LayoutNode::Anchored {
+                path,
+                side,
+                overlay,
+                child,
+                ..
+            } => {
                 // the anchor gets an IDENTITY the glue can find: a
                 // group wrapped around the child, keyed off the
                 // popover's own path
                 let anchor_path = format!("{path}/#anchor");
-                let anchor = placed(out, node(DomKind::Group { path: std::rc::Rc::from(anchor_path.as_str()) }));
+                let anchor = placed(
+                    out,
+                    node(DomKind::Group {
+                        path: std::rc::Rc::from(anchor_path.as_str()),
+                    }),
+                );
                 self.lower_into(child, &mut anchor.children);
 
                 // the side as the window sees it — the glue positions
@@ -1603,15 +1773,22 @@ impl Walk<'_> {
             }
             Semantics::Hidden => {
                 for node in lowered {
-                    node.hints.address = Some(Address::voiced(&node.hints.address, |voice| voice.hidden = true));
+                    node.hints.address = Some(Address::voiced(&node.hints.address, |voice| {
+                        voice.hidden = true
+                    }));
                 }
             }
             Semantics::Live(live) => {
                 for node in lowered {
-                    node.hints.address = Some(Address::voiced(&node.hints.address, |voice| voice.live = Some(*live)));
+                    node.hints.address = Some(Address::voiced(&node.hints.address, |voice| {
+                        voice.live = Some(*live)
+                    }));
                 }
             }
-            Semantics::Text { .. } | Semantics::Button { .. } | Semantics::Control { .. } | Semantics::Labeled => {}
+            Semantics::Text { .. }
+            | Semantics::Button { .. }
+            | Semantics::Control { .. }
+            | Semantics::Labeled => {}
         }
     }
 
@@ -1645,7 +1822,8 @@ impl Walk<'_> {
             if class.is_some() {
                 hinted.hints.class = class.clone();
             }
-            hinted.hints.address = crate::layout::Address::over(&hinted.hints.address, dom_id, href);
+            hinted.hints.address =
+                crate::layout::Address::over(&hinted.hints.address, dom_id, href);
         }
     }
 
@@ -1654,7 +1832,12 @@ impl Walk<'_> {
     /// the group must be lowered again. `retained` says the walk reached
     /// it through its slot, which only a retained entry fills — the
     /// retention is not asked again.
-    fn promise(&mut self, path: &std::rc::Rc<str>, retained: bool, out: &mut Vec<DomNode>) -> Option<bool> {
+    fn promise(
+        &mut self,
+        path: &std::rc::Rc<str>,
+        retained: bool,
+        out: &mut Vec<DomNode>,
+    ) -> Option<bool> {
         // a CLEAN boundary is a promise, not a walk: no body at
         // or under it ran, the retained group still holds, and
         // it was lowered in the environment the walk carries
@@ -1687,15 +1870,28 @@ impl Walk<'_> {
 
     /// A boundary's group, lowered again: its children walked, and the
     /// record of what it was lowered in filed for the next walk.
-    fn lower_group(&mut self, path: &std::rc::Rc<str>, children: &[LayoutNode], out: &mut Vec<DomNode>) {
+    fn lower_group(
+        &mut self,
+        path: &std::rc::Rc<str>,
+        children: &[LayoutNode],
+        out: &mut Vec<DomNode>,
+    ) {
         let env = self.filed_env();
-        let group = placed(out, node(DomKind::Group { path: std::rc::Rc::clone(path) }));
+        let group = placed(
+            out,
+            node(DomKind::Group {
+                path: std::rc::Rc::clone(path),
+            }),
+        );
         // room for the nodes, and only for them: what the body says about
         // its own element lowers to none, and the vector is the one the
         // retention keeps — a slot too many was a node's worth of memory
         // held by every row of a list
         group.children.reserve_exact(
-            children.iter().filter(|child| !matches!(child, LayoutNode::BoundaryHint { .. })).count(),
+            children
+                .iter()
+                .filter(|child| !matches!(child, LayoutNode::BoundaryHint { .. }))
+                .count(),
         );
         let outer_pending = self.pending_boundary_class.take();
         let drops_before = self.drops_seen;
@@ -1730,8 +1926,7 @@ impl Walk<'_> {
         if let Some((class, binding)) = self.pending_boundary_class.take() {
             // the body spoke about its own element: an empty
             // class clears, anything else attributes
-            group.hints.class =
-                (!class.is_empty()).then(|| std::rc::Rc::from(class.as_str()));
+            group.hints.class = (!class.is_empty()).then(|| std::rc::Rc::from(class.as_str()));
             class_binding = binding;
         }
         group.binding = class_binding.clone().map(crate::dom::NodeBinding::Class);
@@ -1795,8 +1990,8 @@ impl Walk<'_> {
     fn fold_inline(node: &mut DomNode) {
         // one child or none: an empty inline tag — a glyph the page's
         // stylesheet draws — has no line to lay out either
-        let at_most_one = matches!(node.kind, DomKind::FlexRow | DomKind::FlexColumn)
-            && node.children.len() <= 1;
+        let at_most_one =
+            matches!(node.kind, DomKind::FlexRow | DomKind::FlexColumn) && node.children.len() <= 1;
         if !at_most_one {
             return;
         }
@@ -1900,9 +2095,10 @@ impl Walk<'_> {
             .children
             .iter()
             .any(|child| child.layout.as_ref().is_some_and(|layout| layout.stretch))
-            && let Some(layout) = container.layout.as_mut() {
-                layout.stretch = true;
-            }
+            && let Some(layout) = container.layout.as_mut()
+        {
+            layout.stretch = true;
+        }
     }
 }
 
@@ -1924,7 +2120,10 @@ impl Walk<'_> {
         let (size, fit) = subtree.measure(proposal, &env);
         let mut placement = crate::layout::Placement::with_capture(size, self.current_ink());
         subtree.place(
-            crate::layout::Rect { origin: Point::default(), size },
+            crate::layout::Rect {
+                origin: Point::default(),
+                size,
+            },
             &fit,
             &env,
             &mut placement,
@@ -1956,7 +2155,11 @@ impl Walk<'_> {
     fn island(&mut self, subtree: &LayoutNode, path: Option<&str>) -> DomNode {
         let path: Option<std::rc::Rc<str>> = path.map(std::rc::Rc::from);
         let Some(env) = self.env.layout else {
-            return node(DomKind::Canvas { origin: (0.0, 0.0), display: (0, 0), path });
+            return node(DomKind::Canvas {
+                origin: (0.0, 0.0),
+                display: (0, 0),
+                path,
+            });
         };
         // a flexible axis belongs to the browser: once it reported a
         // box, the island measures against THAT — the pixels and the
@@ -2011,7 +2214,10 @@ impl Walk<'_> {
         let start = self.display.len();
         let mut placement = crate::layout::Placement::with_ink(self.current_ink());
         subtree.place(
-            crate::layout::Rect { origin: Point::default(), size },
+            crate::layout::Rect {
+                origin: Point::default(),
+                size,
+            },
             &fit,
             &env,
             &mut placement,
@@ -2114,7 +2320,10 @@ mod tests {
                 LayoutNode::Fill,
             ],
         };
-        let tree = LayoutNode::Interactive { path: std::rc::Rc::from("grid-action"), child: Box::new(tree) };
+        let tree = LayoutNode::Interactive {
+            path: std::rc::Rc::from("grid-action"),
+            child: Box::new(tree),
+        };
         let output = lower(&tree, &env_fixture(&offsets));
         let grid = &output.scene.children[0];
         assert!(matches!(grid.kind, DomKind::Grid));
@@ -2221,7 +2430,10 @@ mod tests {
             children: vec![text_node(name)],
             quiet: Default::default(),
         };
-        let pressed = LayoutNode::Interactive { path: std::rc::Rc::from("press"), child: Box::new(boundary("d")) };
+        let pressed = LayoutNode::Interactive {
+            path: std::rc::Rc::from("press"),
+            child: Box::new(boundary("d")),
+        };
         let tree = LayoutNode::Stack {
             axis: Axis::Vertical,
             spacing: 0.0,
@@ -2231,9 +2443,22 @@ mod tests {
             action: None,
         };
         let groups = lower(&tree, &env_fixture(&offsets)).groups;
-        let env = |name: &str| &groups.iter().find(|(path, _)| &**path == name).expect("a record").1.env;
-        assert!(std::rc::Rc::ptr_eq(env("a"), env("b")) && std::rc::Rc::ptr_eq(env("b"), env("c")), "one record");
-        assert!(!std::rc::Rc::ptr_eq(env("c"), env("d")), "the pressed group's environment is its own");
+        let env = |name: &str| {
+            &groups
+                .iter()
+                .find(|(path, _)| &**path == name)
+                .expect("a record")
+                .1
+                .env
+        };
+        assert!(
+            std::rc::Rc::ptr_eq(env("a"), env("b")) && std::rc::Rc::ptr_eq(env("b"), env("c")),
+            "one record"
+        );
+        assert!(
+            !std::rc::Rc::ptr_eq(env("c"), env("d")),
+            "the pressed group's environment is its own"
+        );
         assert_ne!(**env("c"), **env("d"));
     }
 
@@ -2250,7 +2475,10 @@ mod tests {
             spacing: 0.0,
             align: CrossAlign::Start,
             children: vec![text_node("cell")],
-            hints: crate::layout::ElementHints { tag: Some("table".into()), ..Default::default() },
+            hints: crate::layout::ElementHints {
+                tag: Some("table".into()),
+                ..Default::default()
+            },
             action: None,
         };
         let column = |children: Vec<LayoutNode>| LayoutNode::Stack {
@@ -2270,7 +2498,10 @@ mod tests {
             indicators: crate::layout::ScrollIndicators::Visible,
             child: Box::new(text_node("long")),
         };
-        let paper = crate::layout::VisualProps { background: Some(Color::BLACK), ..Default::default() };
+        let paper = crate::layout::VisualProps {
+            background: Some(Color::BLACK),
+            ..Default::default()
+        };
         let tree = column(vec![
             column(vec![table()]),
             LayoutNode::Frame {
@@ -2287,8 +2518,15 @@ mod tests {
                 vertical: CrossAlign::Center,
                 child: Box::new(table()),
             },
-            LayoutNode::Boundary { path: "g".into(), children: vec![scroll()], quiet: Default::default() },
-            LayoutNode::Padding { edges: Edges::uniform(4.0), child: Box::new(scroll()) },
+            LayoutNode::Boundary {
+                path: "g".into(),
+                children: vec![scroll()],
+                quiet: Default::default(),
+            },
+            LayoutNode::Padding {
+                edges: Edges::uniform(4.0),
+                child: Box::new(scroll()),
+            },
             LayoutNode::Frame {
                 width: Some(10.0),
                 height: None,
@@ -2296,7 +2534,12 @@ mod tests {
                 vertical: CrossAlign::Center,
                 child: Box::new(scroll()),
             },
-            LayoutNode::Styled { props: paper.shared(), child: Box::new(scroll()), hints: Default::default(), action: None },
+            LayoutNode::Styled {
+                props: paper.shared(),
+                child: Box::new(scroll()),
+                hints: Default::default(),
+                action: None,
+            },
         ]);
         let offsets = HashMap::default();
         let scene = lower(&tree, &env_fixture(&offsets)).scene;
@@ -2317,13 +2560,15 @@ mod tests {
     #[test]
     fn the_inline_tags_are_the_twenty() {
         let inline = [
-            "a", "span", "b", "i", "em", "strong", "small", "label", "code", "u", "s", "mark", "abbr", "sub",
-            "sup", "q", "cite", "kbd", "var", "time",
+            "a", "span", "b", "i", "em", "strong", "small", "label", "code", "u", "s", "mark",
+            "abbr", "sub", "sup", "q", "cite", "kbd", "var", "time",
         ];
         for tag in inline {
             assert!(is_inline_tag(tag), "{tag} is inline");
         }
-        for tag in ["tr", "td", "th", "tbody", "table", "div", "li", "p", "", "A", "spans", "tim"] {
+        for tag in [
+            "tr", "td", "th", "tbody", "table", "div", "li", "p", "", "A", "spans", "tim",
+        ] {
             assert!(!is_inline_tag(tag), "{tag:?} is not inline");
         }
     }
@@ -2375,15 +2620,32 @@ mod tests {
         assert!(walk.lowers_in(&walk.flow_key()), "a walk holds its own key");
         type WalkChange = (&'static str, fn(&mut Walk));
         let moves: [WalkChange; 12] = [
-            ("the direction", |walk| walk.direction = motor::state::LayoutDirection::RightToLeft),
-            ("the ink", |walk| walk.ink.push(Color { r: 1, g: 2, b: 3, a: 255 })),
+            ("the direction", |walk| {
+                walk.direction = motor::state::LayoutDirection::RightToLeft
+            }),
+            ("the ink", |walk| {
+                walk.ink.push(Color {
+                    r: 1,
+                    g: 2,
+                    b: 3,
+                    a: 255,
+                })
+            }),
             ("an ink scope", |walk| walk.ink_scopes.push(0)),
             ("the face", |walk| walk.font.size += 3.0),
             ("the line box", |walk| walk.line_height = Some(21.0)),
-            ("the alignment", |walk| walk.text_align = Some(motor::views::TextAlignment::Center)),
-            ("a press", |walk| walk.pending_interactive = Some(std::rc::Rc::from("App/#0/button"))),
-            ("a transition", |walk| walk.pending_transition = Some((0.3, 0.8))),
-            ("a tooltip", |walk| walk.pending_tooltip = Some(Arc::from("tip"))),
+            ("the alignment", |walk| {
+                walk.text_align = Some(motor::views::TextAlignment::Center)
+            }),
+            ("a press", |walk| {
+                walk.pending_interactive = Some(std::rc::Rc::from("App/#0/button"))
+            }),
+            ("a transition", |walk| {
+                walk.pending_transition = Some((0.3, 0.8))
+            }),
+            ("a tooltip", |walk| {
+                walk.pending_tooltip = Some(Arc::from("tip"))
+            }),
             ("a hover group", |walk| walk.groups.push(7)),
             ("an overlay", |walk| walk.overlay_depth += 1),
             ("the slot", |walk| walk.slot = (Some(120.0), None)),
@@ -2393,12 +2655,21 @@ mod tests {
             change(&mut walk);
             let after = walk.flow_key();
             assert_ne!(before, after, "{what} moves the key");
-            assert!(!walk.lowers_in(&before), "{what} moved, and the old key no longer holds");
-            assert!(walk.lowers_in(&after), "the walk holds its key after {what}");
+            assert!(
+                !walk.lowers_in(&before),
+                "{what} moved, and the old key no longer holds"
+            );
+            assert!(
+                walk.lowers_in(&after),
+                "the walk holds its key after {what}"
+            );
         }
     }
 
-    fn boxes_with_direction(node: &crate::dom::DomNode, out: &mut Vec<Option<motor::state::LayoutDirection>>) {
+    fn boxes_with_direction(
+        node: &crate::dom::DomNode,
+        out: &mut Vec<Option<motor::state::LayoutDirection>>,
+    ) {
         if matches!(node.kind, DomKind::Box) {
             out.push(node.layout.as_ref().and_then(|layout| layout.direction));
         }
@@ -2414,7 +2685,11 @@ mod tests {
     fn an_ltr_island_in_an_rtl_walk_carries_its_direction() {
         use motor::state::LayoutDirection;
         let island = |direction| LayoutNode::Styled {
-            props: crate::layout::VisualProps { direction: Some(direction), ..Default::default() }.shared(),
+            props: crate::layout::VisualProps {
+                direction: Some(direction),
+                ..Default::default()
+            }
+            .shared(),
             child: Box::new(text_node("code")),
             hints: Default::default(),
             action: None,
@@ -2424,11 +2699,18 @@ mod tests {
         let output = lower(&island(LayoutDirection::LeftToRight), &env);
         let mut boxes = Vec::new();
         boxes_with_direction(&output.scene, &mut boxes);
-        assert_eq!(boxes, [Some(LayoutDirection::LeftToRight)], "the island's box names its direction");
+        assert_eq!(
+            boxes,
+            [Some(LayoutDirection::LeftToRight)],
+            "the island's box names its direction"
+        );
         let output = lower(&island(LayoutDirection::RightToLeft), &env);
         let mut boxes = Vec::new();
         boxes_with_direction(&output.scene, &mut boxes);
-        assert!(boxes.is_empty(), "the same direction opens no island: {boxes:?}");
+        assert!(
+            boxes.is_empty(),
+            "the same direction opens no island: {boxes:?}"
+        );
     }
 
     /// A popover's side crosses the wire as the window sees it: a
@@ -2452,7 +2734,10 @@ mod tests {
         let offsets = HashMap::default();
         let ltr = lower(&anchored, &env_fixture(&offsets));
         assert_eq!(popover_side(&ltr.scene), Some(2), "left of the anchor");
-        let rtl = lower(&anchored, &env_fixture_in(&offsets, LayoutDirection::RightToLeft));
+        let rtl = lower(
+            &anchored,
+            &env_fixture_in(&offsets, LayoutDirection::RightToLeft),
+        );
         assert_eq!(popover_side(&rtl.scene), Some(3), "right of the anchor");
     }
 
@@ -2485,7 +2770,10 @@ mod tests {
             }
         };
         assert_eq!(start_x(&env_fixture(&offsets)), 0.0);
-        assert_eq!(start_x(&env_fixture_in(&offsets, LayoutDirection::RightToLeft)), 1.0);
+        assert_eq!(
+            start_x(&env_fixture_in(&offsets, LayoutDirection::RightToLeft)),
+            1.0
+        );
     }
 
     /// A table the column must feed — one that stretches across it —
@@ -2504,7 +2792,10 @@ mod tests {
             container.layout.expect("flow").plain
         };
         assert!(column(false), "a table that asks nothing sits in a block");
-        assert!(!column(true), "a stretched table keeps the line that stretches it");
+        assert!(
+            !column(true),
+            "a stretched table keeps the line that stretches it"
+        );
     }
 
     /// The exact box says WHERE on the second road too: the browser
@@ -2526,7 +2817,10 @@ mod tests {
         };
 
         assert_eq!(code(CrossAlign::Start), Some(align_code(CrossAlign::Start)));
-        assert_eq!(code(CrossAlign::Center), Some(align_code(CrossAlign::Center)));
+        assert_eq!(
+            code(CrossAlign::Center),
+            Some(align_code(CrossAlign::Center))
+        );
         assert_eq!(code(CrossAlign::End), Some(align_code(CrossAlign::End)));
     }
 
@@ -2601,7 +2895,10 @@ mod tests {
             DomKind::Iframe { src, sealed: true } => {
                 assert_eq!(**src, document.sealed());
                 assert!(src.starts_with("<meta http-equiv=\"Content-Security-Policy\""));
-                assert!(!src.contains("about:blank"), "never the url the policy forbade");
+                assert!(
+                    !src.contains("about:blank"),
+                    "never the url the policy forbade"
+                );
             }
             other => panic!("the document is a sealed iframe: {other:?}"),
         }
@@ -2627,7 +2924,12 @@ mod tests {
         let feed = &scene.children[0];
         assert_eq!(
             feed.kind,
-            DomKind::Video { stream: 3, mirrored: true, cover: false, radius: 12.0 },
+            DomKind::Video {
+                stream: 3,
+                mirrored: true,
+                cover: false,
+                radius: 12.0
+            },
             "the host is a video with its handle and its asks"
         );
         let layout = feed.layout.as_ref().expect("flow");
@@ -2714,10 +3016,7 @@ mod tests {
         let tree = LayoutNode::VirtualStack {
             row_extent: 22.0,
             count: 1000,
-            children: vec![
-                (3, text_node("row 3")),
-                (4, text_node("row 4")),
-            ],
+            children: vec![(3, text_node("row 3")), (4, text_node("row 4"))],
             heights: None,
             measured: None,
         };
@@ -2806,7 +3105,10 @@ mod tests {
         let _ = crate::stats::take();
         let scene = lower(&tree, &env_fixture(&offsets)).scene;
         let content = &scene.children[0];
-        assert_eq!(content.layout.as_ref().expect("flow").height, Some(30_000.0));
+        assert_eq!(
+            content.layout.as_ref().expect("flow").height,
+            Some(30_000.0)
+        );
         let slots: Vec<_> = content
             .children
             .iter()
@@ -2814,7 +3116,11 @@ mod tests {
             .collect();
         assert_eq!(slots, vec![Some(29_940.0), Some(29_970.0)]);
         assert_eq!(asked.get(), 0, "the closure is never walked");
-        assert_eq!(crate::stats::take().rows_summed, 1000, "the cache summed its rows once");
+        assert_eq!(
+            crate::stats::take().rows_summed,
+            1000,
+            "the cache summed its rows once"
+        );
         let _ = lower(&tree, &env_fixture(&offsets));
         assert_eq!(crate::stats::take().rows_summed, 0, "and kept them");
     }
@@ -2868,10 +3174,17 @@ mod tests {
         let [cell] = scene.children.as_slice() else {
             panic!("one cell: {:?}", scene.children);
         };
-        assert!(matches!(cell.kind, DomKind::Text(_)), "the cell is its text: {cell:?}");
+        assert!(
+            matches!(cell.kind, DomKind::Text(_)),
+            "the cell is its text: {cell:?}"
+        );
         assert_eq!(cell.hints.tag.as_deref(), Some("td"));
         assert_eq!(cell.hints.class.as_deref(), Some("cell"));
-        assert_eq!(cell.style.interactive.as_deref(), Some("Row/#1"), "and answers the click");
+        assert_eq!(
+            cell.style.interactive.as_deref(),
+            Some("Row/#1"),
+            "and answers the click"
+        );
     }
 
     /// An ink-only style over a text owns no element — but a text that
@@ -2881,7 +3194,10 @@ mod tests {
     #[test]
     fn a_style_over_a_hinted_text_keeps_its_box() {
         use crate::layout::VisualProps;
-        let ink = VisualProps { foreground: Some(Color::hex(0x336699)), ..VisualProps::default() };
+        let ink = VisualProps {
+            foreground: Some(Color::hex(0x336699)),
+            ..VisualProps::default()
+        };
         let hinted = |tag: &str| crate::layout::ElementHints {
             semantics: None,
             tag: Some(crate::modifier::hint(tag)),
@@ -2903,7 +3219,10 @@ mod tests {
         let offsets = HashMap::default();
         let scene = lower(&over_hinted, &env_fixture(&offsets)).scene;
         let boxed = &scene.children[0];
-        assert!(matches!(boxed.kind, DomKind::Box), "the style keeps its box: {boxed:?}");
+        assert!(
+            matches!(boxed.kind, DomKind::Box),
+            "the style keeps its box: {boxed:?}"
+        );
         assert_eq!(boxed.children[0].hints.tag.as_deref(), Some("a"));
 
         let hinted_style = LayoutNode::Styled {
@@ -2914,7 +3233,10 @@ mod tests {
         };
         let scene = lower(&hinted_style, &env_fixture(&offsets)).scene;
         let text = &scene.children[0];
-        assert!(matches!(text.kind, DomKind::Text(_)), "the ink folds into the text: {text:?}");
+        assert!(
+            matches!(text.kind, DomKind::Text(_)),
+            "the ink folds into the text: {text:?}"
+        );
         assert_eq!(text.hints.tag.as_deref(), Some("td"));
     }
 
@@ -2943,7 +3265,10 @@ mod tests {
             DomKind::Popover { path, anchor, side: 1 }
                 if path == "app/[row]" && anchor == "app/[row]/#anchor"
         ));
-        assert!(!last.children.is_empty(), "the card lowered under the portal");
+        assert!(
+            !last.children.is_empty(),
+            "the card lowered under the portal"
+        );
     }
 
     /// A keyed list that re-runs alone keeps every row as a promise, and
@@ -2983,14 +3308,27 @@ mod tests {
             }
         }
 
-        let size = crate::layout::Size { width: 400.0, height: 300.0 };
-        let made: Vec<Item> = (1..=5).map(|id| Item { id, seen: State::new(0) }).collect();
-        let table = Table { rows: State::new(std::rc::Rc::new(made.clone())) };
+        let size = crate::layout::Size {
+            width: 400.0,
+            height: 300.0,
+        };
+        let made: Vec<Item> = (1..=5)
+            .map(|id| Item {
+                id,
+                seen: State::new(0),
+            })
+            .collect();
+        let table = Table {
+            rows: State::new(std::rc::Rc::new(made.clone())),
+        };
         let runtime = crate::runtime::Runtime::new();
         let _ = runtime.dom_frame(&table, size);
         let _ = crate::stats::take();
         let moves = |patches: &[crate::dom::DomPatch]| {
-            patches.iter().filter(|p| matches!(p, crate::dom::DomPatch::Move { .. })).count()
+            patches
+                .iter()
+                .filter(|p| matches!(p, crate::dom::DomPatch::Move { .. }))
+                .count()
         };
 
         // the list alone: every row a promise, two moves
@@ -2998,7 +3336,11 @@ mod tests {
         order.swap(1, 3);
         table.rows.set(std::rc::Rc::new(order.clone()));
         let patches = runtime.dom_frame(&table, size);
-        assert_eq!(crate::stats::take().diff_reused, 5, "every row kept: {patches:?}");
+        assert_eq!(
+            crate::stats::take().diff_reused,
+            5,
+            "every row kept: {patches:?}"
+        );
         assert_eq!((moves(&patches), patches.len()), (2, 2), "{patches:?}");
 
         // the list and a row in one frame: that row is lowered again
@@ -3006,7 +3348,11 @@ mod tests {
         table.rows.set(std::rc::Rc::new(order));
         made[2].seen.set(1);
         let patches = runtime.dom_frame(&table, size);
-        assert_eq!(crate::stats::take().diff_reused, 4, "the rows that did not run: {patches:?}");
+        assert_eq!(
+            crate::stats::take().diff_reused,
+            4,
+            "the rows that did not run: {patches:?}"
+        );
         assert!(
             patches.iter().any(|p| matches!(
                 p,
@@ -3055,21 +3401,44 @@ mod tests {
         impl Component for Column {
             fn body(self) -> impl View {
                 let tall = self.tall;
-                for_each(self.ids, |id| id.to_string(), move |id| if tall { Either::First(Tall) } else { Either::Second(Short(*id)) })
+                for_each(
+                    self.ids,
+                    |id| id.to_string(),
+                    move |id| {
+                        if tall {
+                            Either::First(Tall)
+                        } else {
+                            Either::Second(Short(*id))
+                        }
+                    },
+                )
             }
         }
 
-        let size = crate::layout::Size { width: 400.0, height: 300.0 };
+        let size = crate::layout::Size {
+            width: 400.0,
+            height: 300.0,
+        };
         for tall in [true, false] {
-            let column = Column { ids: State::new(std::rc::Rc::new(vec![1, 2, 3, 4, 5])), tall };
+            let column = Column {
+                ids: State::new(std::rc::Rc::new(vec![1, 2, 3, 4, 5])),
+                tall,
+            };
             let runtime = crate::runtime::Runtime::new();
             let _ = runtime.dom_frame(&column, size);
             let _ = crate::stats::take();
             column.ids.set(std::rc::Rc::new(vec![1, 4, 3, 2, 5]));
             let patches = runtime.dom_frame(&column, size);
-            assert_eq!(crate::stats::take().diff_reused, 5, "every row kept (tall {tall}): {patches:?}");
+            assert_eq!(
+                crate::stats::take().diff_reused,
+                5,
+                "every row kept (tall {tall}): {patches:?}"
+            );
             assert!(
-                !patches.is_empty() && patches.iter().all(|p| matches!(p, crate::dom::DomPatch::Move { .. })),
+                !patches.is_empty()
+                    && patches
+                        .iter()
+                        .all(|p| matches!(p, crate::dom::DomPatch::Move { .. })),
                 "moves and nothing else (tall {tall}): {patches:?}"
             );
         }
@@ -3100,27 +3469,36 @@ mod tests {
 
         impl Component for Table {
             fn body(self) -> impl View {
-                for_each(self.rows, |id| id.to_string(), |id| {
-                    Row(*id).element("tr").css_class("row")
-                })
+                for_each(
+                    self.rows,
+                    |id| id.to_string(),
+                    |id| Row(*id).element("tr").css_class("row"),
+                )
             }
         }
 
-        let size = crate::layout::Size { width: 400.0, height: 300.0 };
-        let table = Table { rows: State::new(std::rc::Rc::new(vec![1, 2, 3, 4, 5])) };
+        let size = crate::layout::Size {
+            width: 400.0,
+            height: 300.0,
+        };
+        let table = Table {
+            rows: State::new(std::rc::Rc::new(vec![1, 2, 3, 4, 5])),
+        };
         let runtime = crate::runtime::Runtime::new();
         let _ = runtime.dom_frame(&table, size);
         let hinted_refs = || {
             crate::reconciler::slot_of("Table/Keyed").with_layout(|tree| match tree {
                 Some(LayoutNode::Boundary { children, .. }) => children
                     .iter()
-                    .filter(|row| matches!(
-                        row,
-                        LayoutNode::BoundaryRef { hints, .. }
-                            if hints.tag.as_deref() == Some("tr")
-                                && hints.class.as_deref() == Some("row")
-                                && hints.address.is_none()
-                    ))
+                    .filter(|row| {
+                        matches!(
+                            row,
+                            LayoutNode::BoundaryRef { hints, .. }
+                                if hints.tag.as_deref() == Some("tr")
+                                    && hints.class.as_deref() == Some("row")
+                                    && hints.address.is_none()
+                        )
+                    })
                     .count(),
                 other => panic!("the list's retained tree: {other:?}"),
             })
@@ -3128,14 +3506,25 @@ mod tests {
         assert_eq!(hinted_refs(), 5, "every row a hinted reference, no wrapper");
         let page = crate::ssr::render(&table, size);
         assert_eq!(page.html.matches("<tr ").count(), 5, "{}", page.html);
-        assert_eq!(page.html.matches("class=\"row ").count(), 5, "{}", page.html);
+        assert_eq!(
+            page.html.matches("class=\"row ").count(),
+            5,
+            "{}",
+            page.html
+        );
 
         table.rows.set(std::rc::Rc::new(vec![1, 4, 3, 2, 5]));
         let patches = runtime.dom_frame(&table, size);
-        assert_eq!(hinted_refs(), 5, "the list re-ran: its rows are references again");
+        assert_eq!(
+            hinted_refs(),
+            5,
+            "the list re-ran: its rows are references again"
+        );
         assert_eq!(patches.len(), 2, "{patches:?}");
         assert!(
-            patches.iter().all(|p| matches!(p, crate::dom::DomPatch::Move { .. })),
+            patches
+                .iter()
+                .all(|p| matches!(p, crate::dom::DomPatch::Move { .. })),
             "the kept rows keep their tag and class: {patches:?}"
         );
     }
@@ -3159,7 +3548,10 @@ mod tests {
             }
         }
 
-        let size = crate::layout::Size { width: 400.0, height: 300.0 };
+        let size = crate::layout::Size {
+            width: 400.0,
+            height: 300.0,
+        };
         let count = State::new(0);
         let root = Page { count }.element("main").css_class("page");
         let runtime = crate::runtime::Runtime::new();
@@ -3174,11 +3566,16 @@ mod tests {
             "{mount:?}"
         );
         let quiet = runtime.dom_frame(&root, size);
-        assert!(quiet.is_empty(), "nothing changed, nothing is said: {quiet:?}");
+        assert!(
+            quiet.is_empty(),
+            "nothing changed, nothing is said: {quiet:?}"
+        );
         count.set(1);
         let counted = runtime.dom_frame(&root, size);
         assert!(
-            !counted.iter().any(|p| matches!(p, crate::dom::DomPatch::SetHints { .. })),
+            !counted
+                .iter()
+                .any(|p| matches!(p, crate::dom::DomPatch::SetHints { .. })),
             "the page keeps its class: {counted:?}"
         );
     }
@@ -3208,19 +3605,30 @@ mod tests {
         }
 
         let runtime = crate::runtime::Runtime::new();
-        let size = crate::layout::Size { width: 600.0, height: 300.0 };
+        let size = crate::layout::Size {
+            width: 600.0,
+            height: 300.0,
+        };
         let mount = runtime.dom_frame(&Card, size);
         let canvas = mount
             .iter()
             .find_map(|patch| match patch {
-                crate::dom::DomPatch::Create { id, kind: crate::dom::CreateKind::Canvas, .. } => {
-                    Some(*id)
-                }
+                crate::dom::DomPatch::Create {
+                    id,
+                    kind: crate::dom::CreateKind::Canvas,
+                    ..
+                } => Some(*id),
                 _ => None,
             })
             .expect("the island mounted");
-        assert!(!runtime.dom_island_box(canvas, 120.0, 40.0), "the mount's echo is not news");
-        assert!(runtime.dom_island_box(canvas, 130.0, 40.0), "a box of the browser's own is");
+        assert!(
+            !runtime.dom_island_box(canvas, 120.0, 40.0),
+            "the mount's echo is not news"
+        );
+        assert!(
+            runtime.dom_island_box(canvas, 130.0, 40.0),
+            "a box of the browser's own is"
+        );
     }
 
     /// Runs side by side with no gap read as one sentence: the row is
@@ -3232,14 +3640,21 @@ mod tests {
             content: crate::bind::TextSource::from(words),
             highlights: None,
             truncation: None,
-            hints: ElementHints { tag: Some(crate::modifier::hint(tag)), ..Default::default() },
+            hints: ElementHints {
+                tag: Some(crate::modifier::hint(tag)),
+                ..Default::default()
+            },
             action: None,
         };
         let row = |spacing: f64| LayoutNode::Stack {
             axis: Axis::Horizontal,
             spacing,
             align: CrossAlign::Center,
-            children: vec![run("The display of ", "span"), run("count", "code"), run(" records.", "span")],
+            children: vec![
+                run("The display of ", "span"),
+                run("count", "code"),
+                run(" records.", "span"),
+            ],
             hints: Default::default(),
             action: None,
         };
@@ -3351,8 +3766,14 @@ mod tests {
         let column = &content.children[0];
         let section = column.children[0].layout.as_ref().expect("flow");
         assert!(!section.grow, "no flex down an open axis: {section:?}");
-        assert!(section.stretch, "the column still takes it edge to edge: {section:?}");
-        let spacer = column.children[1].children[1].layout.as_ref().expect("flow");
+        assert!(
+            section.stretch,
+            "the column still takes it edge to edge: {section:?}"
+        );
+        let spacer = column.children[1].children[1]
+            .layout
+            .as_ref()
+            .expect("flow");
         assert!(spacer.grow, "a row has a length to share: {spacer:?}");
     }
 
@@ -3386,7 +3807,10 @@ mod tests {
             align: CrossAlign::Center,
             vertical: CrossAlign::Center,
             child: Box::new(LayoutNode::Image {
-                source: Some(crate::image_engine::ImageSource::bytes_keyed(1, vec![0u8; 4])),
+                source: Some(crate::image_engine::ImageSource::bytes_keyed(
+                    1,
+                    vec![0u8; 4],
+                )),
                 resizable,
                 fit: None,
             }),
@@ -3397,8 +3821,14 @@ mod tests {
             scene.children[0].children[0].layout.clone().expect("flow")
         };
         let held = lowered(true);
-        assert!(held.fill && !held.stretch, "the picture fills its frame: {held:?}");
+        assert!(
+            held.fill && !held.stretch,
+            "the picture fills its frame: {held:?}"
+        );
         let natural = lowered(false);
-        assert!(!natural.stretch && !natural.fill, "a fixed picture keeps its size: {natural:?}");
+        assert!(
+            !natural.stretch && !natural.fill,
+            "a fixed picture keeps its size: {natural:?}"
+        );
     }
 }

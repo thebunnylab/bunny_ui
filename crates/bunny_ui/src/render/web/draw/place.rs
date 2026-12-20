@@ -406,7 +406,11 @@ impl Place {
     /// Pushes a clip, merging an anti-aliased mask into the `SkAAClip` the shaped clips
     /// active so far make, as Skia intersects each anti-aliased clip into one.
     fn push_entry(&mut self, bounds: Area, shape: Option<ClipShape>) {
-        let below = self.active().iter().rev().find(|entry| entry.shape.is_some());
+        let below = self
+            .active()
+            .iter()
+            .rev()
+            .find(|entry| entry.shape.is_some());
         let merged = match (&shape, below) {
             (Some(ClipShape::Rounded(mask)), None) => Some(mask.clone()),
             (Some(ClipShape::Rounded(mask)), Some(below)) => below
@@ -678,7 +682,11 @@ impl Place {
         reason = "checked to be whole and in range"
     )]
     fn rounded_clip(&self) -> Option<(IntRect, &RoundedMask)> {
-        let shaped = self.active().iter().rev().find(|entry| entry.shape.is_some())?;
+        let shaped = self
+            .active()
+            .iter()
+            .rev()
+            .find(|entry| entry.shape.is_some())?;
         let mask = shaped.merged.as_ref()?;
         let whole = |area: Area| {
             [area.left, area.top, area.right, area.bottom]

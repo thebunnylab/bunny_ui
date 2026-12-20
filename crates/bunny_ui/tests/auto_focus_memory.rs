@@ -47,9 +47,14 @@ fn a_first_appearance_at_a_position_respects_blur() {
     let runtime = Runtime::new();
     let form = Form::new();
     runtime.display_frame(&form, SIZE);
-    let field = runtime.focused().expect("the first appearance took the free keyboard");
+    let field = runtime
+        .focused()
+        .expect("the first appearance took the free keyboard");
     assert!(
-        field.rsplit('/').next().is_some_and(|last| last.starts_with('#')),
+        field
+            .rsplit('/')
+            .next()
+            .is_some_and(|last| last.starts_with('#')),
         "the field stands at a position, not under a name: {field}"
     );
 
@@ -114,7 +119,9 @@ fn a_beat_at_a_position_is_answered_once() {
         beat: State::new(1),
     };
     runtime.display_frame(&scene, SIZE);
-    let first = runtime.focused().expect("beat one summoned the first field");
+    let first = runtime
+        .focused()
+        .expect("beat one summoned the first field");
     assert!(runtime.focus_named("second"));
     let second = runtime.focused();
     assert_ne!(second, Some(first.clone()));

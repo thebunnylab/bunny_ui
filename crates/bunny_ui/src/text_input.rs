@@ -320,7 +320,10 @@ pub fn apply(text: &mut String, state: &mut CaretState, command: EditCommand) ->
                 state.caret += insertion.len();
             }
         }
-        EditCommand::SetMarked { text: composition, caret_utf16 } => {
+        EditCommand::SetMarked {
+            text: composition,
+            caret_utf16,
+        } => {
             let (start, end) = state
                 .marked
                 .or(state.selection())
@@ -342,10 +345,14 @@ pub fn apply(text: &mut String, state: &mut CaretState, command: EditCommand) ->
         }
         EditCommand::Read => return Some(text.clone()),
         EditCommand::Copy => {
-            return state.selection().map(|(start, end)| text[start..end].to_string());
+            return state
+                .selection()
+                .map(|(start, end)| text[start..end].to_string());
         }
         EditCommand::Cut => {
-            let cut = state.selection().map(|(start, end)| text[start..end].to_string());
+            let cut = state
+                .selection()
+                .map(|(start, end)| text[start..end].to_string());
             if cut.is_some() {
                 remove_selection(text, state);
             }
@@ -390,7 +397,9 @@ pub fn apply(text: &mut String, state: &mut CaretState, command: EditCommand) ->
             moved(state, select, target, target);
         }
         EditCommand::LineEnd(select) => {
-            let target = text[state.caret..].find('\n').map_or(text.len(), |at| state.caret + at);
+            let target = text[state.caret..]
+                .find('\n')
+                .map_or(text.len(), |at| state.caret + at);
             moved(state, select, target, target);
         }
         EditCommand::Home(select) => moved(state, select, 0, 0),
@@ -402,7 +411,9 @@ pub fn apply(text: &mut String, state: &mut CaretState, command: EditCommand) ->
             state.anchor = Some(0);
             state.caret = text.len();
         }
-        EditCommand::SetSelection { utf16: (location, length) } => {
+        EditCommand::SetSelection {
+            utf16: (location, length),
+        } => {
             // an offset past the end, or one inside a surrogate pair,
             // lands on the boundary the conversion finds — never outside
             // the text, never inside a character
@@ -450,7 +461,9 @@ pub fn masked_index(text: &str, byte: usize) -> usize {
 /// The way back: where `byte` of [`masked`] of `text` lands in `text`.
 pub fn unmasked_index(text: &str, byte: usize) -> usize {
     let characters = byte / BULLET.len_utf8();
-    text.char_indices().nth(characters).map_or(text.len(), |(index, _)| index)
+    text.char_indices()
+        .nth(characters)
+        .map_or(text.len(), |(index, _)| index)
 }
 
 // MARK: - The UTF-16 boundary (IME and platforms speak UTF-16; we speak bytes)
@@ -513,8 +526,15 @@ pub(crate) fn lend_text(
     }
     let fresh: std::sync::Arc<str> = std::sync::Arc::from(value);
     // what the field's own edits left of the old text travels with the new
-    let from = lent.take().and_then(|old| old.kept_before.map(|before| (old.text, before)));
-    *lent = Some(Lent { text: fresh.clone(), version, kept_before: None, from });
+    let from = lent
+        .take()
+        .and_then(|old| old.kept_before.map(|before| (old.text, before)));
+    *lent = Some(Lent {
+        text: fresh.clone(),
+        version,
+        kept_before: None,
+        from,
+    });
     fresh
 }
 
@@ -732,7 +752,9 @@ pub trait EditingStrategy {
 /// mixed line follows its first word, which is the paragraph direction
 /// every text system agrees on when nothing else is said.
 pub fn reads_right_to_left(text: &str) -> bool {
-    text.chars().find(|c| c.is_alphabetic()).is_some_and(is_rtl_char)
+    text.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(is_rtl_char)
 }
 
 /// Is `c` a letter of a script written right to left?
@@ -758,27 +780,42 @@ mod tests {
     #[test]
     fn an_autofill_value_has_one_token_and_one_code() {
         use super::Autocomplete;
-        let mut tokens: Vec<&str> = Autocomplete::ALL.iter().map(|value| value.token()).collect();
+        let mut tokens: Vec<&str> = Autocomplete::ALL
+            .iter()
+            .map(|value| value.token())
+            .collect();
         let mut codes: Vec<u8> = Autocomplete::ALL.iter().map(|value| value.code()).collect();
         assert!(codes.iter().all(|code| *code != 0));
         tokens.sort_unstable();
         tokens.dedup();
         codes.sort_unstable();
         codes.dedup();
-        assert_eq!((tokens.len(), codes.len()), (Autocomplete::ALL.len(), Autocomplete::ALL.len()));
+        assert_eq!(
+            (tokens.len(), codes.len()),
+            (Autocomplete::ALL.len(), Autocomplete::ALL.len())
+        );
         assert_eq!(Autocomplete::CurrentPassword.token(), "current-password");
     }
 
     #[test]
     fn utf16_offsets_are_counted_as_the_decoder_would_count_them() {
         let text = "ascii, then café, then 日本語, then 🦀🐇, then more";
-        let units = |from: usize, to: usize| -> usize { text[from..to].chars().map(char::len_utf16).sum() };
+        let units =
+            |from: usize, to: usize| -> usize { text[from..to].chars().map(char::len_utf16).sum() };
         for byte in 0..=text.len() {
             let byte = super::clamp_to_boundary(text, byte);
-            assert_eq!(super::byte_to_utf16(text, byte), units(0, byte), "at byte {byte}");
+            assert_eq!(
+                super::byte_to_utf16(text, byte),
+                units(0, byte),
+                "at byte {byte}"
+            );
             for end in byte..=text.len() {
                 let end = super::clamp_to_boundary(text, end);
-                assert_eq!(super::utf16_span(text, byte, end), (units(0, byte), units(byte, end)), "span {byte}..{end}");
+                assert_eq!(
+                    super::utf16_span(text, byte, end),
+                    (units(0, byte), units(byte, end)),
+                    "span {byte}..{end}"
+                );
             }
         }
     }
@@ -887,14 +924,20 @@ mod tests {
         apply(
             &mut text,
             &mut state,
-            EditCommand::SetMarked { text: "ｎ".into(), caret_utf16: (1, 0) },
+            EditCommand::SetMarked {
+                text: "ｎ".into(),
+                caret_utf16: (1, 0),
+            },
         );
         assert_eq!(text, "aｎb");
         assert_eq!(state.marked, Some((1, 1 + "ｎ".len())));
         apply(
             &mut text,
             &mut state,
-            EditCommand::SetMarked { text: "に".into(), caret_utf16: (1, 0) },
+            EditCommand::SetMarked {
+                text: "に".into(),
+                caret_utf16: (1, 0),
+            },
         );
         assert_eq!(text, "aにb");
         assert_eq!(state.marked, Some((1, 1 + "に".len())));
@@ -909,12 +952,18 @@ mod tests {
         apply(
             &mut text,
             &mut state,
-            EditCommand::SetMarked { text: "x".into(), caret_utf16: (1, 0) },
+            EditCommand::SetMarked {
+                text: "x".into(),
+                caret_utf16: (1, 0),
+            },
         );
         apply(
             &mut text,
             &mut state,
-            EditCommand::SetMarked { text: String::new(), caret_utf16: (0, 0) },
+            EditCommand::SetMarked {
+                text: String::new(),
+                caret_utf16: (0, 0),
+            },
         );
         assert_eq!(text, "a日本b");
         assert_eq!(state.marked, None);
@@ -923,7 +972,10 @@ mod tests {
         apply(
             &mut text,
             &mut state,
-            EditCommand::SetMarked { text: "y".into(), caret_utf16: (1, 0) },
+            EditCommand::SetMarked {
+                text: "y".into(),
+                caret_utf16: (1, 0),
+            },
         );
         apply(&mut text, &mut state, EditCommand::Left(false));
         assert_eq!(state.marked, None);
@@ -935,30 +987,61 @@ mod tests {
         // the crab is two UTF-16 units and four bytes
         let mut text = String::from("a🦀b");
         let mut state = state(0);
-        apply(&mut text, &mut state, EditCommand::SetSelection { utf16: (1, 2) });
+        apply(
+            &mut text,
+            &mut state,
+            EditCommand::SetSelection { utf16: (1, 2) },
+        );
         assert_eq!(state.selection(), Some((1, 5)));
         assert_eq!(state.caret, 5, "the caret stands at the end");
 
         // a zero length is a caret alone
-        apply(&mut text, &mut state, EditCommand::SetSelection { utf16: (3, 0) });
+        apply(
+            &mut text,
+            &mut state,
+            EditCommand::SetSelection { utf16: (3, 0) },
+        );
         assert_eq!((state.selection(), state.caret), (None, 5));
 
         // inside the surrogate pair: the next character's start, never
         // half a crab
-        apply(&mut text, &mut state, EditCommand::SetSelection { utf16: (2, 0) });
+        apply(
+            &mut text,
+            &mut state,
+            EditCommand::SetSelection { utf16: (2, 0) },
+        );
         assert_eq!(state.caret, 5);
 
         // past the end: the end
-        apply(&mut text, &mut state, EditCommand::SetSelection { utf16: (9, 9) });
+        apply(
+            &mut text,
+            &mut state,
+            EditCommand::SetSelection { utf16: (9, 9) },
+        );
         assert_eq!((state.selection(), state.caret), (None, text.len()));
 
         // a live composition is committed as it stands, like any move
-        apply(&mut text, &mut state, EditCommand::SetMarked { text: "ｎ".into(), caret_utf16: (1, 0) });
-        apply(&mut text, &mut state, EditCommand::SetSelection { utf16: (0, 0) });
+        apply(
+            &mut text,
+            &mut state,
+            EditCommand::SetMarked {
+                text: "ｎ".into(),
+                caret_utf16: (1, 0),
+            },
+        );
+        apply(
+            &mut text,
+            &mut state,
+            EditCommand::SetSelection { utf16: (0, 0) },
+        );
         assert_eq!((state.marked, text.as_str()), (None, "a🦀bｎ"));
 
         // and a keyboard's replacement is the selection, then the insert
-        apply(&mut text, &mut state, EditCommand::SetSelection { utf16: (1, 2) });
+        apply(
+            &mut text,
+            &mut state,
+            EditCommand::SetSelection { utf16: (1, 2) },
+        );
         apply(&mut text, &mut state, EditCommand::Insert("é".into()));
         assert_eq!(text, "aébｎ");
     }
@@ -967,14 +1050,26 @@ mod tests {
     fn a_second_click_takes_the_run_around_it() {
         let text = "let name = \"caf\u{e9} au lait\";";
         // inside a word, at its start, and at its end: the word
-        assert_eq!(&text[word_around(text, 6).0..word_around(text, 6).1], "name");
-        assert_eq!(&text[word_around(text, 4).0..word_around(text, 4).1], "name");
-        assert_eq!(&text[word_around(text, 8).0..word_around(text, 8).1], "name");
+        assert_eq!(
+            &text[word_around(text, 6).0..word_around(text, 6).1],
+            "name"
+        );
+        assert_eq!(
+            &text[word_around(text, 4).0..word_around(text, 4).1],
+            "name"
+        );
+        assert_eq!(
+            &text[word_around(text, 8).0..word_around(text, 8).1],
+            "name"
+        );
         // a word behind the index beats a blank ahead of it
         let (start, end) = word_around(text, 3);
         assert_eq!(&text[start..end], "let");
         // between blanks, the blanks; on punctuation, the punctuation
-        assert_eq!(&text[word_around(text, 26).0..word_around(text, 26).1], "\";");
+        assert_eq!(
+            &text[word_around(text, 26).0..word_around(text, 26).1],
+            "\";"
+        );
         // and the accent comes out whole, never split down the middle
         let (start, end) = word_around(text, 13);
         assert_eq!(&text[start..end], "caf\u{e9}");
@@ -993,6 +1088,10 @@ mod tests {
         assert_eq!(utf16_to_byte(text, 99), text.len());
         // an index in the MIDDLE of the surrogate pair rounds to the
         // NEXT boundary — never splits a char
-        assert_eq!(utf16_to_byte(text, 2), 5, "middle of the surrogate lands on the next boundary");
+        assert_eq!(
+            utf16_to_byte(text, 2),
+            5,
+            "middle of the surrogate lands on the next boundary"
+        );
     }
 }

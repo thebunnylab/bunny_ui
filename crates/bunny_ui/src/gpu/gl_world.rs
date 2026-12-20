@@ -32,9 +32,11 @@ use std::rc::Rc;
 use super::world::{Redraw, WorldCaps, WorldGround, WorldJob, WorldTiming, slide_copy};
 use super::world_shaders as source;
 use crate::image_engine::ImageEngine;
-use crate::world::frame::{Background, Blend, DrawKind, ShadowFrame, WorldFrame};
 use crate::world::bloom::LEVELS;
-use crate::world::wire::{SEGMENT_STRIDE, SHADOW_INSTANCE_STRIDE, instance_bytes, material_bytes, shadow_instance_bytes};
+use crate::world::frame::{Background, Blend, DrawKind, ShadowFrame, WorldFrame};
+use crate::world::wire::{
+    SEGMENT_STRIDE, SHADOW_INSTANCE_STRIDE, instance_bytes, material_bytes, shadow_instance_bytes,
+};
 
 /// The numbers GL answers to, the ones this pass uses.
 pub mod gl {
@@ -120,7 +122,13 @@ pub trait GlFamily {
     /// Compiles and links a program, the attributes bound to their index
     /// in the list by name, and each uniform block to its binding. `Err`
     /// carries the device's complaint.
-    fn program(&mut self, vertex: &str, fragment: &str, attributes: &[&str], blocks: &[(&str, u32)]) -> Result<u32, String>;
+    fn program(
+        &mut self,
+        vertex: &str,
+        fragment: &str,
+        attributes: &[&str],
+        blocks: &[(&str, u32)],
+    ) -> Result<u32, String>;
     fn uniform_location(&mut self, program: u32, name: &str) -> u32;
     fn use_program(&mut self, program: u32);
     fn uniform1i(&mut self, location: u32, value: i32);
@@ -138,9 +146,24 @@ pub trait GlFamily {
     fn delete_vertex_array(&mut self, array: u32);
     fn bind_vertex_array(&mut self, array: u32);
     fn enable_vertex_attrib_array(&mut self, index: u32);
-    fn vertex_attrib_pointer(&mut self, index: u32, size: i32, kind: u32, normalized: bool, stride: i32, offset: usize);
+    fn vertex_attrib_pointer(
+        &mut self,
+        index: u32,
+        size: i32,
+        kind: u32,
+        normalized: bool,
+        stride: i32,
+        offset: usize,
+    );
     /// An integer attribute: the shader reads the values as they are.
-    fn vertex_attrib_i_pointer(&mut self, index: u32, size: i32, kind: u32, stride: i32, offset: usize);
+    fn vertex_attrib_i_pointer(
+        &mut self,
+        index: u32,
+        size: i32,
+        kind: u32,
+        stride: i32,
+        offset: usize,
+    );
     fn vertex_attrib_divisor(&mut self, index: u32, divisor: u32);
 
     fn create_texture(&mut self) -> u32;
@@ -151,7 +174,16 @@ pub trait GlFamily {
     /// One level of the bound 2D texture; empty `bytes` allocates it
     /// unfilled. Float data rides as its bytes.
     #[allow(clippy::too_many_arguments)]
-    fn tex_image_2d(&mut self, level: i32, internal: u32, width: i32, height: i32, format: u32, kind: u32, bytes: &[u8]);
+    fn tex_image_2d(
+        &mut self,
+        level: i32,
+        internal: u32,
+        width: i32,
+        height: i32,
+        format: u32,
+        kind: u32,
+        bytes: &[u8],
+    );
 
     fn create_framebuffer(&mut self) -> u32;
     fn delete_framebuffer(&mut self, framebuffer: u32);
@@ -163,7 +195,14 @@ pub trait GlFamily {
     fn create_renderbuffer(&mut self) -> u32;
     fn delete_renderbuffer(&mut self, renderbuffer: u32);
     /// Binds `renderbuffer` and gives it storage.
-    fn renderbuffer_storage(&mut self, renderbuffer: u32, samples: i32, internal: u32, width: i32, height: i32);
+    fn renderbuffer_storage(
+        &mut self,
+        renderbuffer: u32,
+        samples: i32,
+        internal: u32,
+        width: i32,
+        height: i32,
+    );
     /// The colour of the read framebuffer onto the draw framebuffer, the
     /// same rectangle on both: how multisamples resolve.
     fn blit_color(&mut self, from: [i32; 4], to: [i32; 2]);
@@ -212,14 +251,27 @@ pub trait GlFamily {
     fn disable(&mut self, capability: u32);
     fn depth_func(&mut self, function: u32);
     fn depth_mask(&mut self, write: bool);
-    fn blend_func_separate(&mut self, source_rgb: u32, destination_rgb: u32, source_alpha: u32, destination_alpha: u32);
+    fn blend_func_separate(
+        &mut self,
+        source_rgb: u32,
+        destination_rgb: u32,
+        source_alpha: u32,
+        destination_alpha: u32,
+    );
     fn cull_face(&mut self, face: u32);
     fn front_face(&mut self, winding: u32);
     /// The bound framebuffer's colour and depth, both cleared.
     fn clear(&mut self, color: [f32; 4], depth: f32);
     fn draw_arrays(&mut self, mode: u32, first: i32, count: i32);
     fn draw_arrays_instanced(&mut self, mode: u32, first: i32, count: i32, instances: i32);
-    fn draw_elements_instanced(&mut self, mode: u32, count: i32, kind: u32, offset: usize, instances: i32);
+    fn draw_elements_instanced(
+        &mut self,
+        mode: u32,
+        count: i32,
+        kind: u32,
+        offset: usize,
+        instances: i32,
+    );
     /// RGBA8 rows of the read framebuffer, from its first row.
     fn read_pixels(&mut self, width: i32, height: i32, out: &mut [u8]);
 }
@@ -229,8 +281,20 @@ pub const WORLD_BINDING: u32 = 2;
 
 /// The mesh program's attributes, in index order.
 const MESH_ATTRIBUTES: [&str; 14] = [
-    "a_position", "a_normal", "a_uv", "a_color", "a_ids", "i_row0", "i_row1", "i_row2", "i_normal0", "i_normal1", "i_normal2", "i_tint",
-    "i_ids", "i_more",
+    "a_position",
+    "a_normal",
+    "a_uv",
+    "a_color",
+    "a_ids",
+    "i_row0",
+    "i_row1",
+    "i_row2",
+    "i_normal0",
+    "i_normal1",
+    "i_normal2",
+    "i_tint",
+    "i_ids",
+    "i_more",
 ];
 
 /// How many attributes an instance carries.
@@ -442,38 +506,88 @@ impl<G: GlFamily> GlWorld<G> {
         let prelude = gl.prelude();
         let table = source::srgb_table();
         let world = [("World", WORLD_BINDING)];
-        let mesh_vertex = format!("{prelude}{}{table}{}{}{}", source::WORLD_COMMON, source::PARTS, source::SKIN, source::MESH_VERT);
-        let mesh_fragment = |body: &str| format!("{prelude}{}{}{}{body}", source::WORLD_COMMON, source::PARTS, source::MESH_FRAG_COMMON);
-        let mesh = gl.program(&mesh_vertex, &mesh_fragment(source::MESH_FRAG), &MESH_ATTRIBUTES, &world)?;
-        let stepped = gl.program(&mesh_vertex, &mesh_fragment(source::MESH_FRAG_STEPPED), &MESH_ATTRIBUTES, &world)?;
+        let mesh_vertex = format!(
+            "{prelude}{}{table}{}{}{}",
+            source::WORLD_COMMON,
+            source::PARTS,
+            source::SKIN,
+            source::MESH_VERT
+        );
+        let mesh_fragment = |body: &str| {
+            format!(
+                "{prelude}{}{}{}{body}",
+                source::WORLD_COMMON,
+                source::PARTS,
+                source::MESH_FRAG_COMMON
+            )
+        };
+        let mesh = gl.program(
+            &mesh_vertex,
+            &mesh_fragment(source::MESH_FRAG),
+            &MESH_ATTRIBUTES,
+            &world,
+        )?;
+        let stepped = gl.program(
+            &mesh_vertex,
+            &mesh_fragment(source::MESH_FRAG_STEPPED),
+            &MESH_ATTRIBUTES,
+            &world,
+        )?;
         let lines = gl.program(
             &format!("{prelude}{}{}", source::WORLD_COMMON, source::LINE_VERT),
             &format!("{prelude}{}{}", source::WORLD_COMMON, source::LINE_FRAG),
             &["a_from", "a_to"],
             &world,
         )?;
-        let backdrop = gl.program(&format!("{prelude}{}", source::BACKDROP_VERT), &format!("{prelude}{}", source::BACKDROP_FRAG), &[], &[])?;
+        let backdrop = gl.program(
+            &format!("{prelude}{}", source::BACKDROP_VERT),
+            &format!("{prelude}{}", source::BACKDROP_FRAG),
+            &[],
+            &[],
+        )?;
         let step = |gl: &mut G, body: &str| {
-            gl.program(&format!("{prelude}{}", source::BACKDROP_VERT), &format!("{prelude}{}{body}", source::BLOOM_COMMON), &[], &[])
+            gl.program(
+                &format!("{prelude}{}", source::BACKDROP_VERT),
+                &format!("{prelude}{}{body}", source::BLOOM_COMMON),
+                &[],
+                &[],
+            )
         };
         let bloom_down = step(gl, source::BLOOM_DOWN_FRAG)?;
         let bloom_up = step(gl, source::BLOOM_UP_FRAG)?;
         let bloom_spill = step(gl, source::BLOOM_SPILL_FRAG)?;
         let shadow = gl.program(
-            &format!("{prelude}{}{}{}{}", source::WORLD_COMMON, source::PARTS, source::SKIN, source::SHADOW_VERT),
+            &format!(
+                "{prelude}{}{}{}{}",
+                source::WORLD_COMMON,
+                source::PARTS,
+                source::SKIN,
+                source::SHADOW_VERT
+            ),
             &format!("{prelude}{}", source::SHADOW_FRAG),
             &MESH_ATTRIBUTES,
             &world,
         )?;
         let composite = gl.program(
             &format!("{prelude}{}", super::shaders::SPRITE_VERT),
-            &format!("{prelude}{}{}", super::shaders::SHARED_FRAG, source::COMPOSITE_FRAG_BODY),
+            &format!(
+                "{prelude}{}{}",
+                super::shaders::SHARED_FRAG,
+                source::COMPOSITE_FRAG_BODY
+            ),
             &["a_dest", "a_tex", "a_clip"],
             &[("Frame", 0), ("Round", 1)],
         )?;
         let program = |gl: &mut G, handle: u32| {
             gl.use_program(handle);
-            let mut located = Program { handle, draw: 0, rows: 0, style: 0, ramp: 0, bloom: 0 };
+            let mut located = Program {
+                handle,
+                draw: 0,
+                rows: 0,
+                style: 0,
+                ramp: 0,
+                bloom: 0,
+            };
             located.draw = gl.uniform_location(handle, "u_draw");
             located.rows = gl.uniform_location(handle, "u_rows");
             located.style = gl.uniform_location(handle, "u_style");
@@ -513,7 +627,15 @@ impl<G: GlFamily> GlWorld<G> {
         let blank = gl.create_texture();
         gl.active_texture(gl::TEXTURE0);
         gl.bind_texture(blank);
-        gl.tex_image_2d(0, gl::SRGB8_ALPHA8, 1, 1, gl::RGBA, gl::UNSIGNED_BYTE, &[255, 255, 255, 255]);
+        gl.tex_image_2d(
+            0,
+            gl::SRGB8_ALPHA8,
+            1,
+            1,
+            gl::RGBA,
+            gl::UNSIGNED_BYTE,
+            &[255, 255, 255, 255],
+        );
         gl.tex_parameteri(gl::TEXTURE_MIN_FILTER, gl::NEAREST);
         gl.tex_parameteri(gl::TEXTURE_MAG_FILTER, gl::NEAREST);
         let materials = gl.create_texture();
@@ -530,18 +652,42 @@ impl<G: GlFamily> GlWorld<G> {
         gl.tex_parameteri(gl::TEXTURE_MAG_FILTER, gl::NEAREST);
         let no_deform = gl.create_texture();
         gl.bind_texture(no_deform);
-        gl.tex_image_2d(0, gl::R32UI, 1, 1, gl::RED_INTEGER, gl::UNSIGNED_INT, &[0; 4]);
+        gl.tex_image_2d(
+            0,
+            gl::R32UI,
+            1,
+            1,
+            gl::RED_INTEGER,
+            gl::UNSIGNED_INT,
+            &[0; 4],
+        );
         gl.tex_parameteri(gl::TEXTURE_MIN_FILTER, gl::NEAREST);
         gl.tex_parameteri(gl::TEXTURE_MAG_FILTER, gl::NEAREST);
         let dark = gl.create_texture();
         gl.bind_texture(dark);
-        gl.tex_image_2d(0, gl::SRGB8_ALPHA8, 1, 1, gl::RGBA, gl::UNSIGNED_BYTE, &[0, 0, 0, 255]);
+        gl.tex_image_2d(
+            0,
+            gl::SRGB8_ALPHA8,
+            1,
+            1,
+            gl::RGBA,
+            gl::UNSIGNED_BYTE,
+            &[0, 0, 0, 255],
+        );
         gl.tex_parameteri(gl::TEXTURE_MIN_FILTER, gl::NEAREST);
         gl.tex_parameteri(gl::TEXTURE_MAG_FILTER, gl::NEAREST);
         // its texel is never written: a comparison that always passes
         let lit = gl.create_texture();
         gl.bind_texture(lit);
-        gl.tex_image_2d(0, gl::DEPTH_COMPONENT16, 1, 1, gl::DEPTH_COMPONENT, gl::UNSIGNED_SHORT, &[]);
+        gl.tex_image_2d(
+            0,
+            gl::DEPTH_COMPONENT16,
+            1,
+            1,
+            gl::DEPTH_COMPONENT,
+            gl::UNSIGNED_SHORT,
+            &[],
+        );
         compare_with(gl, gl::ALWAYS, gl::NEAREST);
         gl.bind_texture(0);
         Ok(Programs {
@@ -572,7 +718,9 @@ impl<G: GlFamily> GlWorld<G> {
     /// target's texture for the world run `handle` names. `None` while
     /// there is nothing to composite.
     pub fn composite(&self, handle: u64) -> Option<(u32, u32)> {
-        let Built::Ready(programs) = &self.built else { return None };
+        let Built::Ready(programs) = &self.built else {
+            return None;
+        };
         let target = self.targets.get(&handle)?;
         Some((programs.composite, target.texture))
     }
@@ -580,7 +728,9 @@ impl<G: GlFamily> GlWorld<G> {
     /// Draws every job into its target. Call it after the walk and before
     /// the 2D pass; the 2D pass's state is put back at the end.
     pub fn encode(&mut self, jobs: &[WorldJob]) {
-        let Built::Ready(programs) = &self.built else { return };
+        let Built::Ready(programs) = &self.built else {
+            return;
+        };
         let programs = **programs;
         if jobs.is_empty() {
             return;
@@ -611,7 +761,16 @@ impl<G: GlFamily> GlWorld<G> {
         gl.enable(gl::BLEND);
         let [a, b, c, d] = self.blend_2d;
         gl.blend_func_separate(a, b, c, d);
-        for unit in [gl::TEXTURE7, gl::TEXTURE6, gl::TEXTURE5, gl::TEXTURE4, gl::TEXTURE3, gl::TEXTURE2, gl::TEXTURE1, gl::TEXTURE0] {
+        for unit in [
+            gl::TEXTURE7,
+            gl::TEXTURE6,
+            gl::TEXTURE5,
+            gl::TEXTURE4,
+            gl::TEXTURE3,
+            gl::TEXTURE2,
+            gl::TEXTURE1,
+            gl::TEXTURE0,
+        ] {
             gl.active_texture(unit);
             gl.bind_texture(0);
         }
@@ -621,7 +780,12 @@ impl<G: GlFamily> GlWorld<G> {
     /// The timers the GPU has run, read without waiting, into the timings
     /// the residency asks for.
     fn read_timers(&mut self) {
-        let GlWorld { gl, timers, timings, .. } = self;
+        let GlWorld {
+            gl,
+            timers,
+            timings,
+            ..
+        } = self;
         timers.retain(|&(target, timer)| match gl.read_timer(timer) {
             TimerRead::Pending => true,
             TimerRead::Lost => false,
@@ -639,7 +803,13 @@ impl<G: GlFamily> GlWorld<G> {
 
     /// The casters of one of the frame's shadows into the box's map, from
     /// the sun: both faces, the nearest depth kept.
-    fn draw_shadow(&mut self, programs: &Programs, job: &WorldJob, map: ShadowObjects, shadow: &ShadowFrame) {
+    fn draw_shadow(
+        &mut self,
+        programs: &Programs,
+        job: &WorldJob,
+        map: ShadowObjects,
+        shadow: &ShadowFrame,
+    ) {
         let gl = &mut self.gl;
         // nothing samples a map while it is drawn
         gl.active_texture(gl::TEXTURE2);
@@ -656,30 +826,64 @@ impl<G: GlFamily> GlWorld<G> {
         gl.clear([0.0; 4], 1.0);
         gl.use_program(programs.shadow.handle);
         gl.bind_buffer(gl::ARRAY_BUFFER, programs.casters);
-        gl.buffer_data(gl::ARRAY_BUFFER, &shadow_instance_bytes(&shadow.instances), gl::STREAM_DRAW);
+        gl.buffer_data(
+            gl::ARRAY_BUFFER,
+            &shadow_instance_bytes(&shadow.instances),
+            gl::STREAM_DRAW,
+        );
         for draw in &shadow.draws {
-            let Some(objects) = job.meshes.get(draw.mesh as usize).and_then(|id| self.meshes.get(id)) else { continue };
+            let Some(objects) = job
+                .meshes
+                .get(draw.mesh as usize)
+                .and_then(|id| self.meshes.get(id))
+            else {
+                continue;
+            };
             // how the caster's mesh lays out its morphs and its skin
-            let deform = job.frame.meshes.get(draw.mesh as usize).map_or(0, |mesh| mesh.deform_flags());
+            let deform = job
+                .frame
+                .meshes
+                .get(draw.mesh as usize)
+                .map_or(0, |mesh| mesh.deform_flags());
             let gl = &mut self.gl;
             gl.uniform4fv(programs.shadow.draw, &[[deform as f32, 0.0, 0.0, 0.0]]);
             gl.active_texture(gl::TEXTURE6);
-            gl.bind_texture(if objects.deform != 0 { objects.deform } else { programs.no_deform });
+            gl.bind_texture(if objects.deform != 0 {
+                objects.deform
+            } else {
+                programs.no_deform
+            });
             gl.bind_vertex_array(objects.array);
             gl.bind_buffer(gl::ARRAY_BUFFER, programs.casters);
             point_casters(gl, draw.first_instance as usize * SHADOW_INSTANCE_STRIDE);
-            gl.draw_elements_instanced(gl::TRIANGLES, draw.index_count as i32, gl::UNSIGNED_INT, draw.first_index as usize * 4, draw.instance_count as i32);
+            gl.draw_elements_instanced(
+                gl::TRIANGLES,
+                draw.index_count as i32,
+                gl::UNSIGNED_INT,
+                draw.first_index as usize * 4,
+                draw.instance_count as i32,
+            );
         }
     }
 
     fn encode_job(&mut self, programs: &Programs, job: &WorldJob) {
-        let Some(target) = self.targets.get(&job.target).copied() else { return };
+        let Some(target) = self.targets.get(&job.target).copied() else {
+            return;
+        };
         let frame = &job.frame;
-        let bloom = if frame.bloom > 0 { self.bloom_of(job.target, &target) } else { None };
+        let bloom = if frame.bloom > 0 {
+            self.bloom_of(job.target, &target)
+        } else {
+            None
+        };
         // the frame's block, which every program of the pass declares
         let gl = &mut self.gl;
         gl.bind_buffer(gl::UNIFORM_BUFFER, programs.frame);
-        gl.buffer_data(gl::UNIFORM_BUFFER, &frame.uniforms.to_bytes(), gl::STREAM_DRAW);
+        gl.buffer_data(
+            gl::UNIFORM_BUFFER,
+            &frame.uniforms.to_bytes(),
+            gl::STREAM_DRAW,
+        );
         gl.bind_buffer_base(gl::UNIFORM_BUFFER, WORLD_BINDING, programs.frame);
         // the part table, which the casters read too: 1024 parts a row,
         // and one row at least, so the unit always holds a texture
@@ -689,23 +893,54 @@ impl<G: GlFamily> GlWorld<G> {
         table.resize(columns * rows * 4, 255);
         gl.active_texture(gl::TEXTURE4);
         gl.bind_texture(programs.parts);
-        gl.tex_image_2d(0, gl::RGBA8UI, columns as i32, rows as i32, gl::RGBA_INTEGER, gl::UNSIGNED_BYTE, &table);
+        gl.tex_image_2d(
+            0,
+            gl::RGBA8UI,
+            columns as i32,
+            rows as i32,
+            gl::RGBA_INTEGER,
+            gl::UNSIGNED_BYTE,
+            &table,
+        );
         // the palettes, which the casters read too: 1024 rows a line
         let count = frame.joints.len().max(1);
         let (columns, rows) = (count.min(1024), count.div_ceil(1024));
-        let mut palette: Vec<u8> = frame.joints.iter().flatten().flat_map(|value| value.to_le_bytes()).collect();
+        let mut palette: Vec<u8> = frame
+            .joints
+            .iter()
+            .flatten()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
         palette.resize(columns * rows * 16, 0);
         gl.active_texture(gl::TEXTURE5);
         gl.bind_texture(programs.joints);
-        gl.tex_image_2d(0, gl::RGBA32F, columns as i32, rows as i32, gl::RGBA, gl::FLOAT, &palette);
+        gl.tex_image_2d(
+            0,
+            gl::RGBA32F,
+            columns as i32,
+            rows as i32,
+            gl::RGBA,
+            gl::FLOAT,
+            &palette,
+        );
         // the sun's maps first, when they do not hold this frame's casters
-        let map = job.shadow.and_then(|shadow| self.shadow_maps.get(&shadow.map).copied().map(|map| (shadow, map)));
+        let map = job.shadow.and_then(|shadow| {
+            self.shadow_maps
+                .get(&shadow.map)
+                .copied()
+                .map(|map| (shadow, map))
+        });
         if let (Some((shadow, map)), Some(casters)) = (map, frame.shadow.as_ref())
             && shadow.draw
         {
             self.draw_shadow(programs, job, map, casters);
         }
-        let moving = job.moving_shadow.and_then(|shadow| self.shadow_maps.get(&shadow.map).copied().map(|map| (shadow, map)));
+        let moving = job.moving_shadow.and_then(|shadow| {
+            self.shadow_maps
+                .get(&shadow.map)
+                .copied()
+                .map(|map| (shadow, map))
+        });
         if let (Some((shadow, map)), Some(casters)) = (moving, frame.moving_shadow.as_ref())
             && shadow.draw
         {
@@ -716,7 +951,11 @@ impl<G: GlFamily> GlWorld<G> {
 
         // what every draw of the frame reads
         gl.bind_buffer(gl::ARRAY_BUFFER, programs.instances);
-        gl.buffer_data(gl::ARRAY_BUFFER, &instance_bytes(&frame.instances), gl::STREAM_DRAW);
+        gl.buffer_data(
+            gl::ARRAY_BUFFER,
+            &instance_bytes(&frame.instances),
+            gl::STREAM_DRAW,
+        );
         // the material table: four RGBA32F texels a material, 1024 a row
         let count = frame.materials.len().max(1);
         let (columns, rows) = (count.min(1024), count.div_ceil(1024));
@@ -724,12 +963,23 @@ impl<G: GlFamily> GlWorld<G> {
         table.resize(columns * rows * 64, 0);
         gl.active_texture(gl::TEXTURE0);
         gl.bind_texture(programs.materials);
-        gl.tex_image_2d(0, gl::RGBA32F, (columns * 4) as i32, rows as i32, gl::RGBA, gl::FLOAT, &table);
+        gl.tex_image_2d(
+            0,
+            gl::RGBA32F,
+            (columns * 4) as i32,
+            rows as i32,
+            gl::RGBA,
+            gl::FLOAT,
+            &table,
+        );
         gl.active_texture(gl::TEXTURE2);
         gl.bind_texture(map.map_or(programs.lit, |(_, map)| map.texture));
         gl.active_texture(gl::TEXTURE7);
         gl.bind_texture(moving.map_or(programs.lit, |(_, map)| map.texture));
-        let floor = frame.floor.and_then(|index| job.textures.get(index as usize).copied().flatten()).and_then(|id| self.textures.get(&id).copied());
+        let floor = frame
+            .floor
+            .and_then(|index| job.textures.get(index as usize).copied().flatten())
+            .and_then(|id| self.textures.get(&id).copied());
         let gl = &mut self.gl;
         gl.active_texture(gl::TEXTURE3);
         gl.bind_texture(floor.unwrap_or(programs.dark));
@@ -739,7 +989,14 @@ impl<G: GlFamily> GlWorld<G> {
         // the target, cleared to the backdrop, and its glow to none: all of
         // it, or each rect the frame asks for, the rest kept — the scissor
         // holds the clear and the draws inside the rect
-        gl.bind_framebuffer(gl::FRAMEBUFFER, if target.multisample != 0 { target.multisample } else { target.resolve });
+        gl.bind_framebuffer(
+            gl::FRAMEBUFFER,
+            if target.multisample != 0 {
+                target.multisample
+            } else {
+                target.resolve
+            },
+        );
         gl.draw_buffers(if bloom.is_some() { 2 } else { 1 });
         gl.viewport(width, height);
         gl.enable(gl::DEPTH_TEST);
@@ -747,10 +1004,18 @@ impl<G: GlFamily> GlWorld<G> {
         gl.disable(gl::CULL_FACE);
         let clear = match frame.background {
             Background::Color(c) => {
-                let premultiply = |channel: u8| ((channel as u32 * c.a as u32 + 127) / 255) as f32 / 255.0;
-                [premultiply(c.r), premultiply(c.g), premultiply(c.b), c.a as f32 / 255.0]
+                let premultiply =
+                    |channel: u8| ((channel as u32 * c.a as u32 + 127) / 255) as f32 / 255.0;
+                [
+                    premultiply(c.r),
+                    premultiply(c.g),
+                    premultiply(c.b),
+                    c.a as f32 / 255.0,
+                ]
             }
-            Background::Transparent | Background::Gradient { .. } | Background::Sky { .. } => [0.0; 4],
+            Background::Transparent | Background::Gradient { .. } | Background::Sky { .. } => {
+                [0.0; 4]
+            }
         };
         // a slide first: the picture the box showed, moved into this
         // target by the pan's step, which the rects then draw over
@@ -761,8 +1026,18 @@ impl<G: GlFamily> GlWorld<G> {
             let gl = &mut self.gl;
             gl.bind_framebuffer(gl::READ_FRAMEBUFFER, from.resolve);
             gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, target.resolve);
-            gl.blit_color(source.map(|value| value as i32), to.map(|value| value as i32));
-            gl.bind_framebuffer(gl::FRAMEBUFFER, if target.multisample != 0 { target.multisample } else { target.resolve });
+            gl.blit_color(
+                source.map(|value| value as i32),
+                to.map(|value| value as i32),
+            );
+            gl.bind_framebuffer(
+                gl::FRAMEBUFFER,
+                if target.multisample != 0 {
+                    target.multisample
+                } else {
+                    target.resolve
+                },
+            );
         }
         let gl = &mut self.gl;
         let (rects, partial) = match job.redraw.rects() {
@@ -797,14 +1072,33 @@ impl<G: GlFamily> GlWorld<G> {
                     continue;
                 }
                 match draw.kind {
-                    DrawKind::Mesh { mesh, first_index, index_count, texture, cull_back, mirrored, blend, mask } => {
-                        let Some(objects) = job.meshes.get(mesh as usize).and_then(|id| self.meshes.get(id)) else { continue };
+                    DrawKind::Mesh {
+                        mesh,
+                        first_index,
+                        index_count,
+                        texture,
+                        cull_back,
+                        mirrored,
+                        blend,
+                        mask,
+                    } => {
+                        let Some(objects) = job
+                            .meshes
+                            .get(mesh as usize)
+                            .and_then(|id| self.meshes.get(id))
+                        else {
+                            continue;
+                        };
                         let surface = texture
                             .and_then(|index| job.textures.get(index as usize).copied().flatten())
                             .and_then(|id| self.textures.get(&id).copied());
                         let replace = blend == Blend::Replace;
                         let bias = if replace { frame.face_bias } else { 0.0 };
-                        let program = if bias > 0.0 { programs.stepped } else { programs.mesh };
+                        let program = if bias > 0.0 {
+                            programs.stepped
+                        } else {
+                            programs.mesh
+                        };
                         let mut flags = 0u32;
                         if mask {
                             flags |= 1;
@@ -821,7 +1115,10 @@ impl<G: GlFamily> GlWorld<G> {
                             flags |= 4;
                         }
                         // how the mesh lays out its morphs and its skin
-                        flags |= frame.meshes.get(mesh as usize).map_or(0, |mesh| mesh.deform_flags());
+                        flags |= frame
+                            .meshes
+                            .get(mesh as usize)
+                            .map_or(0, |mesh| mesh.deform_flags());
                         let gl = &mut self.gl;
                         gl.use_program(program.handle);
                         gl.uniform4fv(program.draw, &[[flags as f32, near, far, bias]]);
@@ -845,15 +1142,38 @@ impl<G: GlFamily> GlWorld<G> {
                         gl.active_texture(gl::TEXTURE1);
                         gl.bind_texture(surface.unwrap_or(programs.blank));
                         gl.active_texture(gl::TEXTURE6);
-                        gl.bind_texture(if objects.deform != 0 { objects.deform } else { programs.no_deform });
+                        gl.bind_texture(if objects.deform != 0 {
+                            objects.deform
+                        } else {
+                            programs.no_deform
+                        });
                         gl.bind_vertex_array(objects.array);
                         gl.bind_buffer(gl::ARRAY_BUFFER, programs.instances);
-                        point_instances(gl, draw.first_instance as usize * crate::world::wire::instance_offset::SIZE);
-                        gl.draw_elements_instanced(gl::TRIANGLES, index_count as i32, gl::UNSIGNED_INT, first_index as usize * 4, draw.instance_count as i32);
+                        point_instances(
+                            gl,
+                            draw.first_instance as usize
+                                * crate::world::wire::instance_offset::SIZE,
+                        );
+                        gl.draw_elements_instanced(
+                            gl::TRIANGLES,
+                            index_count as i32,
+                            gl::UNSIGNED_INT,
+                            first_index as usize * 4,
+                            draw.instance_count as i32,
+                        );
                     }
                     DrawKind::Lines { lines, style } => {
-                        let Some(objects) = job.segments.get(lines as usize).and_then(|id| self.segments.get(id)) else { continue };
-                        let (Some(style), Some(instance)) = (frame.line_styles.get(style as usize), frame.instances.get(draw.first_instance as usize)) else {
+                        let Some(objects) = job
+                            .segments
+                            .get(lines as usize)
+                            .and_then(|id| self.segments.get(id))
+                        else {
+                            continue;
+                        };
+                        let (Some(style), Some(instance)) = (
+                            frame.line_styles.get(style as usize),
+                            frame.instances.get(draw.first_instance as usize),
+                        ) else {
                             continue;
                         };
                         if objects.count == 0 {
@@ -890,7 +1210,10 @@ impl<G: GlFamily> GlWorld<G> {
             gl.bind_framebuffer(gl::READ_FRAMEBUFFER, target.multisample);
             gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, target.resolve);
             for &rect in &rects {
-                gl.blit_color(rect.map(|value| value as i32), [rect[0] as i32, rect[1] as i32]);
+                gl.blit_color(
+                    rect.map(|value| value as i32),
+                    [rect[0] as i32, rect[1] as i32],
+                );
             }
             if let Some(bloom) = bloom {
                 gl.read_buffer(gl::COLOR_ATTACHMENT1);
@@ -899,7 +1222,11 @@ impl<G: GlFamily> GlWorld<G> {
                 gl.read_buffer(gl::COLOR_ATTACHMENT0);
                 gl.invalidate_framebuffer(gl::READ_FRAMEBUFFER, gl::COLOR_ATTACHMENT1, 0);
             }
-            gl.invalidate_framebuffer(gl::READ_FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::DEPTH_ATTACHMENT);
+            gl.invalidate_framebuffer(
+                gl::READ_FRAMEBUFFER,
+                gl::COLOR_ATTACHMENT0,
+                gl::DEPTH_ATTACHMENT,
+            );
         } else {
             gl.invalidate_framebuffer(gl::FRAMEBUFFER, gl::DEPTH_ATTACHMENT, 0);
         }
@@ -971,7 +1298,15 @@ impl<G: GlFamily> GlWorld<G> {
         complete &= gl.check_framebuffer_status() == gl::FRAMEBUFFER_COMPLETE;
         gl.draw_buffers(1);
         gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
-        let bloom = BloomObjects { glow, glow_framebuffer, glow_samples, spill_framebuffer, down, up, sizes };
+        let bloom = BloomObjects {
+            glow,
+            glow_framebuffer,
+            glow_samples,
+            spill_framebuffer,
+            down,
+            up,
+            sizes,
+        };
         if !complete {
             release_bloom(gl, &bloom);
             return None;
@@ -983,14 +1318,26 @@ impl<G: GlFamily> GlWorld<G> {
     /// The chain over a resolved target: four steps down from its colours
     /// and glow, three back up, and the spill blended over the target as a
     /// screen — `c + s·(1 − c)`, alpha by the brightest channel.
-    fn draw_bloom(&mut self, programs: &Programs, target: &Target, bloom: &BloomObjects, strength: u16) {
+    fn draw_bloom(
+        &mut self,
+        programs: &Programs,
+        target: &Target,
+        bloom: &BloomObjects,
+        strength: u16,
+    ) {
         let gl = &mut self.gl;
         gl.disable(gl::DEPTH_TEST);
         gl.disable(gl::BLEND);
         gl.disable(gl::CULL_FACE);
         gl.disable(gl::SAMPLE_ALPHA_TO_COVERAGE);
         gl.bind_vertex_array(programs.empty);
-        let step = |gl: &mut G, program: &Program, framebuffer: u32, size: (u32, u32), above: u32, second: u32, values: [f32; 4]| {
+        let step = |gl: &mut G,
+                    program: &Program,
+                    framebuffer: u32,
+                    size: (u32, u32),
+                    above: u32,
+                    second: u32,
+                    values: [f32; 4]| {
             gl.bind_framebuffer(gl::FRAMEBUFFER, framebuffer);
             gl.viewport(size.0 as i32, size.1 as i32);
             gl.use_program(program.handle);
@@ -1002,22 +1349,59 @@ impl<G: GlFamily> GlWorld<G> {
             gl.draw_arrays(gl::TRIANGLES, 0, 3);
         };
         // down: the glowing colours first, then each step from the one above
-        step(gl, &programs.bloom_down, bloom.down[0].1, bloom.sizes[0], target.texture, bloom.glow, [1.0, 0.0, 0.0, 0.0]);
+        step(
+            gl,
+            &programs.bloom_down,
+            bloom.down[0].1,
+            bloom.sizes[0],
+            target.texture,
+            bloom.glow,
+            [1.0, 0.0, 0.0, 0.0],
+        );
         for level in 1..LEVELS {
             let above = bloom.down[level - 1].0;
-            step(gl, &programs.bloom_down, bloom.down[level].1, bloom.sizes[level], above, above, [0.0; 4]);
+            step(
+                gl,
+                &programs.bloom_down,
+                bloom.down[level].1,
+                bloom.sizes[level],
+                above,
+                above,
+                [0.0; 4],
+            );
         }
         // up: each step its own step down and the step below read up
         let mut lower = bloom.down[LEVELS - 1].0;
         for (below, level) in (0..LEVELS - 1).rev().enumerate() {
             let carried = (below + 1) as f32;
-            step(gl, &programs.bloom_up, bloom.up[level].1, bloom.sizes[level], bloom.down[level].0, lower, [0.0, 0.0, carried, 0.0]);
+            step(
+                gl,
+                &programs.bloom_up,
+                bloom.up[level].1,
+                bloom.sizes[level],
+                bloom.down[level].0,
+                lower,
+                [0.0, 0.0, carried, 0.0],
+            );
             lower = bloom.up[level].0;
         }
         // the spill, a screen over the target
         gl.enable(gl::BLEND);
-        gl.blend_func_separate(gl::ONE_MINUS_DST_COLOR, gl::ONE, gl::ONE_MINUS_DST_ALPHA, gl::ONE);
-        step(gl, &programs.bloom_spill, bloom.spill_framebuffer, target.size, bloom.glow, lower, [0.0, strength as f32, 0.0, 0.0]);
+        gl.blend_func_separate(
+            gl::ONE_MINUS_DST_COLOR,
+            gl::ONE,
+            gl::ONE_MINUS_DST_ALPHA,
+            gl::ONE,
+        );
+        step(
+            gl,
+            &programs.bloom_spill,
+            bloom.spill_framebuffer,
+            target.size,
+            bloom.glow,
+            lower,
+            [0.0, strength as f32, 0.0, 0.0],
+        );
         gl.disable(gl::BLEND);
     }
 
@@ -1025,13 +1409,18 @@ impl<G: GlFamily> GlWorld<G> {
     /// back: premultiplied, sRGB-encoded RGBA8, the top row first — what
     /// the CPU's `soft::draw` gives for the same frame. For the parity
     /// harness; `None` when the pass cannot stand.
-    pub fn draw_single(&mut self, frame: &Rc<WorldFrame>, images: &dyn ImageEngine) -> Option<Vec<u8>> {
+    pub fn draw_single(
+        &mut self,
+        frame: &Rc<WorldFrame>,
+        images: &dyn ImageEngine,
+    ) -> Option<Vec<u8>> {
         let job = WorldJob::single(self.door()?, frame, images)?;
         self.encode(std::slice::from_ref(&job));
         let resolve = self.targets.get(&job.target)?.resolve;
         let mut out = vec![0u8; frame.size.0 as usize * frame.size.1 as usize * 4];
         self.gl.bind_framebuffer(gl::FRAMEBUFFER, resolve);
-        self.gl.read_pixels(frame.size.0 as i32, frame.size.1 as i32, &mut out);
+        self.gl
+            .read_pixels(frame.size.0 as i32, frame.size.1 as i32, &mut out);
         self.gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
         job.give_back(self);
         Some(out)
@@ -1057,7 +1446,8 @@ impl<G: GlFamily> GlWorld<G> {
         let resolve = self.targets.get(&over.target)?.resolve;
         let mut out = vec![0u8; after.size.0 as usize * after.size.1 as usize * 4];
         self.gl.bind_framebuffer(gl::FRAMEBUFFER, resolve);
-        self.gl.read_pixels(after.size.0 as i32, after.size.1 as i32, &mut out);
+        self.gl
+            .read_pixels(after.size.0 as i32, after.size.1 as i32, &mut out);
         self.gl.bind_framebuffer(gl::FRAMEBUFFER, 0);
         over.give_back_over(self);
         under.give_back(self);
@@ -1072,7 +1462,12 @@ fn set_blend<G: GlFamily>(gl: &mut G, blend: Blend) {
         Blend::Replace => gl.disable(gl::BLEND),
         Blend::Alpha => {
             gl.enable(gl::BLEND);
-            gl.blend_func_separate(gl::ONE, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+            gl.blend_func_separate(
+                gl::ONE,
+                gl::ONE_MINUS_SRC_ALPHA,
+                gl::ONE,
+                gl::ONE_MINUS_SRC_ALPHA,
+            );
         }
         Blend::Add => {
             gl.enable(gl::BLEND);
@@ -1097,14 +1492,27 @@ fn compare_with<G: GlFamily>(gl: &mut G, function: u32, filter: i32) {
 fn point_casters<G: GlFamily>(gl: &mut G, base: usize) {
     let stride = SHADOW_INSTANCE_STRIDE as i32;
     for row in 0..3 {
-        gl.vertex_attrib_pointer(INSTANCE_ATTRIBUTE + row as u32, 4, gl::FLOAT, false, stride, base + row * 16);
+        gl.vertex_attrib_pointer(
+            INSTANCE_ATTRIBUTE + row as u32,
+            4,
+            gl::FLOAT,
+            false,
+            stride,
+            base + row * 16,
+        );
     }
     for row in 3..6 {
         gl.vertex_attrib_pointer(INSTANCE_ATTRIBUTE + row, 4, gl::FLOAT, false, stride, base);
     }
     gl.vertex_attrib_i_pointer(INSTANCE_ATTRIBUTE + 6, 4, gl::UNSIGNED_BYTE, stride, base);
     // the part base, read as the first of the casters' ids
-    gl.vertex_attrib_i_pointer(INSTANCE_ATTRIBUTE + 7, 3, gl::UNSIGNED_INT, stride, base + 48);
+    gl.vertex_attrib_i_pointer(
+        INSTANCE_ATTRIBUTE + 7,
+        3,
+        gl::UNSIGNED_INT,
+        stride,
+        base + 48,
+    );
     gl.vertex_attrib_i_pointer(INSTANCE_ATTRIBUTE + 8, 4, gl::UNSIGNED_INT, stride, base);
 }
 
@@ -1114,19 +1522,55 @@ fn point_instances<G: GlFamily>(gl: &mut G, base: usize) {
     use crate::world::wire::instance_offset as at;
     let stride = at::SIZE as i32;
     for row in 0..6 {
-        gl.vertex_attrib_pointer(INSTANCE_ATTRIBUTE + row as u32, 4, gl::FLOAT, false, stride, base + row * 16);
+        gl.vertex_attrib_pointer(
+            INSTANCE_ATTRIBUTE + row as u32,
+            4,
+            gl::FLOAT,
+            false,
+            stride,
+            base + row * 16,
+        );
     }
-    gl.vertex_attrib_i_pointer(INSTANCE_ATTRIBUTE + 6, 4, gl::UNSIGNED_BYTE, stride, base + at::TINT);
-    gl.vertex_attrib_i_pointer(INSTANCE_ATTRIBUTE + 7, 3, gl::UNSIGNED_INT, stride, base + at::MATERIAL_BASE);
-    gl.vertex_attrib_i_pointer(INSTANCE_ATTRIBUTE + 8, 4, gl::UNSIGNED_INT, stride, base + at::AMBIENT);
+    gl.vertex_attrib_i_pointer(
+        INSTANCE_ATTRIBUTE + 6,
+        4,
+        gl::UNSIGNED_BYTE,
+        stride,
+        base + at::TINT,
+    );
+    gl.vertex_attrib_i_pointer(
+        INSTANCE_ATTRIBUTE + 7,
+        3,
+        gl::UNSIGNED_INT,
+        stride,
+        base + at::MATERIAL_BASE,
+    );
+    gl.vertex_attrib_i_pointer(
+        INSTANCE_ATTRIBUTE + 8,
+        4,
+        gl::UNSIGNED_INT,
+        stride,
+        base + at::AMBIENT,
+    );
 }
 
 impl<G: GlFamily> WorldGround for GlWorld<G> {
     fn world_caps(&self) -> WorldCaps {
-        let start = self.gl.renderer().map_or(crate::world::frame::Quality::High, |name| crate::world::governor::device_quality(&name));
+        let start = self
+            .gl
+            .renderer()
+            .map_or(crate::world::frame::Quality::High, |name| {
+                crate::world::governor::device_quality(&name)
+            });
         // a rect alone resolves by a blit of that rect, and a picture
         // slides by a blit from one target into another
-        WorldCaps { samples: self.samples, start, redraw_samples: 4, slides: true, timers: self.gl.has_timers() }
+        WorldCaps {
+            samples: self.samples,
+            start,
+            redraw_samples: 4,
+            slides: true,
+            timers: self.gl.has_timers(),
+        }
     }
 
     fn make_target(&mut self, width: u32, height: u32, samples: u8) -> Option<u64> {
@@ -1144,9 +1588,22 @@ impl<G: GlFamily> WorldGround for GlWorld<G> {
         let resolve = gl.create_framebuffer();
         gl.bind_framebuffer(gl::FRAMEBUFFER, resolve);
         gl.framebuffer_texture_2d(gl::COLOR_ATTACHMENT0, texture);
-        let mut target = Target { texture, resolve, multisample: 0, color: 0, depth: 0, size: (width, height) };
+        let mut target = Target {
+            texture,
+            resolve,
+            multisample: 0,
+            color: 0,
+            depth: 0,
+            size: (width, height),
+        };
         let depth = gl.create_renderbuffer();
-        gl.renderbuffer_storage(depth, if samples > 1 { samples as i32 } else { 0 }, gl::DEPTH_COMPONENT32F, w, h);
+        gl.renderbuffer_storage(
+            depth,
+            if samples > 1 { samples as i32 } else { 0 },
+            gl::DEPTH_COMPONENT32F,
+            w,
+            h,
+        );
         target.depth = depth;
         let complete = if samples > 1 {
             let complete = gl.check_framebuffer_status() == gl::FRAMEBUFFER_COMPLETE;
@@ -1220,13 +1677,29 @@ impl<G: GlFamily> WorldGround for GlWorld<G> {
             deform_texture = gl.create_texture();
             gl.active_texture(gl::TEXTURE0);
             gl.bind_texture(deform_texture);
-            gl.tex_image_2d(0, gl::R32UI, columns as i32, rows as i32, gl::RED_INTEGER, gl::UNSIGNED_INT, &bytes);
+            gl.tex_image_2d(
+                0,
+                gl::R32UI,
+                columns as i32,
+                rows as i32,
+                gl::RED_INTEGER,
+                gl::UNSIGNED_INT,
+                &bytes,
+            );
             gl.tex_parameteri(gl::TEXTURE_MIN_FILTER, gl::NEAREST);
             gl.tex_parameteri(gl::TEXTURE_MAG_FILTER, gl::NEAREST);
             gl.bind_texture(0);
         }
         let id = self.mint();
-        self.meshes.insert(id, MeshObjects { array, vertices: vertex_buffer, indices: index_buffer, deform: deform_texture });
+        self.meshes.insert(
+            id,
+            MeshObjects {
+                array,
+                vertices: vertex_buffer,
+                indices: index_buffer,
+                deform: deform_texture,
+            },
+        );
         Some(id)
     }
 
@@ -1256,7 +1729,15 @@ impl<G: GlFamily> WorldGround for GlWorld<G> {
                 gl.delete_texture(texture);
                 return None;
             }
-            gl.tex_image_2d(level as i32, gl::SRGB8_ALPHA8, w as i32, h as i32, gl::RGBA, gl::UNSIGNED_BYTE, &bytes[..(w * h * 4) as usize]);
+            gl.tex_image_2d(
+                level as i32,
+                gl::SRGB8_ALPHA8,
+                w as i32,
+                h as i32,
+                gl::RGBA,
+                gl::UNSIGNED_BYTE,
+                &bytes[..(w * h * 4) as usize],
+            );
             w = (w / 2).max(1);
             h = (h / 2).max(1);
         }
@@ -1294,7 +1775,14 @@ impl<G: GlFamily> WorldGround for GlWorld<G> {
         }
         gl.bind_vertex_array(0);
         let id = self.mint();
-        self.segments.insert(id, SegmentObjects { array, buffer, count });
+        self.segments.insert(
+            id,
+            SegmentObjects {
+                array,
+                buffer,
+                count,
+            },
+        );
         Some(id)
     }
 
@@ -1310,7 +1798,15 @@ impl<G: GlFamily> WorldGround for GlWorld<G> {
         let texture = gl.create_texture();
         gl.active_texture(gl::TEXTURE0);
         gl.bind_texture(texture);
-        gl.tex_image_2d(0, gl::DEPTH_COMPONENT16, size as i32, size as i32, gl::DEPTH_COMPONENT, gl::UNSIGNED_SHORT, &[]);
+        gl.tex_image_2d(
+            0,
+            gl::DEPTH_COMPONENT16,
+            size as i32,
+            size as i32,
+            gl::DEPTH_COMPONENT,
+            gl::UNSIGNED_SHORT,
+            &[],
+        );
         compare_with(gl, gl::LEQUAL, gl::LINEAR);
         gl.bind_texture(0);
         let framebuffer = gl.create_framebuffer();
@@ -1325,7 +1821,14 @@ impl<G: GlFamily> WorldGround for GlWorld<G> {
             return None;
         }
         let id = self.mint();
-        self.shadow_maps.insert(id, ShadowObjects { texture, framebuffer, size });
+        self.shadow_maps.insert(
+            id,
+            ShadowObjects {
+                texture,
+                framebuffer,
+                size,
+            },
+        );
         Some(id)
     }
 
@@ -1344,7 +1847,13 @@ impl<G: GlFamily> WorldGround for GlWorld<G> {
 
 fn release_bloom<G: GlFamily>(gl: &mut G, bloom: &BloomObjects) {
     let steps = bloom.down.iter().chain(bloom.up.iter());
-    for &(texture, framebuffer) in steps.chain([(bloom.glow, bloom.glow_framebuffer), (0, bloom.spill_framebuffer)].iter()) {
+    for &(texture, framebuffer) in steps.chain(
+        [
+            (bloom.glow, bloom.glow_framebuffer),
+            (0, bloom.spill_framebuffer),
+        ]
+        .iter(),
+    ) {
         if framebuffer != 0 {
             gl.delete_framebuffer(framebuffer);
         }
@@ -1400,7 +1909,10 @@ mod tests {
             self.calls.push(call);
         }
         fn count(&self, prefix: &str) -> usize {
-            self.calls.iter().filter(|call| call.starts_with(prefix)).count()
+            self.calls
+                .iter()
+                .filter(|call| call.starts_with(prefix))
+                .count()
         }
     }
 
@@ -1408,7 +1920,13 @@ mod tests {
         fn prelude(&self) -> &'static str {
             crate::gpu::shaders::PRELUDE_330
         }
-        fn program(&mut self, vertex: &str, fragment: &str, attributes: &[&str], blocks: &[(&str, u32)]) -> Result<u32, String> {
+        fn program(
+            &mut self,
+            vertex: &str,
+            fragment: &str,
+            attributes: &[&str],
+            blocks: &[(&str, u32)],
+        ) -> Result<u32, String> {
             if self.refuse {
                 return Err("refused".into());
             }
@@ -1443,7 +1961,15 @@ mod tests {
         fn delete_vertex_array(&mut self, _: u32) {}
         fn bind_vertex_array(&mut self, _: u32) {}
         fn enable_vertex_attrib_array(&mut self, _: u32) {}
-        fn vertex_attrib_pointer(&mut self, index: u32, _: i32, _: u32, _: bool, _: i32, offset: usize) {
+        fn vertex_attrib_pointer(
+            &mut self,
+            index: u32,
+            _: i32,
+            _: u32,
+            _: bool,
+            _: i32,
+            offset: usize,
+        ) {
             self.note(format!("attrib {index} {offset}"));
         }
         fn vertex_attrib_i_pointer(&mut self, index: u32, _: i32, _: u32, _: i32, offset: usize) {
@@ -1459,8 +1985,20 @@ mod tests {
         fn active_texture(&mut self, _: u32) {}
         fn bind_texture(&mut self, _: u32) {}
         fn tex_parameteri(&mut self, _: u32, _: i32) {}
-        fn tex_image_2d(&mut self, level: i32, internal: u32, width: i32, height: i32, _: u32, _: u32, bytes: &[u8]) {
-            self.note(format!("image {level} {internal:#x} {width}x{height} {}", bytes.len()));
+        fn tex_image_2d(
+            &mut self,
+            level: i32,
+            internal: u32,
+            width: i32,
+            height: i32,
+            _: u32,
+            _: u32,
+            bytes: &[u8],
+        ) {
+            self.note(format!(
+                "image {level} {internal:#x} {width}x{height} {}",
+                bytes.len()
+            ));
         }
         fn create_framebuffer(&mut self) -> u32 {
             self.name()
@@ -1528,7 +2066,14 @@ mod tests {
         fn draw_arrays_instanced(&mut self, _: u32, _: i32, count: i32, instances: i32) {
             self.note(format!("draw lines {count} x{instances}"));
         }
-        fn draw_elements_instanced(&mut self, _: u32, count: i32, _: u32, offset: usize, instances: i32) {
+        fn draw_elements_instanced(
+            &mut self,
+            _: u32,
+            count: i32,
+            _: u32,
+            offset: usize,
+            instances: i32,
+        ) {
             self.note(format!("draw mesh {count} at {offset} x{instances}"));
         }
         fn read_pixels(&mut self, _: i32, _: i32, out: &mut [u8]) {
@@ -1540,29 +2085,70 @@ mod tests {
         let world = World::new();
         let cube = Mesh::cuboid(1.0, 1.0, 1.0);
         // one model placed twice: one instanced draw
-        let model = crate::world::material::Model::single(cube.clone(), Material::color(Color::rgb(200, 90, 50)));
+        let model = crate::world::material::Model::single(
+            cube.clone(),
+            Material::color(Color::rgb(200, 90, 50)),
+        );
         world.add_model(model.clone());
         world.add_model(model).set_position(vec3(2.0, 0.0, 0.0));
         world.add_lines(cube.edges(30.0), LineStyle::solid(Color::rgb(0, 0, 0), 1.5));
-        let style = WorldStyle { quality, ..WorldStyle::default() };
-        Rc::new(world.frame(&Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0), &style, (64, 48), 1.0))
+        let style = WorldStyle {
+            quality,
+            ..WorldStyle::default()
+        };
+        Rc::new(world.frame(
+            &Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0),
+            &style,
+            (64, 48),
+            1.0,
+        ))
     }
 
     #[test]
     fn a_frame_draws_its_surfaces_instanced_then_its_edges_then_resolves() {
         let mut world = GlWorld::new(Tape::default(), [gl::ONE; 4], 4);
         let frame = frame(Quality::Medium);
-        let out = world.draw_single(&frame, &crate::image_engine::RawImages::default()).expect("the pass stands");
+        let out = world
+            .draw_single(&frame, &crate::image_engine::RawImages::default())
+            .expect("the pass stands");
         assert_eq!(out.len(), 64 * 48 * 4);
         let tape = &world.gl;
-        assert_eq!(tape.count("program"), 9, "mesh, stepped, lines, backdrop, three bloom steps, shadow, composite");
-        assert_eq!(tape.count("storage 4"), 2, "four samples of colour and of depth");
-        assert_eq!(tape.count("draw mesh 36 at 0 x2"), 1, "two cubes in one draw");
-        assert_eq!(tape.count("draw lines 6 x12"), 1, "twelve edges, one quad each");
+        assert_eq!(
+            tape.count("program"),
+            9,
+            "mesh, stepped, lines, backdrop, three bloom steps, shadow, composite"
+        );
+        assert_eq!(
+            tape.count("storage 4"),
+            2,
+            "four samples of colour and of depth"
+        );
+        assert_eq!(
+            tape.count("draw mesh 36 at 0 x2"),
+            1,
+            "two cubes in one draw"
+        );
+        assert_eq!(
+            tape.count("draw lines 6 x12"),
+            1,
+            "twelve edges, one quad each"
+        );
         assert_eq!(tape.count("blit 64x48"), 1, "the samples resolve once");
-        let mesh = tape.calls.iter().position(|call| call.starts_with("draw mesh")).unwrap();
-        let lines = tape.calls.iter().position(|call| call.starts_with("draw lines")).unwrap();
-        let blit = tape.calls.iter().position(|call| call.starts_with("blit")).unwrap();
+        let mesh = tape
+            .calls
+            .iter()
+            .position(|call| call.starts_with("draw mesh"))
+            .unwrap();
+        let lines = tape
+            .calls
+            .iter()
+            .position(|call| call.starts_with("draw lines"))
+            .unwrap();
+        let blit = tape
+            .calls
+            .iter()
+            .position(|call| call.starts_with("blit"))
+            .unwrap();
         assert!(mesh < lines && lines < blit);
         // the surfaces step back under the edges: the stepped program draws them
         assert!(frame.face_bias > 0.0);
@@ -1574,27 +2160,79 @@ mod tests {
     fn a_frame_with_a_bloom_draws_its_glow_and_runs_the_chain() {
         let world_of = || {
             let world = World::new();
-            world.add(Mesh::sphere(0.4), Material::unlit(Color::rgb(255, 200, 120)).emissive(Color::rgb(255, 200, 120), 3.0));
+            world.add(
+                Mesh::sphere(0.4),
+                Material::unlit(Color::rgb(255, 200, 120)).emissive(Color::rgb(255, 200, 120), 3.0),
+            );
             world
         };
-        let style = WorldStyle { quality: Quality::High, bloom: 0.6, ..WorldStyle::default() };
-        let frame = Rc::new(world_of().frame(&Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0), &style, (64, 48), 1.0));
+        let style = WorldStyle {
+            quality: Quality::High,
+            bloom: 0.6,
+            ..WorldStyle::default()
+        };
+        let frame = Rc::new(world_of().frame(
+            &Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0),
+            &style,
+            (64, 48),
+            1.0,
+        ));
         let mut world = GlWorld::new(Tape::default(), [gl::ONE; 4], 4);
-        world.draw_single(&frame, &crate::image_engine::RawImages::default()).expect("the pass stands");
+        world
+            .draw_single(&frame, &crate::image_engine::RawImages::default())
+            .expect("the pass stands");
         let tape = &world.gl;
-        assert_eq!(tape.count("storage 4"), 3, "four samples of colour, depth and glow");
-        assert_eq!(tape.count("clear_color_buffer 1"), 1, "the glow starts at none");
-        assert_eq!(tape.count("blit 64x48"), 2, "the colour and the glow resolve");
-        assert_eq!(tape.count("draw 3"), 8, "four steps down, three up, one spill");
-        assert_eq!(tape.count("blend 0x307 0x1 0x305 0x1"), 1, "the spill is a screen");
-        let spill = tape.calls.iter().position(|call| call == "blend 0x307 0x1 0x305 0x1").unwrap();
-        let resolve = tape.calls.iter().rposition(|call| call.starts_with("blit")).unwrap();
+        assert_eq!(
+            tape.count("storage 4"),
+            3,
+            "four samples of colour, depth and glow"
+        );
+        assert_eq!(
+            tape.count("clear_color_buffer 1"),
+            1,
+            "the glow starts at none"
+        );
+        assert_eq!(
+            tape.count("blit 64x48"),
+            2,
+            "the colour and the glow resolve"
+        );
+        assert_eq!(
+            tape.count("draw 3"),
+            8,
+            "four steps down, three up, one spill"
+        );
+        assert_eq!(
+            tape.count("blend 0x307 0x1 0x305 0x1"),
+            1,
+            "the spill is a screen"
+        );
+        let spill = tape
+            .calls
+            .iter()
+            .position(|call| call == "blend 0x307 0x1 0x305 0x1")
+            .unwrap();
+        let resolve = tape
+            .calls
+            .iter()
+            .rposition(|call| call.starts_with("blit"))
+            .unwrap();
         assert!(resolve < spill, "the chain reads the resolved target");
         assert!(world.blooms.is_empty(), "the target's bloom went with it");
         // without a bloom, one attachment and no chain
-        let plain = Rc::new(world_of().frame(&Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0), &WorldStyle { bloom: 0.0, ..style }, (64, 48), 1.0));
+        let plain = Rc::new(world_of().frame(
+            &Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0),
+            &WorldStyle {
+                bloom: 0.0,
+                ..style
+            },
+            (64, 48),
+            1.0,
+        ));
         let mut world = GlWorld::new(Tape::default(), [gl::ONE; 4], 4);
-        world.draw_single(&plain, &crate::image_engine::RawImages::default()).expect("the pass stands");
+        world
+            .draw_single(&plain, &crate::image_engine::RawImages::default())
+            .expect("the pass stands");
         assert_eq!(world.gl.count("draw 3"), 0);
         assert_eq!(world.gl.count("draw_buffers 2"), 0);
     }
@@ -1602,56 +2240,133 @@ mod tests {
     #[test]
     fn one_sample_draws_straight_into_the_texture() {
         let mut world = GlWorld::new(Tape::default(), [gl::ONE; 4], 4);
-        world.draw_single(&frame(Quality::Low), &crate::image_engine::RawImages::default()).expect("the pass stands");
+        world
+            .draw_single(
+                &frame(Quality::Low),
+                &crate::image_engine::RawImages::default(),
+            )
+            .expect("the pass stands");
         assert_eq!(world.gl.count("blit"), 0);
         assert_eq!(world.gl.count("storage 0"), 1, "a depth of one sample");
     }
 
     #[test]
     fn the_2d_state_comes_back_after_the_pass() {
-        let mut world = GlWorld::new(Tape::default(), [gl::ONE, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA], 4);
-        world.draw_single(&frame(Quality::Low), &crate::image_engine::RawImages::default()).expect("the pass stands");
+        let mut world = GlWorld::new(
+            Tape::default(),
+            [
+                gl::ONE,
+                gl::ONE_MINUS_SRC_ALPHA,
+                gl::ONE,
+                gl::ONE_MINUS_SRC_ALPHA,
+            ],
+            4,
+        );
+        world
+            .draw_single(
+                &frame(Quality::Low),
+                &crate::image_engine::RawImages::default(),
+            )
+            .expect("the pass stands");
         let tail: Vec<&String> = world.gl.calls.iter().rev().take(20).collect();
-        assert!(tail.iter().any(|call| *call == "disable 0xb71"), "depth off");
-        assert!(tail.iter().any(|call| *call == "enable 0xbe2"), "blending on");
-        assert!(tail.iter().any(|call| *call == "blend 0x1 0x303 0x1 0x303"), "the 2D factors");
+        assert!(
+            tail.iter().any(|call| *call == "disable 0xb71"),
+            "depth off"
+        );
+        assert!(
+            tail.iter().any(|call| *call == "enable 0xbe2"),
+            "blending on"
+        );
+        assert!(
+            tail.iter().any(|call| *call == "blend 0x1 0x303 0x1 0x303"),
+            "the 2D factors"
+        );
     }
 
     #[test]
     fn the_casters_go_into_the_map_before_the_frame_and_only_when_they_moved() {
         use crate::world::material::Light;
         let world = World::new();
-        world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::rgb(200, 90, 50)));
-        world.add(Mesh::plane(6.0, 6.0), Material::color(Color::rgb(200, 196, 188))).set_position(vec3(0.0, -0.5, 0.0));
+        world.add(
+            Mesh::cuboid(1.0, 1.0, 1.0),
+            Material::color(Color::rgb(200, 90, 50)),
+        );
+        world
+            .add(
+                Mesh::plane(6.0, 6.0),
+                Material::color(Color::rgb(200, 196, 188)),
+            )
+            .set_position(vec3(0.0, -0.5, 0.0));
         world.add_light(Light::sun().toward(vec3(0.5, -1.0, 0.7)).with_shadows());
-        let style = WorldStyle { quality: Quality::Low, ..WorldStyle::default() };
-        let frame = Rc::new(world.frame(&Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0), &style, (64, 48), 1.0));
+        let style = WorldStyle {
+            quality: Quality::Low,
+            ..WorldStyle::default()
+        };
+        let frame = Rc::new(world.frame(
+            &Camera::orbiting(Vec3::ZERO, 30.0, 25.0, 6.0),
+            &style,
+            (64, 48),
+            1.0,
+        ));
         assert!(frame.shadow.is_some());
         let mut gl_world = GlWorld::new(Tape::default(), [gl::ONE; 4], 4);
-        gl_world.draw_single(&frame, &crate::image_engine::RawImages::default()).expect("the pass stands");
+        gl_world
+            .draw_single(&frame, &crate::image_engine::RawImages::default())
+            .expect("the pass stands");
         let tape = &gl_world.gl;
-        assert_eq!(tape.count("image 0 0x81a5 1024x1024"), 1, "a map of the quality's side");
-        let draws: Vec<&String> = tape.calls.iter().filter(|call| call.starts_with("draw mesh")).collect();
+        assert_eq!(
+            tape.count("image 0 0x81a5 1024x1024"),
+            1,
+            "a map of the quality's side"
+        );
+        let draws: Vec<&String> = tape
+            .calls
+            .iter()
+            .filter(|call| call.starts_with("draw mesh"))
+            .collect();
         // the cube and the floor into the map, then the same two into the target
         assert_eq!(draws.len(), 4, "{draws:?}");
-        let data = tape.calls.iter().position(|call| *call == format!("data {:#x} 128", gl::ARRAY_BUFFER)).expect("two casters' rows");
-        let first_draw = tape.calls.iter().position(|call| call.starts_with("draw mesh")).unwrap();
+        let data = tape
+            .calls
+            .iter()
+            .position(|call| *call == format!("data {:#x} 128", gl::ARRAY_BUFFER))
+            .expect("two casters' rows");
+        let first_draw = tape
+            .calls
+            .iter()
+            .position(|call| call.starts_with("draw mesh"))
+            .unwrap();
         assert!(data < first_draw, "the rows go up before the casters draw");
-        assert!(gl_world.shadow_maps.is_empty(), "the single frame gave its map back");
+        assert!(
+            gl_world.shadow_maps.is_empty(),
+            "the single frame gave its map back"
+        );
 
         // a job whose map holds the casters draws only the frame
         let mut gl_world = GlWorld::new(Tape::default(), [gl::ONE; 4], 4);
         let door = gl_world.door().unwrap();
-        let mut job = WorldJob::single(door, &frame, &crate::image_engine::RawImages::default()).unwrap();
+        let mut job =
+            WorldJob::single(door, &frame, &crate::image_engine::RawImages::default()).unwrap();
         job.shadow.as_mut().unwrap().draw = false;
         gl_world.gl.calls.clear();
         gl_world.encode(std::slice::from_ref(&job));
-        assert_eq!(gl_world.gl.count("draw mesh"), 2, "the map is read, not drawn");
+        assert_eq!(
+            gl_world.gl.count("draw mesh"),
+            2,
+            "the map is read, not drawn"
+        );
     }
 
     #[test]
     fn a_device_that_refuses_a_program_leaves_worlds_to_the_cpu() {
-        let mut world = GlWorld::new(Tape { refuse: true, ..Tape::default() }, [gl::ONE; 4], 4);
+        let mut world = GlWorld::new(
+            Tape {
+                refuse: true,
+                ..Tape::default()
+            },
+            [gl::ONE; 4],
+            4,
+        );
         assert!(world.door().is_none());
         assert!(world.failed());
         assert!(world.door().is_none(), "never asked again");

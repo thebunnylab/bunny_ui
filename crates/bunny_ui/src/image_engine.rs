@@ -69,7 +69,11 @@ pub enum ImageSource {
     /// only resamples and uploads them, so every tier draws it the way
     /// it draws any other image. No engine sees this variant either —
     /// there is nothing to decode.
-    Rgba { key: u64, size: (u32, u32), rgba: FeedBytes },
+    Rgba {
+        key: u64,
+        size: (u32, u32),
+        rgba: FeedBytes,
+    },
     /// Pixels the app filled itself with every colour already multiplied
     /// by its alpha — a compositor's tile. A GPU tier uploads them as they
     /// are and lays them texel for texel on the device grid with
@@ -78,11 +82,19 @@ pub enum ImageSource {
     /// same integers. Wherever a pipeline only speaks straight alpha (a
     /// turned sprite, a veil, a mirror, a platform canvas) it reads them
     /// unpremultiplied.
-    Premultiplied { key: u64, size: (u32, u32), rgba: FeedBytes },
+    Premultiplied {
+        key: u64,
+        size: (u32, u32),
+        rgba: FeedBytes,
+    },
     /// Immutable GPU frame. The platform imports its owned payload directly;
     /// CPU/headless renderers never download it implicitly. The producer must
     /// publish only completed frames and retain resources through this owner.
-    Native { key: u64, size: (u32, u32), payload: std::sync::Arc<dyn std::any::Any + Send + Sync> },
+    Native {
+        key: u64,
+        size: (u32, u32),
+        payload: std::sync::Arc<dyn std::any::Any + Send + Sync>,
+    },
     /// A picture whose BYTES change every frame and whose identity does
     /// not — a camera, a decoded video, a chart redrawing itself. `key`
     /// is the SLOT: the texture a tier keeps for it. `generation` moves
@@ -91,13 +103,23 @@ pub enum ImageSource {
     /// to its box with a linear sampler; nothing is resampled on the
     /// CPU, nothing is minted per frame, and the shared atlas never
     /// hears of it. [`ImageFeed`] is the handle that mints these.
-    Feed { key: u64, generation: u64, size: (u32, u32), format: PixelFormat, bytes: FeedBytes },
+    Feed {
+        key: u64,
+        generation: u64,
+        size: (u32, u32),
+        format: PixelFormat,
+        bytes: FeedBytes,
+    },
     /// Any source, seen through a VEIL — what `.opacity(…)` leaves for
     /// the pixel pipelines, where there is no offscreen layer to fade.
     /// The fade rides the identity, so the compositor, the GPU atlas
     /// and the damage diff need to learn nothing: a faded image is
     /// simply another image.
-    Faded { key: u64, inner: Rc<ImageSource>, alpha: u8 },
+    Faded {
+        key: u64,
+        inner: Rc<ImageSource>,
+        alpha: u8,
+    },
     /// Any source, seen in a MIRROR — what a view that
     /// `.flips_for_right_to_left_layout_direction(true)` leaves for the
     /// pixel pipelines in a right-to-left scene: a chevron that points
@@ -114,7 +136,12 @@ pub enum ImageSource {
     /// drawn again on the CPU to be faded. Built by
     /// `Painter::world` (feature `3d`); without the feature nothing makes
     /// one.
-    World { key: u64, generation: u64, veil: u8, shot: WorldShot },
+    World {
+        key: u64,
+        generation: u64,
+        veil: u8,
+        shot: WorldShot,
+    },
 }
 
 /// What a world picture carries to the pipelines: the frozen world, the
@@ -160,7 +187,10 @@ impl ImageSource {
     /// Bytes with the APP's own identity — the exit for assets that
     /// already carry an id (skips hashing a large blob).
     pub fn bytes_keyed(key: u64, bytes: impl Into<Rc<[u8]>>) -> ImageSource {
-        ImageSource::Bytes { key, bytes: bytes.into() }
+        ImageSource::Bytes {
+            key,
+            bytes: bytes.into(),
+        }
     }
 
     /// Pixels the app filled ITSELF — straight RGBA, `width × height × 4`,
@@ -180,7 +210,11 @@ impl ImageSource {
             (size.0 as usize) * (size.1 as usize) * 4,
             "an RGBA buffer is width × height × 4 bytes"
         );
-        ImageSource::Rgba { key: key ^ RGBA_TAG, size, rgba: FeedBytes::Local(rgba) }
+        ImageSource::Rgba {
+            key: key ^ RGBA_TAG,
+            size,
+            rgba: FeedBytes::Local(rgba),
+        }
     }
 
     /// [`ImageSource::rgba`] with pixels another thread made and keeps — a
@@ -191,7 +225,11 @@ impl ImageSource {
             (size.0 as usize) * (size.1 as usize) * 4,
             "an RGBA buffer is width × height × 4 bytes"
         );
-        ImageSource::Rgba { key: key ^ RGBA_TAG, size, rgba: FeedBytes::Shared(rgba) }
+        ImageSource::Rgba {
+            key: key ^ RGBA_TAG,
+            size,
+            rgba: FeedBytes::Shared(rgba),
+        }
     }
 
     /// Pixels the app filled ITSELF, premultiplied: `width × height × 4`,
@@ -210,7 +248,11 @@ impl ImageSource {
             "an RGBA buffer is width × height × 4 bytes"
         );
         let key = key ^ PREMULTIPLIED_TAG;
-        ImageSource::Premultiplied { key, size, rgba: FeedBytes::Local(rgba) }
+        ImageSource::Premultiplied {
+            key,
+            size,
+            rgba: FeedBytes::Local(rgba),
+        }
     }
 
     /// [`ImageSource::rgba_premultiplied`] with pixels another thread made
@@ -226,7 +268,11 @@ impl ImageSource {
             "an RGBA buffer is width × height × 4 bytes"
         );
         let key = key ^ PREMULTIPLIED_TAG;
-        ImageSource::Premultiplied { key, size, rgba: FeedBytes::Shared(rgba) }
+        ImageSource::Premultiplied {
+            key,
+            size,
+            rgba: FeedBytes::Shared(rgba),
+        }
     }
 
     /// One frame of a feed, for an app that keeps its own slots and
@@ -269,7 +315,13 @@ impl ImageSource {
             bytes.len() >= format.bytes_for(size),
             "a feed frame holds its whole picture"
         );
-        ImageSource::Feed { key: key.0, generation, size, format, bytes: FeedBytes::Shared(bytes) }
+        ImageSource::Feed {
+            key: key.0,
+            generation,
+            size,
+            format,
+            bytes: FeedBytes::Shared(bytes),
+        }
     }
 
     /// A tinted glyph — built at PLACEMENT, where the ink is known.
@@ -294,7 +346,11 @@ impl ImageSource {
         forced: bool,
         turn: crate::angle::Angle,
     ) -> ImageSource {
-        let turn = if turn.is_zero() { 0.0 } else { turn.as_radians() as f32 };
+        let turn = if turn.is_zero() {
+            0.0
+        } else {
+            turn.as_radians() as f32
+        };
         ImageSource::inked(symbol, color, forced, turn)
     }
 
@@ -309,10 +365,7 @@ impl ImageSource {
     /// It is the exact inverse of the per-draw tint, and both readings
     /// are right: a tree names a language and wants its colours; a bar
     /// names a state and wants one.
-    pub fn symbol_forced(
-        symbol: crate::icon::Symbol,
-        color: crate::layout::Color,
-    ) -> ImageSource {
+    pub fn symbol_forced(symbol: crate::icon::Symbol, color: crate::layout::Color) -> ImageSource {
         ImageSource::inked(symbol, color, true, 0.0)
     }
 
@@ -338,7 +391,13 @@ impl ImageSource {
         }
         key = key.wrapping_mul(0xff51_afd7_ed55_8ccd);
         key ^= key >> 33;
-        ImageSource::Symbol { key, symbol, color, forced, turn }
+        ImageSource::Symbol {
+            key,
+            symbol,
+            color,
+            forced,
+            turn,
+        }
     }
 
     /// A traced path — built at PAINT, where the geometry is known.
@@ -356,9 +415,8 @@ impl ImageSource {
         let mut hasher = motor::hash::FxHasher::default();
         hasher.write_u64(PATH_TAG);
         hasher.write_usize(verbs.len());
-        let number = |hasher: &mut motor::hash::FxHasher, value: f32| {
-            hasher.write_u32(value.to_bits())
-        };
+        let number =
+            |hasher: &mut motor::hash::FxHasher, value: f32| hasher.write_u32(value.to_bits());
         for verb in verbs.iter() {
             match *verb {
                 Verb::Move(x, y) => {
@@ -421,7 +479,12 @@ impl ImageSource {
             Ink::Ramp(ramp) => {
                 hasher.write_u8(8);
                 match ramp {
-                    crate::layout::Gradient::Linear { start, end, from, to } => {
+                    crate::layout::Gradient::Linear {
+                        start,
+                        end,
+                        from,
+                        to,
+                    } => {
                         hasher.write_u8(0);
                         for value in [start.x, start.y, end.x, end.y] {
                             hasher.write_u64(value.to_bits());
@@ -438,9 +501,7 @@ impl ImageSource {
                         outer,
                     } => {
                         hasher.write_u8(1);
-                        for value in
-                            [center.x, center.y, start, end.unwrap_or(f64::NAN), aspect]
-                        {
+                        for value in [center.x, center.y, start, end.unwrap_or(f64::NAN), aspect] {
                             hasher.write_u64(value.to_bits());
                         }
                         colour(&mut hasher, inner);
@@ -451,7 +512,13 @@ impl ImageSource {
         }
         number(&mut hasher, box_size.0);
         number(&mut hasher, box_size.1);
-        ImageSource::Path { key: hasher.finish(), verbs, paint, ink, box_size }
+        ImageSource::Path {
+            key: hasher.finish(),
+            verbs,
+            paint,
+            ink,
+            box_size,
+        }
     }
 
     /// The same source behind a veil. `1.0` gives the source back
@@ -464,14 +531,29 @@ impl ImageSource {
         }
         // a world fades on the tier, in the copy that composites it: the
         // veil rides the identity and the picture is not drawn again
-        if let ImageSource::World { key, generation, veil, shot } = self {
+        if let ImageSource::World {
+            key,
+            generation,
+            veil,
+            shot,
+        } = self
+        {
             let veil = ((*veil as u32 * alpha as u32 + 127) / 255) as u8;
-            return ImageSource::World { key: *key, generation: *generation, veil, shot: shot.clone() };
+            return ImageSource::World {
+                key: *key,
+                generation: *generation,
+                veil,
+                shot: shot.clone(),
+            };
         }
         // a veil over a veil multiplies, and only the OUTER one stays:
         // the identity of a stack of fades is one number
         let (inner, alpha) = match self {
-            ImageSource::Faded { inner, alpha: under, .. } => (
+            ImageSource::Faded {
+                inner,
+                alpha: under,
+                ..
+            } => (
                 Rc::clone(inner),
                 ((*under as u32 * alpha as u32 + 127) / 255) as u8,
             ),
@@ -487,7 +569,11 @@ impl ImageSource {
             hasher.write_u64(*generation);
         }
         hasher.write_u8(alpha);
-        ImageSource::Faded { key: hasher.finish(), inner, alpha }
+        ImageSource::Faded {
+            key: hasher.finish(),
+            inner,
+            alpha,
+        }
     }
 
     /// The source seen in a mirror — what a right-to-left scene does to
@@ -511,7 +597,10 @@ impl ImageSource {
         if let ImageSource::Feed { generation, .. } = &*inner {
             hasher.write_u64(*generation);
         }
-        ImageSource::Mirrored { key: hasher.finish(), inner }
+        ImageSource::Mirrored {
+            key: hasher.finish(),
+            inner,
+        }
     }
 
     /// The cheap identity — what diffs, caches and the wire carry.
@@ -535,7 +624,15 @@ impl ImageSource {
     /// slot, and a frame number that moves with the generation and the
     /// veil. `None` for any other picture.
     pub fn world_feed(&self) -> Option<(u64, u64)> {
-        let ImageSource::World { key, generation, veil, .. } = self else { return None };
+        let ImageSource::World {
+            key,
+            generation,
+            veil,
+            ..
+        } = self
+        else {
+            return None;
+        };
         let mut hasher = motor::hash::FxHasher::default();
         hasher.write_u64(*generation);
         hasher.write_u8(*veil);
@@ -559,28 +656,38 @@ impl PartialEq for ImageSource {
         match (self, other) {
             (
                 ImageSource::Bytes { key, bytes },
-                ImageSource::Bytes { key: other_key, bytes: other_bytes },
+                ImageSource::Bytes {
+                    key: other_key,
+                    bytes: other_bytes,
+                },
             ) => key == other_key && bytes.len() == other_bytes.len(),
             (
                 ImageSource::FileIcon { path, .. },
-                ImageSource::FileIcon { path: other_path, .. },
+                ImageSource::FileIcon {
+                    path: other_path, ..
+                },
             ) => path == other_path,
-            (
-                ImageSource::Symbol { key, .. },
-                ImageSource::Symbol { key: other_key, .. },
-            )
-            | (
-                ImageSource::Path { key, .. },
-                ImageSource::Path { key: other_key, .. },
-            ) => key == other_key,
+            (ImageSource::Symbol { key, .. }, ImageSource::Symbol { key: other_key, .. })
+            | (ImageSource::Path { key, .. }, ImageSource::Path { key: other_key, .. }) => {
+                key == other_key
+            }
             (
                 ImageSource::Native { key, size, .. },
-                ImageSource::Native { key: other_key, size: other_size, .. },
+                ImageSource::Native {
+                    key: other_key,
+                    size: other_size,
+                    ..
+                },
             ) => key == other_key && size == other_size,
             // the slot AND the frame: two generations of one feed are two
             // images to the damage diff, one texture to the tier
             (
-                ImageSource::Feed { key, generation, size, .. },
+                ImageSource::Feed {
+                    key,
+                    generation,
+                    size,
+                    ..
+                },
                 ImageSource::Feed {
                     key: other_key,
                     generation: other_generation,
@@ -588,26 +695,29 @@ impl PartialEq for ImageSource {
                     ..
                 },
             ) => key == other_key && generation == other_generation && size == other_size,
-            (
-                ImageSource::Rgba { key, .. },
-                ImageSource::Rgba { key: other_key, .. },
-            )
+            (ImageSource::Rgba { key, .. }, ImageSource::Rgba { key: other_key, .. })
             | (
                 ImageSource::Premultiplied { key, .. },
                 ImageSource::Premultiplied { key: other_key, .. },
             )
-            | (
-                ImageSource::Faded { key, .. },
-                ImageSource::Faded { key: other_key, .. },
-            )
-            | (
-                ImageSource::Mirrored { key, .. },
-                ImageSource::Mirrored { key: other_key, .. },
-            ) => key == other_key,
+            | (ImageSource::Faded { key, .. }, ImageSource::Faded { key: other_key, .. })
+            | (ImageSource::Mirrored { key, .. }, ImageSource::Mirrored { key: other_key, .. }) => {
+                key == other_key
+            }
             // the slot, the picture and the veil: one target, many frames
             (
-                ImageSource::World { key, generation, veil, .. },
-                ImageSource::World { key: other_key, generation: other_generation, veil: other_veil, .. },
+                ImageSource::World {
+                    key,
+                    generation,
+                    veil,
+                    ..
+                },
+                ImageSource::World {
+                    key: other_key,
+                    generation: other_generation,
+                    veil: other_veil,
+                    ..
+                },
             ) => key == other_key && generation == other_generation && veil == other_veil,
             _ => false,
         }
@@ -623,7 +733,13 @@ impl fmt::Debug for ImageSource {
                 write!(f, "bytes(0x{key:016x}, {}b)", bytes.len())
             }
             ImageSource::FileIcon { path, .. } => write!(f, "file-icon({path})"),
-            ImageSource::Symbol { symbol, color, forced, turn, .. } => write!(
+            ImageSource::Symbol {
+                symbol,
+                color,
+                forced,
+                turn,
+                ..
+            } => write!(
                 f,
                 "symbol({}, #{:02x}{:02x}{:02x}{:02x}{}{})",
                 symbol.name,
@@ -638,27 +754,42 @@ impl fmt::Debug for ImageSource {
                 if *turn == 0.0 {
                     String::new()
                 } else {
-                    format!(", turned {}°", (f64::from(*turn).to_degrees() * 100.0).round() / 100.0)
+                    format!(
+                        ", turned {}°",
+                        (f64::from(*turn).to_degrees() * 100.0).round() / 100.0
+                    )
                 }
             ),
             ImageSource::Path { key, verbs, .. } => {
                 write!(f, "path(0x{key:016x}, {} verbs)", verbs.len())
             }
-            ImageSource::Native { key, size, .. } => write!(f, "native(0x{key:016x}, {}×{})", size.0, size.1),
+            ImageSource::Native { key, size, .. } => {
+                write!(f, "native(0x{key:016x}, {}×{})", size.0, size.1)
+            }
             ImageSource::Rgba { key, size, .. } => {
                 write!(f, "rgba(0x{key:016x}, {}×{})", size.0, size.1)
             }
             ImageSource::Premultiplied { key, size, .. } => {
                 write!(f, "premultiplied(0x{key:016x}, {}×{})", size.0, size.1)
             }
-            ImageSource::Feed { key, generation, size, .. } => {
+            ImageSource::Feed {
+                key,
+                generation,
+                size,
+                ..
+            } => {
                 write!(f, "feed(0x{key:016x}, {}×{} #{generation})", size.0, size.1)
             }
             ImageSource::Faded { inner, alpha, .. } => {
                 write!(f, "faded({inner:?}, {alpha})")
             }
             ImageSource::Mirrored { inner, .. } => write!(f, "mirrored({inner:?})"),
-            ImageSource::World { key, generation, veil, .. } => {
+            ImageSource::World {
+                key,
+                generation,
+                veil,
+                ..
+            } => {
                 write!(f, "world(0x{key:016x} #{generation}, veil {veil})")
             }
         }
@@ -699,12 +830,7 @@ pub trait ImageEngine {
 
     /// The source resampled to EXACTLY `width`×`height` physical px.
     /// `None` = nothing to paint (not decoded yet, zero size, broken).
-    fn raster(
-        &self,
-        source: &ImageSource,
-        width: usize,
-        height: usize,
-    ) -> Option<Rc<ImageRaster>>;
+    fn raster(&self, source: &ImageSource, width: usize, height: usize) -> Option<Rc<ImageRaster>>;
 }
 
 /// The ONE door every pipeline asks for pixels through. A vector glyph
@@ -715,7 +841,12 @@ pub trait ImageEngine {
 /// Nearest-neighbor into the destination size — integer division keeps
 /// it deterministic on every machine, which is what lets the CPU and the
 /// GPU tiers assert byte equality.
-fn resample_rgba(source: &[u8], (src_w, src_h): (u32, u32), width: usize, height: usize) -> Vec<u8> {
+fn resample_rgba(
+    source: &[u8],
+    (src_w, src_h): (u32, u32),
+    width: usize,
+    height: usize,
+) -> Vec<u8> {
     let (src_w, src_h) = (src_w as usize, src_h as usize);
     // the same size is the same bytes: the pictures an app draws at its
     // own pixels (a layer it flattened, a feed) never walk pixel by pixel
@@ -772,7 +903,9 @@ pub fn premultiplied_pixels(
     width: usize,
     height: usize,
 ) -> Option<std::borrow::Cow<'_, [u8]>> {
-    let ImageSource::Premultiplied { size, rgba, .. } = source else { return None };
+    let ImageSource::Premultiplied { size, rgba, .. } = source else {
+        return None;
+    };
     if width == 0 || height == 0 || size.0 == 0 || size.1 == 0 {
         return None;
     }
@@ -780,7 +913,9 @@ pub fn premultiplied_pixels(
     if (size.0 as usize, size.1 as usize) == (width, height) && rgba.len() >= width * height * 4 {
         return Some(std::borrow::Cow::Borrowed(&rgba[..width * height * 4]));
     }
-    Some(std::borrow::Cow::Owned(resample_rgba(rgba, *size, width, height)))
+    Some(std::borrow::Cow::Owned(resample_rgba(
+        rgba, *size, width, height,
+    )))
 }
 
 pub fn raster_source(
@@ -791,12 +926,20 @@ pub fn raster_source(
 ) -> Option<Rc<ImageRaster>> {
     match source {
         ImageSource::Native { .. } => None,
-        ImageSource::Symbol { key, symbol, color, forced, turn } => {
-            crate::icon::raster(*key, symbol, *color, *forced, *turn, width, height)
-        }
-        ImageSource::Path { key, verbs, paint, ink, box_size } => {
-            crate::icon::raster_trace(*key, verbs, *paint, *ink, *box_size, width, height)
-        }
+        ImageSource::Symbol {
+            key,
+            symbol,
+            color,
+            forced,
+            turn,
+        } => crate::icon::raster(*key, symbol, *color, *forced, *turn, width, height),
+        ImageSource::Path {
+            key,
+            verbs,
+            paint,
+            ink,
+            box_size,
+        } => crate::icon::raster_trace(*key, verbs, *paint, *ink, *box_size, width, height),
         // the app's own pixels: no decode, no platform — resampled to
         // the box the frame asked for and handed on
         ImageSource::Rgba { size, rgba, .. } => {
@@ -812,16 +955,34 @@ pub fn raster_source(
         // a pipeline that blends straight reads them straight
         ImageSource::Premultiplied { .. } => {
             let rgba = premultiplied_pixels(source, width, height)?;
-            Some(Rc::new(ImageRaster { width, height, rgba: unpremultiplied(&rgba) }))
+            Some(Rc::new(ImageRaster {
+                width,
+                height,
+                rgba: unpremultiplied(&rgba),
+            }))
         }
         // a feed scales BILINEAR, like the sampler the GPU tiers read it
         // with, once per generation and size — the damage replay asks
         // several times a frame
-        ImageSource::Feed { key, generation, size, format, bytes } => {
+        ImageSource::Feed {
+            key,
+            generation,
+            size,
+            format,
+            bytes,
+        } => {
             if width == 0 || height == 0 || size.0 == 0 || size.1 == 0 {
                 return None;
             }
-            Some(feed_raster(*key, *generation, *size, *format, bytes, width, height))
+            Some(feed_raster(
+                *key,
+                *generation,
+                *size,
+                *format,
+                bytes,
+                width,
+                height,
+            ))
         }
         ImageSource::Faded { key, inner, alpha } => {
             fade_raster(*key, engine, inner, *alpha, width, height)
@@ -829,7 +990,12 @@ pub fn raster_source(
         ImageSource::Mirrored { key, inner } => mirror_raster(*key, engine, inner, width, height),
         // the oracle draws the world where no tier does
         #[cfg(feature = "3d")]
-        ImageSource::World { key, generation, veil, shot } => {
+        ImageSource::World {
+            key,
+            generation,
+            veil,
+            shot,
+        } => {
             crate::world::view::world_raster(engine, *key, *generation, *veil, shot, width, height)
         }
         #[cfg(not(feature = "3d"))]
@@ -900,7 +1066,11 @@ fn fade_raster(
     for pixel in rgba.as_chunks_mut::<4>().0 {
         pixel[3] = ((pixel[3] as u32 * alpha as u32 + 127) / 255) as u8;
     }
-    let faded = Rc::new(ImageRaster { width: source.width, height: source.height, rgba });
+    let faded = Rc::new(ImageRaster {
+        width: source.width,
+        height: source.height,
+        rgba,
+    });
     FADED.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len() >= FADE_KEEP {
@@ -944,7 +1114,11 @@ fn mirror_raster(
             }
         }
     }
-    let mirrored = Rc::new(ImageRaster { width: source.width, height: source.height, rgba });
+    let mirrored = Rc::new(ImageRaster {
+        width: source.width,
+        height: source.height,
+        rgba,
+    });
     MIRRORED.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len() >= FADE_KEEP {
@@ -1042,7 +1216,11 @@ impl Yuv {
         let (luma_scale, luma_offset, chroma_scale) = if self.full_range {
             (1.0, 0.0, 1.0)
         } else {
-            (top / (219.0 * unit), 16.0 * unit / top, top / (224.0 * unit))
+            (
+                top / (219.0 * unit),
+                16.0 * unit / top,
+                top / (224.0 * unit),
+            )
         };
         let half = (1u32 << (bits - 1)) as f32 / top;
         // R = Y' + 2(1 − kr)·Cr; B = Y' + 2(1 − kb)·Cb; G from both
@@ -1308,9 +1486,10 @@ fn feed_raster(
 ) -> Rc<ImageRaster> {
     let slot = (key, width, height);
     let warm = FEEDS.with(|cache| {
-        cache.borrow().get(&slot).and_then(|feed| {
-            (feed.generation == generation).then(|| Rc::clone(&feed.raster))
-        })
+        cache
+            .borrow()
+            .get(&slot)
+            .and_then(|feed| (feed.generation == generation).then(|| Rc::clone(&feed.raster)))
     });
     if let Some(raster) = warm {
         return raster;
@@ -1321,13 +1500,23 @@ fn feed_raster(
             resample_rgba_bilinear(&yuv.to_rgba(bytes, size), size, width, height)
         }
     };
-    let raster = Rc::new(ImageRaster { width, height, rgba });
+    let raster = Rc::new(ImageRaster {
+        width,
+        height,
+        rgba,
+    });
     FEEDS.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len() >= FEED_KEEP && !cache.contains_key(&slot) {
             cache.clear();
         }
-        cache.insert(slot, FeedRaster { generation, raster: Rc::clone(&raster) });
+        cache.insert(
+            slot,
+            FeedRaster {
+                generation,
+                raster: Rc::clone(&raster),
+            },
+        );
     });
     raster
 }
@@ -1431,12 +1620,7 @@ impl RawImages {
 
     /// Nearest-neighbor into the destination size — integer division
     /// keeps it deterministic on every machine.
-    fn resample(
-        bytes: &[u8],
-        size: (u32, u32),
-        width: usize,
-        height: usize,
-    ) -> Vec<u8> {
+    fn resample(bytes: &[u8], size: (u32, u32), width: usize, height: usize) -> Vec<u8> {
         resample_rgba(&bytes[RAW_HEADER..], size, width, height)
     }
 
@@ -1460,7 +1644,11 @@ impl RawImages {
         let mut rgba = vec![0u8; width * height * 4];
         for y in 0..height {
             for x in 0..width {
-                let color = if (x / cell + y / cell).is_multiple_of(2) { light } else { dark };
+                let color = if (x / cell + y / cell).is_multiple_of(2) {
+                    light
+                } else {
+                    dark
+                };
                 let to = (y * width + x) * 4;
                 rgba[to..to + 4].copy_from_slice(&color);
             }
@@ -1496,12 +1684,7 @@ impl ImageEngine for RawImages {
         }
     }
 
-    fn raster(
-        &self,
-        source: &ImageSource,
-        width: usize,
-        height: usize,
-    ) -> Option<Rc<ImageRaster>> {
+    fn raster(&self, source: &ImageSource, width: usize, height: usize) -> Option<Rc<ImageRaster>> {
         if width == 0 || height == 0 {
             return None;
         }
@@ -1528,7 +1711,11 @@ impl ImageEngine for RawImages {
                 return None;
             }
         };
-        let raster = Rc::new(ImageRaster { width, height, rgba });
+        let raster = Rc::new(ImageRaster {
+            width,
+            height,
+            rgba,
+        });
         let mut rasters = self.rasters.borrow_mut();
         if rasters.len() >= IMAGE_KEEP {
             rasters.clear();
@@ -1544,27 +1731,43 @@ mod tests {
 
     #[test]
     fn planar_yuv_reads_its_range_and_depth_on_the_cpu() {
-        let limited = Yuv { bits: 8, matrix: YuvMatrix::Bt709, full_range: false };
-        assert_eq!(limited.to_rgba(&[235, 128, 128], (1, 1)), [255, 255, 255, 255]);
+        let limited = Yuv {
+            bits: 8,
+            matrix: YuvMatrix::Bt709,
+            full_range: false,
+        };
+        assert_eq!(
+            limited.to_rgba(&[235, 128, 128], (1, 1)),
+            [255, 255, 255, 255]
+        );
         assert_eq!(limited.to_rgba(&[16, 128, 128], (1, 1)), [0, 0, 0, 255]);
-        let deep = Yuv { bits: 10, matrix: YuvMatrix::Bt2020, full_range: false };
-        let samples: Vec<u8> = [940u16, 512, 512].iter().flat_map(|s| s.to_le_bytes()).collect();
+        let deep = Yuv {
+            bits: 10,
+            matrix: YuvMatrix::Bt2020,
+            full_range: false,
+        };
+        let samples: Vec<u8> = [940u16, 512, 512]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
         assert_eq!(deep.to_rgba(&samples, (1, 1)), [255, 255, 255, 255]);
         // 3×3: chroma planes 2×2, the last column and row share the last sample
         let format = PixelFormat::I420(limited);
         assert_eq!(format.bytes_for((3, 3)), 9 + 2 * 4);
         assert_eq!(PixelFormat::I420(deep).bytes_for((3, 3)), 2 * (9 + 2 * 4));
-        let red = limited.to_rgba(&[[63u8; 9].as_slice(), &[102; 4], &[240; 4]].concat(), (3, 3));
-        assert!(red.chunks(4).all(|p| p[0] > 250 && p[1] < 5 && p[2] < 5), "{red:?}");
+        let red = limited.to_rgba(
+            &[[63u8; 9].as_slice(), &[102; 4], &[240; 4]].concat(),
+            (3, 3),
+        );
+        assert!(
+            red.chunks(4).all(|p| p[0] > 250 && p[1] < 5 && p[2] < 5),
+            "{red:?}"
+        );
     }
 
     fn two_by_one() -> ImageSource {
         // red then blue, 2×1
-        ImageSource::from_bytes(RawImages::encode(
-            2,
-            1,
-            &[255, 0, 0, 255, 0, 0, 255, 255],
-        ))
+        ImageSource::from_bytes(RawImages::encode(2, 1, &[255, 0, 0, 255, 0, 0, 255, 255]))
     }
 
     /// The app's own pixels land exactly where the same pixels land
@@ -1579,13 +1782,19 @@ mod tests {
         for (width, height) in [(2, 1), (4, 2), (1, 1)] {
             let ours = raster_source(&engine, &direct, width, height).expect("pixels");
             let encoded = raster_source(&engine, &two_by_one(), width, height).expect("pixels");
-            assert_eq!(ours.rgba, encoded.rgba, "{width}x{height} resamples the same");
+            assert_eq!(
+                ours.rgba, encoded.rgba,
+                "{width}x{height} resamples the same"
+            );
         }
         // the identity is the app's, and a new key IS a new image
         assert_eq!(direct, ImageSource::rgba(7, (2, 1), pixels));
         assert_ne!(direct, ImageSource::rgba(8, (2, 1), pixels));
         // no engine ever sees it — the door answers first
-        assert_eq!(format!("{direct:?}"), format!("rgba(0x{:016x}, 2×1)", direct.key()));
+        assert_eq!(
+            format!("{direct:?}"),
+            format!("rgba(0x{:016x}, 2×1)", direct.key())
+        );
     }
 
     #[test]
@@ -1613,17 +1822,24 @@ mod tests {
         assert_eq!(&raster.rgba[..4], &[255, 0, 0, 255]);
         assert_eq!(&raster.rgba[8..12], &[0, 0, 255, 255]);
         let again = engine.raster(&source, 4, 2).expect("pixels");
-        assert!(Rc::ptr_eq(&raster, &again), "the cache returns the same allocation");
+        assert!(
+            Rc::ptr_eq(&raster, &again),
+            "the cache returns the same allocation"
+        );
     }
 
     #[test]
     fn a_file_icon_checkers_by_identity() {
         let engine = RawImages::default();
-        let one = engine.raster(&file_icon("src/main.rs"), 16, 16).expect("pixels");
+        let one = engine
+            .raster(&file_icon("src/main.rs"), 16, 16)
+            .expect("pixels");
         let same = RawImages::default()
             .raster(&file_icon("src/main.rs"), 16, 16)
             .expect("pixels");
-        let other = engine.raster(&file_icon("src/lib.rs"), 16, 16).expect("pixels");
+        let other = engine
+            .raster(&file_icon("src/lib.rs"), 16, 16)
+            .expect("pixels");
         assert_eq!(one.rgba, same.rgba, "same path, same pixels, any engine");
         assert_ne!(one.rgba, other.rgba, "distinct paths read distinct");
     }
@@ -1632,7 +1848,10 @@ mod tests {
     fn identity_compares_and_debug_stays_small() {
         let source = two_by_one();
         assert_eq!(source, source.clone());
-        assert_ne!(source, ImageSource::from_bytes(&b"bnyr\x01\x00\x00\x00\x01\x00\x00\x00AAAA"[..]));
+        assert_ne!(
+            source,
+            ImageSource::from_bytes(&b"bnyr\x01\x00\x00\x00\x01\x00\x00\x00AAAA"[..])
+        );
         let printed = format!("{source:?}");
         assert!(printed.starts_with("bytes(0x"), "{printed}");
         assert!(printed.len() < 40, "debug never spills content: {printed}");
@@ -1653,11 +1872,20 @@ mod tests {
         use crate::layout::Color;
 
         let engine = RawImages::default();
-        let ink = Color { r: 255, g: 255, b: 255, a: 255 };
+        let ink = Color {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 255,
+        };
         let solid = ImageSource::symbol(house::CLOSE, ink);
         let half = solid.faded(0.5);
         assert_ne!(solid.key(), half.key(), "a fade is a new identity");
-        assert_eq!(solid.faded(1.0).key(), solid.key(), "and no fade is no cost");
+        assert_eq!(
+            solid.faded(1.0).key(),
+            solid.key(),
+            "and no fade is no cost"
+        );
 
         let full = raster_source(&engine, &solid, 24, 24).expect("the glyph rasterizes");
         let faded = raster_source(&engine, &half, 24, 24).expect("so does the veil over it");
@@ -1672,7 +1900,10 @@ mod tests {
                 .collect()
         };
         let (before, after) = (alphas(&full), alphas(&faded));
-        assert!(before.iter().any(|alpha| *alpha > 200), "the mark is there to fade");
+        assert!(
+            before.iter().any(|alpha| *alpha > 200),
+            "the mark is there to fade"
+        );
         for (solid, faded) in before.iter().zip(&after) {
             assert_eq!(*faded, ((*solid as u32 * 128 + 127) / 255) as u8);
         }
@@ -1712,7 +1943,10 @@ mod tests {
         // meets a minted one
         assert_ne!(ImageFeed::new().key(), feed.key());
         assert_ne!(FeedKey::new(1).raw(), ImageFeed::new().key().raw());
-        assert_eq!(ImageSource::feed(FeedKey::new(9), 3, (1, 1), vec![1, 2, 3, 4]).key(), FeedKey::new(9).raw());
+        assert_eq!(
+            ImageSource::feed(FeedKey::new(9), 3, (1, 1), vec![1, 2, 3, 4]).key(),
+            FeedKey::new(9).raw()
+        );
     }
 
     #[test]
@@ -1722,16 +1956,32 @@ mod tests {
         // red | blue, one row
         feed.push((2, 1), vec![255, 0, 0, 255, 0, 0, 255, 255]);
         let exact = raster_source(&engine, &feed.source(), 2, 1).expect("pixels");
-        assert_eq!(exact.rgba, vec![255, 0, 0, 255, 0, 0, 255, 255], "1:1 is a copy");
+        assert_eq!(
+            exact.rgba,
+            vec![255, 0, 0, 255, 0, 0, 255, 255],
+            "1:1 is a copy"
+        );
         // four across: the two outer pixels sit on their texels, the two
         // inner ones a quarter of the way into the other — never nearest
         let wide = raster_source(&engine, &feed.source(), 4, 1).expect("pixels");
-        assert_eq!(&wide.rgba[0..4], &[255, 0, 0, 255], "the left edge clamps to red");
-        assert_eq!(&wide.rgba[12..16], &[0, 0, 255, 255], "the right edge clamps to blue");
+        assert_eq!(
+            &wide.rgba[0..4],
+            &[255, 0, 0, 255],
+            "the left edge clamps to red"
+        );
+        assert_eq!(
+            &wide.rgba[12..16],
+            &[0, 0, 255, 255],
+            "the right edge clamps to blue"
+        );
         let (second, third) = (&wide.rgba[4..8], &wide.rgba[8..12]);
         assert!(second[0] > 128 && second[2] < 128, "mostly red: {second:?}");
         assert!(third[0] < 128 && third[2] > 128, "mostly blue: {third:?}");
-        assert_eq!(second[0] + second[2], third[0] + third[2], "the ramp is symmetric");
+        assert_eq!(
+            second[0] + second[2],
+            third[0] + third[2],
+            "the ramp is symmetric"
+        );
         // down: the one pixel is the middle of the row
         let narrow = raster_source(&engine, &feed.source(), 1, 1).expect("pixels");
         assert_eq!(&narrow.rgba[..], &[128, 0, 128, 255]);
@@ -1741,7 +1991,10 @@ mod tests {
         assert!(Rc::ptr_eq(&wide, &again));
         feed.push((2, 1), vec![0, 255, 0, 255, 0, 255, 0, 255]);
         let fresh = raster_source(&engine, &feed.source(), 4, 1).expect("pixels");
-        assert!(!Rc::ptr_eq(&wide, &fresh), "a new generation is a new raster");
+        assert!(
+            !Rc::ptr_eq(&wide, &fresh),
+            "a new generation is a new raster"
+        );
         assert_eq!(&fresh.rgba[0..4], &[0, 255, 0, 255]);
     }
 
@@ -1753,9 +2006,17 @@ mod tests {
         let first = feed.source().faded(0.5);
         feed.push((1, 1), vec![0, 0, 0, 255]);
         let second = feed.source().faded(0.5);
-        assert_ne!(first.key(), second.key(), "the veil's identity moves with the frame");
+        assert_ne!(
+            first.key(),
+            second.key(),
+            "the veil's identity moves with the frame"
+        );
         let shown = raster_source(&engine, &second, 1, 1).expect("pixels");
-        assert_eq!(&shown.rgba[..], &[0, 0, 0, 128], "the veil shows the NEW frame");
+        assert_eq!(
+            &shown.rgba[..],
+            &[0, 0, 0, 128],
+            "the veil shows the NEW frame"
+        );
     }
 
     /// A mirror is an identity of its own, a mirror of a mirror is the
@@ -1771,16 +2032,34 @@ mod tests {
         let mirrored = source.mirrored();
         assert!(matches!(mirrored, ImageSource::Mirrored { .. }));
         assert_ne!(mirrored.key(), source.key(), "another image to every cache");
-        assert_eq!(mirrored.mirrored(), source, "the mirror of a mirror is the picture");
-        assert_eq!(source.mirrored(), mirrored, "and the same picture mirrors to the same key");
+        assert_eq!(
+            mirrored.mirrored(),
+            source,
+            "the mirror of a mirror is the picture"
+        );
+        assert_eq!(
+            source.mirrored(),
+            mirrored,
+            "and the same picture mirrors to the same key"
+        );
         let engine = RawImages::default();
-        assert_eq!(intrinsic_of(&engine, &mirrored), Some((2, 1)), "a mirror changes no size");
+        assert_eq!(
+            intrinsic_of(&engine, &mirrored),
+            Some((2, 1)),
+            "a mirror changes no size"
+        );
         let raster = raster_source(&engine, &mirrored, 2, 1).expect("pixels");
         assert_eq!(&raster.rgba[..4], &blue, "the row reads backwards");
         assert_eq!(&raster.rgba[4..], &red);
         let faded = source.faded(0.5).mirrored();
-        assert!(matches!(faded, ImageSource::Mirrored { .. }), "a veil can be mirrored");
-        assert_eq!(format!("{faded:?}"), format!("mirrored({:?})", source.faded(0.5)));
+        assert!(
+            matches!(faded, ImageSource::Mirrored { .. }),
+            "a veil can be mirrored"
+        );
+        assert_eq!(
+            format!("{faded:?}"),
+            format!("mirrored({:?})", source.faded(0.5))
+        );
     }
 
     #[test]

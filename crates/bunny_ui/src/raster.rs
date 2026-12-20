@@ -17,12 +17,13 @@
 //! house pixel font and for the Mac's CoreText (and for the web's
 //! canvas, one day).
 
-use crate::image_engine::{ImageEngine, RawImages, raster_source};
-use crate::glass::{Lens, Pyramid};
-use crate::layout::{
-    Color, Corners, DisplayList, DrawCommand, GlassPaint, GradientPaint, ImagePlacement, Point, Rect,
-};
 use crate::angle::QuarterTurn;
+use crate::glass::{Lens, Pyramid};
+use crate::image_engine::{ImageEngine, RawImages, raster_source};
+use crate::layout::{
+    Color, Corners, DisplayList, DrawCommand, GlassPaint, GradientPaint, ImagePlacement, Point,
+    Rect,
+};
 use crate::text_engine::{PixelFont, TextEngine, TextRaster};
 
 /// An RGBA buffer (one `0xRRGGBBAA` `u32` per pixel, rows top to
@@ -172,9 +173,17 @@ fn pack(color: Color) -> u32 {
 #[must_use]
 pub fn premultiply(color: Color) -> Color {
     let alpha = color.a as u32;
-    #[expect(clippy::cast_possible_truncation, reason = "a product over 255 is a byte")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a product over 255 is a byte"
+    )]
     let channel = |value: u8| div255(value as u32 * alpha) as u8;
-    Color { r: channel(color.r), g: channel(color.g), b: channel(color.b), a: color.a }
+    Color {
+        r: channel(color.r),
+        g: channel(color.g),
+        b: channel(color.b),
+        a: color.a,
+    }
 }
 
 /// The ground a knockout returns a shape to on an OPAQUE target: the
@@ -192,7 +201,10 @@ fn premultiplied(color: Color) -> u32 {
     pack(premultiply(color))
 }
 
-#[expect(clippy::cast_possible_truncation, reason = "each field is one byte of the word")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "each field is one byte of the word"
+)]
 const fn unpack(word: u32) -> Color {
     Color {
         r: (word >> 24) as u8,
@@ -252,7 +264,11 @@ impl Memo {
         }
         let shaded = derive();
         MEMO.with_borrow_mut(|memo| {
-            *memo = Some(Memo { signature, source, shaded: shaded.clone() });
+            *memo = Some(Memo {
+                signature,
+                source,
+                shaded: shaded.clone(),
+            });
         });
         shaded
     }
@@ -477,7 +493,10 @@ impl Bitmap {
                     round: round.or(top.round),
                 }
             }
-            None => ClipEntry { cut: snapped, round },
+            None => ClipEntry {
+                cut: snapped,
+                round,
+            },
         };
         self.clip.push(entry);
         self.sync_top();
@@ -495,12 +514,20 @@ impl Bitmap {
             Some(top) => {
                 let (cx0, cy0, cx1, cy1) = top.cut;
                 ClipEntry {
-                    cut: (rect.0.max(cx0), rect.1.max(cy0), rect.2.min(cx1), rect.3.min(cy1)),
+                    cut: (
+                        rect.0.max(cx0),
+                        rect.1.max(cy0),
+                        rect.2.min(cx1),
+                        rect.3.min(cy1),
+                    ),
                     // a damage rect never bends — it inherits the curve
                     round: top.round,
                 }
             }
-            None => ClipEntry { cut: rect, round: None },
+            None => ClipEntry {
+                cut: rect,
+                round: None,
+            },
         };
         self.clip.push(entry);
         self.sync_top();
@@ -549,7 +576,10 @@ impl Bitmap {
             // the bands outside the rect can hold shadow there
             let straight_row = y >= y0 + corner_px && y < y1 - corner_px;
             let ranges: [(i64, i64); 2] = if straight_row {
-                [((x0 - reach_px).max(cx0), x0.min(cx1)), (x1.max(cx0), (x1 + reach_px).min(cx1))]
+                [
+                    ((x0 - reach_px).max(cx0), x0.min(cx1)),
+                    (x1.max(cx0), (x1 + reach_px).min(cx1)),
+                ]
             } else {
                 [((x0 - reach_px).max(cx0), (x1 + reach_px).min(cx1)), (0, 0)]
             };
@@ -599,7 +629,11 @@ impl Bitmap {
             }
         }
         let out = filtered(backdrop, scale, (x0, y0, x1, y1), &under);
-        let mut words = out.as_chunks::<4>().0.iter().map(|p| u32::from_be_bytes(*p));
+        let mut words = out
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u32::from_be_bytes(*p));
         for y in y0..y1 {
             for x in x0..x1 {
                 if let Some(word) = words.next() {
@@ -634,7 +668,11 @@ impl Bitmap {
         // carries only its own commands IS nothing. A pane that shares
         // bends the scene the pane around it bent: the pixels kept from
         // that moment (what a host said is under a panel never moved)
-        let kept = if glass.shares { self.captured.as_ref() } else { None };
+        let kept = if glass.shares {
+            self.captured.as_ref()
+        } else {
+            None
+        };
         let source = self.beneath.as_ref().or(kept).unwrap_or(&self.pixels);
         let (bx0, by0) = (x0.max(cx0), y0.max(cy0));
         let (bx1, by1) = (x1.min(cx1), y1.min(cy1));
@@ -649,10 +687,16 @@ impl Bitmap {
             let mut out = Vec::with_capacity(((bx1 - bx0) * (by1 - by0)).max(0) as usize);
             for y in by0..by1 {
                 for x in bx0..bx1 {
-                    out.push(lens.shade(&pyramid, x, y).map_or((0u32, 0.0f32), |(color, cov)| {
-                        #[expect(clippy::cast_possible_truncation, reason = "coverage is 0..=1")]
-                        (pack(color), cov as f32)
-                    }));
+                    out.push(
+                        lens.shade(&pyramid, x, y)
+                            .map_or((0u32, 0.0f32), |(color, cov)| {
+                                #[expect(
+                                    clippy::cast_possible_truncation,
+                                    reason = "coverage is 0..=1"
+                                )]
+                                (pack(color), cov as f32)
+                            }),
+                    );
                 }
             }
             out
@@ -747,7 +791,12 @@ impl Bitmap {
         match self.clip.last().copied() {
             Some(entry) => {
                 let (x0, y0, x1, y1) = entry.cut;
-                (x0.max(surface.0), y0.max(surface.1), x1.min(surface.2), y1.min(surface.3))
+                (
+                    x0.max(surface.0),
+                    y0.max(surface.1),
+                    x1.min(surface.2),
+                    y1.min(surface.3),
+                )
             }
             None => surface,
         }
@@ -819,7 +868,8 @@ impl Bitmap {
         let channel = |shift: u32| {
             div255(((over >> shift) & 0xFF) * strength + ((under >> shift) & 0xFF) * keep)
         };
-        self.pixels[index] = (channel(24) << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0);
+        self.pixels[index] =
+            (channel(24) << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0);
     }
 
     /// One anti-aliased pixel: `coverage` scales the color's alpha.
@@ -828,10 +878,8 @@ impl Bitmap {
         if alpha == 0 {
             return;
         }
-        let packed = ((color.r as u32) << 24)
-            | ((color.g as u32) << 16)
-            | ((color.b as u32) << 8)
-            | alpha;
+        let packed =
+            ((color.r as u32) << 24) | ((color.g as u32) << 16) | ((color.b as u32) << 8) | alpha;
         self.set(x, y, packed);
     }
 
@@ -840,7 +888,9 @@ impl Bitmap {
     /// lets the kept one go when none does. A pane that shares leaves it
     /// for the next one. Every other command leaves it alone.
     fn keep_capture(&mut self, commands: &[DrawCommand], index: usize) {
-        let DrawCommand::Backdrop { glass, .. } = &commands[index] else { return };
+        let DrawCommand::Backdrop { glass, .. } = &commands[index] else {
+            return;
+        };
         if glass.shares {
             return;
         }
@@ -864,7 +914,11 @@ impl Bitmap {
     /// and alpha alike, which is what a premultiplied pixel fading to
     /// clear is.
     fn knockout(&mut self, rect: Rect, corner_radius: Corners, opacity: f64) {
-        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to a byte")]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "clamped to a byte"
+        )]
         let alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
         if alpha == 0 {
             return;
@@ -940,7 +994,8 @@ impl Bitmap {
         let index = y as usize * self.width + x as usize;
         let pixel = self.pixels[index];
         let channel = |shift: u32| div255(((pixel >> shift) & 0xFF) * keep);
-        self.pixels[index] = (channel(24) << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0);
+        self.pixels[index] =
+            (channel(24) << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0);
     }
 
     /// Fill with optional corners: straight rows paint as wide spans;
@@ -1056,7 +1111,7 @@ impl Bitmap {
                 let inner = (radius - thickness as f64).max(0.0);
                 ((radius - distance + 0.5).clamp(0.0, 1.0)
                     - (inner - distance + 0.5).clamp(0.0, 1.0))
-                    .clamp(0.0, 1.0)
+                .clamp(0.0, 1.0)
             };
             if let Some((radius, center_y)) = left {
                 let center_x = x0 as f64 + radius;
@@ -1094,7 +1149,12 @@ impl Bitmap {
         raster: &TextRaster,
     ) {
         let turned = turn_raster(raster, turn);
-        let (x, y) = turned_corner(pivot, (raster.width, raster.height, raster.baseline), turn, scale);
+        let (x, y) = turned_corner(
+            pivot,
+            (raster.width, raster.height, raster.baseline),
+            turn,
+            scale,
+        );
         self.blit_rgba(x, y, turned.width, turned.height, &turned.rgba);
     }
 
@@ -1118,7 +1178,10 @@ impl Bitmap {
     /// An image's raster, landed by its placement: snapped to the grid
     /// ([`Self::composite_rgba`]) or at its exact origin
     /// ([`Self::composite_subpixel`]).
-    #[allow(clippy::too_many_arguments, reason = "the blit's own arguments plus the placement that picks it")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the blit's own arguments plus the placement that picks it"
+    )]
     fn composite_image(
         &mut self,
         origin: Point,
@@ -1129,7 +1192,9 @@ impl Bitmap {
         rgba: &[u8],
     ) {
         match placement {
-            ImagePlacement::Pixel => self.composite_rgba(origin.x, origin.y, scale, width, height, rgba),
+            ImagePlacement::Pixel => {
+                self.composite_rgba(origin.x, origin.y, scale, width, height, rgba)
+            }
             ImagePlacement::Subpixel => self.composite_subpixel(origin, scale, width, height, rgba),
         }
     }
@@ -1150,7 +1215,14 @@ impl Bitmap {
     ///
     /// The Metal sprite shader computes the same sum in float; the two
     /// agree within a step of rounding.
-    fn composite_subpixel(&mut self, origin: Point, scale: usize, width: usize, height: usize, rgba: &[u8]) {
+    fn composite_subpixel(
+        &mut self,
+        origin: Point,
+        scale: usize,
+        width: usize,
+        height: usize,
+        rgba: &[u8],
+    ) {
         let (x, y) = (origin.x * scale as f64, origin.y * scale as f64);
         let (base_x, base_y) = (x.floor(), y.floor());
         let (fx, fy) = ((x - base_x) as f32, (y - base_y) as f32);
@@ -1167,7 +1239,12 @@ impl Bitmap {
             let index = (row as usize * width + column as usize) * 4;
             let alpha = f32::from(rgba[index + 3]);
             let premultiply = |channel: u8| f32::from(channel) * alpha / 255.0;
-            [premultiply(rgba[index]), premultiply(rgba[index + 1]), premultiply(rgba[index + 2]), alpha]
+            [
+                premultiply(rgba[index]),
+                premultiply(rgba[index + 1]),
+                premultiply(rgba[index + 2]),
+                alpha,
+            ]
         };
         let spill_x = usize::from(fx > 0.0);
         let spill_y = usize::from(fy > 0.0);
@@ -1198,7 +1275,8 @@ impl Bitmap {
                 if alpha <= 0.0 {
                     continue;
                 }
-                let straight = |total: f32| (total * 255.0 / sum[3]).round().clamp(0.0, 255.0) as u32;
+                let straight =
+                    |total: f32| (total * 255.0 / sum[3]).round().clamp(0.0, 255.0) as u32;
                 let packed = (straight(sum[0]) << 24)
                     | (straight(sum[1]) << 16)
                     | (straight(sum[2]) << 8)
@@ -1292,7 +1370,12 @@ impl Bitmap {
         for row in row_first..row_last {
             for col in col_first..col_last {
                 let index = (row * width + col) * 4;
-                let texel = [rgba[index], rgba[index + 1], rgba[index + 2], rgba[index + 3]];
+                let texel = [
+                    rgba[index],
+                    rgba[index + 1],
+                    rgba[index + 2],
+                    rgba[index + 3],
+                ];
                 let pixel = u32::from_be_bytes(texel);
                 if pixel == 0 {
                     continue;
@@ -1465,7 +1548,11 @@ pub fn turn_raster(raster: &TextRaster, turn: QuarterTurn) -> crate::image_engin
             rgba[to..to + 4].copy_from_slice(&raster.rgba[from..from + 4]);
         }
     }
-    crate::image_engine::ImageRaster { width: out_w, height: out_h, rgba }
+    crate::image_engine::ImageRaster {
+        width: out_w,
+        height: out_h,
+        rgba,
+    }
 }
 
 /// Where a turned raster's top-left lands, in physical pixels: the
@@ -1490,7 +1577,10 @@ pub fn turned_corner(
 
 fn scale_rect(rect: Rect, scale: f64) -> Rect {
     Rect {
-        origin: crate::layout::Point { x: rect.origin.x * scale, y: rect.origin.y * scale },
+        origin: crate::layout::Point {
+            x: rect.origin.x * scale,
+            y: rect.origin.y * scale,
+        },
         size: crate::layout::Size {
             width: rect.size.width * scale,
             height: rect.size.height * scale,
@@ -1514,7 +1604,15 @@ pub fn rasterize_scaled(
     scale: usize,
     background: Color,
 ) -> Bitmap {
-    rasterize_with(display, width, height, scale, background, &PixelFont, &RawImages::default())
+    rasterize_with(
+        display,
+        width,
+        height,
+        scale,
+        background,
+        &PixelFont,
+        &RawImages::default(),
+    )
 }
 
 /// The full path: paints the list with the frame's [`TextEngine`] and
@@ -1529,7 +1627,9 @@ pub fn rasterize_with(
     text: &dyn TextEngine,
     images: &dyn ImageEngine,
 ) -> Bitmap {
-    rasterize_over(display, width, height, scale, background, text, images, None)
+    rasterize_over(
+        display, width, height, scale, background, text, images, None,
+    )
 }
 
 /// A single opaque square fill needs no transparent canvas around its ink.
@@ -1541,15 +1641,28 @@ pub(crate) fn compact_live_fill(
     physical: (usize, usize),
     scale: usize,
 ) -> Option<(Point, Bitmap)> {
-    let [DrawCommand::FillRect { rect, color, corner_radius }] = display.as_slice() else {
+    let [
+        DrawCommand::FillRect {
+            rect,
+            color,
+            corner_radius,
+        },
+    ] = display.as_slice()
+    else {
         return None;
     };
     if scale == 0 || color.a != 255 || !corner_radius.is_zero() {
         return None;
     }
     let scaled = scale_rect(*rect, scale as f64);
-    if ![scaled.origin.x, scaled.origin.y, scaled.size.width, scaled.size.height]
-        .iter().all(|value| value.is_finite())
+    if ![
+        scaled.origin.x,
+        scaled.origin.y,
+        scaled.size.width,
+        scaled.size.height,
+    ]
+    .iter()
+    .all(|value| value.is_finite())
     {
         return None;
     }
@@ -1562,7 +1675,10 @@ pub(crate) fn compact_live_fill(
         return None;
     }
     Some((
-        Point { x: x0 as f64 / scale as f64, y: y0 as f64 / scale as f64 },
+        Point {
+            x: x0 as f64 / scale as f64,
+            y: y0 as f64 / scale as f64,
+        },
         Bitmap::new((x1 - x0) as usize, (y1 - y0) as usize, *color),
     ))
 }
@@ -1572,10 +1688,7 @@ pub(crate) fn compact_live_fill(
 /// surface by the CONTENT instead of the window (a toast's segment
 /// rasterizes a toast, never a screen). Clips are ignored on purpose:
 /// a superset stays safe. `None` = the list paints nothing at all.
-pub fn list_bounds(
-    display: &DisplayList,
-    text: &dyn TextEngine,
-) -> Option<crate::layout::Rect> {
+pub fn list_bounds(display: &DisplayList, text: &dyn TextEngine) -> Option<crate::layout::Rect> {
     let cache = crate::text_engine::MeasureCache::default();
     let mut bounds: Option<(f64, f64, f64, f64)> = None;
     let mut fold = |x0: f64, y0: f64, x1: f64, y1: f64| {
@@ -1632,7 +1745,13 @@ pub fn list_bounds(
                     rect.origin.y + rect.size.height + reach,
                 );
             }
-            DrawCommand::TextLine { origin, content, range, font, .. } => {
+            DrawCommand::TextLine {
+                origin,
+                content,
+                range,
+                font,
+                ..
+            } => {
                 let metrics = cache.get_or_measure(&content[range.0..range.1], font, text);
                 // a point of slack per edge: measure vs raster
                 // rounding never crosses it, and a superset is safe
@@ -1643,7 +1762,14 @@ pub fn list_bounds(
                     origin.y + metrics.height() + 1.0,
                 );
             }
-            DrawCommand::TurnedText { pivot, content, range, font, turn, .. } => {
+            DrawCommand::TurnedText {
+                pivot,
+                content,
+                range,
+                font,
+                turn,
+                ..
+            } => {
                 let metrics = cache.get_or_measure(&content[range.0..range.1], font, text);
                 let Rect { origin, size } = turn.line_box(*pivot, &metrics);
                 fold(
@@ -1658,7 +1784,10 @@ pub fn list_bounds(
     }
     bounds.map(|(x0, y0, x1, y1)| crate::layout::Rect {
         origin: Point { x: x0, y: y0 },
-        size: crate::layout::Size { width: x1 - x0, height: y1 - y0 },
+        size: crate::layout::Size {
+            width: x1 - x0,
+            height: y1 - y0,
+        },
     })
 }
 
@@ -1679,9 +1808,8 @@ pub fn range_covers(
 ) -> bool {
     let (x0, y0) = (rect.origin.x, rect.origin.y);
     let (x1, y1) = (x0 + rect.size.width, y0 + rect.size.height);
-    let hits = |bx0: f64, by0: f64, bx1: f64, by1: f64| {
-        bx0 < x1 && bx1 > x0 && by0 < y1 && by1 > y0
-    };
+    let hits =
+        |bx0: f64, by0: f64, bx1: f64, by1: f64| bx0 < x1 && bx1 > x0 && by0 < y1 && by1 > y0;
     display
         .iter()
         .skip(range.0)
@@ -1755,9 +1883,8 @@ pub fn carve_covering(
 ) -> Option<(Vec<(usize, usize)>, DisplayList)> {
     let (x0, y0) = (rect.origin.x, rect.origin.y);
     let (x1, y1) = (x0 + rect.size.width, y0 + rect.size.height);
-    let hits = |bx0: f64, by0: f64, bx1: f64, by1: f64| {
-        bx0 < x1 && bx1 > x0 && by0 < y1 && by1 > y0
-    };
+    let hits =
+        |bx0: f64, by0: f64, bx1: f64, by1: f64| bx0 < x1 && bx1 > x0 && by0 < y1 && by1 > y0;
     let covers = |command: &DrawCommand| match command {
         DrawCommand::FillRect { rect, .. }
         | DrawCommand::Knockout { rect, .. }
@@ -1793,9 +1920,12 @@ pub fn carve_covering(
                 rect.origin.y + rect.size.height + reach,
             )
         }
-        DrawCommand::TextLine { origin, font, .. } => {
-            hits(origin.x - 1.0, origin.y - 1.0, f64::INFINITY, origin.y + font.size * 3.0)
-        }
+        DrawCommand::TextLine { origin, font, .. } => hits(
+            origin.x - 1.0,
+            origin.y - 1.0,
+            f64::INFINITY,
+            origin.y + font.size * 3.0,
+        ),
         turned @ (DrawCommand::TurnedText { .. } | DrawCommand::Sprite { .. }) => {
             turned.may_reach(rect)
         }
@@ -1847,7 +1977,11 @@ pub fn carve_covering(
     for _ in 0..open {
         lifted.push(DrawCommand::PopClip);
     }
-    if carves.is_empty() { None } else { Some((carves, lifted)) }
+    if carves.is_empty() {
+        None
+    } else {
+        Some((carves, lifted))
+    }
 }
 
 /// [`rasterize_with`], with a scene a material may SAMPLE but that is never
@@ -1862,7 +1996,10 @@ pub fn carve_covering(
 ///
 /// Its dimensions must match `width` × `height`; a mismatch is ignored rather
 /// than stretched.
-#[expect(clippy::too_many_arguments, reason = "a rasterizer takes what it takes")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a rasterizer takes what it takes"
+)]
 pub fn rasterize_over(
     display: &DisplayList,
     width: usize,
@@ -1916,49 +2053,87 @@ fn paint(
     for (index, command) in commands.iter().enumerate() {
         bitmap.keep_capture(commands, index);
         match command {
-            DrawCommand::FillRect { rect, color, corner_radius } => {
-                bitmap.fill_rect(scale_rect(*rect, factor), *color, corner_radius * factor)
-            }
-            DrawCommand::Knockout { rect, corner_radius, opacity } => {
-                bitmap.knockout(scale_rect(*rect, factor), corner_radius * factor, *opacity)
-            }
-            DrawCommand::Gradient { rect, paint, corner_radius } => bitmap.fill_gradient(
+            DrawCommand::FillRect {
+                rect,
+                color,
+                corner_radius,
+            } => bitmap.fill_rect(scale_rect(*rect, factor), *color, corner_radius * factor),
+            DrawCommand::Knockout {
+                rect,
+                corner_radius,
+                opacity,
+            } => bitmap.knockout(scale_rect(*rect, factor), corner_radius * factor, *opacity),
+            DrawCommand::Gradient {
+                rect,
+                paint,
+                corner_radius,
+            } => bitmap.fill_gradient(
                 scale_rect(*rect, factor),
                 paint.scaled(factor),
                 corner_radius * factor,
             ),
-            DrawCommand::Backdrop { rect, glass, corner_radius } => bitmap.glass_pane(
+            DrawCommand::Backdrop {
+                rect,
+                glass,
+                corner_radius,
+            } => bitmap.glass_pane(
                 scale_rect(*rect, factor),
                 glass.scaled(factor),
                 corner_radius * factor,
             ),
             DrawCommand::WebBackdrop(web) => bitmap.web_backdrop(web, factor),
-            DrawCommand::StrokeRect { rect, color, width, corner_radius } => bitmap
-                .stroke_rect(
-                    scale_rect(*rect, factor),
-                    *color,
-                    width * factor,
-                    corner_radius * factor,
-                ),
-            DrawCommand::Shadow { rect, radius, color, corner_radius } => bitmap.shadow_rect(
+            DrawCommand::StrokeRect {
+                rect,
+                color,
+                width,
+                corner_radius,
+            } => bitmap.stroke_rect(
+                scale_rect(*rect, factor),
+                *color,
+                width * factor,
+                corner_radius * factor,
+            ),
+            DrawCommand::Shadow {
+                rect,
+                radius,
+                color,
+                corner_radius,
+            } => bitmap.shadow_rect(
                 scale_rect(*rect, factor),
                 *color,
                 radius * factor,
                 corner_radius * factor,
             ),
-            DrawCommand::TextLine { origin, content, range, color, font } => {
+            DrawCommand::TextLine {
+                origin,
+                content,
+                range,
+                color,
+                font,
+            } => {
                 let slice = &content[range.0..range.1];
                 if let Some(raster) = text.raster_line(slice, font, *color, scale) {
                     bitmap.composite_text(origin.x, origin.y, scale, &raster);
                 }
             }
-            DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
+            DrawCommand::TurnedText {
+                pivot,
+                content,
+                range,
+                color,
+                font,
+                turn,
+            } => {
                 let slice = &content[range.0..range.1];
                 if let Some(raster) = text.raster_line(slice, font, *color, scale) {
                     bitmap.composite_turned(*pivot, *turn, scale, &raster);
                 }
             }
-            DrawCommand::Image { rect, source, placement } => {
+            DrawCommand::Image {
+                rect,
+                source,
+                placement,
+            } => {
                 let width = physical_extent(rect.size.width, scale);
                 let height = physical_extent(rect.size.height, scale);
                 // A traced path allocates its BOUNDING BOX, whatever it
@@ -2001,9 +2176,10 @@ fn paint(
                     );
                 }
             }
-            DrawCommand::PushClip { rect, corner_radius } => {
-                bitmap.push_clip(scale_rect(*rect, factor), corner_radius * factor)
-            }
+            DrawCommand::PushClip {
+                rect,
+                corner_radius,
+            } => bitmap.push_clip(scale_rect(*rect, factor), corner_radius * factor),
             DrawCommand::PopClip => bitmap.pop_clip(),
         }
     }
@@ -2069,7 +2245,13 @@ fn command_box(
             let reach = (radius * factor).max(1.0).round() as i64;
             (x0 - reach, y0 - reach, x1 + reach, y1 + reach)
         }
-        DrawCommand::TextLine { origin, content, range, font, .. } => {
+        DrawCommand::TextLine {
+            origin,
+            content,
+            range,
+            font,
+            ..
+        } => {
             let metrics = cache.get_or_measure(&content[range.0..range.1], font, text);
             let x = (origin.x * factor).round() as i64;
             let y = (origin.y * factor).round() as i64;
@@ -2082,18 +2264,34 @@ fn command_box(
                 y + (metrics.height() * factor).ceil() as i64 + 2,
             )
         }
-        DrawCommand::TurnedText { pivot, content, range, font, turn, .. } => {
+        DrawCommand::TurnedText {
+            pivot,
+            content,
+            range,
+            font,
+            turn,
+            ..
+        } => {
             let metrics = cache.get_or_measure(&content[range.0..range.1], font, text);
-            let (x0, y0, x1, y1) = Bitmap::snap(scale_rect(turn.line_box(*pivot, &metrics), factor));
+            let (x0, y0, x1, y1) =
+                Bitmap::snap(scale_rect(turn.line_box(*pivot, &metrics), factor));
             // the same slack, on every side the snap could move
             (x0 - 2, y0 - 2, x1 + 2, y1 + 2)
         }
         // the destination rect is the whole truth — no slack needed
-        DrawCommand::Image { rect, placement: ImagePlacement::Pixel, .. } => Bitmap::snap(scale_rect(*rect, factor)),
+        DrawCommand::Image {
+            rect,
+            placement: ImagePlacement::Pixel,
+            ..
+        } => Bitmap::snap(scale_rect(*rect, factor)),
         // between pixels the picture shares the ones its edges cross:
         // the box runs from the pixels under its origin to the ones its
         // far edges spill into
-        DrawCommand::Image { rect, placement: ImagePlacement::Subpixel, .. } => {
+        DrawCommand::Image {
+            rect,
+            placement: ImagePlacement::Subpixel,
+            ..
+        } => {
             let scaled = scale_rect(*rect, factor);
             (
                 scaled.origin.x.floor() as i64,
@@ -2134,9 +2332,8 @@ fn walk_clips(
             DrawCommand::PushClip { rect, .. } => {
                 let snapped = Bitmap::snap(scale_rect(*rect, factor));
                 let top = match stack.last().copied() {
-                    Some(top) => {
-                        intersect(snapped, top).unwrap_or((snapped.0, snapped.1, snapped.0, snapped.1))
-                    }
+                    Some(top) => intersect(snapped, top)
+                        .unwrap_or((snapped.0, snapped.1, snapped.0, snapped.1)),
                     None => snapped,
                 };
                 stack.push(top);
@@ -2199,7 +2396,10 @@ pub fn list_damage(
         return ListDamage::Whole;
     }
     if new.iter().any(|command| {
-        matches!(command, DrawCommand::Backdrop { .. } | DrawCommand::WebBackdrop(_))
+        matches!(
+            command,
+            DrawCommand::Backdrop { .. } | DrawCommand::WebBackdrop(_)
+        )
     }) {
         return ListDamage::Whole;
     }
@@ -2265,14 +2465,22 @@ impl Surface {
     /// color — damaged rects are overwritten with it before replay
     /// (alpha is written as-is, not blended: it is a clear, not a wash).
     pub fn new(width: usize, height: usize, scale: usize, background: Color) -> Self {
-        Surface::over(Bitmap::new(width, height, background), scale, pack(background))
+        Surface::over(
+            Bitmap::new(width, height, background),
+            scale,
+            pack(background),
+        )
     }
 
     /// A surface the system composites over what is behind the window —
     /// [`Bitmap::translucent`], retained. Its mirror ([`Surface::rgba`])
     /// holds premultiplied bytes.
     pub fn translucent(width: usize, height: usize, scale: usize, canvas: Color) -> Self {
-        Surface::over(Bitmap::translucent(width, height, canvas), scale, premultiplied(canvas))
+        Surface::over(
+            Bitmap::translucent(width, height, canvas),
+            scale,
+            premultiplied(canvas),
+        )
     }
 
     fn over(bitmap: Bitmap, scale: usize, ground: u32) -> Self {
@@ -2305,7 +2513,14 @@ impl Surface {
         clip: Option<DamageRect>,
         text: &dyn TextEngine,
     ) -> Option<DamageRect> {
-        command_box(command, clip, self.scale as f64, self.whole(), &self.cache, text)
+        command_box(
+            command,
+            clip,
+            self.scale as f64,
+            self.whole(),
+            &self.cache,
+            text,
+        )
     }
 
     /// Walks `commands[..upto]` keeping the physical clip stack; calls
@@ -2364,7 +2579,11 @@ impl Surface {
 
         // damage = old middle boxes ∪ new middle boxes
         let mut candidates: Vec<DamageRect> = Vec::new();
-        candidates.extend(self.bounds[prefix..self.bounds.len() - suffix].iter().flatten());
+        candidates.extend(
+            self.bounds[prefix..self.bounds.len() - suffix]
+                .iter()
+                .flatten(),
+        );
         candidates.extend(new_bounds[prefix..new.len() - suffix].iter().flatten());
 
         // a pane of glass READS what is under it: a change anywhere in
@@ -2375,13 +2594,19 @@ impl Surface {
         loop {
             let mut grew = false;
             for (index, command) in new.iter().enumerate() {
-                let DrawCommand::Backdrop { glass, .. } = command else { continue };
+                let DrawCommand::Backdrop { glass, .. } = command else {
+                    continue;
+                };
                 let (Some(bounds), false) = (new_bounds[index], panes.contains(&index)) else {
                     continue;
                 };
                 let reach = (glass.reach() * self.scale as f64).ceil() as i64;
-                let watch =
-                    (bounds.0 - reach, bounds.1 - reach, bounds.2 + reach, bounds.3 + reach);
+                let watch = (
+                    bounds.0 - reach,
+                    bounds.1 - reach,
+                    bounds.2 + reach,
+                    bounds.3 + reach,
+                );
                 if candidates.iter().any(|rect| touches(watch, *rect)) {
                     candidates.push(bounds);
                     panes.push(index);
@@ -2437,7 +2662,11 @@ impl Surface {
             }
         }
         if damage.len() > 8 {
-            let all = damage.iter().copied().reduce(union).expect("non-empty damage");
+            let all = damage
+                .iter()
+                .copied()
+                .reduce(union)
+                .expect("non-empty damage");
             damage = vec![all];
         }
         if !self.primed {
@@ -2455,8 +2684,12 @@ impl Surface {
             self.bitmap.push_clip_physical(rect);
             for (index, command) in new.iter().enumerate() {
                 match command {
-                    DrawCommand::PushClip { rect, corner_radius } => {
-                        self.bitmap.push_clip(scale_rect(*rect, factor), corner_radius * factor);
+                    DrawCommand::PushClip {
+                        rect,
+                        corner_radius,
+                    } => {
+                        self.bitmap
+                            .push_clip(scale_rect(*rect, factor), corner_radius * factor);
                         continue;
                     }
                     DrawCommand::PopClip => {
@@ -2471,56 +2704,97 @@ impl Surface {
                 }
                 self.bitmap.keep_capture(new, index);
                 match command {
-                    DrawCommand::FillRect { rect, color, corner_radius } => self
-                        .bitmap
-                        .fill_rect(scale_rect(*rect, factor), *color, corner_radius * factor),
-                    DrawCommand::Knockout { rect, corner_radius, opacity } => self
-                        .bitmap
-                        .knockout(scale_rect(*rect, factor), corner_radius * factor, *opacity),
-                    DrawCommand::Gradient { rect, paint, corner_radius } => {
-                        self.bitmap.fill_gradient(
-                            scale_rect(*rect, factor),
-                            paint.scaled(factor),
-                            corner_radius * factor,
-                        )
-                    }
-                    DrawCommand::Backdrop { rect, glass, corner_radius } => {
-                        self.bitmap.glass_pane(
-                            scale_rect(*rect, factor),
-                            glass.scaled(factor),
-                            corner_radius * factor,
-                        )
-                    }
+                    DrawCommand::FillRect {
+                        rect,
+                        color,
+                        corner_radius,
+                    } => self.bitmap.fill_rect(
+                        scale_rect(*rect, factor),
+                        *color,
+                        corner_radius * factor,
+                    ),
+                    DrawCommand::Knockout {
+                        rect,
+                        corner_radius,
+                        opacity,
+                    } => self.bitmap.knockout(
+                        scale_rect(*rect, factor),
+                        corner_radius * factor,
+                        *opacity,
+                    ),
+                    DrawCommand::Gradient {
+                        rect,
+                        paint,
+                        corner_radius,
+                    } => self.bitmap.fill_gradient(
+                        scale_rect(*rect, factor),
+                        paint.scaled(factor),
+                        corner_radius * factor,
+                    ),
+                    DrawCommand::Backdrop {
+                        rect,
+                        glass,
+                        corner_radius,
+                    } => self.bitmap.glass_pane(
+                        scale_rect(*rect, factor),
+                        glass.scaled(factor),
+                        corner_radius * factor,
+                    ),
                     DrawCommand::WebBackdrop(web) => self.bitmap.web_backdrop(web, factor),
-                    DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
-                        self.bitmap.stroke_rect(
-                            scale_rect(*rect, factor),
-                            *color,
-                            width * factor,
-                            corner_radius * factor,
-                        )
-                    }
-                    DrawCommand::Shadow { rect, radius, color, corner_radius } => {
-                        self.bitmap.shadow_rect(
-                            scale_rect(*rect, factor),
-                            *color,
-                            radius * factor,
-                            corner_radius * factor,
-                        )
-                    }
-                    DrawCommand::TextLine { origin, content, range, color, font } => {
+                    DrawCommand::StrokeRect {
+                        rect,
+                        color,
+                        width,
+                        corner_radius,
+                    } => self.bitmap.stroke_rect(
+                        scale_rect(*rect, factor),
+                        *color,
+                        width * factor,
+                        corner_radius * factor,
+                    ),
+                    DrawCommand::Shadow {
+                        rect,
+                        radius,
+                        color,
+                        corner_radius,
+                    } => self.bitmap.shadow_rect(
+                        scale_rect(*rect, factor),
+                        *color,
+                        radius * factor,
+                        corner_radius * factor,
+                    ),
+                    DrawCommand::TextLine {
+                        origin,
+                        content,
+                        range,
+                        color,
+                        font,
+                    } => {
                         let slice = &content[range.0..range.1];
                         if let Some(raster) = text.raster_line(slice, font, *color, self.scale) {
-                            self.bitmap.composite_text(origin.x, origin.y, self.scale, &raster);
+                            self.bitmap
+                                .composite_text(origin.x, origin.y, self.scale, &raster);
                         }
                     }
-                    DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
+                    DrawCommand::TurnedText {
+                        pivot,
+                        content,
+                        range,
+                        color,
+                        font,
+                        turn,
+                    } => {
                         let slice = &content[range.0..range.1];
                         if let Some(raster) = text.raster_line(slice, font, *color, self.scale) {
-                            self.bitmap.composite_turned(*pivot, *turn, self.scale, &raster);
+                            self.bitmap
+                                .composite_turned(*pivot, *turn, self.scale, &raster);
                         }
                     }
-                    DrawCommand::Image { rect: image_rect, source, placement } => {
+                    DrawCommand::Image {
+                        rect: image_rect,
+                        source,
+                        placement,
+                    } => {
                         let width = physical_extent(image_rect.size.width, self.scale);
                         let height = physical_extent(image_rect.size.height, self.scale);
                         self.bitmap.composite_source(
@@ -2567,7 +2841,12 @@ impl Surface {
         if !self.rgba.is_empty() {
             self.rgba_pending.extend(damage.iter().copied());
             if self.rgba_pending.len() > 8 {
-                let all = self.rgba_pending.iter().copied().reduce(union).expect("non-empty damage");
+                let all = self
+                    .rgba_pending
+                    .iter()
+                    .copied()
+                    .reduce(union)
+                    .expect("non-empty damage");
                 self.rgba_pending.clear();
                 self.rgba_pending.push(all);
             }
@@ -2579,7 +2858,8 @@ impl Surface {
     /// first byte read synchronizes the current whole picture, not its history.
     fn prepare_rgba(&mut self) {
         if self.rgba.is_empty() {
-            self.rgba.resize(self.bitmap.width * self.bitmap.height * 4, 0);
+            self.rgba
+                .resize(self.bitmap.width * self.bitmap.height * 4, 0);
             self.rgba_pending.clear();
             self.rgba_pending.push(self.whole());
         }
@@ -2664,11 +2944,25 @@ mod tests {
         use crate::text_engine::FontSpec;
         let island = Rect {
             origin: Point { x: 100.0, y: 0.0 },
-            size: Size { width: 300.0, height: 300.0 },
+            size: Size {
+                width: 300.0,
+                height: 300.0,
+            },
         };
         let boxed = |x: f64, y: f64, w: f64, h: f64| DrawCommand::FillRect {
-            rect: Rect { origin: Point { x, y }, size: Size { width: w, height: h } },
-            color: crate::layout::Color { r: 10, g: 10, b: 10, a: 255 },
+            rect: Rect {
+                origin: Point { x, y },
+                size: Size {
+                    width: w,
+                    height: h,
+                },
+            },
+            color: crate::layout::Color {
+                r: 10,
+                g: 10,
+                b: 10,
+                a: 255,
+            },
             corner_radius: Corners::ZERO,
         };
         let mut flanking = crate::layout::DisplayList::default();
@@ -2681,7 +2975,12 @@ mod tests {
             origin: Point { x: 430.0, y: 10.0 },
             content: std::sync::Arc::from("dock"),
             range: (0, 4),
-            color: crate::layout::Color { r: 10, g: 10, b: 10, a: 255 },
+            color: crate::layout::Color {
+                r: 10,
+                g: 10,
+                b: 10,
+                a: 255,
+            },
             font: FontSpec::DEFAULT,
         });
         assert!(
@@ -2709,14 +3008,25 @@ mod tests {
         use crate::text_engine::FontSpec;
         let island = Rect {
             origin: Point { x: 289.0, y: 106.0 },
-            size: Size { width: 951.0, height: 668.0 },
+            size: Size {
+                width: 951.0,
+                height: 668.0,
+            },
         };
-        let ink = crate::layout::Color { r: 10, g: 10, b: 10, a: 255 };
+        let ink = crate::layout::Color {
+            r: 10,
+            g: 10,
+            b: 10,
+            a: 255,
+        };
         let mut tail = crate::layout::DisplayList::default();
         tail.push(DrawCommand::PushClip {
             rect: Rect {
                 origin: Point { x: 0.0, y: 0.0 },
-                size: Size { width: 1280.0, height: 800.0 },
+                size: Size {
+                    width: 1280.0,
+                    height: 800.0,
+                },
             },
             corner_radius: Corners::ZERO,
         });
@@ -2724,7 +3034,10 @@ mod tests {
         tail.push(DrawCommand::StrokeRect {
             rect: Rect {
                 origin: Point { x: 40.0, y: 40.0 },
-                size: Size { width: 1200.0, height: 734.0 },
+                size: Size {
+                    width: 1200.0,
+                    height: 734.0,
+                },
             },
             color: ink,
             width: 2.0,
@@ -2735,7 +3048,10 @@ mod tests {
         tail.push(DrawCommand::FillRect {
             rect: Rect {
                 origin: Point { x: 0.0, y: 780.0 },
-                size: Size { width: 1280.0, height: 20.0 },
+                size: Size {
+                    width: 1280.0,
+                    height: 20.0,
+                },
             },
             color: ink,
             corner_radius: Corners::ZERO,
@@ -2762,7 +3078,10 @@ mod tests {
         footer.push(DrawCommand::FillRect {
             rect: Rect {
                 origin: Point { x: 0.0, y: 780.0 },
-                size: Size { width: 1280.0, height: 20.0 },
+                size: Size {
+                    width: 1280.0,
+                    height: 20.0,
+                },
             },
             color: ink,
             corner_radius: Corners::ZERO,
@@ -2787,7 +3106,10 @@ mod tests {
         display.push(crate::layout::DrawCommand::FillRect {
             rect: crate::layout::Rect {
                 origin: crate::layout::Point { x: 0.0, y: 0.0 },
-                size: crate::layout::Size { width: 4.0, height: 4.0 },
+                size: crate::layout::Size {
+                    width: 4.0,
+                    height: 4.0,
+                },
             },
             color: crate::layout::Color::rgba(255, 0, 0, 128),
             corner_radius: crate::layout::Corners::ZERO,
@@ -2817,8 +3139,16 @@ mod tests {
 
     /// A raster whose every pixel says where it came from.
     fn numbered(width: usize, height: usize, baseline: usize) -> TextRaster {
-        let rgba = (0..width * height).flat_map(|i| [i as u8, 0, 0, 255]).collect();
-        TextRaster { width, height, baseline, ascent: baseline as f64, rgba }
+        let rgba = (0..width * height)
+            .flat_map(|i| [i as u8, 0, 0, 255])
+            .collect();
+        TextRaster {
+            width,
+            height,
+            baseline,
+            ascent: baseline as f64,
+            rgba,
+        }
     }
 
     #[test]
@@ -2830,9 +3160,17 @@ mod tests {
         };
         let clockwise = turn_raster(&raster, QuarterTurn::Clockwise);
         assert_eq!((clockwise.width, clockwise.height), (2, 3));
-        assert_eq!(red(&clockwise), vec![3, 0, 4, 1, 5, 2], "the left column comes from the bottom row");
+        assert_eq!(
+            red(&clockwise),
+            vec![3, 0, 4, 1, 5, 2],
+            "the left column comes from the bottom row"
+        );
         let counter = turn_raster(&raster, QuarterTurn::Counterclockwise);
-        assert_eq!(red(&counter), vec![2, 5, 1, 4, 0, 3], "the start of the line sinks to the bottom");
+        assert_eq!(
+            red(&counter),
+            vec![2, 5, 1, 4, 0, 3],
+            "the start of the line sinks to the bottom"
+        );
         let half = turn_raster(&raster, QuarterTurn::Half);
         assert_eq!((half.width, half.height), (3, 2));
         assert_eq!(red(&half), vec![5, 4, 3, 2, 1, 0]);
@@ -2844,9 +3182,18 @@ mod tests {
         // thirty wide, twelve tall, standing on row nine
         let upright = (30, 12, 9);
         // the pivot snaps once, at two pixels a point: (21, 41)
-        assert_eq!(turned_corner(pivot, upright, QuarterTurn::Counterclockwise, 2), (21 - 9, 41 - 30));
-        assert_eq!(turned_corner(pivot, upright, QuarterTurn::Clockwise, 2), (21 - 3, 41));
-        assert_eq!(turned_corner(pivot, upright, QuarterTurn::Half, 2), (21 - 30, 41 - 3));
+        assert_eq!(
+            turned_corner(pivot, upright, QuarterTurn::Counterclockwise, 2),
+            (21 - 9, 41 - 30)
+        );
+        assert_eq!(
+            turned_corner(pivot, upright, QuarterTurn::Clockwise, 2),
+            (21 - 3, 41)
+        );
+        assert_eq!(
+            turned_corner(pivot, upright, QuarterTurn::Half, 2),
+            (21 - 30, 41 - 3)
+        );
     }
 
     /// Draws the ascii portrait of a bitmap patch — a readable golden.
@@ -2854,7 +3201,11 @@ mod tests {
         let mut out = String::new();
         for row in y..y + h {
             for col in x..x + w {
-                out.push(if bitmap.pixel(col, row) == Some(ink) { '#' } else { '.' });
+                out.push(if bitmap.pixel(col, row) == Some(ink) {
+                    '#'
+                } else {
+                    '.'
+                });
             }
             out.push('\n');
         }
@@ -2877,7 +3228,12 @@ mod tests {
         let picture = portrait(&bitmap, 0, 0, 8, 16, ink);
         // 3px of vertical slack on top, a 10px glyph, the rest clean
         assert!(picture.lines().take(3).all(|line| !line.contains('#')));
-        assert!(picture.lines().nth(13).is_some_and(|line| !line.contains('#')));
+        assert!(
+            picture
+                .lines()
+                .nth(13)
+                .is_some_and(|line| !line.contains('#'))
+        );
         assert!(picture.contains('#'), "the glyph body has ink:\n{picture}");
     }
 
@@ -2887,7 +3243,10 @@ mod tests {
         display.push(DrawCommand::FillRect {
             rect: Rect {
                 origin: Point { x: 2.0, y: 2.0 },
-                size: crate::layout::Size { width: 4.0, height: 4.0 },
+                size: crate::layout::Size {
+                    width: 4.0,
+                    height: 4.0,
+                },
             },
             color: Color::FILL,
             corner_radius: Corners::ZERO,
@@ -2897,7 +3256,11 @@ mod tests {
         let fill = super::pack(Color::FILL);
         let white = super::pack(Color::WHITE);
         assert_eq!(bitmap.pixel(2, 2), Some(fill));
-        assert_eq!(bitmap.pixel(5, 5), Some(fill), "edge [2,6): 5 is the last one inside");
+        assert_eq!(
+            bitmap.pixel(5, 5),
+            Some(fill),
+            "edge [2,6): 5 is the last one inside"
+        );
         assert_eq!(bitmap.pixel(6, 6), Some(white), "6 is already outside");
         assert_eq!(bitmap.pixel(1, 1), Some(white));
     }
@@ -2914,7 +3277,11 @@ mod tests {
                     let laid = |s: u32, d: u32| s + (d * (255 - a) + 127) / 255;
                     let expected =
                         laid(s, d) << 24 | laid(s, 255 - d) << 16 | laid(s, d) << 8 | laid(a, 255);
-                    assert_eq!(blend_premultiplied_px(src, dst), expected, "s {s} a {a} d {d}");
+                    assert_eq!(
+                        blend_premultiplied_px(src, dst),
+                        expected,
+                        "s {s} a {a} d {d}"
+                    );
                 }
             }
         }
@@ -2924,7 +3291,10 @@ mod tests {
         DrawCommand::Image {
             rect: Rect {
                 origin: Point { x: at.0, y: at.1 },
-                size: crate::layout::Size { width: 2.0, height: 1.0 },
+                size: crate::layout::Size {
+                    width: 2.0,
+                    height: 1.0,
+                },
             },
             source: crate::image_engine::ImageSource::rgba_premultiplied(
                 1,
@@ -2942,10 +3312,24 @@ mod tests {
         for placement in [ImagePlacement::Pixel, ImagePlacement::Subpixel] {
             let mut display = DisplayList::default();
             display.push(premultiplied_picture((1.25, 0.0), placement));
-            let bitmap = rasterize(&display, 4, 1, Color { r: 18, g: 16, b: 13, a: 255 });
+            let bitmap = rasterize(
+                &display,
+                4,
+                1,
+                Color {
+                    r: 18,
+                    g: 16,
+                    b: 13,
+                    a: 255,
+                },
+            );
             // 61 + (18·194 + 127) / 255 = 75, 30 + 12 = 42, 0 + 10 = 10
             assert_eq!(bitmap.pixel(1, 0), Some(0x4B2A_0AFF), "{placement:?}");
-            assert_eq!(bitmap.pixel(2, 0), Some(0x1210_0DFF), "a clear texel leaves the ground");
+            assert_eq!(
+                bitmap.pixel(2, 0),
+                Some(0x1210_0DFF),
+                "a clear texel leaves the ground"
+            );
             assert_eq!(bitmap.pixel(0, 0), Some(0x1210_0DFF));
         }
     }
@@ -2958,9 +3342,17 @@ mod tests {
         display.push(DrawCommand::FillRect {
             rect: Rect {
                 origin: Point { x: 0.0, y: 0.0 },
-                size: crate::layout::Size { width: 1.0, height: 1.0 },
+                size: crate::layout::Size {
+                    width: 1.0,
+                    height: 1.0,
+                },
             },
-            color: Color { r: 0, g: 0, b: 255, a: 128 },
+            color: Color {
+                r: 0,
+                g: 0,
+                b: 255,
+                a: 128,
+            },
             corner_radius: Corners::ZERO,
         });
         let bitmap = rasterize(&display, 1, 1, Color::WHITE);
@@ -2973,22 +3365,43 @@ mod tests {
     fn zero_alpha_is_a_no_op_and_full_alpha_overwrites() {
         let rect = Rect {
             origin: Point { x: 0.0, y: 0.0 },
-            size: crate::layout::Size { width: 1.0, height: 1.0 },
+            size: crate::layout::Size {
+                width: 1.0,
+                height: 1.0,
+            },
         };
         let mut display = DisplayList::default();
         display.push(DrawCommand::FillRect {
             rect,
-            color: Color { r: 9, g: 9, b: 9, a: 0 },
+            color: Color {
+                r: 9,
+                g: 9,
+                b: 9,
+                a: 0,
+            },
             corner_radius: Corners::ZERO,
         });
         display.push(DrawCommand::FillRect {
             rect,
-            color: Color { r: 1, g: 2, b: 3, a: 255 },
+            color: Color {
+                r: 1,
+                g: 2,
+                b: 3,
+                a: 255,
+            },
             corner_radius: Corners::ZERO,
         });
         let bitmap = rasterize(&display, 1, 1, Color::WHITE);
 
-        assert_eq!(bitmap.pixel(0, 0), Some(super::pack(Color { r: 1, g: 2, b: 3, a: 255 })));
+        assert_eq!(
+            bitmap.pixel(0, 0),
+            Some(super::pack(Color {
+                r: 1,
+                g: 2,
+                b: 3,
+                a: 255
+            }))
+        );
     }
 
     #[test]
@@ -2997,7 +3410,10 @@ mod tests {
         display.push(DrawCommand::FillRect {
             rect: Rect {
                 origin: Point { x: 0.0, y: 0.0 },
-                size: crate::layout::Size { width: 8.0, height: 8.0 },
+                size: crate::layout::Size {
+                    width: 8.0,
+                    height: 8.0,
+                },
             },
             color: Color::BLACK,
             corner_radius: Corners::all(3.0),
@@ -3008,8 +3424,16 @@ mod tests {
         let white = super::pack(Color::WHITE);
         assert_eq!(bitmap.pixel(0, 0), Some(white), "corner inset");
         assert_eq!(bitmap.pixel(7, 7), Some(white), "opposite corner inset");
-        assert_eq!(bitmap.pixel(4, 0), Some(ink), "middle of the top edge painted");
-        assert_eq!(bitmap.pixel(0, 4), Some(ink), "middle of the left edge painted");
+        assert_eq!(
+            bitmap.pixel(4, 0),
+            Some(ink),
+            "middle of the top edge painted"
+        );
+        assert_eq!(
+            bitmap.pixel(0, 4),
+            Some(ink),
+            "middle of the left edge painted"
+        );
         assert_eq!(bitmap.pixel(4, 4), Some(ink), "center painted");
     }
 
@@ -3021,9 +3445,17 @@ mod tests {
         display.push(DrawCommand::StrokeRect {
             rect: Rect {
                 origin: Point { x: 0.0, y: 0.0 },
-                size: crate::layout::Size { width: 6.0, height: 6.0 },
+                size: crate::layout::Size {
+                    width: 6.0,
+                    height: 6.0,
+                },
             },
-            color: Color { r: 0, g: 0, b: 0, a: 128 },
+            color: Color {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 128,
+            },
             width: 2.0,
             corner_radius: Corners::ZERO,
         });
@@ -3031,7 +3463,11 @@ mod tests {
 
         assert_eq!(bitmap.pixel(0, 0), bitmap.pixel(3, 0), "corner == top");
         assert_eq!(bitmap.pixel(0, 3), bitmap.pixel(3, 0), "side == top");
-        assert_eq!(bitmap.pixel(3, 3), Some(super::pack(Color::WHITE)), "interior untouched");
+        assert_eq!(
+            bitmap.pixel(3, 3),
+            Some(super::pack(Color::WHITE)),
+            "interior untouched"
+        );
     }
 
     // MARK: - Surface (damage)
@@ -3040,7 +3476,13 @@ mod tests {
 
     fn fill(x: f64, y: f64, w: f64, h: f64, color: Color) -> DrawCommand {
         DrawCommand::FillRect {
-            rect: Rect { origin: Point { x, y }, size: Size { width: w, height: h } },
+            rect: Rect {
+                origin: Point { x, y },
+                size: Size {
+                    width: w,
+                    height: h,
+                },
+            },
             color,
             corner_radius: Corners::ZERO,
         }
@@ -3058,7 +3500,11 @@ mod tests {
     }
 
     fn gradient(rect: Rect, paint: crate::layout::GradientPaint, corner: f64) -> DrawCommand {
-        DrawCommand::Gradient { rect, paint, corner_radius: Corners::all(corner) }
+        DrawCommand::Gradient {
+            rect,
+            paint,
+            corner_radius: Corners::all(corner),
+        }
     }
 
     #[test]
@@ -3067,7 +3513,10 @@ mod tests {
         // anti-aliased corners — only the color moves
         let box_rect = Rect {
             origin: Point { x: 6.0, y: 4.0 },
-            size: Size { width: 40.0, height: 30.0 },
+            size: Size {
+                width: 40.0,
+                height: 30.0,
+            },
         };
         let ink = Color::hex(0x3B82F6);
         let mut ramp = DisplayList::default();
@@ -3077,7 +3526,11 @@ mod tests {
             9.0,
         ));
         let mut flat = DisplayList::default();
-        flat.push(DrawCommand::FillRect { rect: box_rect, color: ink, corner_radius: Corners::all(9.0) });
+        flat.push(DrawCommand::FillRect {
+            rect: box_rect,
+            color: ink,
+            corner_radius: Corners::all(9.0),
+        });
         assert_eq!(
             rasterize(&ramp, 60, 40, Color::CANVAS).pixels(),
             rasterize(&flat, 60, 40, Color::CANVAS).pixels(),
@@ -3089,7 +3542,10 @@ mod tests {
     fn a_radial_ramp_runs_from_the_centre_outwards() {
         let box_rect = Rect {
             origin: Point::ZERO,
-            size: Size { width: 40.0, height: 40.0 },
+            size: Size {
+                width: 40.0,
+                height: 40.0,
+            },
         };
         let inner = Color::hex(0xFF0000);
         let outer = Color::hex(0x0000FF);
@@ -3101,7 +3557,10 @@ mod tests {
         ));
         let bitmap = rasterize(&display, 40, 40, Color::CANVAS);
         let (r, g, b, _) = channels(&bitmap, 20, 20);
-        assert!(r > 240 && b < 16, "the centre is the inner color: {r},{g},{b}");
+        assert!(
+            r > 240 && b < 16,
+            "the centre is the inner color: {r},{g},{b}"
+        );
         let (r, _, b, _) = channels(&bitmap, 0, 0);
         assert!(b > 240 && r < 16, "the farthest corner is the outer one");
         // and the ramp only ever moves one way along a radius
@@ -3117,7 +3576,10 @@ mod tests {
     fn a_linear_ramp_runs_along_its_line() {
         let box_rect = Rect {
             origin: Point::ZERO,
-            size: Size { width: 20.0, height: 40.0 },
+            size: Size {
+                width: 20.0,
+                height: 40.0,
+            },
         };
         let from = Color::hex(0x000000);
         let to = Color::hex(0xFFFFFF);
@@ -3133,7 +3595,10 @@ mod tests {
         let (bottom, _, _, _) = channels(&bitmap, 10, 39);
         assert!(top < 16, "it starts at the from color: {top}");
         assert!(bottom > 240, "and ends at the to color: {bottom}");
-        assert!((middle as i16 - 128).abs() <= 8, "half way is half way: {middle}");
+        assert!(
+            (middle as i16 - 128).abs() <= 8,
+            "half way is half way: {middle}"
+        );
         // the line runs down, not across
         assert_eq!(channels(&bitmap, 2, 20), channels(&bitmap, 17, 20));
     }
@@ -3144,14 +3609,20 @@ mod tests {
         // fading to the same color with no alpha keeps it clean
         let box_rect = Rect {
             origin: Point::ZERO,
-            size: Size { width: 40.0, height: 8.0 },
+            size: Size {
+                width: 40.0,
+                height: 8.0,
+            },
         };
         let violet = Color::hex(0x8B5CF6);
         let mut display = DisplayList::default();
         display.push(gradient(
             box_rect,
             crate::layout::Gradient::linear(violet, violet.fade())
-                .direction(crate::layout::UnitPoint::LEADING, crate::layout::UnitPoint::TRAILING)
+                .direction(
+                    crate::layout::UnitPoint::LEADING,
+                    crate::layout::UnitPoint::TRAILING,
+                )
                 .resolve(box_rect),
             0.0,
         ));
@@ -3215,15 +3686,41 @@ mod tests {
     #[test]
     fn bitmap_only_frames_keep_no_rgba_mirror_or_damage_history() {
         for straight in [false, true] {
-            let canvas = if straight { Color { r: 0, g: 0, b: 0, a: 0 } } else { Color::WHITE };
+            let canvas = if straight {
+                Color {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    a: 0,
+                }
+            } else {
+                Color::WHITE
+            };
             let mut surface = Surface::new(64, 32, 1, canvas);
             let mut last = DisplayList::default();
             for index in 0..100 {
-                last = list(vec![fill(8.0 + f64::from(index % 9), 8.0, 20.0, 16.0,
-                    Color { r: 180, g: 70, b: 40, a: 120 })]);
+                last = list(vec![fill(
+                    8.0 + f64::from(index % 9),
+                    8.0,
+                    20.0,
+                    16.0,
+                    Color {
+                        r: 180,
+                        g: 70,
+                        b: 40,
+                        a: 120,
+                    },
+                )]);
                 surface.frame(last.clone(), &PixelFont, &RawImages::default());
-                assert_eq!(surface.rgba.capacity(), 0, "bitmap readers do not need a byte mirror");
-                assert!(surface.rgba_pending.is_empty(), "unrequested mirrors need no damage history");
+                assert_eq!(
+                    surface.rgba.capacity(),
+                    0,
+                    "bitmap readers do not need a byte mirror"
+                );
+                assert!(
+                    surface.rgba_pending.is_empty(),
+                    "unrequested mirrors need no damage history"
+                );
             }
             let oracle = rasterize(&last, 64, 32, canvas).to_rgba_bytes();
             if straight {
@@ -3237,13 +3734,22 @@ mod tests {
     #[test]
     fn delayed_mirror_reads_keep_bounded_damage_and_all_changed_pixels() {
         let mut surface = Surface::new(120, 80, 1, Color::CANVAS);
-        assert_eq!(surface.rgba(), Bitmap::new(120, 80, Color::CANVAS).to_rgba_bytes());
+        assert_eq!(
+            surface.rgba(),
+            Bitmap::new(120, 80, Color::CANVAS).to_rgba_bytes()
+        );
         let frames = hover_frames();
         for index in 0..100 {
             surface.frame(frames[index % 3].clone(), &PixelFont, &RawImages::default());
-            assert!(surface.rgba_pending.len() <= 8, "delayed readers must not retain every frame");
+            assert!(
+                surface.rgba_pending.len() <= 8,
+                "delayed readers must not retain every frame"
+            );
         }
-        assert_eq!(surface.rgba(), rasterize(&frames[0], 120, 80, Color::CANVAS).to_rgba_bytes());
+        assert_eq!(
+            surface.rgba(),
+            rasterize(&frames[0], 120, 80, Color::CANVAS).to_rgba_bytes()
+        );
     }
 
     #[test]
@@ -3259,7 +3765,10 @@ mod tests {
                     DrawCommand::PushClip {
                         rect: Rect {
                             origin: Point { x: 0.0, y: 16.0 },
-                            size: Size { width: 120.0, height: 48.0 },
+                            size: Size {
+                                width: 120.0,
+                                height: 48.0,
+                            },
                         },
                         corner_radius: Corners::ZERO,
                     },
@@ -3272,7 +3781,10 @@ mod tests {
                     DrawCommand::PushClip {
                         rect: Rect {
                             origin: Point { x: 0.0, y: 16.0 },
-                            size: Size { width: 120.0, height: 48.0 },
+                            size: Size {
+                                width: 120.0,
+                                height: 48.0,
+                            },
                         },
                         corner_radius: Corners::ZERO,
                     },
@@ -3314,7 +3826,10 @@ mod tests {
             DrawCommand::PushClip {
                 rect: Rect {
                     origin: Point { x: 4.0, y: 8.0 },
-                    size: Size { width: 112.0, height: 52.0 },
+                    size: Size {
+                        width: 112.0,
+                        height: 52.0,
+                    },
                 },
                 corner_radius: Corners::ZERO,
             },
@@ -3333,10 +3848,17 @@ mod tests {
         // same bytes, so a backend may keep those pixels and repaint the
         // box alone. Random edits over a clipped scene, at two scales
         let words = ["alpha", "beta", "gamma", "x", "a longer line of words", ""];
-        let colors = [Color::BLACK, Color::WHITE, Color::hex(0xD8DCE6), Color::hex(0x3366CC)];
+        let colors = [
+            Color::BLACK,
+            Color::WHITE,
+            Color::hex(0xD8DCE6),
+            Color::hex(0x3366CC),
+        ];
         let mut seed: u64 = 0x5eed_da4a;
         let mut roll = move |n: usize| {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             ((seed >> 33) % n as u64) as usize
         };
         for scale in [1usize, 2] {
@@ -3347,9 +3869,16 @@ mod tests {
             for _ in 0..400 {
                 let mut next = current.clone();
                 // the clip's insides: between the push and the pop
-                let push = next.iter().position(|c| matches!(c, DrawCommand::PushClip { .. })).unwrap();
-                let pop = next.iter().position(|c| matches!(c, DrawCommand::PopClip)).unwrap();
-                let at = |roll: &mut dyn FnMut(usize) -> usize, lo: usize, hi: usize| lo + roll(hi - lo);
+                let push = next
+                    .iter()
+                    .position(|c| matches!(c, DrawCommand::PushClip { .. }))
+                    .unwrap();
+                let pop = next
+                    .iter()
+                    .position(|c| matches!(c, DrawCommand::PopClip))
+                    .unwrap();
+                let at =
+                    |roll: &mut dyn FnMut(usize) -> usize, lo: usize, hi: usize| lo + roll(hi - lo);
                 match roll(7) {
                     0 if pop > push + 1 => {
                         let index = at(&mut roll, push + 1, pop);
@@ -3381,7 +3910,10 @@ mod tests {
                     }
                     3 => {
                         let y = roll(100) as f64 - 10.0;
-                        next.insert(at(&mut roll, push + 1, pop + 1), line(roll(60) as f64, y, words[roll(words.len())], Color::BLACK));
+                        next.insert(
+                            at(&mut roll, push + 1, pop + 1),
+                            line(roll(60) as f64, y, words[roll(words.len())], Color::BLACK),
+                        );
                     }
                     4 if pop > push + 1 => {
                         next.remove(at(&mut roll, push + 1, pop));
@@ -3403,8 +3935,15 @@ mod tests {
                 let new = list(next.clone());
                 let before = rasterize_scaled(&old, width, height, scale, Color::CANVAS);
                 let after = rasterize_scaled(&new, width, height, scale, Color::CANVAS);
-                let answer =
-                    list_damage(old.as_slice(), new.as_slice(), scale, (width, height), 64, &cache, &PixelFont);
+                let answer = list_damage(
+                    old.as_slice(),
+                    new.as_slice(),
+                    scale,
+                    (width, height),
+                    64,
+                    &cache,
+                    &PixelFont,
+                );
                 let inside = |x: usize, y: usize| match answer {
                     ListDamage::Rect((x0, y0, x1, y1)) => {
                         (x as i64) >= x0 && (x as i64) < x1 && (y as i64) >= y0 && (y as i64) < y1
@@ -3414,7 +3953,12 @@ mod tests {
                 };
                 if let ListDamage::Rect(rect) = answer {
                     boxed += 1;
-                    assert!(rect.0 >= 0 && rect.1 >= 0 && rect.2 <= width as i64 && rect.3 <= height as i64);
+                    assert!(
+                        rect.0 >= 0
+                            && rect.1 >= 0
+                            && rect.2 <= width as i64
+                            && rect.3 <= height as i64
+                    );
                 }
                 for y in 0..height {
                     for x in 0..width {
@@ -3429,7 +3973,10 @@ mod tests {
                 }
                 current = next;
             }
-            assert!(boxed > 150, "the edits mostly box: {boxed} of 400 at scale {scale}");
+            assert!(
+                boxed > 150,
+                "the edits mostly box: {boxed} of 400 at scale {scale}"
+            );
         }
     }
 
@@ -3440,7 +3987,10 @@ mod tests {
         let cache = crate::text_engine::MeasureCache::default();
         let old = damage_scene();
         let mut new = old.clone();
-        let pop = new.iter().position(|c| matches!(c, DrawCommand::PopClip)).unwrap();
+        let pop = new
+            .iter()
+            .position(|c| matches!(c, DrawCommand::PopClip))
+            .unwrap();
         new.insert(pop, line(10.0, 64.0, "below the fold", Color::BLACK));
         let answer = list_damage(&old, &new, 2, (240, 160), 64, &cache, &PixelFont);
         assert_eq!(answer, ListDamage::Same);
@@ -3450,12 +4000,23 @@ mod tests {
     fn a_scroll_is_whole_before_a_box_is_measured_and_glass_is_always_whole() {
         let cache = crate::text_engine::MeasureCache::default();
         let rows = |shift: f64| -> Vec<DrawCommand> {
-            (0..40).map(|i| fill(0.0, i as f64 * 4.0 + shift, 120.0, 3.0, Color::BLACK)).collect()
+            (0..40)
+                .map(|i| fill(0.0, i as f64 * 4.0 + shift, 120.0, 3.0, Color::BLACK))
+                .collect()
         };
-        assert_eq!(list_damage(&rows(0.0), &rows(1.0), 1, (120, 80), 64, &cache, &PixelFont), ListDamage::Whole);
+        assert_eq!(
+            list_damage(&rows(0.0), &rows(1.0), 1, (120, 80), 64, &cache, &PixelFont),
+            ListDamage::Whole
+        );
         assert_eq!(cache.len(), 0, "nothing was measured");
         let mut glass = damage_scene();
-        let pane = Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 40.0, height: 40.0 } };
+        let pane = Rect {
+            origin: Point { x: 0.0, y: 0.0 },
+            size: Size {
+                width: 40.0,
+                height: 40.0,
+            },
+        };
         glass.push(DrawCommand::Backdrop {
             rect: pane,
             glass: Glass::frosted().resolve(pane),
@@ -3465,7 +4026,10 @@ mod tests {
         if let DrawCommand::FillRect { color, .. } = &mut moved[7] {
             *color = Color::BLACK;
         }
-        assert_eq!(list_damage(&glass, &moved, 1, (120, 80), 64, &cache, &PixelFont), ListDamage::Whole);
+        assert_eq!(
+            list_damage(&glass, &moved, 1, (120, 80), 64, &cache, &PixelFont),
+            ListDamage::Whole
+        );
     }
 
     #[test]
@@ -3474,7 +4038,10 @@ mod tests {
         display.push(DrawCommand::StrokeRect {
             rect: Rect {
                 origin: Point { x: 10.0, y: 10.0 },
-                size: Size { width: 40.0, height: 40.0 },
+                size: Size {
+                    width: 40.0,
+                    height: 40.0,
+                },
             },
             color: Color::BLACK,
             width: 2.0,
@@ -3484,10 +4051,16 @@ mod tests {
 
         let white = super::pack(Color::WHITE);
         let ink = |x: usize, y: usize| bitmap.pixel(x, y) != Some(white);
-        assert!(!ink(11, 11), "the square corner is OUTSIDE the curve — no straight bar");
+        assert!(
+            !ink(11, 11),
+            "the square corner is OUTSIDE the curve — no straight bar"
+        );
         // the arc: points at ~radius distance from the corner center (22, 22)
         assert!(ink(22, 10), "top bar starts after the corner");
-        assert!(ink(13, 14), "the ring passes through the diagonal of the arc");
+        assert!(
+            ink(13, 14),
+            "the ring passes through the diagonal of the arc"
+        );
         assert!(ink(10, 22), "left bar starts after the corner");
         assert!(!ink(16, 16), "inside the ring is empty (border, not fill)");
         assert!(!ink(30, 30), "the middle stays untouched");
@@ -3501,7 +4074,10 @@ mod tests {
         display.push(DrawCommand::Shadow {
             rect: Rect {
                 origin: Point { x: 20.0, y: 20.0 },
-                size: Size { width: 30.0, height: 30.0 },
+                size: Size {
+                    width: 30.0,
+                    height: 30.0,
+                },
             },
             radius: 8.0,
             color: Color::rgba(0, 0, 0, 200),
@@ -3515,8 +4091,16 @@ mod tests {
             Some(white),
             "the notch behind the rounded corner holds shadow"
         );
-        assert_eq!(bitmap.pixel(35, 35), Some(white), "the middle of the shape stays clean");
-        assert_eq!(bitmap.pixel(30, 24), Some(white), "inside the rounded edge stays clean");
+        assert_eq!(
+            bitmap.pixel(35, 35),
+            Some(white),
+            "the middle of the shape stays clean"
+        );
+        assert_eq!(
+            bitmap.pixel(30, 24),
+            Some(white),
+            "inside the rounded edge stays clean"
+        );
     }
 
     #[test]
@@ -3525,7 +4109,10 @@ mod tests {
         display.push(DrawCommand::Shadow {
             rect: Rect {
                 origin: Point { x: 20.0, y: 20.0 },
-                size: Size { width: 20.0, height: 20.0 },
+                size: Size {
+                    width: 20.0,
+                    height: 20.0,
+                },
             },
             radius: 10.0,
             color: Color::rgba(0, 0, 0, 200),
@@ -3534,14 +4121,21 @@ mod tests {
         let bitmap = rasterize(&display, 60, 60, Color::WHITE);
 
         let white = super::pack(Color::WHITE);
-        assert_eq!(bitmap.pixel(30, 30), Some(white), "the inside belongs to the view");
+        assert_eq!(
+            bitmap.pixel(30, 30),
+            Some(white),
+            "the inside belongs to the view"
+        );
         let near = bitmap.pixel(30, 18).unwrap() & 0xFF00_0000;
         let far = bitmap.pixel(30, 12).unwrap() & 0xFF00_0000;
         assert!(near < 0xFF00_0000, "right at the edge the halo darkens");
         assert!(far > near, "farther out the halo fades (quadratic falloff)");
         assert_eq!(bitmap.pixel(30, 5), Some(white), "past the radius, nothing");
         // corners fade too (euclidean distance, no square halo artifact)
-        assert!(bitmap.pixel(16, 16).unwrap() & 0xFF00_0000 > near, "corner is softer than edge");
+        assert!(
+            bitmap.pixel(16, 16).unwrap() & 0xFF00_0000 > near,
+            "corner is softer than edge"
+        );
     }
 
     #[test]
@@ -3554,7 +4148,10 @@ mod tests {
                 display.push(DrawCommand::Shadow {
                     rect: Rect {
                         origin: Point { x: 30.0, y: 30.0 },
-                        size: Size { width: 20.0, height: 20.0 },
+                        size: Size {
+                            width: 20.0,
+                            height: 20.0,
+                        },
                     },
                     radius: 8.0,
                     color: Color::rgba(0, 0, 0, 90),
@@ -3567,9 +4164,16 @@ mod tests {
         surface.frame(with(false), &PixelFont, &RawImages::default());
         let damage = surface.frame(with(true), &PixelFont, &RawImages::default());
         let oracle = rasterize(&with(true), 80, 80, Color::CANVAS);
-        assert_eq!(surface.bitmap().pixels(), oracle.pixels(), "golden with shadow");
+        assert_eq!(
+            surface.bitmap().pixels(),
+            oracle.pixels(),
+            "golden with shadow"
+        );
         let (x0, y0, x1, y1) = damage[0];
-        assert!(x0 <= 22 && y0 <= 22 && x1 >= 58 && y1 >= 58, "halo box damaged: {damage:?}");
+        assert!(
+            x0 <= 22 && y0 <= 22 && x1 >= 58 && y1 >= 58,
+            "halo box damaged: {damage:?}"
+        );
     }
 
     #[test]
@@ -3589,12 +4193,19 @@ mod tests {
         let mut surface = Surface::new(120, 80, 1, Color::CANVAS);
         let frames = hover_frames();
         let first = surface.frame(frames[0].clone(), &PixelFont, &RawImages::default());
-        assert_eq!(first, vec![(0, 0, 120, 80)], "first frame damages the whole surface");
+        assert_eq!(
+            first,
+            vec![(0, 0, 120, 80)],
+            "first frame damages the whole surface"
+        );
         let damage = surface.frame(frames[1].clone(), &PixelFont, &RawImages::default());
         assert_eq!(damage.len(), 1, "one row changed, one rect: {damage:?}");
         let (x0, y0, x1, y1) = damage[0];
         // the changed row lives at (8, 32)–(112, 52); text slack may pad
-        assert!(x0 >= 8 && y0 >= 28 && x1 <= 114 && y1 <= 56, "row-sized damage: {damage:?}");
+        assert!(
+            x0 >= 8 && y0 >= 28 && x1 <= 114 && y1 <= 56,
+            "row-sized damage: {damage:?}"
+        );
     }
 
     #[test]
@@ -3602,13 +4213,19 @@ mod tests {
         use crate::image_engine::ImageSource;
         let paint = |seed: u8| {
             // opaque pixels: the compare below reads them back verbatim
-            let source =
-                ImageSource::from_bytes(RawImages::encode(2, 2, &[seed, seed, seed, 255].repeat(4)));
+            let source = ImageSource::from_bytes(RawImages::encode(
+                2,
+                2,
+                &[seed, seed, seed, 255].repeat(4),
+            ));
             let mut display = DisplayList::default();
             display.push(DrawCommand::FillRect {
                 rect: Rect {
                     origin: Point { x: 0.0, y: 0.0 },
-                    size: crate::layout::Size { width: 100.0, height: 40.0 },
+                    size: crate::layout::Size {
+                        width: 100.0,
+                        height: 40.0,
+                    },
                 },
                 color: Color::CANVAS,
                 corner_radius: Corners::ZERO,
@@ -3616,7 +4233,10 @@ mod tests {
             display.push(DrawCommand::Image {
                 rect: Rect {
                     origin: Point { x: 10.0, y: 10.0 },
-                    size: crate::layout::Size { width: 16.0, height: 16.0 },
+                    size: crate::layout::Size {
+                        width: 16.0,
+                        height: 16.0,
+                    },
                 },
                 source,
                 placement: ImagePlacement::Pixel,
@@ -3626,16 +4246,27 @@ mod tests {
         let mut surface = Surface::new(100, 40, 1, Color::CANVAS);
         surface.frame(paint(60), &PixelFont, &RawImages::default());
         let damage = surface.frame(paint(200), &PixelFont, &RawImages::default());
-        assert_eq!(damage, vec![(10, 10, 26, 26)], "only the image rect repaints");
+        assert_eq!(
+            damage,
+            vec![(10, 10, 26, 26)],
+            "only the image rect repaints"
+        );
         // and the pixels landed: the new seed shows at the center
-        assert_eq!(surface.bitmap().pixel(18, 18), Some(0xC8C8_C8FF), "seed 200 everywhere");
+        assert_eq!(
+            surface.bitmap().pixel(18, 18),
+            Some(0xC8C8_C8FF),
+            "seed 200 everywhere"
+        );
     }
 
     fn clip(x: f64, y: f64, w: f64, h: f64, radius: f64) -> DrawCommand {
         DrawCommand::PushClip {
             rect: Rect {
                 origin: Point { x, y },
-                size: Size { width: w, height: h },
+                size: Size {
+                    width: w,
+                    height: h,
+                },
             },
             corner_radius: Corners::all(radius),
         }
@@ -3723,13 +4354,17 @@ mod tests {
     /// An image blit funnels through the same door too.
     #[test]
     fn an_image_under_a_rounded_clip_is_cut_smoothly() {
-        let source = crate::image_engine::ImageSource::from_bytes(RawImages::encode(4, 4, &[0x40u8; 64]));
+        let source =
+            crate::image_engine::ImageSource::from_bytes(RawImages::encode(4, 4, &[0x40u8; 64]));
         let display = list(vec![
             clip(0.0, 0.0, 12.0, 12.0, 4.0),
             DrawCommand::Image {
                 rect: Rect {
                     origin: Point { x: 0.0, y: 0.0 },
-                    size: Size { width: 12.0, height: 12.0 },
+                    size: Size {
+                        width: 12.0,
+                        height: 12.0,
+                    },
                 },
                 source,
                 placement: ImagePlacement::Pixel,
@@ -3766,7 +4401,11 @@ mod tests {
         let white = super::pack(Color::WHITE);
         assert_eq!(bitmap.pixel(0, 0), Some(white), "the island curve holds");
         assert_eq!(bitmap.pixel(4, 4), Some(black), "inside both cuts");
-        assert_eq!(bitmap.pixel(9, 4), Some(white), "the straight cut trims the right");
+        assert_eq!(
+            bitmap.pixel(9, 4),
+            Some(white),
+            "the straight cut trims the right"
+        );
         // a deeper ROUNDED clip replaces the curve: its own corner
         // bends, the outer's corner has no say inside it
         let nested = list(vec![
@@ -3777,7 +4416,11 @@ mod tests {
             DrawCommand::PopClip,
         ]);
         let bitmap = rasterize(&nested, 16, 16, Color::WHITE);
-        assert_eq!(bitmap.pixel(4, 4), Some(white), "the inner curve bends its own corner");
+        assert_eq!(
+            bitmap.pixel(4, 4),
+            Some(white),
+            "the inner curve bends its own corner"
+        );
         assert_eq!(bitmap.pixel(10, 10), Some(black));
     }
 
@@ -3835,7 +4478,10 @@ mod tests {
     }
 
     fn box_at(x: f64, y: f64, width: f64, height: f64) -> Rect {
-        Rect { origin: Point { x, y }, size: size(width, height) }
+        Rect {
+            origin: Point { x, y },
+            size: size(width, height),
+        }
     }
 
     /// A scene of vertical stripes — the pattern a blur flattens and a
@@ -3853,7 +4499,11 @@ mod tests {
     }
 
     fn luma(pixel: u32) -> f64 {
-        let (r, g, b) = ((pixel >> 24) & 0xFF, (pixel >> 16) & 0xFF, (pixel >> 8) & 0xFF);
+        let (r, g, b) = (
+            (pixel >> 24) & 0xFF,
+            (pixel >> 16) & 0xFF,
+            (pixel >> 8) & 0xFF,
+        );
         0.2126 * r as f64 + 0.7152 * g as f64 + 0.0722 * b as f64
     }
 
@@ -3872,13 +4522,20 @@ mod tests {
         let bitmap = rasterize(&display, 120, 80, Color::WHITE);
 
         // outside the pane the stripes keep their full contrast
-        let outside: Vec<f64> = (0..16).map(|x| luma(bitmap.pixel(x, 4).expect("pixel"))).collect();
+        let outside: Vec<f64> = (0..16)
+            .map(|x| luma(bitmap.pixel(x, 4).expect("pixel")))
+            .collect();
         let outside_range = outside.iter().cloned().fold(f64::MIN, f64::max)
             - outside.iter().cloned().fold(f64::MAX, f64::min);
-        assert!(outside_range > 200.0, "the raw stripes are black on white: {outside_range}");
+        assert!(
+            outside_range > 200.0,
+            "the raw stripes are black on white: {outside_range}"
+        );
 
         // under it they are one wash
-        let inside: Vec<f64> = (40..80).map(|x| luma(bitmap.pixel(x, 40).expect("pixel"))).collect();
+        let inside: Vec<f64> = (40..80)
+            .map(|x| luma(bitmap.pixel(x, 40).expect("pixel")))
+            .collect();
         let inside_range = inside.iter().cloned().fold(f64::MIN, f64::max)
             - inside.iter().cloned().fold(f64::MAX, f64::min);
         assert!(
@@ -3928,7 +4585,9 @@ mod tests {
             display.push(pane(box_at(20.0, 20.0, 120.0, 100.0), glass, 0.0));
             rasterize(&display, 160, 140, Color::WHITE)
         };
-        let base = Glass::regular().tint(Color::rgba(0, 0, 0, 0)).highlight(Color::WHITE, 0.0, 0.0);
+        let base = Glass::regular()
+            .tint(Color::rgba(0, 0, 0, 0))
+            .highlight(Color::WHITE, 0.0, 0.0);
         // the same BAND on both, so the two only disagree about the
         // amount — the band also drives how the blur backs off, and a
         // pane shorter than its band is all rim
@@ -3937,7 +4596,11 @@ mod tests {
 
         // the centre is more than one band inward from every rim, so
         // both panes must agree there
-        assert_eq!(flat.pixel(80, 70), bent.pixel(80, 70), "the face of the pane never bends");
+        assert_eq!(
+            flat.pixel(80, 70),
+            bent.pixel(80, 70),
+            "the face of the pane never bends"
+        );
         // and the rim must NOT agree
         let differs = (22..40).any(|x| flat.pixel(x, 70) != bent.pixel(x, 70));
         assert!(differs, "an amount of 30 has to move the rim");
@@ -3956,7 +4619,9 @@ mod tests {
         });
         display.push(pane(
             box_at(20.0, 20.0, 80.0, 80.0),
-            Glass::regular().refraction(0.0, 0.0).highlight(Color::WHITE, 6.0, 1.0),
+            Glass::regular()
+                .refraction(0.0, 0.0)
+                .highlight(Color::WHITE, 6.0, 1.0),
             24.0,
         ));
         let bitmap = rasterize(&display, 120, 120, Color::WHITE);
@@ -3968,7 +4633,10 @@ mod tests {
         let top_left = corner(29, 29);
         let bottom_right = corner(90, 90);
         let top_right = corner(90, 29);
-        assert!(top_left > top_right + 4.0, "the lit diagonal: {top_left} vs {top_right}");
+        assert!(
+            top_left > top_right + 4.0,
+            "the lit diagonal: {top_left} vs {top_right}"
+        );
         assert!(
             bottom_right > top_right + 4.0,
             "and its opposite lobe: {bottom_right} vs {top_right}"
@@ -3988,8 +4656,16 @@ mod tests {
         let rounded = rasterize(&display, 80, 80, Color::WHITE);
 
         // the box's own corner, outside the arc: the pane never got there
-        assert_eq!(rounded.pixel(11, 11), plain.pixel(11, 11), "outside the arc");
-        assert_ne!(rounded.pixel(40, 40), plain.pixel(40, 40), "and inside it, glass");
+        assert_eq!(
+            rounded.pixel(11, 11),
+            plain.pixel(11, 11),
+            "outside the arc"
+        );
+        assert_ne!(
+            rounded.pixel(40, 40),
+            plain.pixel(40, 40),
+            "and inside it, glass"
+        );
     }
 
     #[test]
@@ -4009,10 +4685,20 @@ mod tests {
         let spotted = scene(Glass::regular().spot(crate::layout::UnitPoint::CENTER, 0.5, 0.5));
 
         let at = |bitmap: &Bitmap, x: usize, y: usize| luma(bitmap.pixel(x, y).expect("pixel"));
-        assert!(at(&sheened, 40, 40) > at(&quiet, 40, 40) + 20.0, "a sheen adds light");
-        assert!(at(&spotted, 40, 40) > at(&quiet, 40, 40) + 20.0, "and so does the spot");
+        assert!(
+            at(&sheened, 40, 40) > at(&quiet, 40, 40) + 20.0,
+            "a sheen adds light"
+        );
+        assert!(
+            at(&spotted, 40, 40) > at(&quiet, 40, 40) + 20.0,
+            "and so does the spot"
+        );
         // the spot is a POOL: it reaches zero at its radius
-        assert_eq!(at(&spotted, 12, 12), at(&quiet, 12, 12), "the corner is outside the pool");
+        assert_eq!(
+            at(&spotted, 12, 12),
+            at(&quiet, 12, 12),
+            "the corner is outside the pool"
+        );
     }
 
     #[test]
@@ -4036,11 +4722,17 @@ mod tests {
         surface.frame(frame(Color::BLACK), &PixelFont, &images);
         let damage = surface.frame(frame(Color::hex(0x3B82F6)), &PixelFont, &images);
 
-        assert!(!damage.is_empty(), "a changed box under glass is not a silent frame");
-        let covered = damage.iter().any(|rect| {
-            rect.0 <= 20 && rect.1 <= 20 && rect.2 >= 80 && rect.3 >= 60
-        });
-        assert!(covered, "the whole pane repaints, not just the box that moved: {damage:?}");
+        assert!(
+            !damage.is_empty(),
+            "a changed box under glass is not a silent frame"
+        );
+        let covered = damage
+            .iter()
+            .any(|rect| rect.0 <= 20 && rect.1 <= 20 && rect.2 >= 80 && rect.3 >= 60);
+        assert!(
+            covered,
+            "the whole pane repaints, not just the box that moved: {damage:?}"
+        );
     }
 
     #[test]
@@ -4067,7 +4759,10 @@ mod tests {
         assert_eq!(crate::glass::level_for(crate::glass::SIGMA_L0), 0.0);
         assert_eq!(crate::glass::level_for(crate::glass::SIGMA_L0 * 2.0), 1.0);
         // and it never climbs past the top of the pyramid
-        assert_eq!(crate::glass::level_for(10_000.0), crate::glass::MAX_LEVEL as f64);
+        assert_eq!(
+            crate::glass::level_for(10_000.0),
+            crate::glass::MAX_LEVEL as f64
+        );
     }
 
     /// A translucent ground holds the canvas ALREADY multiplied by its
@@ -4078,7 +4773,10 @@ mod tests {
     fn a_translucent_ground_holds_the_canvas_premultiplied() {
         let bitmap = Bitmap::translucent(2, 2, Color::rgba(200, 100, 50, 128));
         assert!(
-            bitmap.pixels().iter().all(|pixel| pixel.to_be_bytes() == [100, 50, 25, 128]),
+            bitmap
+                .pixels()
+                .iter()
+                .all(|pixel| pixel.to_be_bytes() == [100, 50, 25, 128]),
             "every pixel is the canvas times its own alpha"
         );
     }
@@ -4089,7 +4787,13 @@ mod tests {
     /// over 25 % of what is behind the window.
     #[test]
     fn a_fill_over_a_translucent_ground_stays_premultiplied() {
-        let display = list(vec![fill(0.0, 0.0, 2.0, 2.0, Color::rgba(255, 255, 255, 128))]);
+        let display = list(vec![fill(
+            0.0,
+            0.0,
+            2.0,
+            2.0,
+            Color::rgba(255, 255, 255, 128),
+        )]);
         let bitmap = rasterize_translucent(
             &display,
             4,
@@ -4099,8 +4803,16 @@ mod tests {
             &PixelFont,
             &RawImages::default(),
         );
-        assert_eq!(bitmap.pixels()[0].to_be_bytes(), [128, 128, 128, 192], "under the fill");
-        assert_eq!(bitmap.pixels()[3].to_be_bytes(), [0, 0, 0, 128], "beside it, the ground alone");
+        assert_eq!(
+            bitmap.pixels()[0].to_be_bytes(),
+            [128, 128, 128, 192],
+            "under the fill"
+        );
+        assert_eq!(
+            bitmap.pixels()[3].to_be_bytes(),
+            [0, 0, 0, 128],
+            "beside it, the ground alone"
+        );
     }
 
     /// Where the canvas is solid the two grounds are one: a window that
@@ -4130,8 +4842,15 @@ mod tests {
         let canvas = Color::rgba(16, 16, 20, 153);
         let mut surface = Surface::translucent(120, 80, 1, canvas);
         for frame in hover_frames() {
-            let oracle =
-                rasterize_translucent(&frame, 120, 80, 1, canvas, &PixelFont, &RawImages::default());
+            let oracle = rasterize_translucent(
+                &frame,
+                120,
+                80,
+                1,
+                canvas,
+                &PixelFont,
+                &RawImages::default(),
+            );
             surface.frame(frame, &PixelFont, &RawImages::default());
             assert_eq!(surface.bitmap().pixels(), oracle.pixels());
         }
@@ -4139,7 +4858,13 @@ mod tests {
 
     fn knockout(x: f64, y: f64, w: f64, h: f64, opacity: f64) -> DrawCommand {
         DrawCommand::Knockout {
-            rect: Rect { origin: Point { x, y }, size: Size { width: w, height: h } },
+            rect: Rect {
+                origin: Point { x, y },
+                size: Size {
+                    width: w,
+                    height: h,
+                },
+            },
             corner_radius: Corners::ZERO,
             opacity,
         }
@@ -4152,15 +4877,47 @@ mod tests {
     fn a_knockout_over_a_solid_canvas_is_the_canvas_painted_there() {
         let red = Color::rgb(200, 30, 30);
         let scene = |middle: DrawCommand| list(vec![fill(0.0, 0.0, 8.0, 4.0, red), middle]);
-        let knocked = rasterize(&scene(knockout(2.0, 0.0, 4.0, 4.0, 1.0)), 8, 4, Color::CANVAS);
-        assert_eq!(knocked.pixel(3, 1), Some(pack(Color::CANVAS)), "inside, the canvas again");
-        assert_eq!(knocked.pixel(0, 1), Some(pack(red)), "beside it, the scene whole");
-        let filled = rasterize(&scene(fill(2.0, 0.0, 4.0, 4.0, Color::CANVAS)), 8, 4, Color::CANVAS);
+        let knocked = rasterize(
+            &scene(knockout(2.0, 0.0, 4.0, 4.0, 1.0)),
+            8,
+            4,
+            Color::CANVAS,
+        );
+        assert_eq!(
+            knocked.pixel(3, 1),
+            Some(pack(Color::CANVAS)),
+            "inside, the canvas again"
+        );
+        assert_eq!(
+            knocked.pixel(0, 1),
+            Some(pack(red)),
+            "beside it, the scene whole"
+        );
+        let filled = rasterize(
+            &scene(fill(2.0, 0.0, 4.0, 4.0, Color::CANVAS)),
+            8,
+            4,
+            Color::CANVAS,
+        );
         assert_eq!(knocked.pixels(), filled.pixels());
         // at half strength it is the canvas at half alpha, as a fade leaves it
-        let half = rasterize(&scene(knockout(2.0, 0.0, 4.0, 4.0, 0.5)), 8, 4, Color::CANVAS);
+        let half = rasterize(
+            &scene(knockout(2.0, 0.0, 4.0, 4.0, 0.5)),
+            8,
+            4,
+            Color::CANVAS,
+        );
         let veil = rasterize(
-            &scene(fill(2.0, 0.0, 4.0, 4.0, Color { a: 128, ..Color::CANVAS })),
+            &scene(fill(
+                2.0,
+                0.0,
+                4.0,
+                4.0,
+                Color {
+                    a: 128,
+                    ..Color::CANVAS
+                },
+            )),
             8,
             4,
             Color::CANVAS,
@@ -4177,23 +4934,48 @@ mod tests {
         let veil = Color::rgba(255, 255, 255, 128);
         let blue = Color::rgba(0, 0, 255, 128);
         let paint = |commands: Vec<DrawCommand>| {
-            rasterize_translucent(&list(commands), 8, 4, 1, canvas, &PixelFont, &RawImages::default())
+            rasterize_translucent(
+                &list(commands),
+                8,
+                4,
+                1,
+                canvas,
+                &PixelFont,
+                &RawImages::default(),
+            )
         };
-        let taken = paint(vec![fill(0.0, 0.0, 8.0, 4.0, veil), knockout(2.0, 0.0, 4.0, 4.0, 1.0)]);
-        assert_eq!(taken.pixel(3, 1), Some(0), "nothing left: what is behind the window shows whole");
+        let taken = paint(vec![
+            fill(0.0, 0.0, 8.0, 4.0, veil),
+            knockout(2.0, 0.0, 4.0, 4.0, 1.0),
+        ]);
+        assert_eq!(
+            taken.pixel(3, 1),
+            Some(0),
+            "nothing left: what is behind the window shows whole"
+        );
         assert_ne!(taken.pixel(0, 1), Some(0), "beside it the scene stands");
 
         // a veil inside a veil over the canvas: three alphas added up…
-        let over = paint(vec![fill(0.0, 0.0, 8.0, 4.0, veil), fill(2.0, 0.0, 4.0, 4.0, blue)]);
+        let over = paint(vec![
+            fill(0.0, 0.0, 8.0, 4.0, veil),
+            fill(2.0, 0.0, 4.0, 4.0, blue),
+        ]);
         let stacked = over.pixel(3, 1).unwrap() & 0xFF;
-        assert!(stacked > 220, "source-over is nearly solid two veils in: {stacked}");
+        assert!(
+            stacked > 220,
+            "source-over is nearly solid two veils in: {stacked}"
+        );
         // …and one alpha when the inner one replaces
         let replaced = paint(vec![
             fill(0.0, 0.0, 8.0, 4.0, veil),
             knockout(2.0, 0.0, 4.0, 4.0, 1.0),
             fill(2.0, 0.0, 4.0, 4.0, blue),
         ]);
-        assert_eq!(replaced.pixel(3, 1).unwrap().to_be_bytes(), [0, 0, 128, 128], "blue at its own half");
+        assert_eq!(
+            replaced.pixel(3, 1).unwrap().to_be_bytes(),
+            [0, 0, 128, 128],
+            "blue at its own half"
+        );
     }
 
     /// An island over nothing has no canvas of its own behind its paint,
@@ -4202,7 +4984,10 @@ mod tests {
     #[test]
     fn a_knockout_on_an_island_leaves_it_clear() {
         let island = rasterize(
-            &list(vec![fill(0.0, 0.0, 8.0, 4.0, Color::WHITE), knockout(2.0, 0.0, 4.0, 4.0, 1.0)]),
+            &list(vec![
+                fill(0.0, 0.0, 8.0, 4.0, Color::WHITE),
+                knockout(2.0, 0.0, 4.0, 4.0, 1.0),
+            ]),
             8,
             4,
             Color::rgba(0, 0, 0, 0),
@@ -4216,16 +5001,38 @@ mod tests {
     /// damaged rect and lands on the one-shot raster, on either ground.
     #[test]
     fn a_surface_replays_a_knockout_byte_for_byte() {
-        let round = Corners { top_left: 6.0, top_right: 2.0, bottom_right: 6.0, bottom_left: 0.0 };
+        let round = Corners {
+            top_left: 6.0,
+            top_right: 2.0,
+            bottom_right: 6.0,
+            bottom_left: 0.0,
+        };
         let frame = |veil: Color| {
             list(vec![
                 fill(0.0, 0.0, 120.0, 80.0, Color::rgba(30, 60, 200, 200)),
                 DrawCommand::PushClip {
-                    rect: Rect { origin: Point { x: 10.0, y: 10.0 }, size: Size { width: 90.0, height: 60.0 } },
-                    corner_radius: Corners { top_left: 8.0, top_right: 8.0, bottom_right: 8.0, bottom_left: 8.0 },
+                    rect: Rect {
+                        origin: Point { x: 10.0, y: 10.0 },
+                        size: Size {
+                            width: 90.0,
+                            height: 60.0,
+                        },
+                    },
+                    corner_radius: Corners {
+                        top_left: 8.0,
+                        top_right: 8.0,
+                        bottom_right: 8.0,
+                        bottom_left: 8.0,
+                    },
                 },
                 DrawCommand::Knockout {
-                    rect: Rect { origin: Point { x: 4.0, y: 20.0 }, size: Size { width: 70.0, height: 40.0 } },
+                    rect: Rect {
+                        origin: Point { x: 4.0, y: 20.0 },
+                        size: Size {
+                            width: 70.0,
+                            height: 40.0,
+                        },
+                    },
                     corner_radius: round,
                     opacity: 0.8,
                 },
@@ -4233,18 +5040,36 @@ mod tests {
                 DrawCommand::PopClip,
             ])
         };
-        let frames = [frame(Color::rgba(255, 255, 255, 60)), frame(Color::rgba(255, 200, 0, 140))];
+        let frames = [
+            frame(Color::rgba(255, 255, 255, 60)),
+            frame(Color::rgba(255, 200, 0, 140)),
+        ];
         let canvas = Color::rgba(16, 16, 20, 153);
         let mut clear = Surface::translucent(120, 80, 1, canvas);
         let mut solid = Surface::new(120, 80, 1, Color::CANVAS);
         for frame in frames {
-            let oracle =
-                rasterize_translucent(&frame, 120, 80, 1, canvas, &PixelFont, &RawImages::default());
+            let oracle = rasterize_translucent(
+                &frame,
+                120,
+                80,
+                1,
+                canvas,
+                &PixelFont,
+                &RawImages::default(),
+            );
             clear.frame(frame.clone(), &PixelFont, &RawImages::default());
-            assert_eq!(clear.bitmap().pixels(), oracle.pixels(), "over a clear ground");
+            assert_eq!(
+                clear.bitmap().pixels(),
+                oracle.pixels(),
+                "over a clear ground"
+            );
             let oracle = rasterize(&frame, 120, 80, Color::CANVAS);
             solid.frame(frame, &PixelFont, &RawImages::default());
-            assert_eq!(solid.bitmap().pixels(), oracle.pixels(), "over a solid canvas");
+            assert_eq!(
+                solid.bitmap().pixels(),
+                oracle.pixels(),
+                "over a solid canvas"
+            );
         }
     }
 
@@ -4263,7 +5088,10 @@ mod tests {
             display.push(pane(outer, red, 0.0));
             display.push(DrawCommand::Backdrop {
                 rect: inner,
-                glass: crate::layout::GlassPaint { shares, ..clear.resolve(inner) },
+                glass: crate::layout::GlassPaint {
+                    shares,
+                    ..clear.resolve(inner)
+                },
                 corner_radius: Corners::ZERO,
             });
             rasterize(&display, 120, 80, Color::WHITE)
@@ -4273,8 +5101,14 @@ mod tests {
             r as i32 - g as i32
         };
         let (stacked, shared) = (scene(false), scene(true));
-        assert!(red_of(&stacked, 60, 40) > 150, "read as it stands, the inner pane is the red one blurred");
-        assert!(red_of(&shared, 60, 40).abs() < 12, "sharing, it is the grey the stripes blur to");
+        assert!(
+            red_of(&stacked, 60, 40) > 150,
+            "read as it stands, the inner pane is the red one blurred"
+        );
+        assert!(
+            red_of(&shared, 60, 40).abs() < 12,
+            "sharing, it is the grey the stripes blur to"
+        );
         // beside the inner pane the outer one is as red either way
         assert_eq!(stacked.pixel(15, 15), shared.pixel(15, 15));
 
@@ -4294,7 +5128,10 @@ mod tests {
             let mut display = stripes(120, 80, 8);
             display.push(DrawCommand::Backdrop {
                 rect,
-                glass: crate::layout::GlassPaint { shares, ..Glass::frosted().resolve(rect) },
+                glass: crate::layout::GlassPaint {
+                    shares,
+                    ..Glass::frosted().resolve(rect)
+                },
                 corner_radius: Corners::ZERO,
             });
             rasterize(&display, 120, 80, Color::WHITE)
@@ -4312,15 +5149,36 @@ mod tests {
         let canvas = Color::rgba(16, 16, 20, 153);
         let rect = box_at(20.0, 20.0, 80.0, 40.0);
         let mut display = DisplayList::default();
-        display.push(pane(rect, Glass::frosted().tint(Color::rgba(255, 255, 255, 51)), 0.0));
-        let bitmap =
-            rasterize_translucent(&display, 120, 80, 1, canvas, &PixelFont, &RawImages::default());
+        display.push(pane(
+            rect,
+            Glass::frosted().tint(Color::rgba(255, 255, 255, 51)),
+            0.0,
+        ));
+        let bitmap = rasterize_translucent(
+            &display,
+            120,
+            80,
+            1,
+            canvas,
+            &PixelFont,
+            &RawImages::default(),
+        );
         let [r, _, _, alpha] = bitmap.pixel(60, 40).expect("pixel").to_be_bytes();
         // 51 over 153: 51 + 153 × 204 / 255 = 173, a step either way
-        assert!((172..=175).contains(&alpha), "the tint over the ground, once: {alpha}");
+        assert!(
+            (172..=175).contains(&alpha),
+            "the tint over the ground, once: {alpha}"
+        );
         // and the colour is the premultiplied tint over the premultiplied
         // ground, 51 + 10 × 0.8, with the material's own lift on top
-        assert!((55..=68).contains(&r), "white at a fifth over the dark ground: {r}");
-        assert_eq!(bitmap.pixel(5, 5).expect("pixel").to_be_bytes()[3], 153, "the ground beside it");
+        assert!(
+            (55..=68).contains(&r),
+            "white at a fifth over the dark ground: {r}"
+        );
+        assert_eq!(
+            bitmap.pixel(5, 5).expect("pixel").to_be_bytes()[3],
+            153,
+            "the ground beside it"
+        );
     }
 }

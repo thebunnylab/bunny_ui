@@ -35,17 +35,26 @@ pub struct Spring {
 impl Spring {
     /// No bounce, gentle pace — the default feel.
     pub fn smooth() -> Self {
-        Spring { response: 0.4, damping: 1.0 }
+        Spring {
+            response: 0.4,
+            damping: 1.0,
+        }
     }
 
     /// Quick, with a small bounce — controls and selections.
     pub fn snappy() -> Self {
-        Spring { response: 0.3, damping: 0.85 }
+        Spring {
+            response: 0.3,
+            damping: 0.85,
+        }
     }
 
     /// A visible bounce — playful emphasis.
     pub fn bouncy() -> Self {
-        Spring { response: 0.5, damping: 0.7 }
+        Spring {
+            response: 0.5,
+            damping: 0.7,
+        }
     }
 }
 
@@ -70,7 +79,11 @@ pub struct Loop {
 impl Loop {
     /// A loop of `period` seconds at the default 30 frames per second.
     pub fn secs(period: f64) -> Loop {
-        Loop { period: period.max(0.05), fps: 30.0, still: 0.0 }
+        Loop {
+            period: period.max(0.05),
+            fps: 30.0,
+            still: 0.0,
+        }
     }
 
     /// Caps the distinct frames per second. A slow animation reads
@@ -181,7 +194,11 @@ struct Track {
 
 impl Track {
     fn at(target: f64) -> Self {
-        Track { value: target, velocity: 0.0, target }
+        Track {
+            value: target,
+            velocity: 0.0,
+            target,
+        }
     }
 
     fn active(&self) -> bool {
@@ -255,7 +272,12 @@ struct NodeAnim {
 
 impl NodeAnim {
     fn fresh(spec: Spring, touched: u64) -> Self {
-        NodeAnim { spec, colors: [None, None, None, None], origin: None, touched }
+        NodeAnim {
+            spec,
+            colors: [None, None, None, None],
+            origin: None,
+            touched,
+        }
     }
 
     fn tracks(&mut self) -> impl Iterator<Item = &mut Track> {
@@ -354,7 +376,8 @@ impl Animator {
     fn entry(&mut self, key: &str, spec: Spring) -> &mut NodeAnim {
         let places = self.places;
         if !self.entries.contains_key(key) {
-            self.entries.insert(Rc::from(key), NodeAnim::fresh(spec, places));
+            self.entries
+                .insert(Rc::from(key), NodeAnim::fresh(spec, places));
         }
         let entry = self.entries.get_mut(key).expect("entry just seeded");
         entry.spec = spec;
@@ -378,7 +401,12 @@ impl Animator {
         let snap = self.snap_retargets;
         let entry = self.entry(key, spec);
         let tracks = entry.colors[slot as usize].get_or_insert_with(|| color_tracks(target));
-        let want = [target.r as f64, target.g as f64, target.b as f64, target.a as f64];
+        let want = [
+            target.r as f64,
+            target.g as f64,
+            target.b as f64,
+            target.a as f64,
+        ];
         for (track, want) in tracks.iter_mut().zip(want) {
             if track.target != want {
                 if snap {
@@ -458,9 +486,7 @@ impl Animator {
     pub(crate) fn take_dirty_loops(&mut self) -> Vec<Rc<str>> {
         self.loops
             .iter_mut()
-            .filter_map(|(key, clock)| {
-                std::mem::take(&mut clock.dirty).then(|| Rc::clone(key))
-            })
+            .filter_map(|(key, clock)| std::mem::take(&mut clock.dirty).then(|| Rc::clone(key)))
             .collect()
     }
 
@@ -492,7 +518,8 @@ impl Animator {
                 let mut tracks = [Track::at(from.0), Track::at(from.1)];
                 tracks[0].retarget(to.0);
                 tracks[1].retarget(to.1);
-                self.scrolls.insert(Rc::from(path), ScrollAnim { spec, tracks });
+                self.scrolls
+                    .insert(Rc::from(path), ScrollAnim { spec, tracks });
             }
         }
     }
@@ -527,7 +554,10 @@ impl Animator {
             for track in &mut flight.tracks {
                 track.step(flight.spec, dt);
             }
-            offsets.push((Rc::clone(path), (flight.tracks[0].value, flight.tracks[1].value)));
+            offsets.push((
+                Rc::clone(path),
+                (flight.tracks[0].value, flight.tracks[1].value),
+            ));
             flight.tracks.iter().any(Track::active)
         });
         // a box that animates on its own asked for this beat while it
@@ -579,11 +609,19 @@ impl Animator {
         if self.entries.values().any(NodeAnim::active) || !self.scrolls.is_empty() {
             return FramePace::Display;
         }
-        let loops = self
-            .loops_alive()
-            .then(|| self.loops.values().map(|clock| clock.spec.fps).fold(1.0_f64, f64::max));
+        let loops = self.loops_alive().then(|| {
+            self.loops
+                .values()
+                .map(|clock| clock.spec.fps)
+                .fold(1.0_f64, f64::max)
+        });
         // the fastest clock alive: a pulse, a loop, or both
-        let Some(fastest) = PULSE.with(|pulse| pulse.get()).into_iter().chain(loops).reduce(f64::max) else {
+        let Some(fastest) = PULSE
+            .with(|pulse| pulse.get())
+            .into_iter()
+            .chain(loops)
+            .reduce(f64::max)
+        else {
             return FramePace::Idle;
         };
         // a clock that wants the display rate takes the display link; a
@@ -635,13 +673,30 @@ impl Animator {
 mod tests {
     use super::*;
 
-    const RED: Color = Color { r: 200, g: 40, b: 40, a: 255 };
-    const BLUE: Color = Color { r: 40, g: 40, b: 200, a: 255 };
+    const RED: Color = Color {
+        r: 200,
+        g: 40,
+        b: 40,
+        a: 255,
+    };
+    const BLUE: Color = Color {
+        r: 40,
+        g: 40,
+        b: 200,
+        a: 255,
+    };
 
     #[test]
     fn a_critical_spring_closes_in_without_overshoot() {
-        let spec = Spring { response: 0.4, damping: 1.0 };
-        let mut track = Track { value: 0.0, velocity: 0.0, target: 100.0 };
+        let spec = Spring {
+            response: 0.4,
+            damping: 1.0,
+        };
+        let mut track = Track {
+            value: 0.0,
+            velocity: 0.0,
+            target: 100.0,
+        };
         let mut previous = 0.0;
         for _ in 0..240 {
             track.step(spec, 1.0 / 120.0);
@@ -656,7 +711,11 @@ mod tests {
     #[test]
     fn a_bouncy_spring_overshoots_then_settles_exactly() {
         let spec = Spring::bouncy();
-        let mut track = Track { value: 0.0, velocity: 0.0, target: 100.0 };
+        let mut track = Track {
+            value: 0.0,
+            velocity: 0.0,
+            target: 100.0,
+        };
         let mut peak: f64 = 0.0;
         for _ in 0..600 {
             track.step(spec, 1.0 / 120.0);
@@ -671,7 +730,11 @@ mod tests {
     fn the_curve_is_deterministic_for_a_fixed_step() {
         // the numeric golden: same inputs, same trajectory, forever
         let spec = Spring::smooth();
-        let mut track = Track { value: 0.0, velocity: 0.0, target: 100.0 };
+        let mut track = Track {
+            value: 0.0,
+            velocity: 0.0,
+            target: 100.0,
+        };
         let mut samples = Vec::new();
         for _ in 0..4 {
             track.step(spec, 1.0 / 60.0);
@@ -691,7 +754,11 @@ mod tests {
     #[test]
     fn a_retarget_keeps_the_velocity() {
         let spec = Spring::smooth();
-        let mut track = Track { value: 0.0, velocity: 0.0, target: 100.0 };
+        let mut track = Track {
+            value: 0.0,
+            velocity: 0.0,
+            target: 100.0,
+        };
         for _ in 0..12 {
             track.step(spec, 1.0 / 120.0);
         }
@@ -700,7 +767,10 @@ mod tests {
         assert!(mid_velocity > 0.0);
         track.retarget(-50.0);
         assert_eq!(track.value, mid_value, "position carries over");
-        assert_eq!(track.velocity, mid_velocity, "the motion bends, it does not restart");
+        assert_eq!(
+            track.velocity, mid_velocity,
+            "the motion bends, it does not restart"
+        );
     }
 
     #[test]
@@ -726,7 +796,10 @@ mod tests {
             guard += 1;
         }
         assert!(guard < 1000, "the spring settles");
-        assert_eq!(animator.resolve_color("chip", Spring::smooth(), Channel::Background, RED), RED);
+        assert_eq!(
+            animator.resolve_color("chip", Spring::smooth(), Channel::Background, RED),
+            RED
+        );
     }
 
     #[test]
@@ -766,7 +839,10 @@ mod tests {
         let mut animator = Animator::default();
         let _ = animator.resolve_color("chip", Spring::smooth(), Channel::Background, BLUE);
         animator.set_reduce_motion(true);
-        assert_eq!(animator.resolve_color("chip", Spring::smooth(), Channel::Background, RED), RED);
+        assert_eq!(
+            animator.resolve_color("chip", Spring::smooth(), Channel::Background, RED),
+            RED
+        );
         assert_eq!(animator.len(), 0);
         assert!(!animator.wants_frame());
         assert!(!animator.tick(1.0 / 120.0).0.any());
@@ -790,7 +866,10 @@ mod tests {
         assert!(!moved.scene, "a loop never asks for layout");
         assert_eq!(animator.resolve_phase("mark", spec), 0.25);
         assert_eq!(animator.take_dirty_loops(), vec![Rc::from("mark")]);
-        assert!(animator.take_dirty_loops().is_empty(), "reading drains the flag");
+        assert!(
+            animator.take_dirty_loops().is_empty(),
+            "reading drains the flag"
+        );
     }
 
     #[test]
@@ -839,7 +918,10 @@ mod tests {
         // the accessibility switch is still the coarse one: both halves
         animator.set_reduce_motion(true);
         assert!(!animator.wants_frame());
-        assert_eq!(animator.resolve_phase("mark", spec), spec.quantise(spec.still));
+        assert_eq!(
+            animator.resolve_phase("mark", spec),
+            spec.quantise(spec.still)
+        );
     }
 
     #[test]
@@ -851,7 +933,10 @@ mod tests {
         animator.set_reduce_motion(true);
         let still = animator.resolve_phase("mark", spec);
         assert_eq!(still, spec.quantise(0.25), "the resting frame, on the grid");
-        assert!(!animator.wants_frame(), "no clock runs for a reduced-motion user");
+        assert!(
+            !animator.wants_frame(),
+            "no clock runs for a reduced-motion user"
+        );
         assert!(!animator.tick(1.0).0.any());
         assert_eq!(animator.pace(), FramePace::Idle);
     }
@@ -883,7 +968,10 @@ mod tests {
         // a new place never touches it: the box unmounted
         animator.note_place();
         animator.tick(0.1);
-        assert!(!animator.wants_frame(), "the sweep collected the orphan clock");
+        assert!(
+            !animator.wants_frame(),
+            "the sweep collected the orphan clock"
+        );
         assert_eq!(animator.pace(), FramePace::Idle);
     }
 
@@ -935,6 +1023,10 @@ thread_local! {
 /// it. A box that stops asking costs nothing on the next beat.
 pub fn pulse(fps: f64) {
     motor::identity::read_frame_clock();
-    let fps = if fps.is_finite() && fps > 0.0 { fps } else { 120.0 };
+    let fps = if fps.is_finite() && fps > 0.0 {
+        fps
+    } else {
+        120.0
+    };
     PULSE.with(|pulse| pulse.set(Some(pulse.get().map_or(fps, |held| held.max(fps)))));
 }

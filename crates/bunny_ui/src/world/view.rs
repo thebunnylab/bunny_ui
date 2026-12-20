@@ -61,8 +61,22 @@ type Decided = (((u32, u32), Quality), Rc<WorldFrame>);
 impl Shot {
     /// A picture of `world` through `camera` (sampled at `time`), for a
     /// box of `points`.
-    pub(crate) fn new(world: WorldData, camera: Camera, style: WorldStyle, time: f64, points: (f64, f64)) -> Shot {
-        Shot { world, camera, style, time, points, camera_moving: false, frame: RefCell::new(None) }
+    pub(crate) fn new(
+        world: WorldData,
+        camera: Camera,
+        style: WorldStyle,
+        time: f64,
+        points: (f64, f64),
+    ) -> Shot {
+        Shot {
+            world,
+            camera,
+            style,
+            time,
+            points,
+            camera_moving: false,
+            frame: RefCell::new(None),
+        }
     }
 
     /// The same shot, taken while the camera moves (or not).
@@ -79,7 +93,10 @@ impl Shot {
 
     /// The box's size in points, rounded.
     pub fn points(&self) -> (u32, u32) {
-        (self.points.0.round().max(0.0) as u32, self.points.1.round().max(0.0) as u32)
+        (
+            self.points.0.round().max(0.0) as u32,
+            self.points.1.round().max(0.0) as u32,
+        )
     }
 
     /// The style the box shows its world with.
@@ -105,9 +122,23 @@ impl Shot {
         {
             return Rc::clone(frame);
         }
-        let px_per_point = if self.points.0 > 0.0 { (size.0 as f64 / self.points.0) as f32 } else { 1.0 };
-        let style = WorldStyle { quality: quality.min(self.style.quality), ..self.style.clone() };
-        let frame = Rc::new(super::frame::build_frame(&self.world, &self.camera, &style, size, px_per_point, self.time));
+        let px_per_point = if self.points.0 > 0.0 {
+            (size.0 as f64 / self.points.0) as f32
+        } else {
+            1.0
+        };
+        let style = WorldStyle {
+            quality: quality.min(self.style.quality),
+            ..self.style.clone()
+        };
+        let frame = Rc::new(super::frame::build_frame(
+            &self.world,
+            &self.camera,
+            &style,
+            size,
+            px_per_point,
+            self.time,
+        ));
         *self.frame.borrow_mut() = Some(((size, quality), Rc::clone(&frame)));
         frame
     }
@@ -156,7 +187,17 @@ const MOVING: u64 = 0x9e37_79b9_7f4a_7c15;
 fn camera_moves(slot: u64, seen: &Camera, state: &Camera, time: f64) -> bool {
     let mut hasher = motor::hash::FxHasher::default();
     let mut put = |value: u64| std::hash::Hasher::write_u64(&mut hasher, value);
-    for value in [seen.eye.x, seen.eye.y, seen.eye.z, seen.target.x, seen.target.y, seen.target.z, seen.up.x, seen.up.y, seen.up.z] {
+    for value in [
+        seen.eye.x,
+        seen.eye.y,
+        seen.eye.z,
+        seen.target.x,
+        seen.target.y,
+        seen.target.z,
+        seen.up.x,
+        seen.up.y,
+        seen.up.z,
+    ] {
         put(value.to_bits());
     }
     match seen.lens {
@@ -171,7 +212,11 @@ fn camera_moves(slot: u64, seen: &Camera, state: &Camera, time: f64) -> bool {
         if cameras.len() > CAMERAS_KEPT {
             cameras.retain(|_, held| time - held.painted < FORGET);
         }
-        let held = cameras.entry(slot).or_insert(Seen { key, changed: f64::NEG_INFINITY, painted: time });
+        let held = cameras.entry(slot).or_insert(Seen {
+            key,
+            changed: f64::NEG_INFINITY,
+            painted: time,
+        });
         if held.key != key {
             held.key = key;
             held.changed = time;
@@ -190,7 +235,13 @@ impl Painter<'_> {
     }
 
     /// [`Painter::world`] with a style: a backdrop, a quality, a section.
-    pub fn world_styled(&mut self, rect: Rect, world: World, camera: impl CameraSource, style: &WorldStyle) {
+    pub fn world_styled(
+        &mut self,
+        rect: Rect,
+        world: World,
+        camera: impl CameraSource,
+        style: &WorldStyle,
+    ) {
         let time = motor::task::now();
         let held = camera.camera();
         // a flying camera or a clip that plays: frames until it rests
@@ -206,7 +257,11 @@ impl Painter<'_> {
         let (owner, serial) = motor::identity::painting_key();
         let ordinal = ORDINAL.with(|cell| {
             let (last, count) = cell.get();
-            let next = if last == serial && serial != 0 { count + 1 } else { 0 };
+            let next = if last == serial && serial != 0 {
+                count + 1
+            } else {
+                0
+            };
             cell.set((serial, next));
             next
         });
@@ -224,7 +279,17 @@ impl Painter<'_> {
         let mut put = |value: u64| std::hash::Hasher::write_u64(&mut generation, value);
         put(version.0);
         put(version.1);
-        for value in [seen.eye.x, seen.eye.y, seen.eye.z, seen.target.x, seen.target.y, seen.target.z, seen.up.x, seen.up.y, seen.up.z] {
+        for value in [
+            seen.eye.x,
+            seen.eye.y,
+            seen.eye.z,
+            seen.target.x,
+            seen.target.y,
+            seen.target.z,
+            seen.up.x,
+            seen.up.y,
+            seen.up.z,
+        ] {
             put(value.to_bits());
         }
         match seen.lens {
@@ -241,12 +306,20 @@ impl Painter<'_> {
             put((time * fps).floor() as u64);
         }
 
-        let shot = Shot::new(snapshot, seen, style.clone(), time, (rect.size.width, rect.size.height)).camera_moving(camera_moving);
+        let shot = Shot::new(
+            snapshot,
+            seen,
+            style.clone(),
+            time,
+            (rect.size.width, rect.size.height),
+        )
+        .camera_moving(camera_moving);
         self.image(
             rect,
             ImageSource::World {
                 key: slot,
-                generation: std::hash::Hasher::finish(&generation) ^ if camera_moving { MOVING } else { 0 },
+                generation: std::hash::Hasher::finish(&generation)
+                    ^ if camera_moving { MOVING } else { 0 },
                 veil: 255,
                 shot: Rc::new(shot),
             },
@@ -264,7 +337,11 @@ pub(crate) fn style_hash(style: &WorldStyle) -> u64 {
             put(2 << 32 | u32::from_le_bytes([top.r, top.g, top.b, top.a]) as u64);
             put(u32::from_le_bytes([bottom.r, bottom.g, bottom.b, bottom.a]) as u64);
         }
-        Background::Sky { zenith, horizon, ground } => {
+        Background::Sky {
+            zenith,
+            horizon,
+            ground,
+        } => {
             put(3 << 32 | u32::from_le_bytes([zenith.r, zenith.g, zenith.b, zenith.a]) as u64);
             put(u32::from_le_bytes([horizon.r, horizon.g, horizon.b, horizon.a]) as u64);
             put(u32::from_le_bytes([ground.r, ground.g, ground.b, ground.a]) as u64);
@@ -314,18 +391,30 @@ pub(crate) fn world_raster(
     // the CPU draws every pixel, moving or not
     let still = generation ^ if shot.camera_moving { MOVING } else { 0 };
     let id = (key, still, veil, width, height);
-    if let Some(hit) = WORLD_RASTERS.with(|cache| cache.borrow().iter().find(|(held, _)| *held == id).map(|(_, raster)| Rc::clone(raster))) {
+    if let Some(hit) = WORLD_RASTERS.with(|cache| {
+        cache
+            .borrow()
+            .iter()
+            .find(|(held, _)| *held == id)
+            .map(|(_, raster)| Rc::clone(raster))
+    }) {
         return Some(hit);
     }
     let frame = shot.frame((width as u32, height as u32));
-    let picture = super::soft::draw_with(&frame, &|index| super::texture::texture_of(images, &frame.textures[index]));
+    let picture = super::soft::draw_with(&frame, &|index| {
+        super::texture::texture_of(images, &frame.textures[index])
+    });
     let mut rgba = picture.unpremultiplied();
     if veil < 255 {
         for pixel in rgba.as_chunks_mut::<4>().0 {
             pixel[3] = ((pixel[3] as u32 * veil as u32 + 127) / 255) as u8;
         }
     }
-    let raster = Rc::new(ImageRaster { width, height, rgba });
+    let raster = Rc::new(ImageRaster {
+        width,
+        height,
+        rgba,
+    });
     WORLD_RASTERS.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len() >= WORLD_KEEP {

@@ -18,7 +18,9 @@ use super::orbit::{Orbit, OrbitLimits};
 use super::pick::Hit;
 use super::store::{Entity, World};
 use super::view::CameraSource;
-use crate::custom::{CustomElement, CustomView, ElementEvent, EventCtx, PaintCtx, Painter, Response, custom};
+use crate::custom::{
+    CustomElement, CustomView, ElementEvent, EventCtx, PaintCtx, Painter, Response, custom,
+};
 use crate::layout::{Color, Point, Rect, Size};
 use crate::view::{Component, View};
 
@@ -87,7 +89,15 @@ pub struct SceneView<C: CameraSource> {
 ///     .label(move || self.picked.get(), "Selected")
 /// ```
 pub fn scene_view<C: CameraSource>(world: World, camera: C) -> SceneView<C> {
-    SceneView { world, camera, orbit: None, on_tap: None, on_hover: None, style: WorldStyle::default(), labels: Vec::new() }
+    SceneView {
+        world,
+        camera,
+        orbit: None,
+        on_tap: None,
+        on_hover: None,
+        style: WorldStyle::default(),
+        labels: Vec::new(),
+    }
 }
 
 impl SceneView<State<Camera>> {
@@ -102,26 +112,38 @@ impl SceneView<State<Camera>> {
     /// ```
     pub fn orbit(self) -> Self {
         let camera = self.camera;
-        SceneView { orbit: Some((Orbit::new(), camera)), ..self }
+        SceneView {
+            orbit: Some((Orbit::new(), camera)),
+            ..self
+        }
     }
 
     /// [`SceneView::orbit`], held inside `limits`.
     pub fn orbit_limits(self, limits: OrbitLimits) -> Self {
         let camera = self.camera;
-        SceneView { orbit: Some((Orbit::new().limits(limits), camera)), ..self }
+        SceneView {
+            orbit: Some((Orbit::new().limits(limits), camera)),
+            ..self
+        }
     }
 }
 
 impl<C: CameraSource> SceneView<C> {
     /// Called with what a tap landed on — `None` for empty space.
     pub fn on_tap(self, action: impl Fn(Option<Hit>) + 'static) -> Self {
-        SceneView { on_tap: Some(Rc::new(action)), ..self }
+        SceneView {
+            on_tap: Some(Rc::new(action)),
+            ..self
+        }
     }
 
     /// Called with what the pointer is over as it moves, and `None` when
     /// it leaves the box.
     pub fn on_hover(self, action: impl Fn(Option<Hit>) + 'static) -> Self {
-        SceneView { on_hover: Some(Rc::new(action)), ..self }
+        SceneView {
+            on_hover: Some(Rc::new(action)),
+            ..self
+        }
     }
 
     pub fn style(self, style: WorldStyle) -> Self {
@@ -131,8 +153,13 @@ impl<C: CameraSource> SceneView<C> {
     /// A label over the point `at` names, while it names one. The label
     /// follows the camera; a point behind the eye or outside the box
     /// shows none.
-    pub fn label<A: Into<Anchor>>(mut self, at: impl Fn() -> Option<A> + 'static, text: impl Into<Arc<str>>) -> Self {
-        self.labels.push((Rc::new(move || at().map(Into::into)), text.into()));
+    pub fn label<A: Into<Anchor>>(
+        mut self,
+        at: impl Fn() -> Option<A> + 'static,
+        text: impl Into<Arc<str>>,
+    ) -> Self {
+        self.labels
+            .push((Rc::new(move || at().map(Into::into)), text.into()));
         self
     }
 }
@@ -164,8 +191,18 @@ struct SceneElement<C: CameraSource> {
 }
 
 /// The pill a label sits on.
-const LABEL_INK: Color = Color { r: 255, g: 255, b: 255, a: 255 };
-const LABEL_FILL: Color = Color { r: 24, g: 26, b: 32, a: 220 };
+const LABEL_INK: Color = Color {
+    r: 255,
+    g: 255,
+    b: 255,
+    a: 255,
+};
+const LABEL_FILL: Color = Color {
+    r: 24,
+    g: 26,
+    b: 32,
+    a: 220,
+};
 const LABEL_PAD: f64 = 6.0;
 /// How far above its point a label stands.
 const LABEL_LIFT: f64 = 8.0;
@@ -191,19 +228,33 @@ impl<C: CameraSource> CustomElement for SceneElement<C> {
         let camera = self.camera.camera();
         let size = ctx.size();
         for (at, text) in &self.labels {
-            let Some(point) = at().and_then(|anchor| anchor.point()) else { continue };
-            let Some(spot) = camera.project(point, size) else { continue };
+            let Some(point) = at().and_then(|anchor| anchor.point()) else {
+                continue;
+            };
+            let Some(spot) = camera.project(point, size) else {
+                continue;
+            };
             if spot.x < 0.0 || spot.y < 0.0 || spot.x > size.width || spot.y > size.height {
                 continue;
             }
             let line = ctx.metrics.line(text);
             let (width, height) = (line.width + LABEL_PAD * 2.0, line.height() + LABEL_PAD);
             let rect = Rect {
-                origin: Point { x: spot.x - width * 0.5, y: spot.y - LABEL_LIFT - height },
+                origin: Point {
+                    x: spot.x - width * 0.5,
+                    y: spot.y - LABEL_LIFT - height,
+                },
                 size: Size { width, height },
             };
             painter.fill_rounded(rect, LABEL_FILL, height * 0.5);
-            painter.text(Point { x: rect.origin.x + LABEL_PAD, y: rect.origin.y + LABEL_PAD * 0.5 }, Arc::clone(text), LABEL_INK);
+            painter.text(
+                Point {
+                    x: rect.origin.x + LABEL_PAD,
+                    y: rect.origin.y + LABEL_PAD * 0.5,
+                },
+                Arc::clone(text),
+                LABEL_INK,
+            );
         }
     }
 
@@ -214,13 +265,18 @@ impl<C: CameraSource> CustomElement for SceneElement<C> {
     /// The closed hand while a drag moves the camera; the platform's own
     /// pointer otherwise.
     fn cursor(&self, _at: Point, _visible: Rect) -> Option<crate::layout::Cursor> {
-        let dragging = self.orbit.as_ref().is_some_and(|(orbit, _)| orbit.is_dragging());
+        let dragging = self
+            .orbit
+            .as_ref()
+            .is_some_and(|(orbit, _)| orbit.is_dragging());
         dragging.then_some(crate::layout::Cursor::Grabbing)
     }
 
     fn event(&self, event: &ElementEvent, ctx: &EventCtx) -> Response {
         let size = ctx.size();
-        if let ElementEvent::PointerMoved { at, pressed: false, .. } = event
+        if let ElementEvent::PointerMoved {
+            at, pressed: false, ..
+        } = event
             && let Some(action) = &self.on_hover
         {
             action(self.pick(*at, size));
@@ -261,7 +317,10 @@ mod tests {
     use crate::world::mesh::Mesh;
     use std::cell::Cell;
 
-    const SIZE: Size = Size { width: 300.0, height: 200.0 };
+    const SIZE: Size = Size {
+        width: 300.0,
+        height: 200.0,
+    };
 
     thread_local! {
         static BODIES: Cell<u32> = const { Cell::new(0) };
@@ -286,7 +345,10 @@ mod tests {
 
     fn mount() -> (Runtime, Viewer, Entity) {
         let world = World::new();
-        let cube = world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::rgb(220, 120, 40)));
+        let cube = world.add(
+            Mesh::cuboid(1.0, 1.0, 1.0),
+            Material::color(Color::rgb(220, 120, 40)),
+        );
         let viewer = Viewer {
             world,
             camera: State::new(Camera::looking_at(vec3(0.0, 0.0, 6.0), Vec3::ZERO)),
@@ -302,7 +364,10 @@ mod tests {
     fn world_generation(list: &crate::layout::DisplayList) -> u64 {
         list.iter()
             .find_map(|command| match command {
-                DrawCommand::Image { source: crate::image_engine::ImageSource::World { generation, .. }, .. } => Some(*generation),
+                DrawCommand::Image {
+                    source: crate::image_engine::ImageSource::World { generation, .. },
+                    ..
+                } => Some(*generation),
                 _ => None,
             })
             .expect("a world")
@@ -329,10 +394,18 @@ mod tests {
             runtime.pointer_moved(x, 100.0, crate::action::Modifiers::NONE);
         }
         runtime.pointer_released(200.0, 100.0);
-        assert_ne!(viewer.camera.with(|camera| *camera), camera, "the camera turned");
+        assert_ne!(
+            viewer.camera.with(|camera| *camera),
+            camera,
+            "the camera turned"
+        );
         let after = world_generation(&runtime.display_frame(&viewer, SIZE));
         assert_ne!(before, after);
-        assert_eq!(viewer.picked.with(|picked| *picked), None, "a drag is no tap");
+        assert_eq!(
+            viewer.picked.with(|picked| *picked),
+            None,
+            "a drag is no tap"
+        );
         assert_eq!(BODIES.with(Cell::get), 0, "no body ran");
     }
 
@@ -342,20 +415,33 @@ mod tests {
         let shot = |list: &crate::layout::DisplayList| {
             list.iter()
                 .find_map(|command| match command {
-                    DrawCommand::Image { source: crate::image_engine::ImageSource::World { generation, shot, .. }, .. } => {
-                        Some((*generation, shot.is_camera_moving()))
-                    }
+                    DrawCommand::Image {
+                        source:
+                            crate::image_engine::ImageSource::World {
+                                generation, shot, ..
+                            },
+                        ..
+                    } => Some((*generation, shot.is_camera_moving())),
                     _ => None,
                 })
                 .expect("a world")
         };
         let (_, moving) = shot(&runtime.display_frame(&viewer, SIZE));
         assert!(!moving, "a camera that never changed rests");
-        viewer.camera.set(Camera::looking_at(vec3(2.0, 1.0, 6.0), Vec3::ZERO));
+        viewer
+            .camera
+            .set(Camera::looking_at(vec3(2.0, 1.0, 6.0), Vec3::ZERO));
         let (turned, moving) = shot(&runtime.display_frame(&viewer, SIZE));
-        assert!(moving && runtime.wants_frame(), "it moves, and a beat comes to see it rest");
+        assert!(
+            moving && runtime.wants_frame(),
+            "it moves, and a beat comes to see it rest"
+        );
         runtime.tick(super::super::view::SETTLE / 2.0);
-        assert_eq!(shot(&runtime.display_frame(&viewer, SIZE)), (turned, true), "the same picture while it may still move");
+        assert_eq!(
+            shot(&runtime.display_frame(&viewer, SIZE)),
+            (turned, true),
+            "the same picture while it may still move"
+        );
         runtime.tick(super::super::view::SETTLE);
         let (rested, moving) = shot(&runtime.display_frame(&viewer, SIZE));
         assert!(!moving && rested != turned, "at rest, a picture of its own");
@@ -370,18 +456,25 @@ mod tests {
         viewer.picked.set(Some(cube));
         let label = |list: &crate::layout::DisplayList| {
             list.iter().find_map(|command| match command {
-                DrawCommand::TextLine { origin, content, .. } if &**content == "Selected" => Some(*origin),
+                DrawCommand::TextLine {
+                    origin, content, ..
+                } if &**content == "Selected" => Some(*origin),
                 _ => None,
             })
         };
         let first = label(&runtime.display_frame(&viewer, SIZE)).expect("the label shows");
         BODIES.with(|bodies| bodies.set(0));
-        viewer.camera.set(Camera::looking_at(vec3(2.0, 1.0, 6.0), Vec3::ZERO));
+        viewer
+            .camera
+            .set(Camera::looking_at(vec3(2.0, 1.0, 6.0), Vec3::ZERO));
         let second = label(&runtime.display_frame(&viewer, SIZE)).expect("still there");
         assert_ne!(first, second, "it moved with the camera");
         assert_eq!(BODIES.with(Cell::get), 0, "and no body ran for it");
         // behind the eye there is no label
-        viewer.camera.set(Camera::looking_at(vec3(0.0, 0.0, 6.0), vec3(0.0, 0.0, 12.0)));
+        viewer.camera.set(Camera::looking_at(
+            vec3(0.0, 0.0, 6.0),
+            vec3(0.0, 0.0, 12.0),
+        ));
         assert_eq!(label(&runtime.display_frame(&viewer, SIZE)), None);
     }
 

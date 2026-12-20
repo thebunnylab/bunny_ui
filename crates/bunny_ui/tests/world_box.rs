@@ -14,7 +14,10 @@ use bunny_ui::prelude::*;
 use bunny_ui::runtime::Runtime;
 use bunny_ui::world::{Camera, Material, Mesh, World, vec3};
 
-const SIZE: Size = Size { width: 320.0, height: 200.0 };
+const SIZE: Size = Size {
+    width: 320.0,
+    height: 200.0,
+};
 
 thread_local! {
     static BODIES: Cell<u32> = const { Cell::new(0) };
@@ -33,7 +36,13 @@ impl Component for Viewer {
         canvas(move |ctx, painter| {
             painter.world(ctx.bounds(), self.world, self.camera);
             if self.twice {
-                let half = Rect { origin: ctx.bounds().origin, size: Size { width: ctx.size().width * 0.5, height: ctx.size().height } };
+                let half = Rect {
+                    origin: ctx.bounds().origin,
+                    size: Size {
+                        width: ctx.size().width * 0.5,
+                        height: ctx.size().height,
+                    },
+                };
                 painter.world(half, self.world, self.camera);
             }
         })
@@ -43,8 +52,15 @@ impl Component for Viewer {
 
 fn mount(twice: bool) -> (Runtime, Viewer, bunny_ui::world::Entity) {
     let world = World::new();
-    let cube = world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::rgb(200, 90, 50)));
-    let viewer = Viewer { world, camera: State::new(Camera::orbiting(vec3(0.0, 0.0, 0.0), 30.0, 25.0, 5.0)), twice };
+    let cube = world.add(
+        Mesh::cuboid(1.0, 1.0, 1.0),
+        Material::color(Color::rgb(200, 90, 50)),
+    );
+    let viewer = Viewer {
+        world,
+        camera: State::new(Camera::orbiting(vec3(0.0, 0.0, 0.0), 30.0, 25.0, 5.0)),
+        twice,
+    };
     let runtime = Runtime::new();
     let _ = runtime.display_frame(&viewer, SIZE);
     let _ = runtime.display_frame(&viewer, SIZE);
@@ -56,7 +72,16 @@ fn mount(twice: bool) -> (Runtime, Viewer, bunny_ui::world::Entity) {
 fn worlds(list: &bunny_ui::layout::DisplayList) -> Vec<(u64, u64, u8)> {
     list.iter()
         .filter_map(|command| match command {
-            DrawCommand::Image { source: ImageSource::World { key, generation, veil, .. }, .. } => Some((*key, *generation, *veil)),
+            DrawCommand::Image {
+                source:
+                    ImageSource::World {
+                        key,
+                        generation,
+                        veil,
+                        ..
+                    },
+                ..
+            } => Some((*key, *generation, *veil)),
             _ => None,
         })
         .collect()
@@ -68,7 +93,10 @@ fn a_world_write_is_one_repaint_and_no_body() {
     let before = worlds(&runtime.display_frame(&viewer, SIZE));
     cube.set_position(vec3(0.5, 0.0, 0.0));
     let need = runtime.frame_need();
-    assert!(need.paints && !need.dirty, "the box's paint read the world: {need:?}");
+    assert!(
+        need.paints && !need.dirty,
+        "the box's paint read the world: {need:?}"
+    );
     let after = worlds(&runtime.display_frame(&viewer, SIZE));
     assert_eq!(BODIES.with(Cell::get), 0, "no body ran");
     assert_eq!(before.len(), 1);
@@ -81,7 +109,10 @@ fn an_unrelated_frame_keeps_the_world_identity() {
     let (runtime, viewer, _) = mount(false);
     let first = worlds(&runtime.display_frame(&viewer, SIZE));
     let second = worlds(&runtime.display_frame(&viewer, SIZE));
-    assert_eq!(first, second, "nothing changed: the same picture, nothing to draw again");
+    assert_eq!(
+        first, second,
+        "nothing changed: the same picture, nothing to draw again"
+    );
 }
 
 #[test]
@@ -102,14 +133,23 @@ fn a_flying_camera_keeps_frames_until_it_lands() {
     let mut beats = 0;
     while runtime.wants_frame() && beats < 100 {
         let _ = runtime.tick(1.0 / 60.0);
-        assert!(runtime.frame_need().paints, "each beat repaints the flying box");
+        assert!(
+            runtime.frame_need().paints,
+            "each beat repaints the flying box"
+        );
         generations.push(worlds(&runtime.display_frame(&viewer, SIZE))[0].1);
         beats += 1;
     }
-    assert!((14..=17).contains(&beats), "a quarter second at 60 Hz: {beats} beats");
+    assert!(
+        (14..=17).contains(&beats),
+        "a quarter second at 60 Hz: {beats} beats"
+    );
     generations.dedup();
     assert!(generations.len() > 10, "the picture moved with the flight");
-    assert!(!runtime.wants_frame() && !runtime.needs_frame(), "landed: the driver parks");
+    assert!(
+        !runtime.wants_frame() && !runtime.needs_frame(),
+        "landed: the driver parks"
+    );
     assert_eq!(BODIES.with(Cell::get), 0, "a flight runs no body");
 }
 
@@ -126,11 +166,23 @@ fn a_fade_keeps_a_world_a_world() {
     let world = World::new();
     world.add(Mesh::cuboid(1.0, 1.0, 1.0), Material::color(Color::WHITE));
     let camera = State::new(Camera::orbiting(vec3(0.0, 0.0, 0.0), 0.0, 20.0, 4.0));
-    let page = canvas(move |ctx, painter| painter.world(ctx.bounds(), world, camera)).frame(80.0, 60.0).opacity(0.5);
+    let page = canvas(move |ctx, painter| painter.world(ctx.bounds(), world, camera))
+        .frame(80.0, 60.0)
+        .opacity(0.5);
     let runtime = Runtime::new();
-    let list = runtime.display_frame(&page, Size { width: 80.0, height: 60.0 });
+    let list = runtime.display_frame(
+        &page,
+        Size {
+            width: 80.0,
+            height: 60.0,
+        },
+    );
     let pictures = worlds(&list);
-    assert_eq!(pictures.len(), 1, "still a world, never a veil around one: {list:?}");
+    assert_eq!(
+        pictures.len(),
+        1,
+        "still a world, never a veil around one: {list:?}"
+    );
     assert_eq!(pictures[0].2, 128);
 }
 
@@ -141,14 +193,21 @@ fn a_world_rasters_once_per_generation() {
     let source = list
         .iter()
         .find_map(|command| match command {
-            DrawCommand::Image { source: source @ ImageSource::World { .. }, .. } => Some(source.clone()),
+            DrawCommand::Image {
+                source: source @ ImageSource::World { .. },
+                ..
+            } => Some(source.clone()),
             _ => None,
         })
         .expect("a world");
     let engine = bunny_ui::image_engine::RawImages::default();
-    let first = bunny_ui::image_engine::raster_source(&engine, &source, 64, 40).expect("the oracle draws");
+    let first =
+        bunny_ui::image_engine::raster_source(&engine, &source, 64, 40).expect("the oracle draws");
     let second = bunny_ui::image_engine::raster_source(&engine, &source, 64, 40).expect("again");
-    assert!(std::rc::Rc::ptr_eq(&first, &second), "once per picture and size");
+    assert!(
+        std::rc::Rc::ptr_eq(&first, &second),
+        "once per picture and size"
+    );
     assert_eq!(first.rgba.len(), 64 * 40 * 4);
     assert!(
         first.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 255),

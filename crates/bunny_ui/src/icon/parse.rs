@@ -57,8 +57,9 @@ impl Symbol {
                 tint,
             })
             .collect();
-        let glyph: &'static Glyph =
-            Box::leak(Box::new(Glyph { draws: &*Box::leak(draws.into_boxed_slice()) }));
+        let glyph: &'static Glyph = Box::leak(Box::new(Glyph {
+            draws: &*Box::leak(draws.into_boxed_slice()),
+        }));
         Ok(Symbol::new(name, glyph))
     }
 }
@@ -111,7 +112,10 @@ pub fn to_rust_const(const_name: &str, name: &str, parsed: &ParsedGlyph) -> Stri
     }
     let _ = writeln!(out, "    ],");
     let _ = writeln!(out, "}};");
-    let _ = writeln!(out, "pub const {const_name}: Symbol = Symbol::new({name:?}, &{const_name}_GLYPH);");
+    let _ = writeln!(
+        out,
+        "pub const {const_name}: Symbol = Symbol::new({name:?}, &{const_name}_GLYPH);"
+    );
     out
 }
 
@@ -233,19 +237,49 @@ fn rotation(degrees: f64, cx: f64, cy: f64) -> [f64; 6] {
 
 /// The measured refusals — each with its instruction.
 const REFUSED_ELEMENTS: &[(&str, &str)] = &[
-    ("defs", "The element <defs> is not supported. Flatten the file before you convert it."),
-    ("linearGradient", "The element <linearGradient> is not supported. A glyph has one ink."),
-    ("radialGradient", "The element <radialGradient> is not supported. A glyph has one ink."),
-    ("mask", "The element <mask> is not supported. Flatten the file before you convert it."),
-    ("clipPath", "The element <clipPath> is not supported. Flatten the file before you convert it."),
-    ("use", "The element <use> is not supported. Inline the referenced shape."),
-    ("text", "The element <text> is not supported. Convert the text to a path."),
-    ("style", "The element <style> is not supported. Use presentation attributes."),
-    ("image", "The element <image> is not supported. A glyph is vector only."),
+    (
+        "defs",
+        "The element <defs> is not supported. Flatten the file before you convert it.",
+    ),
+    (
+        "linearGradient",
+        "The element <linearGradient> is not supported. A glyph has one ink.",
+    ),
+    (
+        "radialGradient",
+        "The element <radialGradient> is not supported. A glyph has one ink.",
+    ),
+    (
+        "mask",
+        "The element <mask> is not supported. Flatten the file before you convert it.",
+    ),
+    (
+        "clipPath",
+        "The element <clipPath> is not supported. Flatten the file before you convert it.",
+    ),
+    (
+        "use",
+        "The element <use> is not supported. Inline the referenced shape.",
+    ),
+    (
+        "text",
+        "The element <text> is not supported. Convert the text to a path.",
+    ),
+    (
+        "style",
+        "The element <style> is not supported. Use presentation attributes.",
+    ),
+    (
+        "image",
+        "The element <image> is not supported. A glyph is vector only.",
+    ),
 ];
 
 pub fn parse(svg: &str) -> Result<ParsedGlyph, SvgError> {
-    let mut out = ParsedGlyph { draws: Vec::new(), warnings: Vec::new() };
+    let mut out = ParsedGlyph {
+        draws: Vec::new(),
+        warnings: Vec::new(),
+    };
     let mut stack: Vec<Inherited> = vec![Inherited::default()];
     let mut view_box: Option<(f32, f32, f32, f32)> = None;
     let mut at = 0usize;
@@ -253,12 +287,15 @@ pub fn parse(svg: &str) -> Result<ParsedGlyph, SvgError> {
     let line_of = |at: usize| 1 + svg[..at].bytes().filter(|b| *b == b'\n').count();
 
     while at < bytes.len() {
-        let Some(open) = svg[at..].find('<') else { break };
+        let Some(open) = svg[at..].find('<') else {
+            break;
+        };
         let start = at + open;
         if svg[start..].starts_with("<!--") {
-            let end = svg[start..]
-                .find("-->")
-                .ok_or_else(|| SvgError { line: line_of(start), message: "The comment does not end.".into() })?;
+            let end = svg[start..].find("-->").ok_or_else(|| SvgError {
+                line: line_of(start),
+                message: "The comment does not end.".into(),
+            })?;
             at = start + end + 3;
             continue;
         }
@@ -267,9 +304,10 @@ pub fn parse(svg: &str) -> Result<ParsedGlyph, SvgError> {
             at = start + end + 1;
             continue;
         }
-        let end = svg[start..]
-            .find('>')
-            .ok_or_else(|| SvgError { line: line_of(start), message: "The tag does not end.".into() })?;
+        let end = svg[start..].find('>').ok_or_else(|| SvgError {
+            line: line_of(start),
+            message: "The tag does not end.".into(),
+        })?;
         let tag = &svg[start + 1..start + end];
         at = start + end + 1;
         let line = line_of(start);
@@ -288,7 +326,10 @@ pub fn parse(svg: &str) -> Result<ParsedGlyph, SvgError> {
 
         for (refused, message) in REFUSED_ELEMENTS {
             if name == *refused {
-                return Err(SvgError { line, message: (*message).into() });
+                return Err(SvgError {
+                    line,
+                    message: (*message).into(),
+                });
             }
         }
         let mut inherited = stack.last().expect("the root scope stays").clone();
@@ -298,17 +339,21 @@ pub fn parse(svg: &str) -> Result<ParsedGlyph, SvgError> {
             inherited.transform = compose(inherited.transform, own);
         }
         if let Some(value) = attribute(&attributes, "stroke-dasharray") {
-            let pattern: Vec<f32> =
-                value.split([' ', ',']).filter_map(|n| n.trim().parse().ok()).collect();
-            inherited.dash = (!pattern.is_empty() && pattern.iter().any(|d| *d > 0.0))
-                .then_some(pattern);
+            let pattern: Vec<f32> = value
+                .split([' ', ','])
+                .filter_map(|n| n.trim().parse().ok())
+                .collect();
+            inherited.dash =
+                (!pattern.is_empty() && pattern.iter().any(|d| *d > 0.0)).then_some(pattern);
         }
 
         match name {
             "svg" => {
                 if let Some(value) = attribute(&attributes, "viewBox") {
-                    let numbers: Vec<f32> =
-                        value.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+                    let numbers: Vec<f32> = value
+                        .split_whitespace()
+                        .filter_map(|n| n.parse().ok())
+                        .collect();
                     if numbers.len() == 4 {
                         view_box = Some((numbers[0], numbers[1], numbers[2], numbers[3]));
                     }
@@ -353,7 +398,11 @@ pub fn parse(svg: &str) -> Result<ParsedGlyph, SvgError> {
                 let y1 = number_attribute(&attributes, "y1");
                 let x2 = number_attribute(&attributes, "x2");
                 let y2 = number_attribute(&attributes, "y2");
-                push_draws(&mut out, &inherited, vec![Verb::Move(x1, y1), Verb::Line(x2, y2)]);
+                push_draws(
+                    &mut out,
+                    &inherited,
+                    vec![Verb::Move(x1, y1), Verb::Line(x2, y2)],
+                );
             }
             "polyline" | "polygon" => {
                 let points = attribute(&attributes, "points").unwrap_or("");
@@ -390,7 +439,10 @@ pub fn parse(svg: &str) -> Result<ParsedGlyph, SvgError> {
     let (min_x, min_y, width, height) = view_box.unwrap_or((0.0, 0.0, 24.0, 24.0));
     let longer = width.max(height);
     if longer <= 0.0 {
-        return Err(SvgError { line: 1, message: "The viewBox has no size.".into() });
+        return Err(SvgError {
+            line: 1,
+            message: "The viewBox has no size.".into(),
+        });
     }
     let scale = super::ICON_GRID as f32 / longer;
     let dx = (super::ICON_GRID as f32 - width * scale) / 2.0 - min_x * scale;
@@ -436,11 +488,16 @@ pub fn parse(svg: &str) -> Result<ParsedGlyph, SvgError> {
 }
 
 fn attribute<'a>(attributes: &'a [(&'a str, &'a str)], name: &str) -> Option<&'a str> {
-    attributes.iter().find(|(key, _)| *key == name).map(|(_, value)| *value)
+    attributes
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| *value)
 }
 
 fn number_attribute(attributes: &[(&str, &str)], name: &str) -> f32 {
-    attribute(attributes, name).and_then(|value| value.trim().parse().ok()).unwrap_or(0.0)
+    attribute(attributes, name)
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(0.0)
 }
 
 fn parse_attributes(rest: &str, line: usize) -> Result<Vec<(&str, &str)>, SvgError> {
@@ -470,7 +527,10 @@ fn parse_attributes(rest: &str, line: usize) -> Result<Vec<(&str, &str)>, SvgErr
             at += 1;
         }
         if at >= bytes.len() || (bytes[at] != b'"' && bytes[at] != b'\'') {
-            return Err(SvgError { line, message: format!("The attribute {name} has no quoted value.") });
+            return Err(SvgError {
+                line,
+                message: format!("The attribute {name} has no quoted value."),
+            });
         }
         let quote = bytes[at];
         at += 1;
@@ -526,9 +586,12 @@ fn absorb_paint(state: &mut Inherited, attributes: &[(&str, &str)], warnings: &m
     }
     for (key, kept) in [("stroke-linecap", "round"), ("stroke-linejoin", "round")] {
         if let Some(value) = paint_attr(attributes, key)
-            && value != kept {
-                warnings.push(format!("{key}=\"{value}\" becomes round — the one shape the pen has."));
-            }
+            && value != kept
+        {
+            warnings.push(format!(
+                "{key}=\"{value}\" becomes round — the one shape the pen has."
+            ));
+        }
     }
 }
 
@@ -536,11 +599,7 @@ fn absorb_paint(state: &mut Inherited, attributes: &[(&str, &str)], warnings: &m
 /// (currentColor, black — sixty-five corpus files write `#000` meaning
 /// "the ink") stay `None`. A color this parser cannot read earns a
 /// note and falls back to the ink.
-fn tint_of(
-    value: &str,
-    of: &str,
-    warnings: &mut Vec<String>,
-) -> Option<crate::layout::Color> {
+fn tint_of(value: &str, of: &str, warnings: &mut Vec<String>) -> Option<crate::layout::Color> {
     let quiet = ["none", "currentColor", "", "black", "#000", "#000000"];
     if quiet.contains(&value) {
         return None;
@@ -575,14 +634,24 @@ fn hex_color(value: &str) -> Option<crate::layout::Color> {
                 let value = nibble(*byte)?;
                 out[i] = value << 4 | value;
             }
-            Some(crate::layout::Color { r: out[0], g: out[1], b: out[2], a: 255 })
+            Some(crate::layout::Color {
+                r: out[0],
+                g: out[1],
+                b: out[2],
+                a: 255,
+            })
         }
         6 => {
             let mut out = [0u8; 3];
             for i in 0..3 {
                 out[i] = nibble(bytes[i * 2])? << 4 | nibble(bytes[i * 2 + 1])?;
             }
-            Some(crate::layout::Color { r: out[0], g: out[1], b: out[2], a: 255 })
+            Some(crate::layout::Color {
+                r: out[0],
+                g: out[1],
+                b: out[2],
+                a: 255,
+            })
         }
         _ => None,
     }
@@ -631,8 +700,13 @@ fn push_draws(out: &mut ParsedGlyph, state: &Inherited, verbs: Vec<Verb>) {
     let fills = state.fill == Some(true);
     let strokes = state.stroke == Some(true);
     if fills {
-        let rule = if state.even_odd { Rule::EvenOdd } else { Rule::NonZero };
-        out.draws.push((Paint::Fill(rule), verbs.clone(), state.fill_tint));
+        let rule = if state.even_odd {
+            Rule::EvenOdd
+        } else {
+            Rule::NonZero
+        };
+        out.draws
+            .push((Paint::Fill(rule), verbs.clone(), state.fill_tint));
     }
     if strokes {
         // a non-uniform scale bends the pen width; the root of the
@@ -649,11 +723,13 @@ fn push_draws(out: &mut ParsedGlyph, state: &Inherited, verbs: Vec<Verb>) {
                 // draws solid lines and never learns the word
                 let dashed = dash_verbs(&verbs, pattern);
                 if !dashed.is_empty() {
-                    out.draws.push((Paint::Stroke { width }, dashed, state.stroke_tint));
+                    out.draws
+                        .push((Paint::Stroke { width }, dashed, state.stroke_tint));
                 }
             }
             None => {
-                out.draws.push((Paint::Stroke { width }, verbs, state.stroke_tint));
+                out.draws
+                    .push((Paint::Stroke { width }, verbs, state.stroke_tint));
             }
         }
     }
@@ -678,7 +754,11 @@ fn dash_verbs(verbs: &[Verb], pattern: &[f32]) -> Vec<Verb> {
     let mut out = Vec::new();
     for (points, sealed) in flat.contours() {
         let count = points.len();
-        let segments = if sealed { count } else { count.saturating_sub(1) };
+        let segments = if sealed {
+            count
+        } else {
+            count.saturating_sub(1)
+        };
         // where we are inside the repeating pattern
         let mut slot = 0usize;
         let mut left = pattern[0];
@@ -772,7 +852,8 @@ impl<'a> Scanner<'a> {
 
     fn skip_separators(&mut self) {
         let bytes = self.data.as_bytes();
-        while self.at < bytes.len() && (bytes[self.at].is_ascii_whitespace() || bytes[self.at] == b',')
+        while self.at < bytes.len()
+            && (bytes[self.at].is_ascii_whitespace() || bytes[self.at] == b',')
         {
             self.at += 1;
         }
@@ -824,10 +905,13 @@ impl<'a> Scanner<'a> {
             }
         }
         self.at = at;
-        self.data[start..at].parse().map(Some).map_err(|_| SvgError {
-            line: self.line,
-            message: format!("The number {:?} does not parse.", &self.data[start..at]),
-        })
+        self.data[start..at]
+            .parse()
+            .map(Some)
+            .map_err(|_| SvgError {
+                line: self.line,
+                message: format!("The number {:?} does not parse.", &self.data[start..at]),
+            })
     }
 
     fn number(&mut self) -> Result<f32, SvgError> {
@@ -886,7 +970,10 @@ pub fn parse_path_data(data: &str, line: usize) -> Result<Vec<Verb>, SvgError> {
             // a bare number ahead: the previous command repeats
         }
         let Some(letter) = command else {
-            return Err(SvgError { line, message: "The path data does not start with M.".into() });
+            return Err(SvgError {
+                line,
+                message: "The path data does not start with M.".into(),
+            });
         };
         let relative = letter.is_ascii_lowercase();
         let base = |current: (f32, f32)| if relative { current } else { (0.0, 0.0) };
@@ -1039,8 +1126,12 @@ fn arc_to_cubics(
         a
     };
     let start = angle(1.0, 0.0, (mx - cx_mid) / rx, (my - cy_mid) / ry);
-    let mut extent =
-        angle((mx - cx_mid) / rx, (my - cy_mid) / ry, (-mx - cx_mid) / rx, (-my - cy_mid) / ry);
+    let mut extent = angle(
+        (mx - cx_mid) / rx,
+        (my - cy_mid) / ry,
+        (-mx - cx_mid) / rx,
+        (-my - cy_mid) / ry,
+    );
     if !sweep && extent > 0.0 {
         extent -= std::f64::consts::TAU;
     }
@@ -1093,7 +1184,10 @@ mod tests {
         assert!(verbs.len() > 1, "the arc produced curves: {verbs:?}");
         let end = verbs.last().unwrap();
         if let Verb::Cubic(_, _, _, _, x, y) = end {
-            assert!((x - 1.0).abs() < 1e-4 && (y - 11.0).abs() < 1e-4, "landed at {x},{y}");
+            assert!(
+                (x - 1.0).abs() < 1e-4 && (y - 11.0).abs() < 1e-4,
+                "landed at {x},{y}"
+            );
         } else {
             panic!("an arc ends in a cubic: {end:?}");
         }
@@ -1183,7 +1277,12 @@ mod tests {
         assert_eq!(parsed.draws.len(), 1);
         assert_eq!(
             parsed.draws[0].2,
-            Some(crate::layout::Color { r: 0xB6, g: 0xAA, b: 0x9D, a: 255 }),
+            Some(crate::layout::Color {
+                r: 0xB6,
+                g: 0xAA,
+                b: 0x9D,
+                a: 255
+            }),
             "the inline style's fill becomes the draw's tint, not a silhouette"
         );
         // inline style wins over a presentation attribute of the same name
@@ -1191,7 +1290,12 @@ mod tests {
         let parsed = parse(both).unwrap();
         assert_eq!(
             parsed.draws[0].2,
-            Some(crate::layout::Color { r: 0xB6, g: 0xAA, b: 0x9D, a: 255 })
+            Some(crate::layout::Color {
+                r: 0xB6,
+                g: 0xAA,
+                b: 0x9D,
+                a: 255
+            })
         );
     }
 
@@ -1241,12 +1345,25 @@ mod tests {
         assert_eq!(parsed.draws.len(), 1);
         assert_eq!(
             parsed.draws[0].2,
-            Some(crate::layout::Color { r: 0x89, g: 0xb4, b: 0xfa, a: 255 }),
+            Some(crate::layout::Color {
+                r: 0x89,
+                g: 0xb4,
+                b: 0xfa,
+                a: 255
+            }),
             "the palette rides the draw"
         );
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
         // the short form reads too, and the ink placeholder stays None
-        assert_eq!(hex_color("#fa0"), Some(crate::layout::Color { r: 0xff, g: 0xaa, b: 0x00, a: 255 }));
+        assert_eq!(
+            hex_color("#fa0"),
+            Some(crate::layout::Color {
+                r: 0xff,
+                g: 0xaa,
+                b: 0x00,
+                a: 255
+            })
+        );
         let plain = parse(r##"<svg viewBox="0 0 24 24" fill="#000"><rect x="4" y="4" width="16" height="16"/></svg>"##).unwrap();
         assert_eq!(plain.draws[0].2, None, "black is the ink placeholder");
     }
@@ -1278,7 +1395,11 @@ mod tests {
         assert_eq!(parsed.draws.len(), 1);
         assert!(matches!(parsed.draws[0].0, Paint::Stroke { .. }));
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
-        let closes = parsed.draws[0].1.iter().filter(|v| matches!(v, Verb::Close)).count();
+        let closes = parsed.draws[0]
+            .1
+            .iter()
+            .filter(|v| matches!(v, Verb::Close))
+            .count();
         assert_eq!(closes, 1);
     }
 }

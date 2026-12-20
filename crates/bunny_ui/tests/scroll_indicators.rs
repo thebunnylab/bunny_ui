@@ -6,14 +6,21 @@ extern crate bunny_ui_core as bunny_ui;
 use bunny_ui::layout::{DrawCommand, LayoutResult, Proposal, Size};
 use bunny_ui::prelude::*;
 
-const VIEWPORT: Size = Size { width: 200.0, height: 100.0 };
+const VIEWPORT: Size = Size {
+    width: 200.0,
+    height: 100.0,
+};
 
 /// Forty 20 pt rows in a 100 pt region: 700 pt of travel.
 fn list(indicators: ScrollIndicators) -> impl View {
-    scroll(vstack!(for_each((0..40).collect::<Vec<usize>>(), |row| row.to_string(), |row| {
-        text(format!("row {row}")).frame_height(20.0)
-    }))
-    .spacing(0.0))
+    scroll(
+        vstack!(for_each(
+            (0..40).collect::<Vec<usize>>(),
+            |row| row.to_string(),
+            |row| { text(format!("row {row}")).frame_height(20.0) }
+        ))
+        .spacing(0.0),
+    )
     .scroll_indicators(indicators)
     .id("list")
 }
@@ -29,12 +36,19 @@ fn thumb(layout: &LayoutResult) -> (bool, bool) {
         .display
         .iter()
         .any(|command| matches!(command, DrawCommand::FillRect { color, .. } if *color == ink));
-    let grabbable = layout.hits.iter().any(|(path, _)| path.ends_with("/#thumb-v"));
+    let grabbable = layout
+        .hits
+        .iter()
+        .any(|(path, _)| path.ends_with("/#thumb-v"));
     (painted, grabbable)
 }
 
 fn offset(runtime: &Runtime, layout: &LayoutResult) -> f64 {
-    let region = layout.scrolls.iter().find(|region| region.path.ends_with("[list]")).expect("the list");
+    let region = layout
+        .scrolls
+        .iter()
+        .find(|region| region.path.ends_with("[list]"))
+        .expect("the list");
     runtime.scroll_offset(&region.path).y
 }
 
@@ -51,7 +65,10 @@ fn a_thumb_that_is_never_shown_is_never_grabbed_and_the_region_still_travels() {
     let view = list(ScrollIndicators::Never);
     assert_eq!(thumb(&laid(&runtime, &view)), (false, false));
 
-    assert!(runtime.wheel(100.0, 50.0, 0.0, -60.0), "the wheel still moves it");
+    assert!(
+        runtime.wheel(100.0, 50.0, 0.0, -60.0),
+        "the wheel still moves it"
+    );
     let layout = laid(&runtime, &view);
     assert_eq!(offset(&runtime, &layout), 60.0);
     assert_eq!(thumb(&layout), (false, false), "not even mid-gesture");
@@ -61,7 +78,11 @@ fn a_thumb_that_is_never_shown_is_never_grabbed_and_the_region_still_travels() {
 fn an_overlay_thumb_shows_while_the_gesture_moves_it_and_leaves_with_the_gesture() {
     let runtime = Runtime::new();
     let view = list(ScrollIndicators::Hidden);
-    assert_eq!(thumb(&laid(&runtime, &view)), (false, false), "gone at rest");
+    assert_eq!(
+        thumb(&laid(&runtime, &view)),
+        (false, false),
+        "gone at rest"
+    );
 
     assert!(runtime.wheel(100.0, 50.0, 0.0, -40.0));
     let layout = laid(&runtime, &view);
@@ -73,9 +94,15 @@ fn an_overlay_thumb_shows_while_the_gesture_moves_it_and_leaves_with_the_gesture
     assert_eq!(thumb(&laid(&runtime, &view)), (true, true));
 
     // the second ends it, and the shell is told the scene changed
-    assert!(runtime.wheel_tick(), "the thumb that leaves asks for a frame");
+    assert!(
+        runtime.wheel_tick(),
+        "the thumb that leaves asks for a frame"
+    );
     assert_eq!(thumb(&laid(&runtime, &view)), (false, false));
-    assert!(!runtime.wheel_tick(), "and a clock with no gesture asks for none");
+    assert!(
+        !runtime.wheel_tick(),
+        "and a clock with no gesture asks for none"
+    );
 }
 
 #[test]
@@ -86,16 +113,27 @@ fn the_end_of_a_gesture_over_a_visible_thumb_asks_for_nothing() {
     assert!(runtime.wheel(100.0, 50.0, 0.0, -40.0));
     laid(&runtime, &view);
     assert!(!runtime.wheel_tick());
-    assert!(!runtime.wheel_tick(), "nothing on screen depended on the gesture");
+    assert!(
+        !runtime.wheel_tick(),
+        "nothing on screen depended on the gesture"
+    );
 }
 
 #[test]
 fn a_scroll_target_keeps_the_regions_indicators() {
     let runtime = Runtime::new();
-    let view = scroll(vstack!(for_each((0..40).collect::<Vec<usize>>(), |row| row.to_string(), |row| {
-        text(format!("row {row}")).frame_height(20.0).id(format!("row-{row}"))
-    }))
-    .spacing(0.0))
+    let view = scroll(
+        vstack!(for_each(
+            (0..40).collect::<Vec<usize>>(),
+            |row| row.to_string(),
+            |row| {
+                text(format!("row {row}"))
+                    .frame_height(20.0)
+                    .id(format!("row-{row}"))
+            }
+        ))
+        .spacing(0.0),
+    )
     .scroll_indicators(ScrollIndicators::Never)
     .scroll_target("row-30")
     .id("list");
@@ -107,5 +145,8 @@ fn served_indicators_say_scrollbar_width() {
     let css = |indicators| bunny_ui::ssr::render(&list(indicators), VIEWPORT).css;
     assert!(css(ScrollIndicators::Never).contains("scrollbar-width:none"));
     assert!(css(ScrollIndicators::Hidden).contains("scrollbar-width:thin"));
-    assert!(!css(ScrollIndicators::Visible).contains("scrollbar-width"), "the browser's own bar");
+    assert!(
+        !css(ScrollIndicators::Visible).contains("scrollbar-width"),
+        "the browser's own bar"
+    );
 }

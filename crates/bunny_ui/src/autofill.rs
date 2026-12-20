@@ -52,7 +52,10 @@ impl SavedPassword {
     /// A credential from its two halves — what a shell builds from the
     /// system's answer.
     pub fn new(user: impl Into<String>, password: impl Into<String>) -> Self {
-        Self { user: user.into(), password: password.into() }
+        Self {
+            user: user.into(),
+            password: password.into(),
+        }
     }
 
     /// The name the account signs in with — an address, most often.
@@ -126,7 +129,10 @@ impl fmt::Display for SavedPasswordError {
             Self::Unsupported => f.write_str("this platform offers no saved passwords to the app"),
             Self::Declined => f.write_str("no saved password was chosen"),
             Self::Failed { code, reason } => {
-                write!(f, "the system refused the saved-password request ({code}): {reason}")
+                write!(
+                    f,
+                    "the system refused the saved-password request ({code}): {reason}"
+                )
             }
         }
     }
@@ -187,7 +193,9 @@ pub fn install_requester(requester: impl Fn(Answer) + 'static) {
 pub async fn saved_password() -> Result<SavedPassword, SavedPasswordError> {
     let (sender, receiver) = motor::task::channel();
     let asked = REQUESTER.with(|slot| {
-        slot.borrow().as_ref().map(|requester| requester(Answer { sender }))
+        slot.borrow()
+            .as_ref()
+            .map(|requester| requester(Answer { sender }))
     });
     if asked.is_none() {
         return Err(SavedPasswordError::Unsupported);

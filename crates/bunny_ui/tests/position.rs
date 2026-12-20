@@ -299,9 +299,11 @@ fn placed_rows_of_a_list_sit_at_their_points_in_the_layers_they_are_written_in()
     let points = vec![("a", 10.0, 20.0), ("b", 150.0, 60.0)];
     let view = zstack!(
         spacer(),
-        for_each(points, |(word, _, _)| (*word).to_owned(), |(word, x, y)| {
-            text(*word).position(*x, *y)
-        })
+        for_each(
+            points,
+            |(word, _, _)| (*word).to_owned(),
+            |(word, x, y)| { text(*word).position(*x, *y) }
+        )
     );
     let result = Runtime::new().layout(
         &view,
@@ -317,9 +319,11 @@ fn placed_rows_of_a_list_sit_at_their_points_in_the_layers_they_are_written_in()
 #[test]
 fn a_list_of_placed_rows_grows_the_layers_extent_like_the_rows_would() {
     let points = vec![("a", 10.0, 20.0), ("b", 50.0, 5.0)];
-    let view = zstack!(for_each(points, |(word, _, _)| (*word).to_owned(), |(word, x, y)| {
-        text(*word).position(*x, *y)
-    }));
+    let view = zstack!(for_each(
+        points,
+        |(word, _, _)| (*word).to_owned(),
+        |(word, x, y)| { text(*word).position(*x, *y) }
+    ));
     let result = Runtime::new().layout(&view, Proposal::unspecified());
     assert_eq!(
         result.size,
@@ -338,10 +342,14 @@ fn a_list_with_rows_in_the_flow_keeps_its_own_column() {
     // counts from that column, as in any stack
     let view = zstack!(
         spacer(),
-        for_each(vec![0, 1], |row| row.to_string(), |row| match row {
-            0 => erased(text("flow")),
-            _ => erased(text("placed").position(5.0, 30.0)),
-        })
+        for_each(
+            vec![0, 1],
+            |row| row.to_string(),
+            |row| match row {
+                0 => erased(text("flow")),
+                _ => erased(text("placed").position(5.0, 30.0)),
+            }
+        )
     )
     .alignment(Alignment::TopLeading);
     let result = Runtime::new().layout(
@@ -352,7 +360,10 @@ fn a_list_with_rows_in_the_flow_keeps_its_own_column() {
         }),
     );
     assert_eq!(origin_of(&result.display, "flow"), Point { x: 0.0, y: 0.0 });
-    assert_eq!(origin_of(&result.display, "placed"), Point { x: 5.0, y: 30.0 });
+    assert_eq!(
+        origin_of(&result.display, "placed"),
+        Point { x: 5.0, y: 30.0 }
+    );
 }
 
 #[test]
@@ -367,13 +378,17 @@ fn placed_rows_of_a_bound_list_sit_at_their_points_too() {
         fn body(self) -> impl View {
             zstack!(
                 spacer(),
-                for_each(self.marks, |(word, _, _)| (*word).to_owned(), |(word, x, y)| {
-                    text(*word).position(*x, *y)
-                })
+                for_each(
+                    self.marks,
+                    |(word, _, _)| (*word).to_owned(),
+                    |(word, x, y)| { text(*word).position(*x, *y) }
+                )
             )
         }
     }
-    let view = Chart { marks: State::new(vec![("a", 10.0, 20.0), ("b", 150.0, 60.0)]) };
+    let view = Chart {
+        marks: State::new(vec![("a", 10.0, 20.0), ("b", 150.0, 60.0)]),
+    };
     let result = Runtime::new().layout(
         &view,
         Proposal::exact(Size {

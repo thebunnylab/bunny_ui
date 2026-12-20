@@ -61,7 +61,12 @@ impl Spin {
     /// No turn at all. It is exact, not merely close: `x·1 − y·0` is
     /// `x` to the last bit, so an upright glyph keeps the bytes it
     /// always had.
-    pub const NONE: Spin = Spin { cos: 1.0, sin: 0.0, cx: 0.0, cy: 0.0 };
+    pub const NONE: Spin = Spin {
+        cos: 1.0,
+        sin: 0.0,
+        cx: 0.0,
+        cy: 0.0,
+    };
 
     /// `radians` clockwise about `(cx, cy)`.
     pub fn about(radians: f64, cx: f64, cy: f64) -> Spin {
@@ -74,7 +79,10 @@ impl Spin {
 
     pub fn apply(&self, x: f64, y: f64) -> (f64, f64) {
         let (dx, dy) = (x - self.cx, y - self.cy);
-        (dx * self.cos - dy * self.sin + self.cx, dx * self.sin + dy * self.cos + self.cy)
+        (
+            dx * self.cos - dy * self.sin + self.cx,
+            dx * self.sin + dy * self.cos + self.cy,
+        )
     }
 }
 
@@ -91,14 +99,17 @@ pub(crate) struct Flattened {
 impl Flattened {
     /// The contours, each as `(points, sealed)`.
     pub fn contours(&self) -> impl Iterator<Item = (&[(f64, f64)], bool)> {
-        self.contours.iter().enumerate().map(move |(i, &(start, sealed))| {
-            let end = self
-                .contours
-                .get(i + 1)
-                .map(|&(next, _)| next)
-                .unwrap_or(self.points.len());
-            (&self.points[start..end], sealed)
-        })
+        self.contours
+            .iter()
+            .enumerate()
+            .map(move |(i, &(start, sealed))| {
+                let end = self
+                    .contours
+                    .get(i + 1)
+                    .map(|&(next, _)| next)
+                    .unwrap_or(self.points.len());
+                (&self.points[start..end], sealed)
+            })
     }
 }
 
@@ -106,7 +117,10 @@ impl Flattened {
 /// dropped on the spot — they carry no ink and a stroke would read a
 /// direction from them that does not exist.
 pub(crate) fn flatten(path: &[Verb], placing: Placing) -> Flattened {
-    let mut out = Flattened { points: Vec::new(), contours: Vec::new() };
+    let mut out = Flattened {
+        points: Vec::new(),
+        contours: Vec::new(),
+    };
     // Where the OPEN contour started — both the index and the point,
     // so `Close` can seal and a verb after it can reopen at the seam.
     let mut start: Option<(usize, (f64, f64))> = None;
@@ -260,11 +274,7 @@ fn segments_for(second_max: f64) -> usize {
 }
 
 /// The quadratic's points AFTER the start, at uniform parameters.
-fn quad_points(
-    p0: (f64, f64),
-    c: (f64, f64),
-    p2: (f64, f64),
-) -> impl Iterator<Item = (f64, f64)> {
+fn quad_points(p0: (f64, f64), c: (f64, f64), p2: (f64, f64)) -> impl Iterator<Item = (f64, f64)> {
     let n = quad_segments(p0, c, p2);
     (1..=n).map(move |i| {
         let t = i as f64 / n as f64;
@@ -286,14 +296,8 @@ fn cubic_points(
     (1..=n).map(move |i| {
         let t = i as f64 / n as f64;
         let u = 1.0 - t;
-        let x = u * u * u * p0.0
-            + 3.0 * u * u * t * a.0
-            + 3.0 * u * t * t * b.0
-            + t * t * t * p3.0;
-        let y = u * u * u * p0.1
-            + 3.0 * u * u * t * a.1
-            + 3.0 * u * t * t * b.1
-            + t * t * t * p3.1;
+        let x = u * u * u * p0.0 + 3.0 * u * u * t * a.0 + 3.0 * u * t * t * b.0 + t * t * t * p3.0;
+        let y = u * u * u * p0.1 + 3.0 * u * u * t * a.1 + 3.0 * u * t * t * b.1 + t * t * t * p3.1;
         (x, y)
     })
 }
@@ -314,7 +318,12 @@ pub(crate) struct Mask {
 
 impl Mask {
     pub fn new(width: usize, height: usize) -> Mask {
-        Mask { width, height, values: vec![0.0; width * height], dirty: None }
+        Mask {
+            width,
+            height,
+            values: vec![0.0; width * height],
+            dirty: None,
+        }
     }
 
     pub fn clear(&mut self) {
@@ -351,7 +360,9 @@ impl Mask {
 
     /// Folds another draw's mask in.
     pub fn merge_max(&mut self, other: &Mask) {
-        let Some((x0, y0, x1, y1)) = other.dirty else { return };
+        let Some((x0, y0, x1, y1)) = other.dirty else {
+            return;
+        };
         for y in y0..y1 {
             for x in x0..x1 {
                 let more = other.values[y * other.width + x];
@@ -526,8 +537,11 @@ pub(crate) fn dash_runs(flat: &Flattened, on: f64, off: f64, phase: f64) -> Vec<
         let at = phase.rem_euclid(period);
         // the start of a period is ink, even when the ink has no length:
         // that is where a dot lands
-        let (mut inked, mut left) =
-            if at < on || at == 0.0 { (true, on - at) } else { (false, period - at) };
+        let (mut inked, mut left) = if at < on || at == 0.0 {
+            (true, on - at)
+        } else {
+            (false, period - at)
+        };
         let mut open: Option<Run> = None;
         let mut heading = (1.0, 0.0);
         let mut last = points[0];
@@ -543,7 +557,10 @@ pub(crate) fn dash_runs(flat: &Flattened, on: f64, off: f64, phase: f64) -> Vec<
             let mut travelled = 0.0;
             while travelled < length {
                 if inked && open.is_none() {
-                    open = Some(Run { points: vec![point(travelled)], heading });
+                    open = Some(Run {
+                        points: vec![point(travelled)],
+                        heading,
+                    });
                 }
                 if inked && left <= 0.0 {
                     // a dot lands where it falls and the air resumes
@@ -571,7 +588,10 @@ pub(crate) fn dash_runs(flat: &Flattened, on: f64, off: f64, phase: f64) -> Vec<
         }
         // a dot the pattern puts on the contour's very end
         if inked && on <= 0.0 && open.is_none() && segments > 0 {
-            open = Some(Run { points: vec![last], heading });
+            open = Some(Run {
+                points: vec![last],
+                heading,
+            });
         }
         runs.extend(open.take());
     }
@@ -581,7 +601,10 @@ pub(crate) fn dash_runs(flat: &Flattened, on: f64, off: f64, phase: f64) -> Vec<
 /// The runs as open contours — what the round pen of [`stroke_into`]
 /// rides: each run wears round caps and a dot becomes a disc.
 pub(crate) fn runs_as_contours(runs: &[Run]) -> Flattened {
-    let mut out = Flattened { points: Vec::new(), contours: Vec::new() };
+    let mut out = Flattened {
+        points: Vec::new(),
+        contours: Vec::new(),
+    };
     for run in runs {
         out.contours.push((out.points.len(), false));
         out.points.extend_from_slice(&run.points);
@@ -602,7 +625,10 @@ pub(crate) fn runs_as_contours(runs: &[Run]) -> Flattened {
 pub(crate) fn runs_outline(runs: &[Run], width: f64, extend: bool) -> Flattened {
     const MITER_LIMIT: f64 = 4.0;
     let half = width / 2.0;
-    let mut out = Flattened { points: Vec::new(), contours: Vec::new() };
+    let mut out = Flattened {
+        points: Vec::new(),
+        contours: Vec::new(),
+    };
     for run in runs {
         let mut points = run.points.clone();
         if points.len() == 1 {
@@ -612,7 +638,10 @@ pub(crate) fn runs_outline(runs: &[Run], width: f64, extend: bool) -> Flattened 
             }
             let (x, y) = points[0];
             let (hx, hy) = run.heading;
-            points = vec![(x - hx * half, y - hy * half), (x + hx * half, y + hy * half)];
+            points = vec![
+                (x - hx * half, y - hy * half),
+                (x + hx * half, y + hy * half),
+            ];
         } else if extend {
             let first = heading_of(points[0], points[1]);
             let last = heading_of(points[points.len() - 2], points[points.len() - 1]);
@@ -640,7 +669,11 @@ pub(crate) fn runs_outline(runs: &[Run], width: f64, extend: bool) -> Flattened 
                 (Some(n0), Some(n1)) => {
                     let (mx, my) = (n0.0 + n1.0, n0.1 + n1.1);
                     let length = mx.hypot(my);
-                    let cos = if length > 1e-12 { (mx * n0.0 + my * n0.1) / length } else { 0.0 };
+                    let cos = if length > 1e-12 {
+                        (mx * n0.0 + my * n0.1) / length
+                    } else {
+                        0.0
+                    };
                     if cos * MITER_LIMIT < 1.0 {
                         // too sharp for a mitre: the bevel's two corners
                         for n in [n0, n1] {
@@ -666,7 +699,11 @@ pub(crate) fn runs_outline(runs: &[Run], width: f64, extend: bool) -> Flattened 
 
 fn heading_of(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
     let length = (b.0 - a.0).hypot(b.1 - a.1);
-    if length <= 0.0 { (1.0, 0.0) } else { ((b.0 - a.0) / length, (b.1 - a.1) / length) }
+    if length <= 0.0 {
+        (1.0, 0.0)
+    } else {
+        ((b.0 - a.0) / length, (b.1 - a.1) / length)
+    }
 }
 
 /// Distance from a point to one segment — the stroke's whole geometry,
@@ -689,7 +726,12 @@ pub(crate) fn segment_distance(
 mod tests {
     use super::*;
 
-    const ONE: Placing = Placing { scale: 1.0, dx: 0.0, dy: 0.0, spin: Spin::NONE };
+    const ONE: Placing = Placing {
+        scale: 1.0,
+        dx: 0.0,
+        dy: 0.0,
+        spin: Spin::NONE,
+    };
 
     fn polyline_distance(point: (f64, f64), points: &[(f64, f64)]) -> f64 {
         points
@@ -701,7 +743,10 @@ mod tests {
     fn run_lengths(runs: &[Run]) -> Vec<f64> {
         runs.iter()
             .map(|run| {
-                run.points.windows(2).map(|pair| (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1)).sum()
+                run.points
+                    .windows(2)
+                    .map(|pair| (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1))
+                    .sum()
             })
             .collect()
     }
@@ -715,10 +760,17 @@ mod tests {
         let flat = flatten(&[Verb::Move(0.0, 0.0), Verb::Line(20.0, 0.0)], ONE);
         let runs = dash_runs(&flat, 4.0, 2.0, 0.0);
         let starts: Vec<f64> = runs.iter().map(|run| run.points[0].0).collect();
-        assert_eq!(starts, vec![0.0, 6.0, 12.0, 18.0], "a dash every six, from the start");
+        assert_eq!(
+            starts,
+            vec![0.0, 6.0, 12.0, 18.0],
+            "a dash every six, from the start"
+        );
         let lengths = run_lengths(&runs);
         assert!(close(lengths[0], 4.0) && close(lengths[2], 4.0));
-        assert!(close(lengths[3], 2.0), "the line ends inside the last dash: {lengths:?}");
+        assert!(
+            close(lengths[3], 2.0),
+            "the line ends inside the last dash: {lengths:?}"
+        );
     }
 
     #[test]
@@ -735,7 +787,11 @@ mod tests {
     #[test]
     fn a_dash_bends_around_a_corner_instead_of_stopping() {
         let flat = flatten(
-            &[Verb::Move(0.0, 0.0), Verb::Line(10.0, 0.0), Verb::Line(10.0, 10.0)],
+            &[
+                Verb::Move(0.0, 0.0),
+                Verb::Line(10.0, 0.0),
+                Verb::Line(10.0, 10.0),
+            ],
             ONE,
         );
         let runs = dash_runs(&flat, 15.0, 5.0, 0.0);
@@ -748,13 +804,22 @@ mod tests {
     fn a_dash_measures_a_curve_by_its_length() {
         // a quarter of a circle of radius ten: 5π long
         let k = 10.0 * 0.552_284_8;
-        let flat = flatten(&[Verb::Move(10.0, 0.0), Verb::Cubic(10.0, k, k, 10.0, 0.0, 10.0)], ONE);
+        let flat = flatten(
+            &[
+                Verb::Move(10.0, 0.0),
+                Verb::Cubic(10.0, k, k, 10.0, 0.0, 10.0),
+            ],
+            ONE,
+        );
         let runs = dash_runs(&flat, 3.0, 1.0, 0.0);
         let inked: f64 = run_lengths(&runs).iter().sum();
         let whole = 5.0 * std::f64::consts::PI;
         // whole dashes of three every four, and a share of the last
         let expected = (whole / 4.0).floor() * 3.0 + (whole % 4.0).min(3.0);
-        assert!((inked - expected).abs() < 0.05, "{inked} against {expected}");
+        assert!(
+            (inked - expected).abs() < 0.05,
+            "{inked} against {expected}"
+        );
     }
 
     #[test]
@@ -762,8 +827,20 @@ mod tests {
         let flat = flatten(&[Verb::Move(0.0, 0.0), Verb::Line(20.0, 0.0)], ONE);
         let runs = dash_runs(&flat, 0.0, 5.0, 0.0);
         let dots: Vec<(f64, f64)> = runs.iter().map(|run| run.points[0]).collect();
-        assert!(runs.iter().all(|run| run.points.len() == 1), "every run is one point");
-        assert_eq!(dots, vec![(0.0, 0.0), (5.0, 0.0), (10.0, 0.0), (15.0, 0.0), (20.0, 0.0)]);
+        assert!(
+            runs.iter().all(|run| run.points.len() == 1),
+            "every run is one point"
+        );
+        assert_eq!(
+            dots,
+            vec![
+                (0.0, 0.0),
+                (5.0, 0.0),
+                (10.0, 0.0),
+                (15.0, 0.0),
+                (20.0, 0.0)
+            ]
+        );
     }
 
     #[test]
@@ -779,7 +856,11 @@ mod tests {
         );
         let runs = dash_runs(&flat, 3.0, 3.0, 0.0);
         assert_eq!(runs.len(), 2);
-        assert_eq!(runs[1].points[0], (0.0, 4.0), "the second contour starts on ink");
+        assert_eq!(
+            runs[1].points[0],
+            (0.0, 4.0),
+            "the second contour starts on ink"
+        );
     }
 
     #[test]
@@ -791,12 +872,30 @@ mod tests {
         assert!(sealed);
         let xs = points.iter().map(|p| p.0);
         let ys = points.iter().map(|p| p.1);
-        assert_eq!((xs.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max)), (2.0, 6.0));
-        assert_eq!((ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max)), (4.0, 6.0));
+        assert_eq!(
+            (
+                xs.clone().fold(f64::MAX, f64::min),
+                xs.fold(f64::MIN, f64::max)
+            ),
+            (2.0, 6.0)
+        );
+        assert_eq!(
+            (
+                ys.clone().fold(f64::MAX, f64::min),
+                ys.fold(f64::MIN, f64::max)
+            ),
+            (4.0, 6.0)
+        );
         let square = runs_outline(&runs, 2.0, true);
         let (points, _) = square.contours().next().expect("one outline");
         let xs = points.iter().map(|p| p.0);
-        assert_eq!((xs.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max)), (1.0, 7.0));
+        assert_eq!(
+            (
+                xs.clone().fold(f64::MAX, f64::min),
+                xs.fold(f64::MIN, f64::max)
+            ),
+            (1.0, 7.0)
+        );
         // a dot has no length: nothing under a butt end, a square under a square one
         let dot = dash_runs(&flat, 0.0, 10.0, 0.0);
         assert_eq!(runs_outline(&dot, 2.0, false).contours().count(), 0);
@@ -814,8 +913,14 @@ mod tests {
         let flat = flatten(&[Verb::Move(12.0, 4.0), Verb::Line(20.0, 4.0)], quarter);
         let (points, _) = flat.contours().next().expect("one contour");
         // clockwise on the y-down screen: right of the pivot goes below it
-        assert!((points[0].0 - 20.0).abs() < 1e-9 && (points[0].1 - 12.0).abs() < 1e-9, "{points:?}");
-        assert!((points[1].0 - 20.0).abs() < 1e-9 && (points[1].1 - 20.0).abs() < 1e-9, "{points:?}");
+        assert!(
+            (points[0].0 - 20.0).abs() < 1e-9 && (points[0].1 - 12.0).abs() < 1e-9,
+            "{points:?}"
+        );
+        assert!(
+            (points[1].0 - 20.0).abs() < 1e-9 && (points[1].1 - 20.0).abs() < 1e-9,
+            "{points:?}"
+        );
         // no turn is exact, not merely close
         assert_eq!(Spin::NONE.apply(3.25, -7.5), (3.25, -7.5));
     }
@@ -886,7 +991,11 @@ mod tests {
         let flat = flatten(&[Verb::Move(3.0, 3.0)], ONE);
         assert_eq!(flat.contours().count(), 0);
         let flat = flatten(
-            &[Verb::Move(3.0, 3.0), Verb::Move(5.0, 5.0), Verb::Line(9.0, 5.0)],
+            &[
+                Verb::Move(3.0, 3.0),
+                Verb::Move(5.0, 5.0),
+                Verb::Line(9.0, 5.0),
+            ],
             ONE,
         );
         assert_eq!(flat.contours().count(), 1);
@@ -895,7 +1004,11 @@ mod tests {
     #[test]
     fn zero_length_segments_are_dropped() {
         let flat = flatten(
-            &[Verb::Move(5.0, 5.0), Verb::Line(5.0, 5.0), Verb::Line(10.0, 5.0)],
+            &[
+                Verb::Move(5.0, 5.0),
+                Verb::Line(5.0, 5.0),
+                Verb::Line(10.0, 5.0),
+            ],
             ONE,
         );
         let all: Vec<_> = flat.contours().collect();
@@ -905,13 +1018,28 @@ mod tests {
     #[test]
     fn a_subpath_drawn_back_to_its_own_start_survives_as_a_point() {
         // SVG's own rule, both halves: a lone `Move` is not stroked...
-        let stray = flatten(&[Verb::Move(3.0, 3.0), Verb::Line(9.0, 3.0), Verb::Move(1.0, 1.0)], ONE);
-        assert_eq!(stray.contours().count(), 1, "the trailing Move drew nothing");
+        let stray = flatten(
+            &[
+                Verb::Move(3.0, 3.0),
+                Verb::Line(9.0, 3.0),
+                Verb::Move(1.0, 1.0),
+            ],
+            ONE,
+        );
+        assert_eq!(
+            stray.contours().count(),
+            1,
+            "the trailing Move drew nothing"
+        );
         // ...and a `Move` with a line back to the same place IS
         let dab = flatten(&[Verb::Move(3.0, 3.0), Verb::Line(3.0, 3.0)], ONE);
         let all: Vec<_> = dab.contours().collect();
         assert_eq!(all.len(), 1);
-        assert_eq!(all[0].0, &[(3.0, 3.0)], "one point, and the cap makes it a dot");
+        assert_eq!(
+            all[0].0,
+            &[(3.0, 3.0)],
+            "one point, and the cap makes it a dot"
+        );
     }
 
     /// A quarter circle as the standard cubic (kappa control points),
@@ -925,7 +1053,12 @@ mod tests {
             Verb::Move(radius, 0.0),
             Verb::Cubic(radius, radius * KAPPA, radius * KAPPA, radius, 0.0, radius),
         ];
-        let placing = Placing { scale: 20.0, dx: 0.0, dy: 0.0, spin: Spin::NONE };
+        let placing = Placing {
+            scale: 20.0,
+            dx: 0.0,
+            dy: 0.0,
+            spin: Spin::NONE,
+        };
         let flat = flatten(&path, placing);
         let all: Vec<_> = flat.contours().collect();
         let points = all[0].0;
@@ -944,7 +1077,12 @@ mod tests {
     #[test]
     fn a_quad_stays_within_the_bound() {
         let path = [Verb::Move(0.0, 20.0), Verb::Quad(12.0, -20.0, 24.0, 20.0)];
-        let placing = Placing { scale: 8.0, dx: 3.0, dy: 5.0, spin: Spin::NONE };
+        let placing = Placing {
+            scale: 8.0,
+            dx: 3.0,
+            dy: 5.0,
+            spin: Spin::NONE,
+        };
         let flat = flatten(&path, placing);
         let all: Vec<_> = flat.contours().collect();
         let points = all[0].0;
@@ -989,7 +1127,12 @@ mod tests {
 
     #[test]
     fn the_placing_lands_where_it_says() {
-        let placing = Placing { scale: 2.0, dx: 10.0, dy: 20.0, spin: Spin::NONE };
+        let placing = Placing {
+            scale: 2.0,
+            dx: 10.0,
+            dy: 20.0,
+            spin: Spin::NONE,
+        };
         let flat = flatten(&[Verb::Move(0.0, 0.0), Verb::Line(24.0, 24.0)], placing);
         let all: Vec<_> = flat.contours().collect();
         assert_eq!(all[0].0, &[(10.0, 20.0), (58.0, 68.0)]);

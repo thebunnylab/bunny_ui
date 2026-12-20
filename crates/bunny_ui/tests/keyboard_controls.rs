@@ -292,7 +292,9 @@ impl Component for Hint {
         vstack!(
             text_field("Name", self.value.binding())
                 .id("field")
-                .popover(self.open.binding(), Side::Bottom, |_| erased(text("a hint, no control"))),
+                .popover(self.open.binding(), Side::Bottom, |_| erased(text(
+                    "a hint, no control"
+                ))),
             button(text("Next"), || {}).id("next"),
         )
     }
@@ -395,11 +397,16 @@ fn focus_ring_is_retained_without_a_caret_timer_and_belongs_to_keyboard_focus() 
     runtime.pointer_released(bounds.origin.x + 2.0, bounds.origin.y + 2.0);
     focused(&runtime, "save");
     assert_eq!(form.presses.get(), 1);
-    let ring = |frame: &bunny_ui::layout::LayoutResult| frame.display.iter().any(|command| matches!(command,
-        DrawCommand::StrokeRect { color, width: 2.0, .. } if *color == bunny_ui::theme::current().focus));
+    let ring = |frame: &bunny_ui::layout::LayoutResult| {
+        frame.display.iter().any(|command| matches!(command,
+        DrawCommand::StrokeRect { color, width: 2.0, .. } if *color == bunny_ui::theme::current().focus))
+    };
     // a pressed button holds focus and shows no ring, as in a browser
     // (`:focus-visible`) and on a Mac
-    assert!(!ring(&runtime.layout(&form, Proposal::exact(SIZE))), "a press leaves no ring");
+    assert!(
+        !ring(&runtime.layout(&form, Proposal::exact(SIZE))),
+        "a press leaves no ring"
+    );
     // the keyboard's focus wears it
     tab(&runtime, false);
     assert!(runtime.focus_named("save"));

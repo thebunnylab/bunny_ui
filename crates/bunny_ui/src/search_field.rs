@@ -109,7 +109,10 @@ impl View for SearchField {
         let words = Words::for_locale(&ctx.environment::<Locale>());
         Body {
             text: self.text.clone(),
-            prompt: self.prompt.clone().unwrap_or_else(|| Arc::from(&*words.get(Word::Search))),
+            prompt: self
+                .prompt
+                .clone()
+                .unwrap_or_else(|| Arc::from(&*words.get(Word::Search))),
             clear: Arc::from(&*words.get(Word::Clear)),
             submit: self.submit.clone(),
             summon: self.summon,
@@ -136,7 +139,12 @@ impl Component for Body {
         let theme = crate::theme::current();
         let field = text_field(&*self.prompt, self.text.clone())
             .bare()
-            .content_inset(Edges { top: 0.0, bottom: 0.0, leading: 0.0, trailing: 0.0 })
+            .content_inset(Edges {
+                top: 0.0,
+                bottom: 0.0,
+                leading: 0.0,
+                trailing: 0.0,
+            })
             .keyboard_type(KeyboardType::Search)
             .on_focus(move |has| focused.set(has));
         let field = match self.submit {
@@ -152,19 +160,30 @@ impl Component for Body {
         let filled = self.text.with(|text| !text.is_empty());
         let empty = self.text.clone();
         let clear = filled.then(|| {
-            button(icon(symbol::CLOSE).foreground_color(theme.fg_secondary), move || empty.set(String::new()))
-                .plain()
-                .accessibility_label(&*self.clear)
-                .leaves_keyboard()
+            button(
+                icon(symbol::CLOSE).foreground_color(theme.fg_secondary),
+                move || empty.set(String::new()),
+            )
+            .plain()
+            .accessibility_label(&*self.clear)
+            .leaves_keyboard()
         });
-        let border: Color = if focused.get() { theme.focus } else { theme.field_border };
+        let border: Color = if focused.get() {
+            theme.focus
+        } else {
+            theme.field_border
+        };
         Quiet(
-            hstack((icon(symbol::SEARCH).foreground_color(theme.fg_secondary), field, clear))
-                .spacing(GAP)
-                .padding_length(INSET)
-                .background_color(theme.field)
-                .border(border, 1.0)
-                .corner_radius(RADIUS),
+            hstack((
+                icon(symbol::SEARCH).foreground_color(theme.fg_secondary),
+                field,
+                clear,
+            ))
+            .spacing(GAP)
+            .padding_length(INSET)
+            .background_color(theme.field)
+            .border(border, 1.0)
+            .corner_radius(RADIUS),
         )
     }
 }
@@ -174,5 +193,11 @@ impl Component for Body {
 /// [The module](self) has the prompt, the keys and how it is made.
 #[track_caller]
 pub fn search_field(text: Binding<String>) -> SearchField {
-    SearchField { text, prompt: None, submit: None, summon: None, site: crate::provenance::here() }
+    SearchField {
+        text,
+        prompt: None,
+        submit: None,
+        summon: None,
+        site: crate::provenance::here(),
+    }
 }

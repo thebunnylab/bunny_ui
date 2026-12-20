@@ -21,8 +21,8 @@ extern crate bunny_ui_core as bunny_ui; // the core, by the name an application 
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use bunny_ui::dom::encode;
@@ -53,7 +53,10 @@ unsafe impl GlobalAlloc for CountingAllocator {
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn allocation_snapshot() -> (u64, u64) {
-    (ALLOCATIONS.load(Ordering::Relaxed), BYTES.load(Ordering::Relaxed))
+    (
+        ALLOCATIONS.load(Ordering::Relaxed),
+        BYTES.load(Ordering::Relaxed),
+    )
 }
 
 // MARK: - The fixture: 200 rows, a toggle per row, a filter
@@ -129,13 +132,21 @@ impl Component for Table {
         let rows = list(
             items,
             |index| index.to_string(),
-            move |index| Row { index: *index, on: toggles[*index] },
+            move |index| Row {
+                index: *index,
+                on: toggles[*index],
+            },
         );
 
-        vstack!(text("engine bench").foreground_color(theme::fg()).padding_length(10.0), rows)
-            .alignment(HorizontalAlignment::Leading)
-            .frame(640.0, 6000.0)
-            .background_color(theme::panel())
+        vstack!(
+            text("engine bench")
+                .foreground_color(theme::fg())
+                .padding_length(10.0),
+            rows
+        )
+        .alignment(HorizontalAlignment::Leading)
+        .frame(640.0, 6000.0)
+        .background_color(theme::panel())
     }
 }
 
@@ -220,31 +231,44 @@ fn stages(label: &'static str, frames: usize, mut step: impl FnMut() -> usize) -
     }
     let collected = stats::take();
     stats::set_clock(None);
-    StageRow { label, stats: collected, frames: frames as u32 }
+    StageRow {
+        label,
+        stats: collected,
+        frames: frames as u32,
+    }
 }
 
 fn main() {
-    let size = Size { width: 760.0, height: 640.0 };
+    let size = Size {
+        width: 760.0,
+        height: 640.0,
+    };
 
     let mut reports = Vec::new();
     let mut stage_rows = Vec::new();
 
     // 1. MOUNT: a fresh runtime builds and lowers the whole scene
-    reports.push(measure("mount (build+capture+diff)", 2, 30, || (), || {
-        let (table, runtime) = fresh();
-        {
-        let patches = runtime.dom_frame(&table, size);
-        std::hint::black_box(encode(&patches).len());
-        patches.len()
-    }
-    }));
+    reports.push(measure(
+        "mount (build+capture+diff)",
+        2,
+        30,
+        || (),
+        || {
+            let (table, runtime) = fresh();
+            {
+                let patches = runtime.dom_frame(&table, size);
+                std::hint::black_box(encode(&patches).len());
+                patches.len()
+            }
+        },
+    ));
     stage_rows.push(stages("mount", 30, || {
         let (table, runtime) = fresh();
         {
-        let patches = runtime.dom_frame(&table, size);
-        std::hint::black_box(encode(&patches).len());
-        patches.len()
-    }
+            let patches = runtime.dom_frame(&table, size);
+            std::hint::black_box(encode(&patches).len());
+            patches.len()
+        }
     }));
 
     // the steady fixture every update scenario shares
@@ -253,43 +277,55 @@ fn main() {
 
     // 2. toggle ONE row: the O(change) question in one number
     let toggles = table.toggles.clone();
-    reports.push(measure("toggle 1 row", 5, 51, || (), || {
-        toggles[5].set(!toggles[5].get());
-        {
-        let patches = runtime.dom_frame(&table, size);
-        std::hint::black_box(encode(&patches).len());
-        patches.len()
-    }
-    }));
+    reports.push(measure(
+        "toggle 1 row",
+        5,
+        51,
+        || (),
+        || {
+            toggles[5].set(!toggles[5].get());
+            {
+                let patches = runtime.dom_frame(&table, size);
+                std::hint::black_box(encode(&patches).len());
+                patches.len()
+            }
+        },
+    ));
     stage_rows.push(stages("toggle 1 row", 51, || {
         toggles[5].set(!toggles[5].get());
         {
-        let patches = runtime.dom_frame(&table, size);
-        std::hint::black_box(encode(&patches).len());
-        patches.len()
-    }
+            let patches = runtime.dom_frame(&table, size);
+            std::hint::black_box(encode(&patches).len());
+            patches.len()
+        }
     }));
 
     // 3. toggle ALL rows: the bulk update that must fit a frame budget
-    reports.push(measure("toggle all 200", 3, 51, || (), || {
-        for toggle in toggles.iter() {
-            toggle.set(!toggle.get());
-        }
-        {
-        let patches = runtime.dom_frame(&table, size);
-        std::hint::black_box(encode(&patches).len());
-        patches.len()
-    }
-    }));
+    reports.push(measure(
+        "toggle all 200",
+        3,
+        51,
+        || (),
+        || {
+            for toggle in toggles.iter() {
+                toggle.set(!toggle.get());
+            }
+            {
+                let patches = runtime.dom_frame(&table, size);
+                std::hint::black_box(encode(&patches).len());
+                patches.len()
+            }
+        },
+    ));
     stage_rows.push(stages("toggle all 200", 51, || {
         for toggle in toggles.iter() {
             toggle.set(!toggle.get());
         }
         {
-        let patches = runtime.dom_frame(&table, size);
-        std::hint::black_box(encode(&patches).len());
-        patches.len()
-    }
+            let patches = runtime.dom_frame(&table, size);
+            std::hint::black_box(encode(&patches).len());
+            patches.len()
+        }
     }));
 
     // 4. filter: 200 → 10 rows and back — creates and removes.
@@ -307,10 +343,10 @@ fn main() {
         || {
             filtered.set(false);
             {
-        let patches = runtime.dom_frame(&table, size);
-        std::hint::black_box(encode(&patches).len());
-        patches.len()
-    }
+                let patches = runtime.dom_frame(&table, size);
+                std::hint::black_box(encode(&patches).len());
+                patches.len()
+            }
         },
     ));
     reports.push(measure(
@@ -324,19 +360,19 @@ fn main() {
         || {
             filtered.set(true);
             {
-        let patches = runtime.dom_frame(&table, size);
-        std::hint::black_box(encode(&patches).len());
-        patches.len()
-    }
+                let patches = runtime.dom_frame(&table, size);
+                std::hint::black_box(encode(&patches).len());
+                patches.len()
+            }
         },
     ));
     stage_rows.push(stages("filter flip", 50, || {
         filtered.set(!filtered.get());
         {
-        let patches = runtime.dom_frame(&table, size);
-        std::hint::black_box(encode(&patches).len());
-        patches.len()
-    }
+            let patches = runtime.dom_frame(&table, size);
+            std::hint::black_box(encode(&patches).len());
+            patches.len()
+        }
     }));
 
     // 5. sustained toggles over the FULL table: frames in one second
@@ -374,7 +410,17 @@ fn main() {
 
     println!(
         "\n{:<16} {:>8} {:>8} {:>8} {:>8} {:>8} {:>7} {:>7} {:>7} {:>8} {:>8}",
-        "per frame", "settle", "layout", "capture", "diff", "encode", "bodies", "walks", "nodes", "visited", "draw"
+        "per frame",
+        "settle",
+        "layout",
+        "capture",
+        "diff",
+        "encode",
+        "bodies",
+        "walks",
+        "nodes",
+        "visited",
+        "draw"
     );
     println!("{}", "─".repeat(104));
     for row in &stage_rows {

@@ -76,9 +76,17 @@ pub struct Date {
 
 impl Date {
     /// The first day there is: 0001-01-01.
-    pub const MIN: Date = Date { year: 1, month: 1, day: 1 };
+    pub const MIN: Date = Date {
+        year: 1,
+        month: 1,
+        day: 1,
+    };
     /// The last day there is: 9999-12-31.
-    pub const MAX: Date = Date { year: 9999, month: 12, day: 31 };
+    pub const MAX: Date = Date {
+        year: 9999,
+        month: 12,
+        day: 31,
+    };
 
     /// The day `year`-`month`-`day`, with January as month 1.
     ///
@@ -115,7 +123,13 @@ impl Date {
     /// The day `year`-`month`-`day`, or `None` when the calendar has no
     /// such day.
     pub const fn checked(year: i32, month: u8, day: u8) -> Option<Date> {
-        if year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > days_in(year, month) {
+        if year < 1
+            || year > 9999
+            || month < 1
+            || month > 12
+            || day < 1
+            || day > days_in(year, month)
+        {
             return None;
         }
         Some(Date { year, month, day })
@@ -154,7 +168,11 @@ impl Date {
 
     /// The first day of this date's month.
     pub const fn first_of_month(self) -> Date {
-        Date { year: self.year, month: self.month, day: 1 }
+        Date {
+            year: self.year,
+            month: self.month,
+            day: 1,
+        }
     }
 
     /// The date `days` later, or earlier for a negative count. It stops
@@ -209,13 +227,22 @@ impl Date {
         let days = days + EPOCH_SHIFT;
         let era = days.div_euclid(ERA);
         let day_of_era = days.rem_euclid(ERA);
-        let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / (ERA - 1)) / 365;
+        let year_of_era =
+            (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / (ERA - 1)) / 365;
         let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
         let month_from_march = (5 * day_of_year + 2) / 153;
         let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
-        let month = if month_from_march < 10 { month_from_march + 3 } else { month_from_march - 9 };
+        let month = if month_from_march < 10 {
+            month_from_march + 3
+        } else {
+            month_from_march - 9
+        };
         let year = era * 400 + year_of_era + (month <= 2) as i64;
-        Date { year: year as i32, month: month as u8, day: day as u8 }
+        Date {
+            year: year as i32,
+            month: month as u8,
+            day: day as u8,
+        }
     }
 }
 
@@ -257,9 +284,13 @@ impl FromStr for Date {
             return Err(ParseDateError);
         }
         let number = |from: usize, to: usize| -> Option<u32> {
-            bytes[from..to].iter().try_fold(0u32, |sum, byte| byte.is_ascii_digit().then(|| sum * 10 + u32::from(byte - b'0')))
+            bytes[from..to].iter().try_fold(0u32, |sum, byte| {
+                byte.is_ascii_digit()
+                    .then(|| sum * 10 + u32::from(byte - b'0'))
+            })
         };
-        let (Some(year), Some(month), Some(day)) = (number(0, 4), number(5, 7), number(8, 10)) else {
+        let (Some(year), Some(month), Some(day)) = (number(0, 4), number(5, 7), number(8, 10))
+        else {
             return Err(ParseDateError);
         };
         Date::checked(year as i32, month as u8, day as u8).ok_or(ParseDateError)
@@ -345,8 +376,8 @@ fn first_in_region(region: &str) -> Weekday {
 /// for Egypt.
 fn first_in_language(language: &str) -> Weekday {
     match language {
-        "en" | "pt" | "ja" | "ko" | "zh" | "he" | "hi" | "id" | "th" | "fil" | "bn" | "ur" | "ne" | "km" | "lo"
-        | "my" | "am" | "mt" => Weekday::Sunday,
+        "en" | "pt" | "ja" | "ko" | "zh" | "he" | "hi" | "id" | "th" | "fil" | "bn" | "ur"
+        | "ne" | "km" | "lo" | "my" | "am" | "mt" => Weekday::Sunday,
         "ar" | "fa" | "ps" => Weekday::Saturday,
         "dv" => Weekday::Friday,
         _ => Weekday::Monday,
@@ -537,7 +568,10 @@ impl DateNames {
     /// English; the first day of the week is the locale's own in every
     /// language.
     pub fn for_locale(locale: &Locale) -> DateNames {
-        DateNames { strings: CATALOG.pick(locale), first: Weekday::first_for(locale) }
+        DateNames {
+            strings: CATALOG.pick(locale),
+            first: Weekday::first_for(locale),
+        }
     }
 
     /// The tag of the table that answered.
@@ -622,10 +656,20 @@ mod tests {
             for pattern in [MONTH_TITLE, FULL_DATE] {
                 let pattern = table.entries[pattern as usize];
                 assert!(pattern.contains("{y}"), "{}: {pattern}", table.tag);
-                assert!(pattern.contains("{month}") || pattern.contains("{m}") || pattern.contains("{mm}"), "{}", table.tag);
+                assert!(
+                    pattern.contains("{month}")
+                        || pattern.contains("{m}")
+                        || pattern.contains("{mm}"),
+                    "{}",
+                    table.tag
+                );
             }
             let full = table.entries[FULL_DATE as usize];
-            assert!(full.contains("{d}") || full.contains("{dd}"), "{}: {full}", table.tag);
+            assert!(
+                full.contains("{d}") || full.contains("{dd}"),
+                "{}: {full}",
+                table.tag
+            );
             // a calendar's heading has seven columns of one width
             for day in &table.entries[WEEKDAYS as usize..MONTH_TITLE as usize] {
                 assert!(day.chars().count() <= 5, "{}: {day}", table.tag);

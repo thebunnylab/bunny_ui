@@ -64,7 +64,9 @@ fn track(commands: &[DrawCommand]) -> (Rect, Color) {
 fn knob(commands: &[DrawCommand]) -> Rect {
     fills(commands)
         .into_iter()
-        .find(|(rect, color)| rect.size.width == 16.0 && rect.size.height == 16.0 && *color == Color::WHITE)
+        .find(|(rect, color)| {
+            rect.size.width == 16.0 && rect.size.height == 16.0 && *color == Color::WHITE
+        })
         .expect("the knob")
         .0
 }
@@ -85,10 +87,21 @@ fn the_switch_stands_on_the_trailing_side_and_the_whole_row_is_the_target() {
     let frame = settled(&runtime, &settings);
 
     let row = row(&runtime);
-    assert_eq!(row.size.width, SIZE.width, "the row takes the width it is given");
+    assert_eq!(
+        row.size.width, SIZE.width,
+        "the row takes the width it is given"
+    );
     let (rail, _) = track(&frame);
-    assert_eq!(rail.origin.x + rail.size.width, SIZE.width, "the switch ends at the trailing edge");
-    assert_eq!(knob(&frame).origin.x, rail.origin.x + 2.0, "off: the knob is on the leading side");
+    assert_eq!(
+        rail.origin.x + rail.size.width,
+        SIZE.width,
+        "the switch ends at the trailing edge"
+    );
+    assert_eq!(
+        knob(&frame).origin.x,
+        rail.origin.x + 2.0,
+        "off: the knob is on the leading side"
+    );
 
     // a press on the label, far from the switch, flips it
     runtime.pointer_pressed(10.0, row.origin.y + row.size.height / 2.0);
@@ -111,18 +124,33 @@ fn the_knob_slides_to_its_side_and_does_not_jump() {
 
     settings.wifi.set(true);
     // the first frame after the flip: the knob has not arrived
-    let first = knob(runtime.display_frame(&settings, SIZE).as_slice()).origin.x;
+    let first = knob(runtime.display_frame(&settings, SIZE).as_slice())
+        .origin
+        .x;
     assert!(runtime.tick(1.0 / 60.0).any(), "a spring is in flight");
-    let moving = knob(runtime.display_frame(&settings, SIZE).as_slice()).origin.x;
+    let moving = knob(runtime.display_frame(&settings, SIZE).as_slice())
+        .origin
+        .x;
     let on = knob(&settled(&runtime, &settings)).origin.x;
     assert_eq!(on, off + 16.0, "it ends on the other side");
-    assert!(first < on, "the flip did not move it in one frame: {first} then {on}");
-    assert!(off < moving && moving < on, "it is seen on the way: {off} < {moving} < {on}");
+    assert!(
+        first < on,
+        "the flip did not move it in one frame: {first} then {on}"
+    );
+    assert!(
+        off < moving && moving < on,
+        "it is seen on the way: {off} < {moving} < {on}"
+    );
 
     // a reader who asked for less motion sees it arrive at once
     runtime.set_reduce_motion(true);
     settings.wifi.set(false);
-    assert_eq!(knob(runtime.display_frame(&settings, SIZE).as_slice()).origin.x, off);
+    assert_eq!(
+        knob(runtime.display_frame(&settings, SIZE).as_slice())
+            .origin
+            .x,
+        off
+    );
 }
 
 #[test]
@@ -142,11 +170,22 @@ fn right_to_left_mirrors_the_row_and_the_knob() {
     let settings = Settings::new();
     let frame = settled(&runtime, &settings);
     let (rail, _) = track(&frame);
-    assert_eq!(rail.origin.x, 0.0, "the switch is on the trailing side, which is the left");
-    assert_eq!(knob(&frame).origin.x, rail.size.width - 2.0 - 16.0, "off: the knob is on the leading side");
+    assert_eq!(
+        rail.origin.x, 0.0,
+        "the switch is on the trailing side, which is the left"
+    );
+    assert_eq!(
+        knob(&frame).origin.x,
+        rail.size.width - 2.0 - 16.0,
+        "off: the knob is on the leading side"
+    );
     settings.wifi.set(true);
     let frame = settled(&runtime, &settings);
-    assert_eq!(knob(&frame).origin.x, 2.0, "on: the knob is on the trailing side");
+    assert_eq!(
+        knob(&frame).origin.x,
+        2.0,
+        "on: the knob is on the trailing side"
+    );
 }
 
 #[test]
@@ -154,8 +193,15 @@ fn space_flips_it_and_enter_does_not() {
     let runtime = Runtime::new();
     let settings = Settings::new();
     runtime.display_frame(&settings, SIZE);
-    assert!(runtime.key_stroke(KeyPattern::key(Key::Tab)).handled, "the toggle is a Tab stop");
-    assert!(runtime.focused().is_some_and(|path| path.contains("[wifi]")));
+    assert!(
+        runtime.key_stroke(KeyPattern::key(Key::Tab)).handled,
+        "the toggle is a Tab stop"
+    );
+    assert!(
+        runtime
+            .focused()
+            .is_some_and(|path| path.contains("[wifi]"))
+    );
 
     assert!(runtime.key_stroke(KeyPattern::key(Key::Char(' '))).handled);
     assert!(settings.wifi.get());
@@ -176,16 +222,26 @@ fn a_disabled_toggle_shows_its_value_and_cannot_change() {
     settings.locked.set(true);
     runtime.display_frame(&settings, SIZE);
 
-    assert!(!runtime.key_stroke(KeyPattern::key(Key::Tab)).handled, "no Tab stop");
+    assert!(
+        !runtime.key_stroke(KeyPattern::key(Key::Tab)).handled,
+        "no Tab stop"
+    );
     runtime.pointer_pressed(10.0, 10.0);
     runtime.pointer_released(10.0, 10.0);
     assert!(settings.wifi.get(), "a press changes nothing");
 
     let tree = runtime.accessibility_tree();
-    let node = tree.nodes().iter().find(|node| node.role == Role::Switch).expect("still in the tree");
+    let node = tree
+        .nodes()
+        .iter()
+        .find(|node| node.role == Role::Switch)
+        .expect("still in the tree");
     assert!(!node.enabled);
     assert_eq!(node.checked, Some(true));
-    assert_eq!(runtime.accessibility_action(node.id, Action::Activate), Err(ActionError::Unsupported));
+    assert_eq!(
+        runtime.accessibility_action(node.id, Action::Activate),
+        Err(ActionError::Unsupported)
+    );
     assert!(settings.wifi.get());
 }
 
@@ -197,25 +253,45 @@ fn assistive_technology_hears_a_switch_with_the_labels_name() {
     runtime.display_frame(&settings, SIZE);
 
     let tree = runtime.accessibility_tree();
-    assert_eq!(tree.nodes().len(), 1, "one element: the label is the switch's name, not a text beside it");
+    assert_eq!(
+        tree.nodes().len(),
+        1,
+        "one element: the label is the switch's name, not a text beside it"
+    );
     let node = &tree.nodes()[0];
-    assert_eq!((node.role, &*node.label, node.checked), (Role::Switch, "Wi-Fi", Some(false)));
+    assert_eq!(
+        (node.role, &*node.label, node.checked),
+        (Role::Switch, "Wi-Fi", Some(false))
+    );
     assert!(node.supports(&Action::Activate) && node.supports(&Action::Focus));
 
-    assert_eq!(runtime.accessibility_action(node.id, Action::Activate), Ok(()));
+    assert_eq!(
+        runtime.accessibility_action(node.id, Action::Activate),
+        Ok(())
+    );
     assert!(settings.wifi.get(), "the activate action flips the value");
     runtime.display_frame(&settings, SIZE);
     let tree = runtime.accessibility_tree();
     assert_eq!(tree.nodes()[0].checked, Some(true));
-    assert_eq!(tree.nodes()[0].id, node.id, "the same element, with a new value");
+    assert_eq!(
+        tree.nodes()[0].id,
+        node.id,
+        "the same element, with a new value"
+    );
 }
 
 #[test]
 fn it_lowers_to_elements_with_no_canvas() {
     let page = bunny_ui::ssr::render(&Settings::new(), SIZE);
-    assert!(page.html.contains("data-path"), "the row is a target the page can press");
+    assert!(
+        page.html.contains("data-path"),
+        "the row is a target the page can press"
+    );
     assert!(page.html.contains("Wi-Fi"));
-    assert!(!page.html.contains("<canvas"), "a toggle is elements, never pixels");
+    assert!(
+        !page.html.contains("<canvas"),
+        "a toggle is elements, never pixels"
+    );
 }
 
 #[test]
@@ -227,8 +303,14 @@ fn a_tool_sees_the_apps_lines_and_none_of_the_frameworks() {
     let sites = runtime.sites();
     runtime.record_sites(false);
 
-    assert!(sites.iter().any(|site| site.kind == NodeKind::Toggle), "the toggle itself is sited");
-    assert!(sites.iter().any(|site| site.kind == NodeKind::Text), "and so is the label the app wrote");
+    assert!(
+        sites.iter().any(|site| site.kind == NodeKind::Toggle),
+        "the toggle itself is sited"
+    );
+    assert!(
+        sites.iter().any(|site| site.kind == NodeKind::Text),
+        "and so is the label the app wrote"
+    );
     for site in &sites {
         let Site::Caller(location) = site.site else {
             continue;

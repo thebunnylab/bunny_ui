@@ -9,7 +9,10 @@ use bunny_ui::prelude::*;
 use bunny_ui::preview::{Device, Preview};
 use bunny_ui::stats;
 
-const SIZE: Size = Size { width: 200.0, height: 80.0 };
+const SIZE: Size = Size {
+    width: 200.0,
+    height: 80.0,
+};
 
 /// A page whose root paints the theme's floor from its BODY — a token read
 /// inside the pass and baked into the retention — and whose text takes its
@@ -64,15 +67,35 @@ fn two_scenes_alternate_light_and_dark_without_extra_body_passes() {
     let view = page();
     for round in 0..10u32 {
         let (display, passes) = frame(&light, &view);
-        assert_eq!(passes == 0, round > 0, "light scene, round {round}: {passes} body passes");
-        assert!(fills(&display).contains(&Theme::light().canvas), "the light floor, baked in body");
+        assert_eq!(
+            passes == 0,
+            round > 0,
+            "light scene, round {round}: {passes} body passes"
+        );
+        assert!(
+            fills(&display).contains(&Theme::light().canvas),
+            "the light floor, baked in body"
+        );
         assert!(!inks(&display).is_empty());
-        assert!(inks(&display).iter().all(|ink| *ink == Theme::light().fg), "the light ink, read at placement");
+        assert!(
+            inks(&display).iter().all(|ink| *ink == Theme::light().fg),
+            "the light ink, read at placement"
+        );
 
         let (display, passes) = frame(&dark, &view);
-        assert_eq!(passes == 0, round > 0, "dark scene, round {round}: {passes} body passes");
-        assert!(fills(&display).contains(&Theme::dark().canvas), "the dark floor, baked in body");
-        assert!(inks(&display).iter().all(|ink| *ink == Theme::dark().fg), "the dark ink, read at placement");
+        assert_eq!(
+            passes == 0,
+            round > 0,
+            "dark scene, round {round}: {passes} body passes"
+        );
+        assert!(
+            fills(&display).contains(&Theme::dark().canvas),
+            "the dark floor, baked in body"
+        );
+        assert!(
+            inks(&display).iter().all(|ink| *ink == Theme::dark().fg),
+            "the dark ink, read at placement"
+        );
     }
     // a runtime without a theme of its own renders under the installed one,
     // whatever the dark scene left on the thread
@@ -92,9 +115,15 @@ fn set_theme_reruns_the_bodies_once_and_the_next_frame_is_quiet() {
     let (_, passes) = frame(&scene, &view);
     assert_eq!(passes, 0, "settled");
     assert!(scene.set_theme(Some(Theme::dark())));
-    assert!(!scene.set_theme(Some(Theme::dark())), "the same theme moves nothing");
+    assert!(
+        !scene.set_theme(Some(Theme::dark())),
+        "the same theme moves nothing"
+    );
     let (display, passes) = frame(&scene, &view);
-    assert!(passes >= 1, "the bodies baked the old tokens: they run again, once");
+    assert!(
+        passes >= 1,
+        "the bodies baked the old tokens: they run again, once"
+    );
     assert!(fills(&display).contains(&Theme::dark().canvas));
     assert!(inks(&display).iter().all(|ink| *ink == Theme::dark().fg));
     let (_, passes) = frame(&scene, &view);
@@ -151,7 +180,11 @@ fn both_schemes_render_as_two_scenes_with_their_own_tokens() {
     let dark = fills(&scenes[1].display_frame(&view, SIZE));
     assert!(light.contains(&Theme::light().canvas));
     assert!(dark.contains(&Theme::dark().canvas));
-    assert_eq!(theme::installed(), Theme::light(), "the quiet themes never touched the installed one");
+    assert_eq!(
+        theme::installed(),
+        Theme::light(),
+        "the quiet themes never touched the installed one"
+    );
 }
 
 /// `#[preview]`'s expansion resolves on the core alone: the entry macro
@@ -163,7 +196,13 @@ mod entry_on_the_core {
         text("sample")
     }
 
-    bunny_ui_core::__bunny_preview_entry!(sample, bunny_preview__sample, "Sample", "Cards", "sample");
+    bunny_ui_core::__bunny_preview_entry!(
+        sample,
+        bunny_preview__sample,
+        "Sample",
+        "Cards",
+        "sample"
+    );
 
     #[test]
     fn the_entry_macro_expands_to_nothing_on_the_core() {

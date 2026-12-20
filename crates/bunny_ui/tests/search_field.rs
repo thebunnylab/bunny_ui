@@ -33,8 +33,15 @@ impl Finder {
 impl Component for Finder {
     fn body(self) -> impl View {
         let field = search_field(self.query.binding()).on_submit(move || self.submitted.add(1));
-        let field = if self.named.get() { field.prompt("Find a country") } else { field };
-        vstack!(field.id("search"), text_field("Other", self.other.binding()).id("other"))
+        let field = if self.named.get() {
+            field.prompt("Find a country")
+        } else {
+            field
+        };
+        vstack!(
+            field.id("search"),
+            text_field("Other", self.other.binding()).id("other")
+        )
     }
 }
 
@@ -42,7 +49,9 @@ fn lines(commands: &[DrawCommand]) -> Vec<String> {
     commands
         .iter()
         .filter_map(|command| match command {
-            DrawCommand::TextLine { content, range, .. } => Some(content[range.0..range.1].to_string()),
+            DrawCommand::TextLine { content, range, .. } => {
+                Some(content[range.0..range.1].to_string())
+            }
             _ => None,
         })
         .collect()
@@ -59,7 +68,9 @@ fn border(runtime: &Runtime, finder: &Finder) -> Color {
         .as_slice()
         .iter()
         .filter_map(|command| match command {
-            DrawCommand::StrokeRect { rect, color, .. } if rect.origin.y == 0.0 => Some((rect.size.width, *color)),
+            DrawCommand::StrokeRect { rect, color, .. } if rect.origin.y == 0.0 => {
+                Some((rect.size.width, *color))
+            }
             _ => None,
         })
         .max_by(|a, b| a.0.total_cmp(&b.0))
@@ -72,7 +83,10 @@ fn border(runtime: &Runtime, finder: &Finder) -> Color {
 /// the field it sits in.
 fn clear_button(runtime: &Runtime) -> Option<Rect> {
     let tree = runtime.accessibility_tree();
-    tree.nodes().iter().find(|node| node.role == Role::Button).map(|node| node.bounds)
+    tree.nodes()
+        .iter()
+        .find(|node| node.role == Role::Button)
+        .map(|node| node.bounds)
 }
 
 fn key(runtime: &Runtime, key: Key) -> bool {
@@ -87,11 +101,17 @@ fn it_shows_the_prompt_while_it_is_empty() {
 
     finder.named.set(true);
     let named = shown(&runtime, &finder);
-    assert!(named.iter().any(|line| line == "Find a country") && !named.iter().any(|line| line == "Search"));
+    assert!(
+        named.iter().any(|line| line == "Find a country")
+            && !named.iter().any(|line| line == "Search")
+    );
 
     finder.query.set("ice".into());
     let filled = shown(&runtime, &finder);
-    assert!(filled.iter().any(|line| line == "ice") && !filled.iter().any(|line| line == "Find a country"));
+    assert!(
+        filled.iter().any(|line| line == "ice")
+            && !filled.iter().any(|line| line == "Find a country")
+    );
 }
 
 #[test]
@@ -120,12 +140,19 @@ fn the_button_exists_while_there_is_text_and_empties_the_field() {
     let button = clear_button(&runtime).expect("the button is there now");
     assert!(button.origin.x > SIZE.width / 2.0, "at the trailing edge");
 
-    let (x, y) = (button.origin.x + button.size.width / 2.0, button.origin.y + button.size.height / 2.0);
+    let (x, y) = (
+        button.origin.x + button.size.width / 2.0,
+        button.origin.y + button.size.height / 2.0,
+    );
     runtime.pointer_pressed(x, y);
     runtime.pointer_released(x, y);
     assert_eq!(finder.query.get(), "", "a press empties the field");
     runtime.display_frame(&finder, SIZE);
-    assert_eq!(runtime.focused(), Some(field), "and the keyboard stays in the field");
+    assert_eq!(
+        runtime.focused(),
+        Some(field),
+        "and the keyboard stays in the field"
+    );
     assert_eq!(clear_button(&runtime), None);
 }
 
@@ -142,9 +169,17 @@ fn enter_submits_and_tab_reaches_the_field_then_the_button() {
 
     assert!(key(&runtime, Key::Tab));
     assert!(!runtime.focus_takes_text(), "then the button");
-    assert!(runtime.focused().is_some_and(|path| path.contains("[search]")));
+    assert!(
+        runtime
+            .focused()
+            .is_some_and(|path| path.contains("[search]"))
+    );
     assert!(key(&runtime, Key::Tab));
-    assert!(runtime.focused().is_some_and(|path| path.contains("[other]")));
+    assert!(
+        runtime
+            .focused()
+            .is_some_and(|path| path.contains("[other]"))
+    );
 }
 
 #[test]
@@ -156,7 +191,11 @@ fn the_box_wears_the_focus_color_while_the_field_has_the_keyboard() {
     assert!(key(&runtime, Key::Tab));
     assert_eq!(border(&runtime, &finder), theme.focus);
     assert!(key(&runtime, Key::Tab));
-    assert_eq!(border(&runtime, &finder), theme.field_border, "the keyboard moved on");
+    assert_eq!(
+        border(&runtime, &finder),
+        theme.field_border,
+        "the keyboard moved on"
+    );
 }
 
 #[test]
@@ -166,13 +205,24 @@ fn assistive_technology_hears_a_field_named_by_its_prompt_and_a_clear_button() {
     let finder = Finder::new();
     runtime.display_frame(&finder, SIZE);
     let tree = runtime.accessibility_tree();
-    let first: Vec<_> = tree.nodes().iter().map(|node| (node.role, &*node.label)).collect();
-    assert_eq!(first, [(Role::TextField, "Search"), (Role::TextField, "Other")]);
+    let first: Vec<_> = tree
+        .nodes()
+        .iter()
+        .map(|node| (node.role, &*node.label))
+        .collect();
+    assert_eq!(
+        first,
+        [(Role::TextField, "Search"), (Role::TextField, "Other")]
+    );
 
     finder.query.set("ice".into());
     runtime.display_frame(&finder, SIZE);
     let tree = runtime.accessibility_tree();
-    let filled: Vec<_> = tree.nodes().iter().map(|node| (node.role, &*node.label, node.value.as_deref())).collect();
+    let filled: Vec<_> = tree
+        .nodes()
+        .iter()
+        .map(|node| (node.role, &*node.label, node.value.as_deref()))
+        .collect();
     assert_eq!(
         filled,
         [
@@ -186,7 +236,10 @@ fn assistive_technology_hears_a_field_named_by_its_prompt_and_a_clear_button() {
 #[test]
 fn it_lowers_to_a_real_input_and_a_tool_sees_only_the_apps_line() {
     let page = bunny_ui::ssr::render(&Finder::new(), SIZE);
-    assert!(page.html.contains("<input"), "a text field is a real input on the web");
+    assert!(
+        page.html.contains("<input"),
+        "a text field is a real input on the web"
+    );
     assert!(!page.html.contains("<canvas"));
 
     let runtime = Runtime::scene("search_sites");
@@ -201,7 +254,11 @@ fn it_lowers_to_a_real_input_and_a_tool_sees_only_the_apps_line() {
         if let Site::Caller(location) = site.site {
             // a path reads with either separator, by the platform that built it
             let file = location.file().replace('\\', "/");
-            assert!(file.ends_with("tests/search_field.rs"), "{:?} at {location}", site.kind);
+            assert!(
+                file.ends_with("tests/search_field.rs"),
+                "{:?} at {location}",
+                site.kind
+            );
         }
     }
 }

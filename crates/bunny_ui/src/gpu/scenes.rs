@@ -8,13 +8,22 @@
 use crate::layout::{Color, Corners, DisplayList, DrawCommand, Point, Rect, Size};
 
 /// The logical box every scene is drawn in.
-pub const SIZE: Size = Size { width: 120.0, height: 80.0 };
+pub const SIZE: Size = Size {
+    width: 120.0,
+    height: 80.0,
+};
 
 /// How many scenes the catalog holds.
 pub const COUNT: u32 = 9;
 
 fn at(x: f64, y: f64, w: f64, h: f64) -> Rect {
-    Rect { origin: Point { x, y }, size: Size { width: w, height: h } }
+    Rect {
+        origin: Point { x, y },
+        size: Size {
+            width: w,
+            height: h,
+        },
+    }
 }
 
 /// Scene `index`, and the name a report should call it by.
@@ -145,7 +154,10 @@ pub fn bench_scene(logical: Size, nudge: f64) -> DisplayList {
             corner_radius: Corners::all(3.0),
         });
         display.push(DrawCommand::TextLine {
-            origin: Point { x: 18.0, y: y + 12.0 },
+            origin: Point {
+                x: 18.0,
+                y: y + 12.0,
+            },
             content: std::sync::Arc::from("file_0000.rs"),
             range: (0, 12),
             color: Color::rgba(30, 30, 40, 255),

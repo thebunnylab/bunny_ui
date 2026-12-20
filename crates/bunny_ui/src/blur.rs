@@ -141,7 +141,8 @@ pub(crate) fn paint(
         .collect();
     // These pixels are already decoded. RawImages supplies the existing
     // content-and-size identity, but its envelope is not a platform codec.
-    let generation = ImageSource::from_bytes(RawImages::encode(width as u32, height as u32, &rgba)).key();
+    let generation =
+        ImageSource::from_bytes(RawImages::encode(width as u32, height as u32, &rgba)).key();
     Some(DrawCommand::Image {
         rect: Rect {
             origin: Point { x, y },
@@ -184,7 +185,10 @@ struct Split {
 #[cfg(feature = "canvas")]
 impl Split {
     fn for_picture(width: usize, height: usize) -> Split {
-        let one = Split { workers: 1, rows: height.max(1) };
+        let one = Split {
+            workers: 1,
+            rows: height.max(1),
+        };
         if cfg!(target_arch = "wasm32") || width * height < PARALLEL_FROM {
             return one;
         }
@@ -261,7 +265,11 @@ impl Pass {
         let unit = Self::unit(radius);
         let edge = (alpha * f64::from(unit)).round() as u32;
         if edge >= unit {
-            Pass { radius: radius + 1, edge: 0, unit: Self::unit(radius + 1) }
+            Pass {
+                radius: radius + 1,
+                edge: 0,
+                unit: Self::unit(radius + 1),
+            }
         } else {
             Pass { radius, edge, unit }
         }
@@ -285,7 +293,8 @@ impl Pass {
     /// samples, `before` and `after` the samples just past its two ends.
     fn weigh(self, inner: [u32; 4], before: [u16; 4], after: [u16; 4]) -> [u32; 4] {
         std::array::from_fn(|channel| {
-            self.unit * inner[channel] + self.edge * (u32::from(before[channel]) + u32::from(after[channel]))
+            self.unit * inner[channel]
+                + self.edge * (u32::from(before[channel]) + u32::from(after[channel]))
         })
     }
 }
@@ -309,7 +318,10 @@ impl Mean {
     const SHIFT: u32 = 48;
 
     fn over(divisor: u32) -> Mean {
-        Mean { half: divisor / 2, scale: (1u64 << Self::SHIFT).div_ceil(u64::from(divisor)) }
+        Mean {
+            half: divisor / 2,
+            scale: (1u64 << Self::SHIFT).div_ceil(u64::from(divisor)),
+        }
     }
 
     fn of(self, sum: [u32; 4]) -> [u16; 4] {
@@ -334,11 +346,20 @@ fn take(sum: &mut [u32; 4], pixel: [u16; 4]) {
 /// The horizontal pass: each pixel the rounded mean of the pass's
 /// weights around it in its row.
 #[cfg(feature = "canvas")]
-fn across_rows(source: &[[u16; 4]], target: &mut [[u16; 4]], width: usize, pass: Pass, split: Split) {
+fn across_rows(
+    source: &[[u16; 4]],
+    target: &mut [[u16; 4]],
+    width: usize,
+    pass: Pass,
+    split: Split,
+) {
     let band = split.rows * width;
-    split.run(source.chunks(band).zip(target.chunks_mut(band)), |(from, to)| {
-        box_rows(from, to, width, pass);
-    });
+    split.run(
+        source.chunks(band).zip(target.chunks_mut(band)),
+        |(from, to)| {
+            box_rows(from, to, width, pass);
+        },
+    );
 }
 
 /// The vertical pass: each pixel the rounded mean of the pass's
@@ -352,9 +373,12 @@ fn down_columns(
     pass: Pass,
     split: Split,
 ) {
-    split.run(target.chunks_mut(split.rows * width).enumerate(), |(at, rows)| {
-        box_columns(source, rows, width, height, at * split.rows, pass);
-    });
+    split.run(
+        target.chunks_mut(split.rows * width).enumerate(),
+        |(at, rows)| {
+            box_columns(source, rows, width, height, at * split.rows, pass);
+        },
+    );
 }
 
 /// A sliding extended box along each row of `source` into the same row
@@ -367,7 +391,10 @@ fn box_rows(source: &[[u16; 4]], target: &mut [[u16; 4]], width: usize, pass: Pa
     let mean = Mean::over(pass.divisor());
     let reach = pass.radius + 1;
     let mut padded = vec![[0u16; 4]; width + 2 * reach];
-    for (row, out) in source.chunks_exact(width).zip(target.chunks_exact_mut(width)) {
+    for (row, out) in source
+        .chunks_exact(width)
+        .zip(target.chunks_exact_mut(width))
+    {
         padded[reach..reach + width].copy_from_slice(row);
         // pixel x's box is padded[x + 1..=x + 2r + 1]: its edges are
         // padded[x] and padded[x + 2r + 2], and padded[x + 1] leaves it next
@@ -378,7 +405,9 @@ fn box_rows(source: &[[u16; 4]], target: &mut [[u16; 4]], width: usize, pass: Pa
         let before = &padded[..width];
         let gone = &padded[1..=width];
         let after = &padded[2 * reach..2 * reach + width];
-        for (slot, ((&first, &left), &last)) in out.iter_mut().zip(before.iter().zip(gone).zip(after)) {
+        for (slot, ((&first, &left), &last)) in
+            out.iter_mut().zip(before.iter().zip(gone).zip(after))
+        {
             *slot = mean.of(pass.weigh(sum, first, last));
             take(&mut sum, left);
             add(&mut sum, last);

@@ -127,7 +127,10 @@ use crate::provenance::{NodeKind, Site};
 use crate::search_field::search_field;
 use crate::state_ext::StateExt;
 use crate::view::{Component, NodeList, Single, View, print_label};
-use crate::views::{Alignment, ControlSpec, EmptyView, button, control, empty, hstack, icon, spacer, text, vstack, wrap_layout};
+use crate::views::{
+    Alignment, ControlSpec, EmptyView, button, control, empty, hstack, icon, spacer, text, vstack,
+    wrap_layout,
+};
 use crate::words::{Word, Words};
 
 /// What a stack's path is given as: the app's `State<Vec<R>>`, or a
@@ -222,8 +225,16 @@ impl<R: 'static, Root, V> NavigationStack<R, Root, V> {
     /// type with [`Either`](crate::view::Either), or `OneOf3` to `OneOf8`
     /// for more arms.
     #[must_use]
-    pub fn destination<W: View, F: Fn(R) -> W + 'static>(self, destination: F) -> NavigationStack<R, Root, W> {
-        NavigationStack { path: self.path, root: self.root, destination: Rc::new(destination), site: self.site }
+    pub fn destination<W: View, F: Fn(R) -> W + 'static>(
+        self,
+        destination: F,
+    ) -> NavigationStack<R, Root, W> {
+        NavigationStack {
+            path: self.path,
+            root: self.root,
+            destination: Rc::new(destination),
+            site: self.site,
+        }
     }
 }
 
@@ -237,8 +248,12 @@ where
 
     fn render_into(&self, ctx: &Context, out: &mut NodeList) {
         let mark = out.layout_mark();
-        Pages { path: self.path.clone(), root: self.root.clone(), destination: Rc::clone(&self.destination) }
-            .render_into(ctx, out);
+        Pages {
+            path: self.path.clone(),
+            root: self.root.clone(),
+            destination: Rc::clone(&self.destination),
+        }
+        .render_into(ctx, out);
         crate::provenance::seal(ctx, out, mark, self.site, NodeKind::NavigationStack, None);
     }
 }
@@ -254,7 +269,12 @@ impl<R: Clone + PartialEq> Kept<R> {
     /// still starts with. Those keep their pages; from the first route
     /// that changed, every page is a new one.
     fn numbers(&mut self, routes: &[R]) -> (Vec<u64>, usize) {
-        let same = self.pages.iter().zip(routes).take_while(|((was, _), now)| was == *now).count();
+        let same = self
+            .pages
+            .iter()
+            .zip(routes)
+            .take_while(|((was, _), now)| was == *now)
+            .count();
         self.pages.truncate(same);
         for route in &routes[same..] {
             self.made += 1;
@@ -307,10 +327,22 @@ impl<R> Entry<R> {
 /// with no route that were opened over it.
 fn entries<R: Clone>(routes: &[R], numbers: &[u64], loose: &[Loose]) -> Vec<Entry<R>> {
     let mut all = Vec::with_capacity(routes.len() + loose.len());
-    all.extend(loose.iter().filter(|page| page.over == 0).cloned().map(Entry::Loose));
+    all.extend(
+        loose
+            .iter()
+            .filter(|page| page.over == 0)
+            .cloned()
+            .map(Entry::Loose),
+    );
     for (place, (route, number)) in routes.iter().zip(numbers).enumerate() {
         all.push(Entry::Route(route.clone(), *number));
-        all.extend(loose.iter().filter(|page| page.over == place + 1).cloned().map(Entry::Loose));
+        all.extend(
+            loose
+                .iter()
+                .filter(|page| page.over == place + 1)
+                .cloned()
+                .map(Entry::Loose),
+        );
     }
     all
 }
@@ -329,7 +361,12 @@ where
     Binding<Vec<R>>: Clone,
 {
     fn clone(&self) -> Self {
-        Self { path: self.path.clone(), kept: Rc::clone(&self.kept), loose: Rc::clone(&self.loose), moved: self.moved }
+        Self {
+            path: self.path.clone(),
+            kept: Rc::clone(&self.kept),
+            loose: Rc::clone(&self.loose),
+            moved: self.moved,
+        }
     }
 }
 
@@ -338,7 +375,11 @@ impl<R: Clone + PartialEq + 'static> Doors<R> {
     /// whole path, else the page of the last route. `false` on the root.
     fn leave(&self) -> bool {
         let routes = self.path.with(Vec::len);
-        let top = self.loose.borrow().iter().rposition(|page| page.over == routes);
+        let top = self
+            .loose
+            .borrow()
+            .iter()
+            .rposition(|page| page.over == routes);
         match top {
             Some(place) => {
                 self.loose.borrow_mut().remove(place);
@@ -376,7 +417,11 @@ struct Shelf<R> {
 
 impl<R> Clone for Shelf<R> {
     fn clone(&self) -> Self {
-        Self { kept: Rc::clone(&self.kept), loose: Rc::clone(&self.loose), making: Rc::clone(&self.making) }
+        Self {
+            kept: Rc::clone(&self.kept),
+            loose: Rc::clone(&self.loose),
+            making: Rc::clone(&self.making),
+        }
     }
 }
 
@@ -443,7 +488,10 @@ struct Said {
 impl Said {
     /// A page that said nothing has no bar over it.
     fn is_nothing(&self) -> bool {
-        self.title.is_none() && self.items.is_empty() && self.search.is_none() && self.refresh.is_none()
+        self.title.is_none()
+            && self.items.is_empty()
+            && self.search.is_none()
+            && self.refresh.is_none()
     }
 }
 
@@ -498,7 +546,9 @@ impl Reload {
     fn start(&self) {
         // read when the reader asks, not when the bar was made: a page
         // gives its work again each time its body runs
-        let Some(work) = self.told.said.borrow().refresh.clone() else { return };
+        let Some(work) = self.told.said.borrow().refresh.clone() else {
+            return;
+        };
         if self.told.busy.replace(true) {
             return;
         }
@@ -541,7 +591,10 @@ impl<C> ToolbarItem<C> {
 /// `toolbar_item(self.can_edit.then(|| edit_button()))` is an item that
 /// is there only while the page allows it.
 pub fn toolbar_item<C: View>(content: C) -> ToolbarItem<C> {
-    ToolbarItem { content, leading: false }
+    ToolbarItem {
+        content,
+        leading: false,
+    }
 }
 
 /// What `.toolbar(…)` takes: one [`toolbar_item`], or a tuple of up to
@@ -556,9 +609,15 @@ impl<C: View> ToolbarItems for ToolbarItem<C> {
         let content = self.content;
         let item: BarItem = Rc::new(move |ctx, out| content.render_into(ctx, out));
         if self.leading {
-            BarItems { leading: vec![item], trailing: Vec::new() }
+            BarItems {
+                leading: vec![item],
+                trailing: Vec::new(),
+            }
         } else {
-            BarItems { leading: Vec::new(), trailing: vec![item] }
+            BarItems {
+                leading: Vec::new(),
+                trailing: vec![item],
+            }
         }
     }
 }
@@ -627,7 +686,11 @@ struct Pages<R: 'static, Root, V> {
 
 impl<R: Clone + 'static, Root: Clone, V> Clone for Pages<R, Root, V> {
     fn clone(&self) -> Self {
-        Self { path: self.path.clone(), root: self.root.clone(), destination: Rc::clone(&self.destination) }
+        Self {
+            path: self.path.clone(),
+            root: self.root.clone(),
+            destination: Rc::clone(&self.destination),
+        }
     }
 }
 
@@ -641,7 +704,10 @@ where
 
     fn body(self) -> impl View {
         let shelf = State::new(Shelf {
-            kept: Rc::new(RefCell::new(Kept { pages: Vec::new(), made: 0 })),
+            kept: Rc::new(RefCell::new(Kept {
+                pages: Vec::new(),
+                made: 0,
+            })),
             loose: Rc::new(RefCell::new(Vec::new())),
             making: Rc::new(Cell::new(false)),
         })
@@ -654,8 +720,19 @@ where
         // a page with no route stays while the routes under it are the same
         shelf.loose.borrow_mut().retain(|page| page.over <= same);
         let pages = entries(&routes, &numbers, &shelf.loose.borrow());
-        let doors = Doors { path: self.path, kept: shelf.kept, loose: shelf.loose, moved };
-        Laid { doors, root: self.root, destination: self.destination, pages, making: shelf.making }
+        let doors = Doors {
+            path: self.path,
+            kept: shelf.kept,
+            loose: shelf.loose,
+            moved,
+        };
+        Laid {
+            doors,
+            root: self.root,
+            destination: self.destination,
+            pages,
+            making: shelf.making,
+        }
     }
 }
 
@@ -700,8 +777,11 @@ where
         let mut reload = None;
         for place in 0..=depth {
             let covered = place < depth;
-            let key: Cow<'static, str> =
-                if place == 0 { Cow::Borrowed("root") } else { Cow::Owned(format!("p{}", self.pages[place - 1].number())) };
+            let key: Cow<'static, str> = if place == 0 {
+                Cow::Borrowed("root")
+            } else {
+                Cow::Owned(format!("p{}", self.pages[place - 1].number()))
+            };
             let mut page = NodeList::new();
             {
                 // a page is its own scope: its state lives under its key,
@@ -719,7 +799,9 @@ where
                 let hear = {
                     let (told, making) = (told.clone(), Rc::clone(&self.making));
                     move |word: &dyn Any| {
-                        let heard = word.downcast_ref::<PageWord>().is_some_and(|word| told.hear(word));
+                        let heard = word
+                            .downcast_ref::<PageWord>()
+                            .is_some_and(|word| told.hear(word));
                         if heard && !making.get() {
                             spoke.update(|times| *times += 1);
                         }
@@ -731,17 +813,27 @@ where
                 Rc::make_mut(&mut inside.values).navigation = Some(stack.clone().for_page(hear));
                 if let Some(scope) = motor::identity::cursor_scope() {
                     if covered {
-                        crate::reconciler::attribute_context(scope.clone(), crate::reconciler::NAV_COVERED, false);
+                        crate::reconciler::attribute_context(
+                            scope.clone(),
+                            crate::reconciler::NAV_COVERED,
+                            false,
+                        );
                     }
                     if place > 0 {
                         // the link that opened the page gets the keyboard
                         // back when the page leaves holding it
-                        crate::reconciler::attribute_context(scope, crate::reconciler::FOCUS_RETURN, false);
+                        crate::reconciler::attribute_context(
+                            scope,
+                            crate::reconciler::FOCUS_RETURN,
+                            false,
+                        );
                     }
                 }
                 match place.checked_sub(1).map(|over_root| &self.pages[over_root]) {
                     None => self.root.render_into(&inside, &mut page),
-                    Some(Entry::Route(route, _)) => (self.destination)(route.clone()).render_into(&inside, &mut page),
+                    Some(Entry::Route(route, _)) => {
+                        (self.destination)(route.clone()).render_into(&inside, &mut page)
+                    }
                     Some(Entry::Loose(loose)) => (loose.make)().render_into(&inside, &mut page),
                 }
                 if !covered {
@@ -757,7 +849,10 @@ where
             // state. Only the page on top is laid: what is not laid takes
             // no press, no key and no place among the elements
             let (print, layout) = page.into_parts();
-            prints.push(RenderNode::branch(print_label(if covered { "Page (covered)" } else { "Page" }), print));
+            prints.push(RenderNode::branch(
+                print_label(if covered { "Page (covered)" } else { "Page" }),
+                print,
+            ));
             if !covered {
                 top = layout;
             }
@@ -770,9 +865,13 @@ where
             let doors = self.doors.clone();
             // the keys of "back" answer while this stands, and only then
             crate::reconciler::attribute_context(scope.clone(), crate::action::NAV_CONTEXT, false);
-            crate::reconciler::attribute_handler(scope, NAV_BACK, Rc::new(move || {
-                doors.leave();
-            }));
+            crate::reconciler::attribute_handler(
+                scope,
+                NAV_BACK,
+                Rc::new(move || {
+                    doors.leave();
+                }),
+            );
         }
         let page = wrap_layout(top);
         // a root that says nothing has no bar: a stack that only holds
@@ -784,14 +883,18 @@ where
             // the work is the page's, so only a page that gave some has
             // a button for it
             let reload = reload.filter(|_| bar.refresh.is_some());
-            self.under_a_bar(ctx, bar, reload, page).render_into(ctx, &mut whole);
+            self.under_a_bar(ctx, bar, reload, page)
+                .render_into(ctx, &mut whole);
             let (print, layout) = whole.into_parts();
             prints.push(RenderNode::branch(print_label("Bar"), print));
             wrap_layout(layout)
         } else {
             page
         };
-        out.push(RenderNode::branch(crate::view::print_line(|| format!("NavigationStack (path: {depth})")), prints));
+        out.push(RenderNode::branch(
+            crate::view::print_line(|| format!("NavigationStack (path: {depth})")),
+            prints,
+        ));
         out.push_layout(laid);
     }
 }
@@ -822,7 +925,11 @@ where
         let words = Words::for_locale(&ctx.environment::<Locale>());
         let back = (!self.pages.is_empty()).then(|| {
             // the arrow points where the page under this one is
-            let glyph = if ctx.environment::<LayoutDirection>().is_rtl() { symbol::CHEVRON_RIGHT } else { symbol::CHEVRON_LEFT };
+            let glyph = if ctx.environment::<LayoutDirection>().is_rtl() {
+                symbol::CHEVRON_RIGHT
+            } else {
+                symbol::CHEVRON_LEFT
+            };
             let doors = self.doors.clone();
             button(icon(glyph).frame(28.0, 28.0), move || {
                 doors.leave();
@@ -834,35 +941,62 @@ where
             .frame_max(f64::INFINITY, f64::INFINITY, Alignment::Center)
             .frame_height(1.0)
             .background_color(theme.divider);
-        let title = text(said.title.as_deref().unwrap_or("")).bold().truncation_mode(Truncation::End);
+        let title = text(said.title.as_deref().unwrap_or(""))
+            .bold()
+            .truncation_mode(Truncation::End);
         let again = reload.map(|reload| {
             if let Some(scope) = motor::identity::cursor_scope() {
                 // the key is the stack's while the page on top can load
                 // again, a run on its way or not
                 let by_key = reload.clone();
-                crate::reconciler::attribute_context(scope.clone(), crate::action::NAV_REFRESH_CONTEXT, false);
-                crate::reconciler::attribute_handler(scope, crate::action::NAV_REFRESH, Rc::new(move || by_key.start()));
+                crate::reconciler::attribute_context(
+                    scope.clone(),
+                    crate::action::NAV_REFRESH_CONTEXT,
+                    false,
+                );
+                crate::reconciler::attribute_handler(
+                    scope,
+                    crate::action::NAV_REFRESH,
+                    Rc::new(move || by_key.start()),
+                );
             }
             // one run at a time: the button waits for the one on its way
             let busy = reload.told.busy.get();
-            button(icon(symbol::REFRESH).frame(28.0, 28.0), move || reload.start())
-                .plain()
-                .disabled(busy)
-                .accessibility_label(&*words.get(Word::Refresh))
+            button(icon(symbol::REFRESH).frame(28.0, 28.0), move || {
+                reload.start()
+            })
+            .plain()
+            .disabled(busy)
+            .accessibility_label(&*words.get(Word::Refresh))
         });
-        let bar = hstack((back, Items(said.items.leading, "l"), title, spacer(), again, Items(said.items.trailing, "t")))
-            .spacing(4.0)
-            .padding_edge(Edge::Leading, BAR_INSET)
-            .padding_edge(Edge::Trailing, BAR_INSET)
-            .frame_height(BAR_HEIGHT);
+        let bar = hstack((
+            back,
+            Items(said.items.leading, "l"),
+            title,
+            spacer(),
+            again,
+            Items(said.items.trailing, "t"),
+        ))
+        .spacing(4.0)
+        .padding_edge(Edge::Leading, BAR_INSET)
+        .padding_edge(Edge::Trailing, BAR_INSET)
+        .frame_height(BAR_HEIGHT);
         let find = said.search.map(|query| {
             // the bar's own beat: "find" rings it and the field answers
             let beat = Beat::new();
             if let Some(scope) = motor::identity::cursor_scope() {
-                crate::reconciler::attribute_context(scope.clone(), crate::action::NAV_FIND_CONTEXT, false);
-                crate::reconciler::attribute_handler(scope, crate::action::NAV_FIND, Rc::new(move || {
-                    beat.ring();
-                }));
+                crate::reconciler::attribute_context(
+                    scope.clone(),
+                    crate::action::NAV_FIND_CONTEXT,
+                    false,
+                );
+                crate::reconciler::attribute_handler(
+                    scope,
+                    crate::action::NAV_FIND,
+                    Rc::new(move || {
+                        beat.ring();
+                    }),
+                );
             }
             search_field(query)
                 .select_on(beat)
@@ -871,7 +1005,11 @@ where
                 .padding_edge(Edge::Bottom, BAR_INSET)
         });
         // the page takes all the room under the bar, and starts at its top
-        let page = Made(Rc::new(RefCell::new(Some(page)))).frame_max(f64::INFINITY, f64::INFINITY, Alignment::TopLeading);
+        let page = Made(Rc::new(RefCell::new(Some(page)))).frame_max(
+            f64::INFINITY,
+            f64::INFINITY,
+            Alignment::TopLeading,
+        );
         crate::provenance::Quiet(vstack((bar, find, line, page)).spacing(0.0))
     }
 }
@@ -923,7 +1061,10 @@ fn navigator<R: Clone + PartialEq + 'static>(doors: &Doors<R>) -> Navigator {
 /// [The module](self) has the path, the links, what a covered page keeps
 /// and how "back" works.
 #[track_caller]
-pub fn navigation_stack<R, Root>(path: impl IntoRoutes<R>, root: Root) -> NavigationStack<R, Root, EmptyView>
+pub fn navigation_stack<R, Root>(
+    path: impl IntoRoutes<R>,
+    root: Root,
+) -> NavigationStack<R, Root, EmptyView>
 where
     R: Clone + PartialEq + 'static,
     Root: View + Clone + 'static,
@@ -970,7 +1111,10 @@ impl<Root: View> Component for NavigationStackContent<Root> {
 /// takes [`navigation_stack`].
 #[track_caller]
 pub fn navigation_stack_content<Root: View>(root: Root) -> NavigationStackContent<Root> {
-    NavigationStackContent { root, site: crate::provenance::here() }
+    NavigationStackContent {
+        root,
+        site: crate::provenance::here(),
+    }
 }
 
 /// What a link shows: words, or any view.
@@ -1104,27 +1248,71 @@ mod tests {
 
     #[test]
     fn a_page_keeps_its_number_while_the_path_still_starts_with_its_route() {
-        let mut kept = Kept { pages: Vec::new(), made: 0 };
+        let mut kept = Kept {
+            pages: Vec::new(),
+            made: 0,
+        };
         assert_eq!(kept.numbers(&["a", "b"]), (vec![1, 2], 0));
-        assert_eq!(kept.numbers(&["a", "b", "c"]), (vec![1, 2, 3], 2), "a push keeps the pages under it");
-        assert_eq!(kept.numbers(&["a", "b"]), (vec![1, 2], 2), "a pop keeps them too");
-        assert_eq!(kept.numbers(&["a", "c"]), (vec![1, 4], 1), "another route at the same place is another page");
-        assert_eq!(kept.numbers(&["a", "c", "b"]), (vec![1, 4, 5], 2), "and the route that left comes back as a new page");
+        assert_eq!(
+            kept.numbers(&["a", "b", "c"]),
+            (vec![1, 2, 3], 2),
+            "a push keeps the pages under it"
+        );
+        assert_eq!(
+            kept.numbers(&["a", "b"]),
+            (vec![1, 2], 2),
+            "a pop keeps them too"
+        );
+        assert_eq!(
+            kept.numbers(&["a", "c"]),
+            (vec![1, 4], 1),
+            "another route at the same place is another page"
+        );
+        assert_eq!(
+            kept.numbers(&["a", "c", "b"]),
+            (vec![1, 4, 5], 2),
+            "and the route that left comes back as a new page"
+        );
         assert_eq!(kept.numbers(&[]), (vec![], 0));
-        assert_eq!(kept.number(), 6, "a page with no route takes a number of the same count");
-        assert_eq!(kept.numbers(&["a"]), (vec![7], 0), "a number is never used twice");
+        assert_eq!(
+            kept.number(),
+            6,
+            "a page with no route takes a number of the same count"
+        );
+        assert_eq!(
+            kept.numbers(&["a"]),
+            (vec![7], 0),
+            "a number is never used twice"
+        );
     }
 
     #[test]
     fn a_page_with_no_route_stands_after_the_routes_it_was_opened_over() {
-        let page = |number: u64, over: usize| Loose { number, over, make: Rc::new(|| Erased::new(EmptyView)) };
+        let page = |number: u64, over: usize| Loose {
+            number,
+            over,
+            make: Rc::new(|| Erased::new(EmptyView)),
+        };
         let order = |routes: &[&str], numbers: &[u64], loose: &[Loose]| -> Vec<u64> {
-            entries(routes, numbers, loose).iter().map(Entry::number).collect()
+            entries(routes, numbers, loose)
+                .iter()
+                .map(Entry::number)
+                .collect()
         };
         assert_eq!(order(&[], &[], &[page(9, 0)]), [9], "over the root");
-        assert_eq!(order(&["a", "b"], &[1, 2], &[page(9, 2)]), [1, 2, 9], "over the whole path");
+        assert_eq!(
+            order(&["a", "b"], &[1, 2], &[page(9, 2)]),
+            [1, 2, 9],
+            "over the whole path"
+        );
         // a route pushed later goes over it
-        assert_eq!(order(&["a", "b", "c"], &[1, 2, 3], &[page(9, 2)]), [1, 2, 9, 3]);
-        assert_eq!(order(&["a"], &[1], &[page(8, 0), page(9, 1), page(10, 1)]), [8, 1, 9, 10]);
+        assert_eq!(
+            order(&["a", "b", "c"], &[1, 2, 3], &[page(9, 2)]),
+            [1, 2, 9, 3]
+        );
+        assert_eq!(
+            order(&["a"], &[1], &[page(8, 0), page(9, 1), page(10, 1)]),
+            [8, 1, 9, 10]
+        );
     }
 }

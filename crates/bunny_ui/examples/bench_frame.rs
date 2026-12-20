@@ -86,7 +86,13 @@ fn scenarios(
     legend_rows: usize,
     full: bool,
 ) -> (Vec<harness::Report>, Vec<harness::StageRow>) {
-    let runtime = || if scene { Runtime::scene("w0") } else { Runtime::new() };
+    let runtime = || {
+        if scene {
+            Runtime::scene("w0")
+        } else {
+            Runtime::new()
+        }
+    };
     let mut reports = Vec::new();
     let mut rows = Vec::new();
     let label = |name: &str| format!("{tag} {name}");
@@ -94,7 +100,13 @@ fn scenarios(
     // 1. REST: nothing changed — the frame a wake with no news asks for
     {
         let bench = Bench::new(runtime(), legend_rows);
-        reports.push(measure(label("rest"), WARMUP, FRAMES, || (), || bench.frame()));
+        reports.push(measure(
+            label("rest"),
+            WARMUP,
+            FRAMES,
+            || (),
+            || bench.frame(),
+        ));
         rows.push(stages(label("rest"), FRAMES, || (), || bench.frame()));
     }
 
@@ -104,10 +116,18 @@ fn scenarios(
         let mut turn = 0usize;
         let mut step = || {
             turn += 1;
-            bench.runtime.wheel(OVER_CHART.0, OVER_CHART.1, 0.0, travel(turn));
+            bench
+                .runtime
+                .wheel(OVER_CHART.0, OVER_CHART.1, 0.0, travel(turn));
             bench.frame()
         };
-        reports.push(measure(label("wheel, no pointer"), WARMUP, FRAMES, || (), &mut step));
+        reports.push(measure(
+            label("wheel, no pointer"),
+            WARMUP,
+            FRAMES,
+            || (),
+            &mut step,
+        ));
         rows.push(stages(label("wheel, no pointer"), FRAMES, || (), &mut step));
     }
 
@@ -117,11 +137,24 @@ fn scenarios(
         let mut turn = 0usize;
         let mut step = || {
             turn += 1;
-            bench.runtime.wheel(OVER_CHART.0, OVER_CHART.1, 0.0, travel(turn));
+            bench
+                .runtime
+                .wheel(OVER_CHART.0, OVER_CHART.1, 0.0, travel(turn));
             bench.frame()
         };
-        reports.push(measure(label("wheel, charts keep pictures"), WARMUP, FRAMES, || (), &mut step));
-        rows.push(stages(label("wheel, charts keep pictures"), FRAMES, || (), &mut step));
+        reports.push(measure(
+            label("wheel, charts keep pictures"),
+            WARMUP,
+            FRAMES,
+            || (),
+            &mut step,
+        ));
+        rows.push(stages(
+            label("wheel, charts keep pictures"),
+            FRAMES,
+            || (),
+            &mut step,
+        ));
     }
 
     // 3. WHEEL with the pointer at rest: the frame re-reads the hover
@@ -135,7 +168,9 @@ fn scenarios(
         let mut turn = 0usize;
         let mut step = || {
             turn += 1;
-            bench.runtime.wheel(wheel_at.0, wheel_at.1, 0.0, travel(turn));
+            bench
+                .runtime
+                .wheel(wheel_at.0, wheel_at.1, 0.0, travel(turn));
             bench.frame()
         };
         reports.push(measure(label(name), WARMUP, FRAMES, || (), &mut step));
@@ -173,8 +208,19 @@ fn scenarios(
             flag.set(!flag.get());
             bench.frame()
         };
-        reports.push(measure(label("deep state (1 body)"), WARMUP, FRAMES, || (), &mut step));
-        rows.push(stages(label("deep state (1 body)"), FRAMES, || (), &mut step));
+        reports.push(measure(
+            label("deep state (1 body)"),
+            WARMUP,
+            FRAMES,
+            || (),
+            &mut step,
+        ));
+        rows.push(stages(
+            label("deep state (1 body)"),
+            FRAMES,
+            || (),
+            &mut step,
+        ));
     }
 
     // 6. TICK: a colour in flight, no body runs
@@ -190,8 +236,19 @@ fn scenarios(
             bench.runtime.tick(1.0 / 120.0);
             bench.runtime.animation_frame(&bench.root, VIEWPORT).len()
         };
-        reports.push(measure(label("tick (a flight, no body)"), WARMUP, FRAMES, || (), &mut step));
-        rows.push(stages(label("tick (a flight, no body)"), FRAMES, || (), &mut step));
+        reports.push(measure(
+            label("tick (a flight, no body)"),
+            WARMUP,
+            FRAMES,
+            || (),
+            &mut step,
+        ));
+        rows.push(stages(
+            label("tick (a flight, no body)"),
+            FRAMES,
+            || (),
+            &mut step,
+        ));
     }
 
     (reports, rows)
@@ -208,7 +265,9 @@ fn soak(which: &str) {
             let mut turn = 0usize;
             while started.elapsed() < held {
                 turn += 1;
-                bench.runtime.wheel(OVER_CHART.0, OVER_CHART.1, 0.0, travel(turn));
+                bench
+                    .runtime
+                    .wheel(OVER_CHART.0, OVER_CHART.1, 0.0, travel(turn));
                 frames += bench.frame() as u64 & 1 | 1;
             }
         }
@@ -228,7 +287,10 @@ fn soak(which: &str) {
             std::process::exit(2);
         }
     }
-    println!("{which}: {frames} frames in {:.1} s", started.elapsed().as_secs_f64());
+    println!(
+        "{which}: {frames} frames in {:.1} s",
+        started.elapsed().as_secs_f64()
+    );
 }
 
 fn main() {
@@ -238,11 +300,17 @@ fn main() {
         return;
     }
     let (reports, rows) = scenarios("scene", true, 60, true);
-    print_reports("named scene (what a shell runs), 8 panels × 60 legend rows", &reports);
+    print_reports(
+        "named scene (what a shell runs), 8 panels × 60 legend rows",
+        &reports,
+    );
     print_stages("stages", &rows);
 
     let (reports, rows) = scenarios("scene", true, 240, false);
-    print_reports("named scene, 8 panels × 240 legend rows — does the frame grow with what is off screen?", &reports);
+    print_reports(
+        "named scene, 8 panels × 240 legend rows — does the frame grow with what is off screen?",
+        &reports,
+    );
     print_stages("stages", &rows);
 
     let (reports, rows) = scenarios("plain", false, 60, false);

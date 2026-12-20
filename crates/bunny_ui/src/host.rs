@@ -255,7 +255,9 @@ impl NetworkPolicy {
 fn leading_doctype_end(html: &str) -> usize {
     let trimmed = html.trim_start_matches(['\t', '\n', '\x0C', '\r', ' ']);
     let lead = html.len() - trimmed.len();
-    let opens = trimmed.get(..9).is_some_and(|open| open.eq_ignore_ascii_case("<!doctype"));
+    let opens = trimmed
+        .get(..9)
+        .is_some_and(|open| open.eq_ignore_ascii_case("<!doctype"));
     match trimmed.find('>') {
         Some(close) if opens => lead + close + 1,
         _ => 0,
@@ -495,13 +497,19 @@ impl EditorAction {
                 if scheme.eq_ignore_ascii_case("javascript") {
                     return String::new();
                 }
-                format!("document.execCommand(\"createLink\", false, {});", js_string(url))
+                format!(
+                    "document.execCommand(\"createLink\", false, {});",
+                    js_string(url)
+                )
             }
             EditorAction::SetHtml(html) => {
                 format!("document.body.innerHTML = {};", js_string(html))
             }
             EditorAction::InsertHtml(html) => {
-                format!("document.execCommand(\"insertHTML\", false, {});", js_string(html))
+                format!(
+                    "document.execCommand(\"insertHTML\", false, {});",
+                    js_string(html)
+                )
             }
             EditorAction::Focus => String::from("document.body.focus();"),
         }
@@ -680,7 +688,10 @@ pub fn editor_report(line: &str) -> Option<EditorReport> {
         "change" => Some(EditorReport::Changed(payload.to_string())),
         "paste" => {
             let (html, text) = payload.split_once('\t')?;
-            Some(EditorReport::Pasted { html: unescape_half(html), text: unescape_half(text) })
+            Some(EditorReport::Pasted {
+                html: unescape_half(html),
+                text: unescape_half(text),
+            })
         }
         _ => None,
     }
@@ -764,7 +775,12 @@ pub enum MouseButton {
 pub enum WebviewInput {
     /// Press and release at a point: `clicks` is 1, 2 or 3, and a 2
     /// gets the press-release pair the page counts a double-click by.
-    Click { x: f64, y: f64, clicks: u32, button: MouseButton },
+    Click {
+        x: f64,
+        y: f64,
+        clicks: u32,
+        button: MouseButton,
+    },
     /// Move the pointer with nothing held — what makes a hover state
     /// appear.
     Hover { x: f64, y: f64 },
@@ -782,13 +798,30 @@ pub enum WebviewInput {
     /// page itself uses. A single character is that character's key.
     Key { key: Rc<str> },
     /// Press without releasing — the start of a drag or a selection.
-    Down { x: f64, y: f64, button: MouseButton, clicks: u32, modifiers: Modifiers },
+    Down {
+        x: f64,
+        y: f64,
+        button: MouseButton,
+        clicks: u32,
+        modifiers: Modifiers,
+    },
     /// Move with the button still held — the middle of one.
-    Drag { x: f64, y: f64, button: MouseButton, modifiers: Modifiers },
+    Drag {
+        x: f64,
+        y: f64,
+        button: MouseButton,
+        modifiers: Modifiers,
+    },
     /// Release — the end of one. `clicks` is the count the press
     /// carried, so a page counting double-clicks sees the same number
     /// twice.
-    Up { x: f64, y: f64, button: MouseButton, clicks: u32, modifiers: Modifiers },
+    Up {
+        x: f64,
+        y: f64,
+        button: MouseButton,
+        clicks: u32,
+        modifiers: Modifiers,
+    },
 }
 
 /// A handle's queue, shared between the app's clone and the retained
@@ -828,7 +861,11 @@ pub enum WebviewCommand {
     /// Evaluate `js` as an EXPRESSION in the page, and hand the value
     /// back — serialized as JSON, or `raw` as the string it is —
     /// `then` fires on the app's own thread, on a later frame.
-    Eval { js: Rc<str>, raw: bool, then: Box<dyn FnOnce(EvalResult)> },
+    Eval {
+        js: Rc<str>,
+        raw: bool,
+        then: Box<dyn FnOnce(EvalResult)>,
+    },
     /// One editing action on an editable document — fire-and-forget,
     /// like the hand.
     Edit(EditorAction),
@@ -843,26 +880,47 @@ pub enum WebviewCommand {
 /// engine, once per frame
 /// ([`crate::runtime::Runtime::webview_commands`]).
 pub enum WebviewOp {
-    Navigate { path: String, url: Rc<str> },
-    Back { path: String },
-    Forward { path: String },
+    Navigate {
+        path: String,
+        url: Rc<str>,
+    },
+    Back {
+        path: String,
+    },
+    Forward {
+        path: String,
+    },
     /// The answer goes back through
     /// [`crate::runtime::Runtime::webview_eval_done`], by token — an
     /// op whose page is not mounted deserves an `Err` with a name,
     /// never silence.
-    Eval { path: String, token: u64, js: Rc<str>, raw: bool },
+    Eval {
+        path: String,
+        token: u64,
+        js: Rc<str>,
+        raw: bool,
+    },
     /// The answer goes back through
     /// [`crate::runtime::Runtime::webview_snapshot_done`], by token —
     /// the same law as the eval's.
-    Snapshot { path: String, token: u64 },
+    Snapshot {
+        path: String,
+        token: u64,
+    },
     /// No token and no answer: the shell runs the action's script on
     /// the editable document, or the document is not there and the
     /// action is spent on nothing.
-    Edit { path: String, action: EditorAction },
+    Edit {
+        path: String,
+        action: EditorAction,
+    },
     /// No token and no answer: the shell spends it on the engine, or
     /// the page is not there and the event is spent on nothing — the
     /// same as a hand that moves over a window which just closed.
-    Input { path: String, event: WebviewInput },
+    Input {
+        path: String,
+        event: WebviewInput,
+    },
 }
 
 /// The imperative half of the webview, because a page is a document
@@ -893,7 +951,9 @@ impl WebviewHandle {
     /// Points the page at `url` — the engine's own load, asynchronous
     /// and cancellable by the next call.
     pub fn navigate(&self, url: impl Into<Rc<str>>) {
-        self.queue.borrow_mut().push(WebviewCommand::Navigate(url.into()));
+        self.queue
+            .borrow_mut()
+            .push(WebviewCommand::Navigate(url.into()));
     }
 
     /// One step back in the page's own history.
@@ -972,7 +1032,9 @@ impl WebviewHandle {
     /// `then` fires on the app's own thread, on a later frame, with
     /// the pixels or the engine's refusal by name.
     pub fn snapshot(&self, then: impl FnOnce(SnapshotResult) + 'static) {
-        self.queue.borrow_mut().push(WebviewCommand::Snapshot { then: Box::new(then) });
+        self.queue.borrow_mut().push(WebviewCommand::Snapshot {
+            then: Box::new(then),
+        });
     }
 
     /// One synthetic event into the page — the whole vocabulary, for
@@ -996,7 +1058,12 @@ impl WebviewHandle {
     /// the event nine calls in ten want. CSS pixels, from the view's
     /// own top-left corner.
     pub fn click(&self, x: f64, y: f64) {
-        self.input(WebviewInput::Click { x, y, clicks: 1, button: MouseButton::Left });
+        self.input(WebviewInput::Click {
+            x,
+            y,
+            clicks: 1,
+            button: MouseButton::Left,
+        });
     }
 
     /// The pointer moves there, holding nothing — what makes a hover
@@ -1419,7 +1486,12 @@ impl View for VideoView {
 /// it (`docs/video.md` has the law). On a native shell the box stays
 /// reserved and empty, and the console says so once.
 pub fn video(stream: MediaHandle) -> VideoView {
-    VideoView { stream, mirrored: false, cover: true, corner_radius: 0.0 }
+    VideoView {
+        stream,
+        mirrored: false,
+        cover: true,
+        corner_radius: 0.0,
+    }
 }
 
 #[cfg(test)]
@@ -1432,9 +1504,16 @@ mod tests {
         let embedded = doc.clone().scroll_with_parent();
         assert_eq!(embedded.scroll, DocumentScroll::ParentVertical);
         assert_ne!(embedded.digest, doc.digest);
-        assert_eq!(embedded.sealed(), doc.sealed(), "input routing cannot alter sealed content");
+        assert_eq!(
+            embedded.sealed(),
+            doc.sealed(),
+            "input routing cannot alter sealed content"
+        );
         assert_eq!(embedded.editable().scroll, DocumentScroll::Document);
-        assert_eq!(doc.editable().scroll_with_parent().scroll, DocumentScroll::Document);
+        assert_eq!(
+            doc.editable().scroll_with_parent().scroll,
+            DocumentScroll::Document
+        );
     }
 
     use super::*;
@@ -1465,19 +1544,32 @@ mod tests {
 
         // a byte-order mark is dropped; a doctype that never closes is
         // the whole document, and the seal goes first
-        assert!(NetworkPolicy::Deny.seal("\u{feff}<b>", "", None).starts_with("<meta"));
-        assert!(NetworkPolicy::Deny.seal("<!doctype html", "", None).starts_with("<meta"));
+        assert!(
+            NetworkPolicy::Deny
+                .seal("\u{feff}<b>", "", None)
+                .starts_with("<meta")
+        );
+        assert!(
+            NetworkPolicy::Deny
+                .seal("<!doctype html", "", None)
+                .starts_with("<meta")
+        );
         // a comment before the doctype is not a doctype: the seal
         // goes first, ahead of it
         assert!(
-            NetworkPolicy::Deny.seal("<!-- x --><!DOCTYPE html>", "", None).starts_with("<meta")
+            NetworkPolicy::Deny
+                .seal("<!-- x --><!DOCTYPE html>", "", None)
+                .starts_with("<meta")
         );
         // the colours ride the head too, after the base
         let dark = NetworkPolicy::Deny.seal("<p>", "https://a.test/", Some(ColorScheme::Dark));
-        assert!(dark.contains(
-            "<base href=\"https://a.test/\"><meta name=\"color-scheme\" content=\"dark\">\
+        assert!(
+            dark.contains(
+                "<base href=\"https://a.test/\"><meta name=\"color-scheme\" content=\"dark\">\
              <style>:root{color-scheme:dark}</style><p>"
-        ), "{dark}");
+            ),
+            "{dark}"
+        );
     }
 
     /// Deny lets nothing out; RemoteImages opens exactly the image
@@ -1486,7 +1578,10 @@ mod tests {
     fn the_policy_names_what_may_leave() {
         let deny = NetworkPolicy::Deny.csp();
         assert!(deny.starts_with("default-src 'none'"));
-        assert!(deny.contains("img-src data:;"), "inline images stay: {deny}");
+        assert!(
+            deny.contains("img-src data:;"),
+            "inline images stay: {deny}"
+        );
         assert!(!deny.contains("http"), "nothing over the web: {deny}");
         assert!(deny.contains("form-action 'none'"));
 
@@ -1511,14 +1606,20 @@ mod tests {
         let other = Document::new("<p>b</p>", "https://a.test/", NetworkPolicy::Deny);
         assert_ne!(one.digest, other.digest);
         let looser = Document::new("<p>a</p>", "https://a.test/", NetworkPolicy::RemoteImages);
-        assert_ne!(one.digest, looser.digest, "the policy is part of the letter");
+        assert_ne!(
+            one.digest, looser.digest,
+            "the policy is part of the letter"
+        );
         assert!(one.sealed().contains("<base href=\"https://a.test/\">"));
         assert_eq!(&*one.html, "<p>a</p>", "the letter itself stays as given");
         // everything asked of the document is part of its fingerprint
         assert_ne!(one.digest, one.clone().editable().digest);
         assert_ne!(one.digest, one.clone().paste_owned().digest);
         assert_ne!(one.digest, one.clone().focus_on_appear().digest);
-        assert_ne!(one.digest, one.clone().color_scheme(ColorScheme::Dark).digest);
+        assert_ne!(
+            one.digest,
+            one.clone().color_scheme(ColorScheme::Dark).digest
+        );
     }
 
     /// The allowlist composes the engine's own commands, the app's
@@ -1538,7 +1639,10 @@ mod tests {
             EditorAction::Link(Rc::from("https://a.test/?q=\"x\"")).script(),
             "document.execCommand(\"createLink\", false, \"https://a.test/?q=\\\"x\\\"\");"
         );
-        assert_eq!(EditorAction::Link(Rc::from("JavaScript:alert(1)")).script(), "");
+        assert_eq!(
+            EditorAction::Link(Rc::from("JavaScript:alert(1)")).script(),
+            ""
+        );
         assert_eq!(
             EditorAction::InsertHtml(Rc::from("<i>x</i>\n</script>")).script(),
             "document.execCommand(\"insertHTML\", false, \
@@ -1568,7 +1672,10 @@ mod tests {
         );
         assert_eq!(
             editor_report("paste\t\t"),
-            Some(EditorReport::Pasted { html: String::new(), text: String::new() })
+            Some(EditorReport::Pasted {
+                html: String::new(),
+                text: String::new()
+            })
         );
         assert_eq!(editor_report("paste\tno second half"), None);
         assert_eq!(editor_report("noise"), None);
@@ -1585,7 +1692,9 @@ mod tests {
         assert!(WEBKIT_CONSOLE_HOOK.contains("messageHandlers.bunnyConsole.postMessage"));
         assert!(WEBKIT_NET_WRAP.contains("messageHandlers.bunnyNet.postMessage"));
 
-        let document = Document::new("<p>x</p>", "", NetworkPolicy::Deny).editable().paste_owned();
+        let document = Document::new("<p>x</p>", "", NetworkPolicy::Deny)
+            .editable()
+            .paste_owned();
         let prelude = webkit_editor_prelude(&document);
         assert!(prelude.contains("paste: true, focus: false"));
         assert!(prelude.contains("messageHandlers.bunnyEdit.postMessage(line)"));

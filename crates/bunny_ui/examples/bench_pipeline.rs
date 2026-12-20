@@ -48,7 +48,10 @@ unsafe impl GlobalAlloc for CountingAllocator {
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn allocation_snapshot() -> (u64, u64) {
-    (ALLOCATIONS.load(Ordering::Relaxed), BYTES.load(Ordering::Relaxed))
+    (
+        ALLOCATIONS.load(Ordering::Relaxed),
+        BYTES.load(Ordering::Relaxed),
+    )
 }
 
 // MARK: - The fixture (the example finder, shrunk)
@@ -91,7 +94,10 @@ const CLEAR: Color = Color::rgba(0, 0, 0, 0);
 
 fn matches(haystack: &str, needle: &str) -> bool {
     let mut haystack = haystack.chars().map(|c| c.to_ascii_lowercase());
-    needle.chars().map(|c| c.to_ascii_lowercase()).all(|wanted| haystack.any(|c| c == wanted))
+    needle
+        .chars()
+        .map(|c| c.to_ascii_lowercase())
+        .all(|wanted| haystack.any(|c| c == wanted))
 }
 
 #[derive(Clone, Copy)]
@@ -210,8 +216,14 @@ fn measure(
 }
 
 fn main() {
-    let viewport = Proposal::exact(Size { width: 760.0, height: 640.0 });
-    let finder = Finder { query: State::new(String::new()), selected: State::new(0) };
+    let viewport = Proposal::exact(Size {
+        width: 760.0,
+        height: 640.0,
+    });
+    let finder = Finder {
+        query: State::new(String::new()),
+        selected: State::new(0),
+    };
     let runtime = Runtime::new();
     runtime.bind(KeyPattern::key(Key::Down), SELECT_NEXT);
     runtime.settle(&finder);
@@ -226,10 +238,16 @@ fn main() {
     let mut reports = Vec::new();
 
     // 1. COLD frame: retention discarded, all bodies + layout
-    reports.push(measure("cold_full (build+layout)", 3, 40, usize::MAX, || {
-        runtime.render_full(&finder);
-        runtime.layout(&finder, viewport);
-    }));
+    reports.push(measure(
+        "cold_full (build+layout)",
+        3,
+        40,
+        usize::MAX,
+        || {
+            runtime.render_full(&finder);
+            runtime.layout(&finder, viewport);
+        },
+    ));
 
     // bodies of a mutation's FIRST frame pass: the layout with pending
     // dirt runs exactly one real pass — its bodies are the frame's (the
@@ -244,8 +262,7 @@ fn main() {
     };
 
     // 2. typed key: editor → binding → incremental re-render + layout
-    let typing_bodies =
-        first_pass_bodies(&|| _ = runtime.key(EditCommand::Insert("e".into())));
+    let typing_bodies = first_pass_bodies(&|| _ = runtime.key(EditCommand::Insert("e".into())));
     let _ = runtime.key(EditCommand::Backspace);
     runtime.settle(&finder);
     let mut forward = true;
@@ -259,7 +276,10 @@ fn main() {
         runtime.settle(&finder);
         runtime.layout(&finder, viewport);
     });
-    reports.push(Report { bodies: typing_bodies, ..typing });
+    reports.push(Report {
+        bodies: typing_bodies,
+        ..typing
+    });
 
     // 3. selection moved by action (the fine invalidation in action)
     let select = runtime.match_key(&KeyPattern::key(Key::Down)).unwrap();
@@ -269,7 +289,10 @@ fn main() {
         runtime.settle(&finder);
         runtime.layout(&finder, viewport);
     });
-    reports.push(Report { bodies: selection_bodies, ..selection });
+    reports.push(Report {
+        bodies: selection_bodies,
+        ..selection
+    });
 
     // 4. hover: stamp + layout, ZERO bodies by contract (no render at all)
     let result = runtime.layout(&finder, viewport);
@@ -308,14 +331,27 @@ fn main() {
     use bunny_ui::raster::Surface;
     use bunny_ui::text_engine::PixelFont;
     let mut surface = Surface::new(1520, 1280, 2, Color::CANVAS);
-    surface.frame(runtime.layout(&finder, viewport).display, &PixelFont, &RawImages::default());
-    let row = runtime.layout(&finder, viewport).hits.get(1).expect("row").1;
+    surface.frame(
+        runtime.layout(&finder, viewport).display,
+        &PixelFont,
+        &RawImages::default(),
+    );
+    let row = runtime
+        .layout(&finder, viewport)
+        .hits
+        .get(1)
+        .expect("row")
+        .1;
     let mut inside = true;
     reports.push(measure("hover repaint (damage)", 3, 200, 0, || {
         let y = row.origin.y + row.size.height / 2.0;
         runtime.pointer_moved(row.origin.x + 30.0, if inside { y } else { 4.0 }, false);
         inside = !inside;
-        let damage = surface.frame(runtime.layout(&finder, viewport).display, &PixelFont, &RawImages::default());
+        let damage = surface.frame(
+            runtime.layout(&finder, viewport).display,
+            &PixelFont,
+            &RawImages::default(),
+        );
         std::hint::black_box(damage.len());
     }));
     let mut forward = true;
@@ -327,7 +363,11 @@ fn main() {
         }
         forward = !forward;
         runtime.settle(&finder);
-        let damage = surface.frame(runtime.layout(&finder, viewport).display, &PixelFont, &RawImages::default());
+        let damage = surface.frame(
+            runtime.layout(&finder, viewport).display,
+            &PixelFont,
+            &RawImages::default(),
+        );
         std::hint::black_box(damage.len());
     }));
 

@@ -393,7 +393,6 @@ void main() {
 }
 "#;
 
-
 // MARK: - Liquid glass (the material of `glass.rs`, in GLSL)
 //
 // A pane READS the scene, and no pass can sample the target it is
@@ -728,7 +727,10 @@ mod tests {
             );
         }
         for (name, body) in BODIES {
-            assert!(!body.contains("#version"), "{name} names a version of its own");
+            assert!(
+                !body.contains("#version"),
+                "{name} names a version of its own"
+            );
         }
     }
 
@@ -738,11 +740,18 @@ mod tests {
     /// inherits the default float, which is the snapping contract.
     #[test]
     fn the_es_prelude_names_every_precision_it_owes() {
-        for kind in ["precision highp float;", "precision highp int;", "precision highp sampler2D;"] {
+        for kind in [
+            "precision highp float;",
+            "precision highp int;",
+            "precision highp sampler2D;",
+        ] {
             assert!(PRELUDE_300ES.contains(kind), "the ES prelude owes `{kind}`");
         }
         // and the desktop prelude must NOT: a core profile rejects them
-        assert!(!PRELUDE_330.contains("precision"), "a core profile takes no precision qualifier");
+        assert!(
+            !PRELUDE_330.contains("precision"),
+            "a core profile takes no precision qualifier"
+        );
     }
 
     /// A stage is a prelude plus a body, and what a tier hands the
@@ -758,7 +767,10 @@ mod tests {
                     "{name} under this prelude has more than one version line",
                 );
                 assert!(
-                    stage.lines().next().is_some_and(|line| line.starts_with("#version ")),
+                    stage
+                        .lines()
+                        .next()
+                        .is_some_and(|line| line.starts_with("#version ")),
                     "{name} under this prelude does not open with its version",
                 );
             }

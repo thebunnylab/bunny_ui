@@ -8,7 +8,10 @@ use std::cell::RefCell;
 use bunny_ui::layout::{Cursor, LayoutResult, Proposal, Rect};
 use bunny_ui::prelude::*;
 
-const WINDOW: Size = Size { width: 300.0, height: 200.0 };
+const WINDOW: Size = Size {
+    width: 300.0,
+    height: 200.0,
+};
 
 fn laid(runtime: &Runtime, view: &impl View) -> LayoutResult {
     runtime.layout(view, Proposal::exact(WINDOW))
@@ -48,7 +51,10 @@ impl CustomElement for Glyph {
     }
 
     fn measure(&self, _proposal: Proposal, _metrics: &Metrics) -> Size {
-        Size { width: 16.0, height: 16.0 }
+        Size {
+            width: 16.0,
+            height: 16.0,
+        }
     }
 
     fn flexible(&self, _axis: bunny_ui::layout::Axis) -> bool {
@@ -98,14 +104,24 @@ struct IconButton {
 impl Component for IconButton {
     fn body(self) -> impl View {
         let presses = self.presses;
-        let glyph = custom(Glyph { takes_pointer: self.takes_pointer, accepts_keys: false });
+        let glyph = custom(Glyph {
+            takes_pointer: self.takes_pointer,
+            accepts_keys: false,
+        });
         button(glyph, move || presses.update(|n| *n += 1)).id("reload")
     }
 }
 
 fn center(layout: &LayoutResult, id: &str) -> (f64, f64) {
-    let (_, rect) = layout.hits.iter().find(|(path, _)| path.contains(id)).expect("the target");
-    (rect.origin.x + rect.size.width / 2.0, rect.origin.y + rect.size.height / 2.0)
+    let (_, rect) = layout
+        .hits
+        .iter()
+        .find(|(path, _)| path.contains(id))
+        .expect("the target");
+    (
+        rect.origin.x + rect.size.width / 2.0,
+        rect.origin.y + rect.size.height / 2.0,
+    )
 }
 
 #[test]
@@ -113,7 +129,10 @@ fn a_button_hears_the_click_on_a_glyph_that_declines_the_pointer() {
     for (takes_pointer, presses, glyph_presses) in [(true, 0, 1), (false, 1, 0)] {
         forget();
         let runtime = Runtime::new();
-        let view = IconButton { presses: State::new(0), takes_pointer };
+        let view = IconButton {
+            presses: State::new(0),
+            takes_pointer,
+        };
         runtime.render_stable(&view);
         let layout = laid(&runtime, &view);
         // the press lands on the glyph, in the middle of the button
@@ -121,8 +140,16 @@ fn a_button_hears_the_click_on_a_glyph_that_declines_the_pointer() {
         runtime.pointer_pressed(x, y);
         runtime.pointer_released(x, y);
         runtime.render_stable(&view);
-        assert_eq!(view.presses.get(), presses, "takes the pointer: {takes_pointer}");
-        assert_eq!(heard(|heard| heard.presses), glyph_presses, "takes the pointer: {takes_pointer}");
+        assert_eq!(
+            view.presses.get(),
+            presses,
+            "takes the pointer: {takes_pointer}"
+        );
+        assert_eq!(
+            heard(|heard| heard.presses),
+            glyph_presses,
+            "takes the pointer: {takes_pointer}"
+        );
     }
 }
 
@@ -147,7 +174,9 @@ impl Component for CanvasButton {
 #[test]
 fn a_canvas_inside_a_button_that_declines_hit_testing_lets_the_click_through() {
     let runtime = Runtime::new();
-    let view = CanvasButton { presses: State::new(0) };
+    let view = CanvasButton {
+        presses: State::new(0),
+    };
     runtime.render_stable(&view);
     let layout = laid(&runtime, &view);
     let (x, y) = center(&layout, "[star]");
@@ -168,8 +197,16 @@ impl Component for Marked {
     fn body(self) -> impl View {
         let inside = self.inside;
         zstack!(
-            button(text("Under"), || {}).frame(200.0, 100.0).on_hover(move |hover| inside.set(hover)).id("under"),
-            custom(Glyph { takes_pointer: self.takes_pointer, accepts_keys: false }).frame(200.0, 100.0).id("marks"),
+            button(text("Under"), || {})
+                .frame(200.0, 100.0)
+                .on_hover(move |hover| inside.set(hover))
+                .id("under"),
+            custom(Glyph {
+                takes_pointer: self.takes_pointer,
+                accepts_keys: false
+            })
+            .frame(200.0, 100.0)
+            .id("marks"),
         )
     }
 }
@@ -179,7 +216,10 @@ fn the_hover_and_the_cursor_reach_the_control_under_a_pass_through_box() {
     for takes_pointer in [true, false] {
         forget();
         let runtime = Runtime::new();
-        let view = Marked { inside: State::new(false), takes_pointer };
+        let view = Marked {
+            inside: State::new(false),
+            takes_pointer,
+        };
         runtime.render_stable(&view);
         laid(&runtime, &view);
         // the middle of the button, where the 16 pt glyph sits
@@ -193,7 +233,11 @@ fn the_hover_and_the_cursor_reach_the_control_under_a_pass_through_box() {
             assert!(heard(|heard| heard.moves) > 0);
         } else {
             assert!(view.inside.get(), "the button under the box is hovered");
-            assert_ne!(cursor, Some(Cursor::Crosshair), "the box says nothing of the cursor");
+            assert_ne!(
+                cursor,
+                Some(Cursor::Crosshair),
+                "the box says nothing of the cursor"
+            );
             assert_eq!(heard(|heard| heard.moves), 0);
         }
     }
@@ -214,7 +258,12 @@ impl Component for Over {
                 |row| text(format!("row {row}")).frame(300.0, 20.0),
             )))
             .id("rows"),
-            custom(Glyph { takes_pointer: self.takes_pointer, accepts_keys: false }).frame(300.0, 200.0).id("marks"),
+            custom(Glyph {
+                takes_pointer: self.takes_pointer,
+                accepts_keys: false
+            })
+            .frame(300.0, 200.0)
+            .id("marks"),
         )
     }
 }
@@ -227,7 +276,11 @@ fn the_wheel_reaches_the_region_under_a_pass_through_box() {
         let view = Over { takes_pointer };
         runtime.render_stable(&view);
         let layout = laid(&runtime, &view);
-        let region = layout.scrolls.iter().find(|region| region.path.ends_with("[rows]")).expect("the rows");
+        let region = layout
+            .scrolls
+            .iter()
+            .find(|region| region.path.ends_with("[rows]"))
+            .expect("the rows");
         runtime.wheel(150.0, 100.0, 0.0, -40.0);
         let travelled = runtime.scroll_offset(&region.path).y;
         if takes_pointer {
@@ -246,7 +299,11 @@ struct Typist;
 
 impl Component for Typist {
     fn body(self) -> impl View {
-        custom(Glyph { takes_pointer: false, accepts_keys: true }).id("typist")
+        custom(Glyph {
+            takes_pointer: false,
+            accepts_keys: true,
+        })
+        .id("typist")
     }
 }
 
@@ -268,10 +325,18 @@ fn a_box_that_declines_the_pointer_still_takes_the_keyboard() {
 fn a_served_pass_through_box_says_pointer_events_none() {
     for takes_pointer in [true, false] {
         let page = bunny_ui::ssr::render(
-            &custom(Glyph { takes_pointer, accepts_keys: false }).id("marks"),
+            &custom(Glyph {
+                takes_pointer,
+                accepts_keys: false,
+            })
+            .id("marks"),
             WINDOW,
         );
-        assert_eq!(page.css.contains("pointer-events:none"), !takes_pointer, "takes the pointer: {takes_pointer}");
+        assert_eq!(
+            page.css.contains("pointer-events:none"),
+            !takes_pointer,
+            "takes the pointer: {takes_pointer}"
+        );
     }
 }
 
@@ -281,11 +346,21 @@ fn a_served_pass_through_box_says_pointer_events_none() {
 fn a_pass_through_box_in_an_exact_interior_says_pointer_events_none() {
     for takes_pointer in [true, false] {
         let page = bunny_ui::ssr::render(
-            &vstack!(custom(Glyph { takes_pointer, accepts_keys: false }).id("marks"))
-                .layout(bunny_ui::layout::LayoutMode::Exact),
+            &vstack!(
+                custom(Glyph {
+                    takes_pointer,
+                    accepts_keys: false
+                })
+                .id("marks")
+            )
+            .layout(bunny_ui::layout::LayoutMode::Exact),
             WINDOW,
         );
-        assert_eq!(page.css.contains("pointer-events:none"), !takes_pointer, "takes the pointer: {takes_pointer}");
+        assert_eq!(
+            page.css.contains("pointer-events:none"),
+            !takes_pointer,
+            "takes the pointer: {takes_pointer}"
+        );
     }
 }
 
@@ -300,7 +375,10 @@ struct IslandBar {
 impl Component for IslandBar {
     fn body(self) -> impl View {
         let presses = self.presses;
-        let glyph = custom(Glyph { takes_pointer: false, accepts_keys: false });
+        let glyph = custom(Glyph {
+            takes_pointer: false,
+            accepts_keys: false,
+        });
         hstack!(button(glyph, move || presses.update(|n| *n += 1)).id("reload"))
             .frame(120.0, 40.0)
             .rendering(Rendering::Gpu)
@@ -311,18 +389,27 @@ impl Component for IslandBar {
 fn a_glyph_that_declines_the_pointer_inside_a_web_island_lets_its_button_hear_the_click() {
     forget();
     let runtime = Runtime::new();
-    let view = IslandBar { presses: State::new(0) };
+    let view = IslandBar {
+        presses: State::new(0),
+    };
     let mount = runtime.dom_frame(&view, WINDOW);
     let island = mount
         .iter()
         .find_map(|patch| match patch {
-            bunny_ui::dom::DomPatch::Create { id, kind: bunny_ui::dom::CreateKind::Canvas, .. } => Some(*id),
+            bunny_ui::dom::DomPatch::Create {
+                id,
+                kind: bunny_ui::dom::CreateKind::Canvas,
+                ..
+            } => Some(*id),
             _ => None,
         })
         .expect("the island mounted");
     let _ = runtime.dom_islands(1);
     // the middle of the island is the middle of the button and its glyph
-    assert!(runtime.dom_island_pointer(island, 0, 60.0, 20.0, false), "the button armed");
+    assert!(
+        runtime.dom_island_pointer(island, 0, 60.0, 20.0, false),
+        "the button armed"
+    );
     assert!(runtime.dom_island_pointer(island, 2, 60.0, 20.0, false));
     let _ = runtime.dom_frame(&view, WINDOW);
     assert_eq!(view.presses.get(), 1);

@@ -31,7 +31,10 @@ use bunny_ui::prelude::*;
 use bunny_ui::world::damage;
 use bunny_ui::world::math::Quat;
 use bunny_ui::world::skin::{Channel, Clip, Path, Play, Skeleton, SkeletonNode, Skin};
-use bunny_ui::world::{Background, Camera, Light, Material, Mesh, Model, Quality, Transform, Vec3, World, WorldFrame, WorldStyle, soft, vec3};
+use bunny_ui::world::{
+    Background, Camera, Light, Material, Mesh, Model, Quality, Transform, Vec3, World, WorldFrame,
+    WorldStyle, soft, vec3,
+};
 
 // the stage table is the frame bench's: a world has no stages of its own
 #[allow(dead_code)]
@@ -57,11 +60,20 @@ const RASTER: (u32, u32) = (640, 360);
 const BEAT: f64 = 1.0 / 60.0;
 
 fn style(quality: Quality) -> WorldStyle {
-    WorldStyle { background: Background::Color(Color::rgb(236, 233, 226)), quality, ..WorldStyle::default() }
+    WorldStyle {
+        background: Background::Color(Color::rgb(236, 233, 226)),
+        quality,
+        ..WorldStyle::default()
+    }
 }
 
 fn floor(world: &World, side: f64) {
-    world.add(Mesh::plane(side, side), Material::color(Color::rgb(200, 196, 188))).set_position(vec3(0.0, -0.5, 0.0));
+    world
+        .add(
+            Mesh::plane(side, side),
+            Material::color(Color::rgb(200, 196, 188)),
+        )
+        .set_position(vec3(0.0, -0.5, 0.0));
 }
 
 /// A floor, forty boxes and ten balls under a sun that casts.
@@ -71,13 +83,29 @@ fn still_life() -> World {
     let cube = Mesh::cuboid(1.0, 1.0, 1.0);
     let ball = Mesh::sphere(0.45);
     for index in 0..40 {
-        let (x, z) = ((index % 8) as f64 * 2.5 - 8.75, (index / 8) as f64 * 2.5 - 5.0);
-        let tint = Color::rgb(160 + (index * 7 % 90) as u8, 120, 60 + (index * 13 % 120) as u8);
-        world.add(cube.clone(), Material::color(tint)).set_position(vec3(x, 0.0, z));
+        let (x, z) = (
+            (index % 8) as f64 * 2.5 - 8.75,
+            (index / 8) as f64 * 2.5 - 5.0,
+        );
+        let tint = Color::rgb(
+            160 + (index * 7 % 90) as u8,
+            120,
+            60 + (index * 13 % 120) as u8,
+        );
+        world
+            .add(cube.clone(), Material::color(tint))
+            .set_position(vec3(x, 0.0, z));
     }
     for index in 0..10 {
         let x = index as f64 * 2.0 - 9.0;
-        world.add(ball.clone(), Material::color(Color::rgb(70, 110, 200)).roughness(0.3).metallic(0.2)).set_position(vec3(x, -0.05, 7.0));
+        world
+            .add(
+                ball.clone(),
+                Material::color(Color::rgb(70, 110, 200))
+                    .roughness(0.3)
+                    .metallic(0.2),
+            )
+            .set_position(vec3(x, -0.05, 7.0));
     }
     world.add_light(Light::sun().toward(vec3(0.6, -1.0, 0.45)).with_shadows());
     world
@@ -92,9 +120,20 @@ fn instances(shared: bool) -> World {
     let cube = Mesh::cuboid(0.8, 0.8, 0.8);
     let model = Model::single(cube.clone(), Material::color(Color::WHITE));
     for index in 0..4096 {
-        let (x, z) = ((index % 64) as f64 * 2.0 - 63.0, (index / 64) as f64 * 2.0 - 63.0);
-        let tint = Color::rgb(90 + (index % 160) as u8, 120, 200 - (index / 64 % 160) as u8);
-        let entity = if shared { world.add_model(model.clone()) } else { world.add(cube.clone(), Material::color(Color::WHITE)) };
+        let (x, z) = (
+            (index % 64) as f64 * 2.0 - 63.0,
+            (index / 64) as f64 * 2.0 - 63.0,
+        );
+        let tint = Color::rgb(
+            90 + (index % 160) as u8,
+            120,
+            200 - (index / 64 % 160) as u8,
+        );
+        let entity = if shared {
+            world.add_model(model.clone())
+        } else {
+            world.add(cube.clone(), Material::color(Color::WHITE))
+        };
         entity.set_position(vec3(x, -0.1, z)).set_tint(tint);
     }
     world.add_light(Light::sun().toward(vec3(-1.0, -2.0, -1.5)).with_shadows());
@@ -105,7 +144,12 @@ fn instances(shared: bool) -> World {
 fn large_mesh() -> World {
     let world = World::new();
     floor(&world, 12.0);
-    world.add(Mesh::sphere_with(2.0, 512, 256), Material::color(Color::rgb(222, 120, 60)).roughness(0.4)).set_position(vec3(0.0, 1.5, 0.0));
+    world
+        .add(
+            Mesh::sphere_with(2.0, 512, 256),
+            Material::color(Color::rgb(222, 120, 60)).roughness(0.4),
+        )
+        .set_position(vec3(0.0, 1.5, 0.0));
     world.add_light(Light::sun().toward(vec3(-1.0, -2.0, -1.5)).with_shadows());
     world
 }
@@ -116,14 +160,33 @@ fn crowd(count: usize) -> World {
     let world = World::new();
     floor(&world, 40.0);
     let skeleton = Skeleton::new(vec![
-        SkeletonNode { name: None, parent: None, rest: Transform::IDENTITY },
-        SkeletonNode { name: None, parent: Some(0), rest: Transform::IDENTITY },
+        SkeletonNode {
+            name: None,
+            parent: None,
+            rest: Transform::IDENTITY,
+        },
+        SkeletonNode {
+            name: None,
+            parent: Some(0),
+            rest: Transform::IDENTITY,
+        },
     ]);
     let skin = Skin::new(skeleton, vec![0, 1], Vec::new()).expect("two joints");
     let mut data = Mesh::cuboid(0.4, 1.6, 0.4).data().clone();
     data.joints = vec![[0, 1, 0, 0]; data.positions.len()];
-    data.weights = data.positions.iter().map(|p| if p[1] > 0.0 { [0, 255, 0, 0] } else { [255, 0, 0, 0] }).collect();
-    let body = Model::single(Mesh::new(data), Material::color(Color::rgb(70, 110, 200))).skinned(skin);
+    data.weights = data
+        .positions
+        .iter()
+        .map(|p| {
+            if p[1] > 0.0 {
+                [0, 255, 0, 0]
+            } else {
+                [255, 0, 0, 0]
+            }
+        })
+        .collect();
+    let body =
+        Model::single(Mesh::new(data), Material::color(Color::rgb(70, 110, 200))).skinned(skin);
     let lean = Quat::from_axis_angle(Vec3::Z, 0.3);
     let sway = Clip::new(
         None,
@@ -132,22 +195,52 @@ fn crowd(count: usize) -> World {
             path: Path::Rotation,
             step: false,
             times: Rc::from([0.0, 0.5, 1.0]),
-            values: Rc::from([0.0, 0.0, 0.0, 1.0, lean.x as f32, lean.y as f32, lean.z as f32, lean.w as f32, 0.0, 0.0, 0.0, 1.0]),
+            values: Rc::from([
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                lean.x as f32,
+                lean.y as f32,
+                lean.z as f32,
+                lean.w as f32,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+            ]),
         }],
     );
     let now = motor::task::now();
     for index in 0..count {
-        let (x, z) = ((index % 8) as f64 * 3.0 - 10.5, (index / 8) as f64 * 3.0 - 10.5);
+        let (x, z) = (
+            (index % 8) as f64 * 3.0 - 10.5,
+            (index / 8) as f64 * 3.0 - 10.5,
+        );
         let figure = world.add_model(body.clone());
-        figure.set_position(vec3(x, 0.3, z)).move_to(vec3(x + 6.0, 0.3, z), 0.5);
-        figure.set_play(Some(Play { clip: sway.clone(), start: now - index as f64 * 0.1, speed: 1.0, looped: true, from: None }));
+        figure
+            .set_position(vec3(x, 0.3, z))
+            .move_to(vec3(x + 6.0, 0.3, z), 0.5);
+        figure.set_play(Some(Play {
+            clip: sway.clone(),
+            start: now - index as f64 * 0.1,
+            speed: 1.0,
+            looped: true,
+            from: None,
+        }));
     }
     world.add_light(Light::sun().toward(vec3(1.0, -0.9, 0.6)).with_shadows());
     world
 }
 
 /// The frame a tier would draw, timed; the clock moves a beat first.
-fn frame_report(label: &str, world: &World, camera: Camera, quality: Quality, moves: bool) -> Report {
+fn frame_report(
+    label: &str,
+    world: &World,
+    camera: Camera,
+    quality: Quality,
+    moves: bool,
+) -> Report {
     let style = style(quality);
     measure(
         label,
@@ -164,15 +257,33 @@ fn frame_report(label: &str, world: &World, camera: Camera, quality: Quality, mo
 
 /// A pick at the centre of the box.
 fn pick_report(label: &str, world: &World, camera: Camera) -> Report {
-    let size = Size { width: TARGET.0 as f64, height: TARGET.1 as f64 };
-    let centre = Point { x: size.width / 2.0, y: size.height / 2.0 };
-    measure(label, WARMUP, FRAMES, || {}, || usize::from(world.pick(camera, centre, size).is_some()))
+    let size = Size {
+        width: TARGET.0 as f64,
+        height: TARGET.1 as f64,
+    };
+    let centre = Point {
+        x: size.width / 2.0,
+        y: size.height / 2.0,
+    };
+    measure(
+        label,
+        WARMUP,
+        FRAMES,
+        || {},
+        || usize::from(world.pick(camera, centre, size).is_some()),
+    )
 }
 
 /// The rects a frame redraws over the last, timed apart from the frame:
 /// `step` moves the world or the camera between them. A frame drawn
 /// whole counts no rects.
-fn reuse_report(label: &str, world: &World, mut camera: impl FnMut() -> Camera, quality: Quality, mut step: impl FnMut()) -> Report {
+fn reuse_report(
+    label: &str,
+    world: &World,
+    mut camera: impl FnMut() -> Camera,
+    quality: Quality,
+    mut step: impl FnMut(),
+) -> Report {
     let style = style(quality);
     let held = RefCell::new(Rc::new(world.frame(&camera(), &style, TARGET, 1.0)));
     let next: RefCell<Option<Rc<WorldFrame>>> = RefCell::new(None);
@@ -224,17 +335,59 @@ fn main() {
     let few = crowd(4);
 
     let frames = vec![
-        frame_report("frame · still life, sun casts (Medium)", &still, still_eye, Quality::Medium, false),
-        frame_report("frame · 4 096 boxes, one model (Medium)", &many, many_eye, Quality::Medium, false),
-        frame_report("frame · 4 096 boxes, added apart (Medium)", &apart, many_eye, Quality::Medium, false),
-        frame_report("frame · 262 144 triangles (Medium)", &large, large_eye, Quality::Medium, false),
-        frame_report("frame · 64 skinned walkers (Medium)", &walkers, walkers_eye, Quality::Medium, true),
-        frame_report("frame · 64 skinned walkers (High)", &walkers, walkers_eye, Quality::High, true),
+        frame_report(
+            "frame · still life, sun casts (Medium)",
+            &still,
+            still_eye,
+            Quality::Medium,
+            false,
+        ),
+        frame_report(
+            "frame · 4 096 boxes, one model (Medium)",
+            &many,
+            many_eye,
+            Quality::Medium,
+            false,
+        ),
+        frame_report(
+            "frame · 4 096 boxes, added apart (Medium)",
+            &apart,
+            many_eye,
+            Quality::Medium,
+            false,
+        ),
+        frame_report(
+            "frame · 262 144 triangles (Medium)",
+            &large,
+            large_eye,
+            Quality::Medium,
+            false,
+        ),
+        frame_report(
+            "frame · 64 skinned walkers (Medium)",
+            &walkers,
+            walkers_eye,
+            Quality::Medium,
+            true,
+        ),
+        frame_report(
+            "frame · 64 skinned walkers (High)",
+            &walkers,
+            walkers_eye,
+            Quality::High,
+            true,
+        ),
         pick_report("pick · 4 096 boxes", &many, many_eye),
         pick_report("pick · 262 144 triangles", &large, large_eye),
-        reuse_report("reuse · 4 walkers, a beat apart (Low)", &few, || walkers_eye, Quality::Low, || {
-            motor::task::advance(BEAT);
-        }),
+        reuse_report(
+            "reuse · 4 walkers, a beat apart (Low)",
+            &few,
+            || walkers_eye,
+            Quality::Low,
+            || {
+                motor::task::advance(BEAT);
+            },
+        ),
         {
             // a parallel eye over the still life pans by a pixel a beat
             let pan = std::cell::Cell::new(0.0);
@@ -242,13 +395,22 @@ fn main() {
             reuse_report(
                 "reuse · a parallel pan at Low (slide)",
                 &still,
-                || Camera::orbiting(vec3(pan.get(), 0.0, 0.0), 0.0, 35.0, 18.0).parallel_height(height),
+                || {
+                    Camera::orbiting(vec3(pan.get(), 0.0, 0.0), 0.0, 35.0, 18.0)
+                        .parallel_height(height)
+                },
                 Quality::Low,
                 || pan.set(pan.get() + height / TARGET.1 as f64),
             )
         },
     ];
-    print_reports(&format!("World frames on the CPU, {} × {} target (cmds = draws, or rects)", TARGET.0, TARGET.1), &frames);
+    print_reports(
+        &format!(
+            "World frames on the CPU, {} × {} target (cmds = draws, or rects)",
+            TARGET.0, TARGET.1
+        ),
+        &frames,
+    );
 
     let rasters = vec![
         raster_report("draw · still life, sun casts", &still, still_eye),
@@ -256,5 +418,11 @@ fn main() {
         raster_report("draw · 262 144 triangles", &large, large_eye),
         raster_report("draw · 64 skinned walkers", &walkers, walkers_eye),
     ];
-    print_reports(&format!("The CPU's own picture, {} × {} at Low (cmds = pixels)", RASTER.0, RASTER.1), &rasters);
+    print_reports(
+        &format!(
+            "The CPU's own picture, {} × {} at Low (cmds = pixels)",
+            RASTER.0, RASTER.1
+        ),
+        &rasters,
+    );
 }

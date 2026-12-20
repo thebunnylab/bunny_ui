@@ -135,11 +135,19 @@ impl Vec3 {
     }
 
     pub fn min(self, other: Vec3) -> Vec3 {
-        vec3(self.x.min(other.x), self.y.min(other.y), self.z.min(other.z))
+        vec3(
+            self.x.min(other.x),
+            self.y.min(other.y),
+            self.z.min(other.z),
+        )
     }
 
     pub fn max(self, other: Vec3) -> Vec3 {
-        vec3(self.x.max(other.x), self.y.max(other.y), self.z.max(other.z))
+        vec3(
+            self.x.max(other.x),
+            self.y.max(other.y),
+            self.z.max(other.z),
+        )
     }
 
     pub fn abs(self) -> Vec3 {
@@ -267,14 +275,26 @@ impl Default for Quat {
 
 impl Quat {
     /// No rotation.
-    pub const IDENTITY: Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+    pub const IDENTITY: Quat = Quat {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        w: 1.0,
+    };
 
     /// A turn of `radians` around `axis`, counter-clockwise when the axis
     /// points at the eye. A zero axis gives no rotation.
     pub fn from_axis_angle(axis: Vec3, radians: f64) -> Quat {
-        let Some(axis) = axis.try_normalized() else { return Quat::IDENTITY };
+        let Some(axis) = axis.try_normalized() else {
+            return Quat::IDENTITY;
+        };
         let (sin, cos) = (radians * 0.5).sin_cos();
-        Quat { x: axis.x * sin, y: axis.y * sin, z: axis.z * sin, w: cos }
+        Quat {
+            x: axis.x * sin,
+            y: axis.y * sin,
+            z: axis.z * sin,
+            w: cos,
+        }
     }
 
     /// A turn around the vertical axis.
@@ -294,7 +314,13 @@ impl Quat {
             return Quat::from_axis_angle(from.any_orthogonal(), std::f64::consts::PI);
         }
         let axis = from.cross(to);
-        Quat { x: axis.x, y: axis.y, z: axis.z, w: 1.0 + cos }.normalized()
+        Quat {
+            x: axis.x,
+            y: axis.y,
+            z: axis.z,
+            w: 1.0 + cos,
+        }
+        .normalized()
     }
 
     /// The rotation of a matrix whose upper 3×3 turns without scaling:
@@ -304,16 +330,36 @@ impl Quat {
         let trace = m(0, 0) + m(1, 1) + m(2, 2);
         let q = if trace > 0.0 {
             let s = (trace + 1.0).sqrt() * 2.0;
-            Quat { w: 0.25 * s, x: (m(2, 1) - m(1, 2)) / s, y: (m(0, 2) - m(2, 0)) / s, z: (m(1, 0) - m(0, 1)) / s }
+            Quat {
+                w: 0.25 * s,
+                x: (m(2, 1) - m(1, 2)) / s,
+                y: (m(0, 2) - m(2, 0)) / s,
+                z: (m(1, 0) - m(0, 1)) / s,
+            }
         } else if m(0, 0) > m(1, 1) && m(0, 0) > m(2, 2) {
             let s = (1.0 + m(0, 0) - m(1, 1) - m(2, 2)).sqrt() * 2.0;
-            Quat { w: (m(2, 1) - m(1, 2)) / s, x: 0.25 * s, y: (m(0, 1) + m(1, 0)) / s, z: (m(0, 2) + m(2, 0)) / s }
+            Quat {
+                w: (m(2, 1) - m(1, 2)) / s,
+                x: 0.25 * s,
+                y: (m(0, 1) + m(1, 0)) / s,
+                z: (m(0, 2) + m(2, 0)) / s,
+            }
         } else if m(1, 1) > m(2, 2) {
             let s = (1.0 + m(1, 1) - m(0, 0) - m(2, 2)).sqrt() * 2.0;
-            Quat { w: (m(0, 2) - m(2, 0)) / s, x: (m(0, 1) + m(1, 0)) / s, y: 0.25 * s, z: (m(1, 2) + m(2, 1)) / s }
+            Quat {
+                w: (m(0, 2) - m(2, 0)) / s,
+                x: (m(0, 1) + m(1, 0)) / s,
+                y: 0.25 * s,
+                z: (m(1, 2) + m(2, 1)) / s,
+            }
         } else {
             let s = (1.0 + m(2, 2) - m(0, 0) - m(1, 1)).sqrt() * 2.0;
-            Quat { w: (m(1, 0) - m(0, 1)) / s, x: (m(0, 2) + m(2, 0)) / s, y: (m(1, 2) + m(2, 1)) / s, z: 0.25 * s }
+            Quat {
+                w: (m(1, 0) - m(0, 1)) / s,
+                x: (m(0, 2) + m(2, 0)) / s,
+                y: (m(1, 2) + m(2, 1)) / s,
+                z: 0.25 * s,
+            }
         };
         q.normalized()
     }
@@ -333,12 +379,22 @@ impl Quat {
         if length <= 1e-300 || !length.is_finite() {
             return Quat::IDENTITY;
         }
-        Quat { x: self.x / length, y: self.y / length, z: self.z / length, w: self.w / length }
+        Quat {
+            x: self.x / length,
+            y: self.y / length,
+            z: self.z / length,
+            w: self.w / length,
+        }
     }
 
     /// The opposite rotation (for a unit quaternion).
     pub fn inverse(self) -> Quat {
-        Quat { x: -self.x, y: -self.y, z: -self.z, w: self.w }
+        Quat {
+            x: -self.x,
+            y: -self.y,
+            z: -self.z,
+            w: self.w,
+        }
     }
 
     /// Turns a vector.
@@ -361,7 +417,12 @@ impl Quat {
         let mut cos = self.dot(other);
         let mut other = other;
         if cos < 0.0 {
-            other = Quat { x: -other.x, y: -other.y, z: -other.z, w: -other.w };
+            other = Quat {
+                x: -other.x,
+                y: -other.y,
+                z: -other.z,
+                w: -other.w,
+            };
             cos = -cos;
         }
         if cos > 1.0 - 1e-9 {
@@ -418,7 +479,9 @@ impl Default for Mat4 {
 
 impl Mat4 {
     pub const IDENTITY: Mat4 = Mat4 {
-        m: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+        m: [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ],
     };
 
     /// The entry at `row`, `col`.
@@ -429,8 +492,8 @@ impl Mat4 {
     pub fn from_cols(c0: Vec4, c1: Vec4, c2: Vec4, c3: Vec4) -> Mat4 {
         Mat4 {
             m: [
-                c0.x, c0.y, c0.z, c0.w, c1.x, c1.y, c1.z, c1.w, c2.x, c2.y, c2.z, c2.w, c3.x,
-                c3.y, c3.z, c3.w,
+                c0.x, c0.y, c0.z, c0.w, c1.x, c1.y, c1.z, c1.w, c2.x, c2.y, c2.z, c2.w, c3.x, c3.y,
+                c3.z, c3.w,
             ],
         }
     }
@@ -441,7 +504,12 @@ impl Mat4 {
     }
 
     pub fn row(&self, row: usize) -> Vec4 {
-        vec4(self.m[row], self.m[4 + row], self.m[8 + row], self.m[12 + row])
+        vec4(
+            self.m[row],
+            self.m[4 + row],
+            self.m[8 + row],
+            self.m[12 + row],
+        )
     }
 
     pub fn translation(offset: Vec3) -> Mat4 {
@@ -509,7 +577,10 @@ impl Mat4 {
     /// sight, a perpendicular stands in for it.
     pub fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
         let forward = (target - eye).try_normalized().unwrap_or(-Vec3::Z);
-        let side = forward.cross(up).try_normalized().unwrap_or_else(|| forward.any_orthogonal());
+        let side = forward
+            .cross(up)
+            .try_normalized()
+            .unwrap_or_else(|| forward.any_orthogonal());
         let up = side.cross(forward);
         Mat4 {
             m: [
@@ -769,8 +840,11 @@ impl Default for Transform {
 
 impl Transform {
     /// In place, unturned, at its own size.
-    pub const IDENTITY: Transform =
-        Transform { translation: Vec3::ZERO, rotation: Quat::IDENTITY, scale: Vec3::ONE };
+    pub const IDENTITY: Transform = Transform {
+        translation: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+        scale: Vec3::ONE,
+    };
 
     /// The scale, rotation and translation of an affine matrix. A mirror
     /// lands in the scale of x; a shear is not kept.
@@ -783,17 +857,27 @@ impl Transform {
         }
         let safe = |s: f64| if s.abs() > 1e-300 { s } else { 1.0 };
         let mut turn = Mat4::IDENTITY;
-        for (c, (axis, s)) in [(x, scale.x), (y, scale.y), (z, scale.z)].into_iter().enumerate() {
+        for (c, (axis, s)) in [(x, scale.x), (y, scale.y), (z, scale.z)]
+            .into_iter()
+            .enumerate()
+        {
             let unit = axis / safe(s);
             turn.m[c * 4] = unit.x;
             turn.m[c * 4 + 1] = unit.y;
             turn.m[c * 4 + 2] = unit.z;
         }
-        Transform { translation: matrix.translation_part(), rotation: Quat::from_rotation_matrix(&turn), scale }
+        Transform {
+            translation: matrix.translation_part(),
+            rotation: Quat::from_rotation_matrix(&turn),
+            scale,
+        }
     }
 
     pub fn from_translation(translation: Vec3) -> Transform {
-        Transform { translation, ..Transform::IDENTITY }
+        Transform {
+            translation,
+            ..Transform::IDENTITY
+        }
     }
 
     pub fn with_rotation(self, rotation: Quat) -> Transform {
@@ -840,7 +924,10 @@ impl Aabb {
     };
 
     pub fn new(min: Vec3, max: Vec3) -> Aabb {
-        Aabb { min: min.min(max), max: min.max(max) }
+        Aabb {
+            min: min.min(max),
+            max: min.max(max),
+        }
     }
 
     /// The smallest box around the points (empty for no points).
@@ -853,14 +940,20 @@ impl Aabb {
     }
 
     pub fn including(self, point: Vec3) -> Aabb {
-        Aabb { min: self.min.min(point), max: self.max.max(point) }
+        Aabb {
+            min: self.min.min(point),
+            max: self.max.max(point),
+        }
     }
 
     pub fn union(self, other: Aabb) -> Aabb {
         if other.is_empty() {
             return self;
         }
-        Aabb { min: self.min.min(other.min), max: self.max.max(other.max) }
+        Aabb {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
     }
 
     pub fn center(&self) -> Vec3 {
@@ -1018,7 +1111,10 @@ impl Plane {
     /// The plane through `point`, facing along `normal`.
     pub fn new(point: Vec3, normal: Vec3) -> Plane {
         let normal = normal.normalized();
-        Plane { normal, d: -normal.dot(point) }
+        Plane {
+            normal,
+            d: -normal.dot(point),
+        }
     }
 
     /// Positive in front of the plane, negative behind, in meters when
@@ -1033,7 +1129,10 @@ impl Plane {
         if length <= 1e-300 {
             return self;
         }
-        Plane { normal: self.normal / length, d: self.d / length }
+        Plane {
+            normal: self.normal / length,
+            d: self.d / length,
+        }
     }
 }
 
@@ -1050,7 +1149,13 @@ impl Frustum {
         let r1 = clip_from_world.row(1);
         let r2 = clip_from_world.row(2);
         let r3 = clip_from_world.row(3);
-        let plane = |v: Vec4| Plane { normal: v.truncate(), d: v.w }.normalized();
+        let plane = |v: Vec4| {
+            Plane {
+                normal: v.truncate(),
+                d: v.w,
+            }
+            .normalized()
+        };
         Frustum {
             planes: [
                 plane(r3 + r0), // left:   x ≥ −w
@@ -1120,16 +1225,28 @@ mod tests {
             let matrix = Mat4::from_trs(
                 vec3(seed.next() * 50.0, seed.next() * 50.0, seed.next() * 50.0),
                 rotation,
-                vec3(0.5 + seed.next().abs(), 0.5 + seed.next().abs(), 0.5 + seed.next().abs()),
+                vec3(
+                    0.5 + seed.next().abs(),
+                    0.5 + seed.next().abs(),
+                    0.5 + seed.next().abs(),
+                ),
             );
             let inverse = matrix.inverse().expect("a scale above zero inverts");
-            assert!(close_mat(&(matrix * inverse), &Mat4::IDENTITY), "{:?}", matrix * inverse);
+            assert!(
+                close_mat(&(matrix * inverse), &Mat4::IDENTITY),
+                "{:?}",
+                matrix * inverse
+            );
             assert!(close_mat(&(inverse * matrix), &Mat4::IDENTITY));
         }
         let projection = Mat4::perspective(1.0, 1.5, 0.1, 100.0);
         let inverse = projection.inverse().expect("a projection inverts");
         assert!(close_mat(&(projection * inverse), &Mat4::IDENTITY));
-        assert_eq!(Mat4::scale(vec3(1.0, 0.0, 1.0)).inverse(), None, "a flat scale has no inverse");
+        assert_eq!(
+            Mat4::scale(vec3(1.0, 0.0, 1.0)).inverse(),
+            None,
+            "a flat scale has no inverse"
+        );
     }
 
     #[test]
@@ -1138,15 +1255,27 @@ mod tests {
         let target = vec3(-1.0, 0.5, 2.0);
         let view = Mat4::look_at(eye, target, Vec3::Y);
         let seen = view.transform_point(target);
-        assert!(close(seen.x, 0.0) && close(seen.y, 0.0), "on the line of sight: {seen:?}");
+        assert!(
+            close(seen.x, 0.0) && close(seen.y, 0.0),
+            "on the line of sight: {seen:?}"
+        );
         assert!(seen.z < 0.0, "in front of the eye, down −Z: {seen:?}");
-        assert!(close(-seen.z, eye.distance(target)), "at its distance: {seen:?}");
-        assert!(close3(view.transform_point(eye), Vec3::ZERO), "the eye is the origin");
+        assert!(
+            close(-seen.z, eye.distance(target)),
+            "at its distance: {seen:?}"
+        );
+        assert!(
+            close3(view.transform_point(eye), Vec3::ZERO),
+            "the eye is the origin"
+        );
         // up stays up: a point above the target lands above the center
         assert!(view.transform_point(target + Vec3::Y).y > 0.0);
         // straight down the vertical: up runs along the sight, a stand-in steps in
         let down = Mat4::look_at(vec3(0.0, 10.0, 0.0), Vec3::ZERO, Vec3::Y);
-        assert!(down.m.iter().all(|v| v.is_finite()), "no NaN from a vertical sight");
+        assert!(
+            down.m.iter().all(|v| v.is_finite()),
+            "no NaN from a vertical sight"
+        );
         assert!(close(down.transform_point(Vec3::ZERO).z, -10.0));
     }
 
@@ -1157,10 +1286,15 @@ mod tests {
         let depth = |m: &Mat4, z: f64| m.project_point(vec3(0.0, 0.0, -z)).unwrap().z;
         assert!(close(depth(&perspective, near), 0.0));
         assert!(close(depth(&perspective, far), 1.0));
-        assert!(depth(&perspective, 10.0) > depth(&perspective, 5.0), "farther is deeper");
+        assert!(
+            depth(&perspective, 10.0) > depth(&perspective, 5.0),
+            "farther is deeper"
+        );
         // the top edge of the field of view lands at y = 1
         let half = 30f64.to_radians();
-        let top = perspective.project_point(vec3(0.0, 7.0 * half.tan(), -7.0)).unwrap();
+        let top = perspective
+            .project_point(vec3(0.0, 7.0 * half.tan(), -7.0))
+            .unwrap();
         assert!(close(top.y, 1.0), "{top:?}");
 
         let parallel = Mat4::orthographic(-4.0, 4.0, -3.0, 3.0, near, far);
@@ -1175,32 +1309,49 @@ mod tests {
         let a = Quat::from_yaw(10f64.to_radians());
         let b = Quat::from_yaw(350f64.to_radians());
         // the same rotation as b written the long way around
-        let negated = Quat { x: -b.x, y: -b.y, z: -b.z, w: -b.w };
+        let negated = Quat {
+            x: -b.x,
+            y: -b.y,
+            z: -b.z,
+            w: -b.w,
+        };
         for other in [b, negated] {
             let mid = a.slerp(other, 0.5);
             let forward = mid.rotate(Vec3::Z);
-            assert!(close3(forward, Vec3::Z), "halfway between ±10° is 0°, not 180°: {forward:?}");
+            assert!(
+                close3(forward, Vec3::Z),
+                "halfway between ±10° is 0°, not 180°: {forward:?}"
+            );
         }
         assert!(close3(a.slerp(b, 0.0).rotate(Vec3::X), a.rotate(Vec3::X)));
         assert!(close3(a.slerp(b, 1.0).rotate(Vec3::X), b.rotate(Vec3::X)));
         // two quarter turns about Y make a half turn
         let quarter = Quat::from_yaw(std::f64::consts::FRAC_PI_2);
         assert!(close3((quarter * quarter).rotate(Vec3::X), -Vec3::X));
-        assert!(close3(quarter.rotate(Vec3::X), -Vec3::Z), "counter-clockwise seen from above");
+        assert!(
+            close3(quarter.rotate(Vec3::X), -Vec3::Z),
+            "counter-clockwise seen from above"
+        );
     }
 
     #[test]
     fn a_rotation_matrix_agrees_with_the_quaternion() {
         let mut seed = Seed(42);
         for _ in 0..100 {
-            let q = Quat::from_axis_angle(vec3(seed.next(), seed.next(), seed.next()), seed.next() * 3.0);
+            let q = Quat::from_axis_angle(
+                vec3(seed.next(), seed.next(), seed.next()),
+                seed.next() * 3.0,
+            );
             let v = vec3(seed.next(), seed.next(), seed.next()) * 10.0;
             assert!(close3(Mat4::rotation(q).transform_vector(v), q.rotate(v)));
         }
         let arc = Quat::from_arc(Vec3::X, Vec3::Y);
         assert!(close3(arc.rotate(Vec3::X), Vec3::Y));
         let flip = Quat::from_arc(Vec3::Z, -Vec3::Z);
-        assert!(close3(flip.rotate(Vec3::Z), -Vec3::Z), "opposite directions still turn");
+        assert!(
+            close3(flip.rotate(Vec3::Z), -Vec3::Z),
+            "opposite directions still turn"
+        );
     }
 
     #[test]
@@ -1209,21 +1360,38 @@ mod tests {
             .with_rotation(Quat::from_axis_angle(vec3(1.0, 1.0, 0.0), 0.7))
             .with_scale(vec3(2.0, 0.5, 3.0));
         let point = vec3(0.3, -1.2, 4.0);
-        assert!(close3(transform.matrix().transform_point(point), transform.transform_point(point)));
+        assert!(close3(
+            transform.matrix().transform_point(point),
+            transform.transform_point(point)
+        ));
     }
 
     #[test]
     fn a_matrix_comes_apart_into_its_transform() {
         let mut seed = Seed(7);
         for _ in 0..200 {
-            let rotation = Quat::from_axis_angle(vec3(seed.next(), seed.next(), seed.next()), seed.next() * 3.1);
-            let mut scale = vec3(0.3 + seed.next().abs(), 0.3 + seed.next().abs(), 0.3 + seed.next().abs());
+            let rotation = Quat::from_axis_angle(
+                vec3(seed.next(), seed.next(), seed.next()),
+                seed.next() * 3.1,
+            );
+            let mut scale = vec3(
+                0.3 + seed.next().abs(),
+                0.3 + seed.next().abs(),
+                0.3 + seed.next().abs(),
+            );
             if seed.next() < 0.0 {
                 scale.x = -scale.x;
             }
-            let transform = Transform { translation: vec3(seed.next(), seed.next(), seed.next()) * 9.0, rotation, scale };
+            let transform = Transform {
+                translation: vec3(seed.next(), seed.next(), seed.next()) * 9.0,
+                rotation,
+                scale,
+            };
             let back = Transform::from_matrix(&transform.matrix());
-            assert!(close_mat(&back.matrix(), &transform.matrix()), "{transform:?} came back as {back:?}");
+            assert!(
+                close_mat(&back.matrix(), &transform.matrix()),
+                "{transform:?} came back as {back:?}"
+            );
         }
     }
 
@@ -1242,7 +1410,10 @@ mod tests {
         assert!(close(turned.dot(tangent), 0.0), "{turned:?} · {tangent:?}");
         // a mirror keeps the normal pointing out
         let mirror = Mat4::scale(vec3(-1.0, 1.0, 1.0)).normal_matrix();
-        assert!(mirror[0][0] < 0.0, "the outward x normal follows the flip: {mirror:?}");
+        assert!(
+            mirror[0][0] < 0.0,
+            "the outward x normal follows the flip: {mirror:?}"
+        );
     }
 
     #[test]
@@ -1252,10 +1423,22 @@ mod tests {
         let frustum = Frustum::from_matrix(&clip);
         let unit = |center: Vec3| Aabb::new(center - Vec3::splat(0.5), center + Vec3::splat(0.5));
         assert!(frustum.may_see(&unit(Vec3::ZERO)), "dead ahead");
-        assert!(!frustum.may_see(&unit(vec3(0.0, 0.0, 20.0))), "behind the eye");
-        assert!(!frustum.may_see(&unit(vec3(40.0, 0.0, 0.0))), "far to the side");
-        assert!(!frustum.may_see(&unit(vec3(0.0, 0.0, -60.0))), "beyond the far plane");
-        assert!(frustum.may_see(&unit(vec3(4.6, 0.0, 0.0))), "straddling the edge counts");
+        assert!(
+            !frustum.may_see(&unit(vec3(0.0, 0.0, 20.0))),
+            "behind the eye"
+        );
+        assert!(
+            !frustum.may_see(&unit(vec3(40.0, 0.0, 0.0))),
+            "far to the side"
+        );
+        assert!(
+            !frustum.may_see(&unit(vec3(0.0, 0.0, -60.0))),
+            "beyond the far plane"
+        );
+        assert!(
+            frustum.may_see(&unit(vec3(4.6, 0.0, 0.0))),
+            "straddling the edge counts"
+        );
         assert!(!frustum.may_see(&Aabb::EMPTY), "nothing is never seen");
     }
 
@@ -1269,7 +1452,10 @@ mod tests {
         );
         let moved = aabb.transformed(&matrix);
         let tight = Aabb::from_points(aabb.corners().map(|c| matrix.transform_point(c)));
-        assert!(close3(moved.min, tight.min) && close3(moved.max, tight.max), "{moved:?} vs {tight:?}");
+        assert!(
+            close3(moved.min, tight.min) && close3(moved.max, tight.max),
+            "{moved:?} vs {tight:?}"
+        );
     }
 
     #[test]
@@ -1277,8 +1463,15 @@ mod tests {
         let aabb = Aabb::new(vec3(-1.0, -1.0, -1.0), vec3(1.0, 1.0, 1.0));
         let ray = Ray::new(vec3(-5.0, 0.0, 0.0), Vec3::X);
         assert_eq!(ray.hits_box(&aabb), Some((4.0, 6.0)));
-        assert_eq!(Ray::new(vec3(-5.0, 2.0, 0.0), Vec3::X).hits_box(&aabb), None);
-        assert_eq!(Ray::new(vec3(5.0, 0.0, 0.0), Vec3::X).hits_box(&aabb), None, "behind the origin");
+        assert_eq!(
+            Ray::new(vec3(-5.0, 2.0, 0.0), Vec3::X).hits_box(&aabb),
+            None
+        );
+        assert_eq!(
+            Ray::new(vec3(5.0, 0.0, 0.0), Vec3::X).hits_box(&aabb),
+            None,
+            "behind the origin"
+        );
         let inside = Ray::new(Vec3::ZERO, Vec3::Y).hits_box(&aabb).unwrap();
         assert!(inside.0 < 0.0 && close(inside.1, 1.0));
 
@@ -1286,6 +1479,10 @@ mod tests {
         let down = Ray::new(vec3(2.0, 3.0, -1.0), vec3(0.0, -1.0, 0.0));
         assert_eq!(down.hits_plane(&floor), Some(3.0));
         assert!(close3(down.at(3.0), vec3(2.0, 0.0, -1.0)));
-        assert_eq!(Ray::new(vec3(0.0, 3.0, 0.0), Vec3::Y).hits_plane(&floor), None, "it points away");
+        assert_eq!(
+            Ray::new(vec3(0.0, 3.0, 0.0), Vec3::Y).hits_plane(&floor),
+            None,
+            "it points away"
+        );
     }
 }

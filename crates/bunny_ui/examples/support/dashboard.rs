@@ -15,7 +15,10 @@ use bunny_ui::prelude::*;
 pub const PANELS: usize = 8;
 pub const TABLE_ROWS: usize = 400;
 pub const SIDEBAR_ROWS: usize = 40;
-pub const VIEWPORT: Size = Size { width: 1280.0, height: 800.0 };
+pub const VIEWPORT: Size = Size {
+    width: 1280.0,
+    height: 800.0,
+};
 
 const SERIES: [Color; 6] = [
     Color::rgba(86, 156, 214, 255),
@@ -144,9 +147,13 @@ fn sidebar() -> impl View<Arity = Single> {
             )
         })
         .collect();
-    scroll(vstack!(rows).spacing(0.0).alignment(HorizontalAlignment::Leading))
-        .id("sidebar")
-        .frame_width(220.0)
+    scroll(
+        vstack!(rows)
+            .spacing(0.0)
+            .alignment(HorizontalAlignment::Leading),
+    )
+    .id("sidebar")
+    .frame_width(220.0)
 }
 
 #[derive(Clone, Copy)]
@@ -184,13 +191,23 @@ fn board(
     let panels: Vec<_> = (0..PANELS)
         .map(|index| {
             erased(
-                Panel { index, legend_rows, flag: flags[index], kept_pictures }
-                    .id(format!("panel-{index}")),
+                Panel {
+                    index,
+                    legend_rows,
+                    flag: flags[index],
+                    kept_pictures,
+                }
+                .id(format!("panel-{index}")),
             )
         })
         .collect();
-    scroll(vstack!(panels).spacing(12.0).alignment(HorizontalAlignment::Leading).padding_length(12.0))
-        .id("board")
+    scroll(
+        vstack!(panels)
+            .spacing(12.0)
+            .alignment(HorizontalAlignment::Leading)
+            .padding_length(12.0),
+    )
+    .id("board")
 }
 
 #[derive(Clone, Copy)]
@@ -206,12 +223,19 @@ impl Component for Panel {
         // the plot and its legend share the room the panel is given: the
         // size comes back through a probe, and the second pass places the
         // legend with it — a product's mount is two passes for this reason
-        let measured = State::new(Size { width: 480.0, height: 300.0 });
+        let measured = State::new(Size {
+            width: 480.0,
+            height: 300.0,
+        });
         let side = measured.get().width > 700.0;
         let index = self.index;
         let plot = canvas(move |ctx, painter| chart(index, ctx, painter));
         // the fixture's data never moves, so one version says it all
-        let plot = if self.kept_pictures { plot.cached(1) } else { plot };
+        let plot = if self.kept_pictures {
+            plot.cached(1)
+        } else {
+            plot
+        };
         let plot = plot.frame_max(f64::INFINITY, f64::INFINITY, Alignment::Center);
         let legend = legend(index, self.legend_rows, self.flag);
         let content = if side {
@@ -253,7 +277,9 @@ fn header(index: usize) -> impl View<Arity = Single> {
         })
         .collect();
     hstack!(
-        rectangle().frame(3.0, 16.0).background_color(SERIES[index % SERIES.len()]),
+        rectangle()
+            .frame(3.0, 16.0)
+            .background_color(SERIES[index % SERIES.len()]),
         text(format!("{} {index}", kinds[index % kinds.len()])).foreground_color(theme::fg()),
         spacer(),
         hstack!(tools).spacing(6.0),
@@ -268,7 +294,11 @@ fn legend(panel: usize, rows: usize, flag: State<bool>) -> ScrollView<impl View>
     for row in 0..rows {
         lines.push(erased(LegendRow { panel, row }.id(format!("legend-{row}"))));
     }
-    scroll(vstack!(lines).spacing(4.0).alignment(HorizontalAlignment::Leading))
+    scroll(
+        vstack!(lines)
+            .spacing(4.0)
+            .alignment(HorizontalAlignment::Leading),
+    )
 }
 
 /// One legend row. It is a body of its own, it answers a click and it
@@ -294,7 +324,10 @@ impl Component for LegendRow {
                 .foreground_color(theme::fg_secondary())
                 .truncation_mode(Truncation::End),
             spacer(),
-            text(value).font(Font::Subheadline).monospaced().foreground_color(theme::fg_secondary()),
+            text(value)
+                .font(Font::Subheadline)
+                .monospaced()
+                .foreground_color(theme::fg_secondary()),
         )
         .spacing(6.0)
         .alignment(VerticalAlignment::Center)
@@ -316,7 +349,11 @@ impl Component for LegendFlag {
         let on = self.flag.get();
         text(if on { "Totals shown" } else { "Totals hidden" })
             .font(Font::Subheadline)
-            .foreground_color(if on { theme::accent() } else { theme::fg_secondary() })
+            .foreground_color(if on {
+                theme::accent()
+            } else {
+                theme::fg_secondary()
+            })
     }
 }
 
@@ -331,14 +368,27 @@ fn chart(index: usize, ctx: &PaintCtx, painter: &mut Painter) {
     for tick in 0..4 {
         let y = size.height * (tick as f64 + 0.5) / 4.0;
         painter.fill(
-            Rect { origin: Point { x: 36.0, y }, size: Size { width: size.width - 36.0, height: 1.0 } },
+            Rect {
+                origin: Point { x: 36.0, y },
+                size: Size {
+                    width: size.width - 36.0,
+                    height: 1.0,
+                },
+            },
             theme::border(),
         );
-        painter.text(Point { x: 0.0, y: y - 7.0 }, format!("{}k", (4 - tick) * 50), theme::fg_secondary());
+        painter.text(
+            Point { x: 0.0, y: y - 7.0 },
+            format!("{}k", (4 - tick) * 50),
+            theme::fg_secondary(),
+        );
     }
     let plot = Rect {
         origin: Point { x: 40.0, y: 4.0 },
-        size: Size { width: size.width - 44.0, height: size.height - 8.0 },
+        size: Size {
+            width: size.width - 44.0,
+            height: size.height - 8.0,
+        },
     };
     match index % 3 {
         0 => bars(index, plot, painter),
@@ -358,7 +408,10 @@ fn bars(index: usize, plot: Rect, painter: &mut Painter) {
                     x: plot.origin.x + step * bar as f64 + 2.0,
                     y: plot.origin.y + plot.size.height - height,
                 },
-                size: Size { width: (step - 4.0).max(1.0), height },
+                size: Size {
+                    width: (step - 4.0).max(1.0),
+                    height,
+                },
             },
             SERIES[bar % SERIES.len()],
             2.0,
@@ -380,14 +433,22 @@ fn line(index: usize, plot: Rect, painter: &mut Painter) {
         let (x, y) = at(point);
         verbs.push(Verb::Line(x, y));
     }
-    painter.path(&verbs, Paint::Stroke { width: 2.0 }, SERIES[index % SERIES.len()]);
+    painter.path(
+        &verbs,
+        Paint::Stroke { width: 2.0 },
+        SERIES[index % SERIES.len()],
+    );
     // the wash under the line: the same contour, closed along the floor
     let floor = (plot.origin.y + plot.size.height) as f32;
     verbs.push(Verb::Line((plot.origin.x + plot.size.width) as f32, floor));
     verbs.push(Verb::Line(plot.origin.x as f32, floor));
     verbs.push(Verb::Close);
     let wash = SERIES[index % SERIES.len()];
-    painter.path(&verbs, Paint::Fill(Rule::NonZero), Color::rgba(wash.r, wash.g, wash.b, 48));
+    painter.path(
+        &verbs,
+        Paint::Fill(Rule::NonZero),
+        Color::rgba(wash.r, wash.g, wash.b, 48),
+    );
 }
 
 fn ring(index: usize, plot: Rect, painter: &mut Painter) {
@@ -399,7 +460,9 @@ fn ring(index: usize, plot: Rect, painter: &mut Painter) {
     );
     let outer = plot.size.height.min(plot.size.width) / 2.0;
     let inner = outer * 0.6;
-    let weights: Vec<f64> = (0..slices).map(|slice| 0.4 + sample(index, slice)).collect();
+    let weights: Vec<f64> = (0..slices)
+        .map(|slice| 0.4 + sample(index, slice))
+        .collect();
     let total: f64 = weights.iter().sum();
     let mut start = -std::f64::consts::FRAC_PI_2;
     for (slice, weight) in weights.iter().enumerate() {
@@ -407,8 +470,15 @@ fn ring(index: usize, plot: Rect, painter: &mut Painter) {
         let mut verbs = Vec::with_capacity(2 * steps + 3);
         for step in 0..=steps {
             let angle = start + sweep * step as f64 / steps as f64;
-            let (x, y) = ((center.0 + outer * angle.cos()) as f32, (center.1 + outer * angle.sin()) as f32);
-            verbs.push(if step == 0 { Verb::Move(x, y) } else { Verb::Line(x, y) });
+            let (x, y) = (
+                (center.0 + outer * angle.cos()) as f32,
+                (center.1 + outer * angle.sin()) as f32,
+            );
+            verbs.push(if step == 0 {
+                Verb::Move(x, y)
+            } else {
+                Verb::Line(x, y)
+            });
         }
         for step in (0..=steps).rev() {
             let angle = start + sweep * step as f64 / steps as f64;
@@ -418,7 +488,11 @@ fn ring(index: usize, plot: Rect, painter: &mut Painter) {
             ));
         }
         verbs.push(Verb::Close);
-        painter.path(&verbs, Paint::Fill(Rule::NonZero), SERIES[slice % SERIES.len()]);
+        painter.path(
+            &verbs,
+            Paint::Fill(Rule::NonZero),
+            SERIES[slice % SERIES.len()],
+        );
         start += sweep;
     }
 }
@@ -435,11 +509,14 @@ fn table() -> impl View<Arity = Single> {
             let cells: Vec<_> = (0..6)
                 .map(|column| {
                     erased(
-                        text(format!("r{row:03} c{column} {:.2}", sample(row, column) * 1000.0))
-                            .font(Font::Subheadline)
-                            .monospaced()
-                            .foreground_color(theme::fg_secondary())
-                            .frame_width(150.0),
+                        text(format!(
+                            "r{row:03} c{column} {:.2}",
+                            sample(row, column) * 1000.0
+                        ))
+                        .font(Font::Subheadline)
+                        .monospaced()
+                        .foreground_color(theme::fg_secondary())
+                        .frame_width(150.0),
                     )
                 })
                 .collect();

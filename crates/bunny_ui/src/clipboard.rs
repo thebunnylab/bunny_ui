@@ -103,7 +103,10 @@ pub fn read_image() -> Option<ClipboardImage> {
 /// Puts `text` on the clipboard — the system's, where a shell lent one.
 pub fn write(text: &str) {
     let lent = SYSTEM.with(|slot| {
-        slot.borrow().as_ref().map(|(write, _)| write(text)).is_some()
+        slot.borrow()
+            .as_ref()
+            .map(|(write, _)| write(text))
+            .is_some()
     });
     if !lent {
         MEMORY.with(|slot| *slot.borrow_mut() = Some(text.to_string()));
@@ -145,7 +148,11 @@ mod tests {
     #[test]
     fn a_process_with_no_shell_keeps_its_own() {
         write("src/main.rs");
-        assert_eq!(read().as_deref(), Some("src/main.rs"), "a copy and a paste agree");
+        assert_eq!(
+            read().as_deref(),
+            Some("src/main.rs"),
+            "a copy and a paste agree"
+        );
     }
 
     #[test]
