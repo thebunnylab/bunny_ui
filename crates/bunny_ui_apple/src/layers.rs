@@ -375,6 +375,42 @@ pub(crate) fn window_colors() -> WindowColors {
     }
 }
 
+static PIECE_TAG: AtomicU64 = AtomicU64::new(0);
+
+/// Sets how the window tags the surfaces of what it draws around and over an app's hosted
+/// layers: as the app tags its own.
+pub fn set_piece_tag(tag: Tag) {
+    PIECE_TAG.store(
+        match tag {
+            Tag::None => 0,
+            Tag::Device => 1,
+            Tag::Srgb => 2,
+        },
+        Ordering::Relaxed,
+    );
+}
+
+pub(crate) fn piece_tag() -> Tag {
+    match PIECE_TAG.load(Ordering::Relaxed) {
+        1 => Tag::Device,
+        2 => Tag::Srgb,
+        _ => Tag::None,
+    }
+}
+
+static STRIPS: AtomicU64 = AtomicU64::new(0);
+
+/// Lets a window keep what lies around its app's hosted layers on the GPU, drawn by its Metal's
+/// shaders into surfaces of those boxes alone, with no window-sized Metal layer, and the GPU let
+/// go of while that drawing stays still.
+pub fn set_shell_strips(strips: bool) {
+    STRIPS.store(u64::from(strips), Ordering::Relaxed);
+}
+
+pub(crate) fn shell_strips() -> bool {
+    STRIPS.load(Ordering::Relaxed) != 0
+}
+
 static CPU_AROUND: AtomicU64 = AtomicU64::new(0);
 
 /// Lets a window draw what lies around its app's hosted layers with the CPU

@@ -63,6 +63,8 @@ mod scroll_bands;
 mod window;
 #[cfg(target_os = "macos")]
 mod hosting;
+#[cfg(target_os = "macos")]
+mod strip;
 #[cfg(test)]
 mod premultiplied_tests;
 #[cfg(test)]
@@ -4295,6 +4297,8 @@ pub struct OffscreenGpu {
     /// The target stands for a translucent window: it clears to the
     /// premultiplied canvas, and what it reads back is premultiplied.
     translucent: bool,
+    /// The window pixel the target's corner stands for.
+    origin: (usize, usize),
     /// What the page backdrops of the last frame read and laid.
     #[cfg(feature = "web-renderer")]
     web: bunny_ui::render::web::backdrop::Resolved,
@@ -4316,10 +4320,15 @@ impl OffscreenGpu {
     /// Makes a target of `width`×`height` device pixels. `None` when
     /// there is no Metal device or the shaders do not compile.
     pub fn new(width: usize, height: usize) -> Option<OffscreenGpu> {
+        OffscreenGpu::with_format(width, height, PIXEL_FORMAT_RGBA8)
+    }
+
+    /// [`OffscreenGpu::new`] drawing in `format`.
+    fn with_format(width: usize, height: usize, format: u64) -> Option<OffscreenGpu> {
         if width == 0 || height == 0 {
             return None;
         }
-        let stack = MetalStack::create(PIXEL_FORMAT_RGBA8)?;
+        let stack = MetalStack::create(format)?;
         unsafe {
             let target = readable_target(stack.device, width, height)?;
             let (device, format) = (stack.device, stack.format);
@@ -4342,6 +4351,7 @@ impl OffscreenGpu {
                 atlas: RunAtlas::new(),
                 batches: FrameBatches::default(),
                 translucent: false,
+                origin: (0, 0),
                 #[cfg(feature = "web-renderer")]
                 web: bunny_ui::render::web::backdrop::Resolved::default(),
             })
@@ -4483,7 +4493,7 @@ impl OffscreenGpu {
                 present_to: null_mut(),
                 canvas: if self.translucent { bunny_ui::raster::premultiply(canvas) } else { canvas },
                 viewport: (self.width as f32, self.height as f32),
-                origin: (0.0, 0.0),
+                origin: (self.origin.0 as f32, self.origin.1 as f32),
                 instances: self.slots[index].buffer,
                 sprite_offset,
                 glass_offset,

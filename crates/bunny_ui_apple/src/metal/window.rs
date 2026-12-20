@@ -1180,9 +1180,10 @@ impl WindowPresenter {
         if scale == 0 || physical.0 == 0 || physical.1 == 0 {
             return false;
         }
-        if matches!(self.strategy, Strategy::Metal(_)) && crate::layers::cpu_around_hosted() {
+        let strips = crate::layers::shell_strips();
+        if matches!(self.strategy, Strategy::Metal(_)) && (strips || crate::layers::cpu_around_hosted()) {
             self.hosted_frames = self.hosted_frames.saturating_add(1);
-            if self.hosted_frames > HOSTED_ON_METAL
+            if (strips || self.hosted_frames > HOSTED_ON_METAL)
                 && let Some(native) = unsafe { Native::new(self.layer, self.translucent) }
             {
                 self.hung = None;

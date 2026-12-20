@@ -8,7 +8,7 @@
 
 use super::software_patch::patch_coordinates;
 use super::*;
-use crate::layers::{Layer, Surface, Tag, Transaction, root_of};
+use crate::layers::{Layer, Surface, Transaction, root_of};
 use bunny_ui::layout::{DrawCommand, Hosted, ImagePlacement, Point, Rect};
 use bunny_ui::raster::{Bitmap, list_bounds, rasterize_translucent, rasterize_with};
 
@@ -40,6 +40,8 @@ pub(super) struct Hosting {
     kept: Option<(DisplayList, (usize, usize), usize, Color)>,
     /// Whether the overlay was laid over the hosted layers' own pixels.
     under_read: bool,
+    /// What the GPU pieces around the box drew, for a window that keeps its drawing on the GPU.
+    around: Option<(DisplayList, (usize, usize), usize, Color)>,
     boxes: MeasureCache,
 }
 
@@ -55,6 +57,7 @@ impl Hosting {
             hung: None,
             kept: None,
             under_read: false,
+            around: None,
             boxes: MeasureCache::default(),
         })
     }
@@ -109,10 +112,30 @@ impl Hosting {
             unsafe { msg_void_rect(root, sel("setFrame:"), cg_rect(frame(host))) };
             return true;
         }
-        let pieces = if same {
+        // a window that keeps its own drawing on the GPU draws it in boxes of its own, again only
+        // when what shows around the hosted box changes
+        let strips = base && crate::layers::shell_strips();
+        let around = strips.then(|| around(display, index));
+        let around_same = around.as_ref().is_some_and(|around| {
+            self.around.as_ref().is_some_and(|(list, p, s, c)| {
+                *p == physical && *s == scale && *c == canvas && same_around(list, around)
+            })
+        });
+        let pieces = if same || around_same {
             None
         } else if !base {
             Some(Vec::new())
+        } else if let Some(around) = &around {
+            let mut pieces = Vec::with_capacity(4);
+            for area in outside(host, physical) {
+                let surface = super::strip::draw(around, scale, canvas, text, images, physical, area);
+                let Some(piece) = surface.and_then(|surface| shown(surface, frame(area), scale, true))
+                else {
+                    return false;
+                };
+                pieces.push(piece);
+            }
+            Some(pieces)
         } else {
             let base: DisplayList = display
                 .iter()
@@ -164,13 +187,24 @@ impl Hosting {
                     let reads = over.iter().any(|command| {
                         matches!(command, DrawCommand::Backdrop { .. } | DrawCommand::WebBackdrop(_))
                     });
-                    let laid = if ink && (partial || reads) {
+                    let glass = over.iter().any(|command| matches!(command, DrawCommand::Backdrop { .. }));
+                    let drawn = (ink && glass && strips)
+                        .then(|| gpu_over(display, (index, key, host, area), physical, scale, canvas, (text, images)))
+                        .flatten();
+                    let laid = if drawn.is_some() {
+                        None
+                    } else if ink && (partial || reads) {
                         over_under(&over, (key, host, area), physical, scale, canvas, text, images, cache)
                     } else {
                         None
                     };
-                    under_read = laid.is_some();
-                    if let Some((bitmap, crop)) = laid {
+                    under_read = laid.is_some() || drawn.is_some();
+                    if let Some(surface) = drawn {
+                        let Some(piece) = shown(surface, frame(area), scale, true) else {
+                            return false;
+                        };
+                        Some(Some(piece))
+                    } else if let Some((bitmap, crop)) = laid {
                         let Some(piece) = piece_of(&bitmap, crop, frame(area), scale, true) else {
                             return false;
                         };
@@ -194,6 +228,9 @@ impl Hosting {
         self.stack.set_frame((0.0, 0.0, points(physical.0), points(physical.1)));
         if let Some(pieces) = pieces {
             self.pieces = pieces;
+        }
+        if let Some(around) = around.filter(|_| !around_same) {
+            self.around = Some((around, physical, scale, canvas));
         }
         if let Some(overlay) = overlay {
             self.overlay = overlay;
@@ -331,6 +368,38 @@ fn over_under(
     raster_area(&list.into(), area, physical, scale, canvas, false, text, images, cache)
 }
 
+/// `area` of `display` drawn by the GPU, as the window's Metal draws it, with the hosted command
+/// at `index` replaced by what the app's layers show in the box `host`: the overlay of a window
+/// that keeps its drawing on the GPU, its glass the GPU's.
+fn gpu_over(
+    display: &DisplayList,
+    (index, key, host, area): (usize, u64, Area, Area),
+    physical: (usize, usize),
+    scale: usize,
+    canvas: Color,
+    (text, images): (&dyn TextEngine, &dyn ImageEngine),
+) -> Option<Surface> {
+    let (width, height) = (host.2 - host.0, host.3 - host.1);
+    let mut under = vec![0; width * height * 4];
+    if !crate::layers::under(key, (0, 0, width, height), &mut under) {
+        return None;
+    }
+    let factor = scale as f64;
+    let rect = Rect {
+        origin: Point { x: host.0 as f64 / factor, y: host.1 as f64 / factor },
+        size: Size { width: width as f64 / factor, height: height as f64 / factor },
+    };
+    static PICTURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(3 << 61);
+    let source = ImageSource::rgba_shared_premultiplied(
+        PICTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        (u32::try_from(width).ok()?, u32::try_from(height).ok()?),
+        under.into(),
+    );
+    let mut list: Vec<DrawCommand> = display.iter().cloned().collect();
+    list[index] = DrawCommand::Image { rect, source, placement: ImagePlacement::Pixel };
+    super::strip::draw(&list.into(), scale, canvas, text, images, physical, area)
+}
+
 /// The window's pixels around `host`, in at most four boxes.
 fn outside(
     (left, top, right, bottom): Area,
@@ -453,7 +522,7 @@ fn piece_of(
     if bitmap.width() < right || bitmap.height() < bottom {
         return None;
     }
-    let surface = Surface::bgra((width, height), Tag::None)?;
+    let surface = Surface::bgra((width, height), crate::layers::piece_tag())?;
     let pixels = bitmap.pixels();
     let written = surface.write_with(|bytes, stride| {
         for row in 0..height {
@@ -467,6 +536,11 @@ fn piece_of(
     if !written {
         return None;
     }
+    shown(surface, frame, scale, opaque)
+}
+
+/// A layer of box `frame` showing `surface`.
+fn shown(surface: Surface, frame: (f64, f64, f64, f64), scale: usize, opaque: bool) -> Option<Piece> {
     let layer = Layer::new()?;
     layer.set_scale(scale as f64);
     layer.set_opaque(opaque);
