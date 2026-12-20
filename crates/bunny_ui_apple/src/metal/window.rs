@@ -759,6 +759,9 @@ pub struct WindowPresenter {
     /// Hosted frames in a row the window's Metal has shown, for a window that may draw around
     /// hosted layers with the CPU backend: past [`HOSTED_ON_METAL`] it lets go of its Metal.
     hosted_frames: u32,
+    /// What the window's Metal last drew around a hosted box: while it stays the same, the Metal
+    /// under the hosted layers is left as it is and no pass runs.
+    around: Option<(DisplayList, Size, usize, Color)>,
     /// Whether the last native present changed what the window shows.
     changed: bool,
     /// What reads under a page's backdrops, made at the first one.
@@ -827,6 +830,7 @@ impl WindowPresenter {
             strategy: Strategy::Native(Box::new(Native::with_base(base))),
             hung: None,
             hosted_frames: 0,
+            around: None,
             changed: false,
             #[cfg(feature = "web-renderer")]
             web: None,
@@ -941,6 +945,7 @@ impl WindowPresenter {
         }
         self.hung = None;
         self.hosted_frames = 0;
+        self.around = None;
         if let Strategy::Native(native) = &mut self.strategy
             && matches!(native.state, NativeState::Hosting(_))
         {
@@ -1182,6 +1187,7 @@ impl WindowPresenter {
             {
                 self.hung = None;
                 self.hosted_frames = 0;
+                self.around = None;
                 self.strategy = Strategy::Native(Box::new(native));
             }
         }
@@ -1193,7 +1199,14 @@ impl WindowPresenter {
                 .observation_visible
                 .then(|| self.observation.clone())
                 .flatten();
-            metal.present(display, size, scale, canvas, text, images, live);
+            let around = super::hosting::around(display, index);
+            let same = self.around.as_ref().is_some_and(|(list, s, k, c)| {
+                *s == size && *k == scale && *c == canvas && super::hosting::same_around(list, &around)
+            });
+            if !same || self.hung.is_none() {
+                metal.present(display, size, scale, canvas, text, images, live);
+                self.around = Some((around, size, scale, canvas));
+            }
             if self.hung.is_none() {
                 self.hung = super::hosting::Hosting::new(self.layer).map(Box::new);
             }
@@ -1210,6 +1223,7 @@ impl WindowPresenter {
                 )
             {
                 self.hung = None;
+                self.around = None;
             }
             return true;
         }

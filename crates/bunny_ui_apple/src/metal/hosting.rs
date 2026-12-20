@@ -253,6 +253,39 @@ fn same_ignoring_versions(a: &DisplayList, b: &DisplayList) -> bool {
         })
 }
 
+/// What of `display`, whose command at `index` is hosted, can show around the hosted box: the
+/// list without the runs it clips inside the box, which the hosted layers (opaque all over it) and
+/// the overlay above them cover.
+pub(super) fn around(display: &DisplayList, index: usize) -> DisplayList {
+    let Some(DrawCommand::Hosted(hosted)) = display.as_slice().get(index) else {
+        return display.clone();
+    };
+    let host = hosted.rect;
+    let inside = |rect: &Rect| {
+        rect.origin.x >= host.origin.x
+            && rect.origin.y >= host.origin.y
+            && rect.origin.x + rect.size.width <= host.origin.x + host.size.width
+            && rect.origin.y + rect.size.height <= host.origin.y + host.size.height
+    };
+    let mut kept = Vec::with_capacity(display.len());
+    let mut hidden = 0usize;
+    for (at, command) in display.iter().enumerate() {
+        match command {
+            DrawCommand::PushClip { .. } if hidden > 0 => hidden += 1,
+            DrawCommand::PopClip if hidden > 0 => hidden -= 1,
+            DrawCommand::PushClip { rect, .. } if at > index && inside(rect) => hidden = 1,
+            _ if hidden > 0 => {}
+            command => kept.push(command.clone()),
+        }
+    }
+    kept.into()
+}
+
+/// Whether two lists `around` made draw the same around their hosted boxes.
+pub(super) fn same_around(a: &DisplayList, b: &DisplayList) -> bool {
+    same_ignoring_versions(a, b)
+}
+
 /// Whether the hosted boxes of two lists like each other carry the same versions.
 fn same_versions(a: &DisplayList, b: &DisplayList) -> bool {
     a.iter().zip(b.iter()).all(|(a, b)| match (a, b) {
@@ -441,4 +474,48 @@ fn piece_of(
     layer.set_frame(frame);
     layer.set_contents(Some(&surface));
     Some(Piece { layer, _surface: surface })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use bunny_ui::layout::{Corners, DrawCommand, Hosted, Point, Rect, Size};
+
+    use super::{around, same_around};
+    use crate::metal::Color;
+
+    fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
+        Rect { origin: Point { x, y }, size: Size { width, height } }
+    }
+
+    fn fill(at: Rect, shade: u8) -> DrawCommand {
+        DrawCommand::FillRect {
+            rect: at,
+            color: Color { r: shade, g: shade, b: shade, a: 255 },
+            corner_radius: Corners::ZERO,
+        }
+    }
+
+    #[test]
+    fn what_shows_around_a_hosted_box_leaves_out_runs_clipped_inside_it() {
+        let list = |version: u64, shade: u8, shell: u8| {
+            vec![
+                fill(rect(0.0, 0.0, 100.0, 20.0), shell),
+                DrawCommand::Hosted(Arc::new(Hosted { rect: rect(0.0, 20.0, 100.0, 80.0), key: 1, version })),
+                DrawCommand::PushClip { rect: rect(0.0, 20.0, 100.0, 80.0), corner_radius: Corners::ZERO },
+                DrawCommand::PushClip { rect: rect(10.0, 30.0, 10.0, 10.0), corner_radius: Corners::ZERO },
+                fill(rect(10.0, 30.0, 10.0, 10.0), shade),
+                DrawCommand::PopClip,
+                fill(rect(0.0, 20.0, 100.0, 80.0), shade),
+                DrawCommand::PopClip,
+                fill(rect(0.0, 90.0, 100.0, 20.0), 7),
+            ]
+            .into()
+        };
+        let first = around(&list(1, 10, 3), 1);
+        assert_eq!(first.len(), 3);
+        assert!(same_around(&first, &around(&list(2, 99, 3), 1)), "the page moved, the shell did not");
+        assert!(!same_around(&first, &around(&list(2, 10, 4), 1)), "the shell changed");
+    }
 }
