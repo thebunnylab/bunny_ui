@@ -4203,6 +4203,7 @@ impl MetalPresenter {
             let scale = scale.round().max(1.0);
             msg_void_id(layer, sel("setDevice:"), stack.device);
             msg_void_u64(layer, sel("setPixelFormat:"), PIXEL_FORMAT_BGRA8);
+            #[cfg(target_os = "macos")]
             if crate::layers::window_colors() == crate::layers::WindowColors::Display {
                 let space = crate::ffi::CGDisplayCopyColorSpace(crate::ffi::CGMainDisplayID());
                 if !space.is_null() {
