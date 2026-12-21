@@ -3180,13 +3180,14 @@ struct Bridged {
     under: landing::Submission,
 }
 
-/// A patch kept up over a whole frame, the whole window painted from
-/// that frame, until the frame's drawable lands (see
+/// A patch kept up over a whole frame, repainted from that frame,
+/// until the frame's drawable lands (see
 /// [`MetalPresenter::bridge`]).
 struct Bridge {
     /// The patch, by its index.
     patch: usize,
-    /// What it covers: the whole window.
+    /// What it covers: the patch that showed, the scroll bands that
+    /// showed, or both; or the whole window.
     rect: DamageRect,
     easel: Easel,
     /// The command that paints it, committed after the frame's own.
@@ -3213,6 +3214,8 @@ pub struct MetalPresenter {
     /// opaque layer over a translucent frame hides what is behind the
     /// window.
     translucent: bool,
+    /// A bridge covers the whole window ([`crate::layers::set_whole_bridges`]).
+    whole_bridges: bool,
     physical: (usize, usize),
     scale: usize,
     slots: [FrameSlot; 3],
@@ -3840,8 +3843,9 @@ impl MetalPresenter {
     }
 
     /// Paints, from the frame just encoded whole into slot `index`, the
-    /// whole window, for a patch to stay up over the patch that shows or
-    /// the `rows` the scroll bands cover as the bridge: the patch that
+    /// box of the patch that shows and the `rows` the scroll bands cover,
+    /// or the whole window where the app asked for it, for a patch to
+    /// stay up over both as the bridge: the patch that
     /// shows, or a spare one. `None` when nothing shows, no canvas is
     /// free, the window changed size or scale since the base (the box
     /// stands where the old window put it), or the frame reads what a
@@ -3868,13 +3872,14 @@ impl MetalPresenter {
                 return None;
             }
             let shown = self.patches.iter().position(|patch| patch.shown.is_some());
-            if shown.is_none() && rows.is_none() {
-                return None;
-            }
-            // the whole window: the drawable can land a refresh after the transaction that
-            // shows the bridge, and a box of the new frame over the old drawable shows two
-            // frames at once
-            let rect = (0, 0, physical.0 as i64, physical.1 as i64);
+            let boxed = match (shown.and_then(|at| self.patches[at].shown), rows) {
+                (Some(patch), Some(rows)) => span(patch, rows),
+                (Some(only), None) | (None, Some(only)) => only,
+                (None, None) => return None,
+            };
+            // the drawable can land a refresh after the transaction that shows the bridge, and
+            // a box of the new frame over the old drawable shows two frames at once
+            let rect = if self.whole_bridges { (0, 0, physical.0 as i64, physical.1 as i64) } else { boxed };
             let patch = match shown {
                 Some(at) => at,
                 None => self.spare_patch(scale)?,
@@ -3930,7 +3935,7 @@ impl MetalPresenter {
             self.patches[at].hide();
             // a canvas the size of the window is no patch's to keep
             #[cfg(target_os = "macos")]
-            {
+            if self.whole_bridges {
                 msg_void_id(self.patches[at].layer, sel("setContents:"), null_mut());
                 self.patches[at].canvases.clear();
             }
@@ -4241,6 +4246,10 @@ impl MetalPresenter {
             patches: Vec::new(),
             #[cfg(target_os = "macos")]
             scroll_bands: scroll_bands::Presenter::default(),
+            #[cfg(target_os = "macos")]
+            whole_bridges: crate::layers::whole_bridges(),
+            #[cfg(not(target_os = "macos"))]
+            whole_bridges: false,
             previous: None,
             bridge: None,
             boxes: MeasureCache::default(),
@@ -5343,8 +5352,7 @@ mod tests {
         // the window's layer shows a whole frame's drawable a refresh
         // after the commit that carries it. A patch hidden in that commit
         // bared the frame BEFORE for that refresh; it stays up instead,
-        // over the whole window painted from the whole frame, until the
-        // drawable lands
+        // repainted from the whole frame, until the drawable lands
         if !device_present() {
             return;
         }
@@ -5360,9 +5368,9 @@ mod tests {
             // the ground changes: a whole frame
             present_boxes(&mut presenter, &boxes_scene(true, false, second));
             assert_eq!(bridged(&presenter), Some(at), "the patch bridges the whole frame");
-            assert_eq!(shown_patch(&presenter), (at, (0, 0, 512, 512)), "still up, over the window");
+            assert_eq!(shown_patch(&presenter), (at, rect), "still up, where it was");
             let patch = presenter.patches[at].layer;
-            let inside = |x: i64, y: i64| (x as usize, y as usize);
+            let inside = |x: i64, y: i64| ((x - rect.0) as usize, (y - rect.1) as usize);
             assert_eq!(contents_pixel(patch, inside(80, 70)), rgba(BOX_SMALL));
             assert_eq!(
                 contents_pixel(patch, inside(rect.0 + 1, rect.1 + 1)),
@@ -5456,6 +5464,7 @@ mod tests {
             let pool = objc_autoreleasePoolPush();
             let layer = msg_id(msg_id(class("CAMetalLayer"), sel("alloc")), sel("init"));
             let mut presenter = MetalPresenter::attach(layer, 1.0).expect("a Metal presenter");
+            presenter.whole_bridges = true;
             let first = Color::rgb(18, 22, 34);
             let second = Color::rgb(30, 22, 34);
             present_boxes(&mut presenter, &boxes_scene(false, false, first));
@@ -5563,10 +5572,10 @@ mod tests {
             present(&mut presenter, &rows_scene(48.0, Color::hex(0xf4f0e8)));
             assert!(!presenter.scroll_bands.active());
             let at = bridged(&presenter).expect("a bridge over the rows");
-            assert_eq!(shown_patch(&presenter), (at, (0, 0, 180, 130)), "it covers the window, {rows:?} too");
+            assert_eq!(shown_patch(&presenter), (at, rows), "it covers what the bands did");
             let patch = presenter.patches[at].layer;
             // physical row 60 lies in row 3, scrolled up by 48: 44..68
-            let inside = |x: i64, y: i64| (x as usize, y as usize);
+            let inside = |x: i64, y: i64| ((x - rows.0) as usize, (y - rows.1) as usize);
             assert_eq!(contents_pixel(patch, inside(90, 60)), [0x44, 0x66, 0xaa, 0xff], "the rows as they stand now");
             confirm_bridge(&presenter);
             present(&mut presenter, &rows_scene(48.0, Color::hex(0xf4f0e8)));

@@ -448,6 +448,19 @@ pub(crate) fn shell_strips() -> bool {
     STRIPS.load(Ordering::Relaxed) != 0
 }
 
+static WHOLE_BRIDGES: AtomicU64 = AtomicU64::new(0);
+
+/// Lets a window made from here on cover all of itself, not only the box that changed, while a
+/// whole frame that follows a patch or a scroll waits to land, so no refresh shows two frames at
+/// once: a second drawing of the frame, and a canvas the size of the window until it landed.
+pub fn set_whole_bridges(whole: bool) {
+    WHOLE_BRIDGES.store(u64::from(whole), Ordering::Relaxed);
+}
+
+pub(crate) fn whole_bridges() -> bool {
+    WHOLE_BRIDGES.load(Ordering::Relaxed) != 0
+}
+
 static CPU_AROUND: AtomicU64 = AtomicU64::new(0);
 
 /// Lets a window draw what lies around its app's hosted layers with the CPU
