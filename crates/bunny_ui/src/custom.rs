@@ -246,6 +246,14 @@ pub trait CustomElement: 'static {
         false
     }
 
+    /// Does the box, holding the keyboard, show a caret the window's
+    /// blink beats for? A box that holds it with no caret to show (a
+    /// document with no field being edited) answers `false`, and the slow
+    /// clock rests instead of drawing a frame twice a second for nothing.
+    fn shows_caret(&self) -> bool {
+        true
+    }
+
     /// Does a press on the box leave the keyboard where it is?
     ///
     /// The default is no: a box that takes keys takes them on the click
@@ -2831,6 +2839,7 @@ mod tests {
         marked: Rc<Cell<Option<(usize, usize)>>>,
         focus_log: Rc<std::cell::RefCell<Vec<bool>>>,
         caret_shown: Rc<Cell<bool>>,
+        caretless: Rc<Cell<bool>>,
     }
 
     /// One monospaced column of the deterministic test font.
@@ -2839,6 +2848,10 @@ mod tests {
     impl CustomElement for MiniEditor {
         fn paint(&self, ctx: &PaintCtx, _painter: &mut Painter) {
             self.caret_shown.set(ctx.caret_visible);
+        }
+
+        fn shows_caret(&self) -> bool {
+            !self.caretless.get()
         }
 
         fn accepts_keys(&self) -> bool {
@@ -3030,6 +3043,15 @@ mod tests {
         assert!(runtime.blink());
         runtime.layout(&view, proposal);
         assert!(editor.caret_shown.get());
+
+        // a box that keeps the keyboard with no caret to show stops the clock
+        editor.caretless.set(true);
+        assert!(!runtime.slow_tick_needed(), "nothing blinks");
+        assert!(!runtime.blink(), "and a beat draws nothing");
+        runtime.layout(&view, proposal);
+        assert!(editor.caret_shown.get(), "the phase rests visible");
+        editor.caretless.set(false);
+        assert!(runtime.slow_tick_needed(), "a caret back starts it again");
 
         // a click above the box (on plain text) drops the keyboard
         runtime.pointer_pressed(10.0, 5.0);

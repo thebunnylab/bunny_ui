@@ -5584,7 +5584,9 @@ impl Runtime {
     fn caret_blinks(&self) -> bool {
         self.focus.borrow().as_deref().is_some_and(|path| {
             !self.last_focus_order.borrow().iter().any(|stop| stop.path.as_ref() == path && stop.control.is_some())
-                && (!reconciler::answers_copy(path) || self.custom_at(path).is_some())
+                && self
+                    .custom_at(path)
+                    .map_or_else(|| !reconciler::answers_copy(path), |placement| placement.element.element().shows_caret())
         })
     }
 
