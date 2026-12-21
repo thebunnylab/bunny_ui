@@ -23,6 +23,7 @@ const ATLAS_HEIGHT: u32 = 4096;
 
 const PIXEL_FORMAT_R8: u64 = 10;
 const FILTER_LINEAR: u64 = 1;
+const MIP_FILTER_NEAREST: u64 = 1;
 const ADDRESS_CLAMP_TO_EDGE: u64 = 0;
 
 const KIND_SOLID: u32 = 0;
@@ -63,7 +64,8 @@ struct Plan {
     quads: Vec<Quad>,
     masks: Vec<(Arc<Coverage>, (u32, u32))>,
     atlas: (u32, u32),
-    pictures: Vec<Arc<Pixmap>>,
+    /// Each with whether a box shows it smaller than it is, and samples its mipmaps.
+    pictures: Vec<(Arc<Pixmap>, bool)>,
 }
 
 /// A box of pixels: left, top, right, bottom.
@@ -94,7 +96,7 @@ impl Plan {
     /// The boxes `stream` draws into a target `size` pixels large whose top left lies at `origin`
     /// in the stream's pixels; none when it draws anything a box cannot.
     #[allow(clippy::cast_possible_truncation, reason = "boxes checked whole and small")]
-    fn of(stream: &Stream, origin: (i64, i64), size: (u32, u32)) -> Option<Self> {
+    fn of(stream: &Stream, origin: (i64, i64), size: (u32, u32)) -> Result<Self, &'static str> {
         let surface = stream.surface();
         let (shift_x, shift_y) = match surface {
             Drawn::Cropped { window } => (i64::from(window.left), i64::from(window.top)),
@@ -107,13 +109,14 @@ impl Plan {
         let mut plan = Self::default();
         let mut shelf = (0u32, 0u32, 0u32);
         for command in stream.commands() {
-            let clip = *clips.last()?;
+            let clip = *clips.last().ok_or("PopClip")?;
+            let refused = command.kind();
             match command {
                 Command::PushClip(area) => clips.push(meet(clip, [area.left, area.top, area.right, area.bottom])),
                 Command::PopClip => {
                     clips.pop();
                     if clips.is_empty() {
-                        return None;
+                        return Err(refused);
                     }
                 }
                 Command::EnterTiles(_) | Command::LeaveTiles => {}
@@ -123,19 +126,19 @@ impl Plan {
                         continue;
                     }
                     if !whole(rect) {
-                        return None;
+                        return Err(refused);
                     }
                     plan.push(meet(rect, target), target, [0.0; 4], premultiplied(*color, 1.0), KIND_SOLID, 0);
                 }
                 Command::Glyph { mask, left, top, color } => {
-                    let (width, height) = (u32::try_from(mask.width).ok()?, u32::try_from(mask.height).ok()?);
+                    let (width, height) = (u32::try_from(mask.width).map_err(|_| refused)?, u32::try_from(mask.height).map_err(|_| refused)?);
                     let (left, top) = (*left as f64, *top as f64);
                     let rect = meet([left, top, left + f64::from(width), top + f64::from(height)], clip);
                     if empty(rect) || color.a == 0 || empty(meet(rect, target)) {
                         continue;
                     }
                     if !whole(rect) {
-                        return None;
+                        return Err(refused);
                     }
                     let at = match plan.masks.iter().find(|(kept, _)| Arc::ptr_eq(kept, mask)) {
                         Some((_, at)) => *at,
@@ -144,7 +147,7 @@ impl Plan {
                                 shelf = (0, shelf.1 + shelf.2, 0);
                             }
                             if width > ATLAS_WIDTH || shelf.1 + height > ATLAS_HEIGHT {
-                                return None;
+                                return Err(refused);
                             }
                             let at = (shelf.0, shelf.1);
                             shelf = (shelf.0 + width, shelf.1, shelf.2.max(height));
@@ -161,7 +164,7 @@ impl Plan {
                     let (left, top) = (*left as f64, *top as f64);
                     let rect = [left, top, left + f64::from(image.width), top + f64::from(image.height)];
                     let opacity = f32::from(*alpha) / 255.0;
-                    if !plan.texels(image, rect, rect, clip, target, opacity)? {
+                    if !plan.texels(image, rect, rect, clip, target, opacity).ok_or(refused)? {
                         continue;
                     }
                 }
@@ -169,11 +172,11 @@ impl Plan {
                     let rect = [area.left, area.top, area.right, area.bottom];
                     let size = (rect[2] - rect[0], rect[3] - rect[1]);
                     let (width, height) = (f64::from(image.width), f64::from(image.height));
-                    if !whole(rect) || size.0 < width || size.1 < height {
-                        return None;
+                    if !whole(rect) {
+                        return Err(refused);
                     }
                     if size == (width, height) {
-                        if !plan.texels(image, rect, rect, clip, target, 1.0)? {
+                        if !plan.texels(image, rect, rect, clip, target, 1.0).ok_or(refused)? {
                             continue;
                         }
                     } else {
@@ -182,9 +185,16 @@ impl Plan {
                             continue;
                         }
                         if !whole(shown) {
-                            return None;
+                            return Err(refused);
                         }
                         let index = plan.picture(image);
+                        // the level Skia picks: the smaller scale's, rounded down
+                        let scale = (size.0 / width).min(size.1 / height);
+                        #[allow(clippy::cast_sign_loss, reason = "a level below one is none")]
+                        let level = if scale < 1.0 { (1.0 / scale).log2().floor() as u32 } else { 0 };
+                        if level > 0 {
+                            plan.pictures[index as usize].1 = true;
+                        }
                         let shown = meet(shown, target);
                         let at = |value: f64, low: f64, span: f64| ((value - low) / span) as f32;
                         let uv = [
@@ -194,12 +204,15 @@ impl Plan {
                             at(shown[3], rect[1], size.1),
                         ];
                         plan.push(shown, target, uv, [1.0; 4], KIND_SAMPLED, index);
+                        if let Some(quad) = plan.quads.last_mut() {
+                            quad.pad[0] = level;
+                        }
                     }
                 }
-                _ => return None,
+                _ => return Err(refused),
             }
         }
-        Some(plan)
+        Ok(plan)
     }
 
     fn push(&mut self, rect: Box4, target: Box4, uv: [f32; 4], color: [f32; 4], kind: u32, picture: u32) {
@@ -214,10 +227,10 @@ impl Plan {
     }
 
     fn picture(&mut self, image: &Arc<Pixmap>) -> u32 {
-        let index = match self.pictures.iter().position(|kept| Arc::ptr_eq(kept, image)) {
+        let index = match self.pictures.iter().position(|(kept, _)| Arc::ptr_eq(kept, image)) {
             Some(index) => index,
             None => {
-                self.pictures.push(Arc::clone(image));
+                self.pictures.push((Arc::clone(image), false));
                 self.pictures.len() - 1
             }
         };
@@ -248,7 +261,15 @@ pub fn draws(stream: &Stream) -> bool {
     let area = stream.surface().area();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a surface's size")]
     let size = ((area.right - area.left) as u32, (area.bottom - area.top) as u32);
-    Plan::of(stream, (0, 0), size).is_some()
+    Plan::of(stream, (0, 0), size).is_ok()
+}
+
+/// The kind of the first command that keeps `stream` on the CPU, if one does.
+pub fn refusal(stream: &Stream) -> Option<&'static str> {
+    let area = stream.surface().area();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a surface's size")]
+    let size = ((area.right - area.left) as u32, (area.bottom - area.top) as u32);
+    Plan::of(stream, (0, 0), size).err()
 }
 
 const SHADERS: &str = r"
@@ -264,6 +285,7 @@ struct Out {
     float4 rect [[flat]];
     float4 texel [[flat]];
     uint kind [[flat]];
+    uint level [[flat]];
 };
 
 vertex Out tile_vertex(uint vertex_id [[vertex_id]], uint instance [[instance_id]],
@@ -279,6 +301,7 @@ vertex Out tile_vertex(uint vertex_id [[vertex_id]], uint instance [[instance_id
     out.rect = quad.rect;
     out.texel = quad.uv;
     out.kind = quad.kind;
+    out.level = quad.pad.x;
     return out;
 }
 
@@ -289,7 +312,7 @@ fragment float4 tile_fragment(Out in [[stage_in]], texture2d<float> atlas [[text
         case 0: return in.color;
         case 1: return in.color * atlas.read(texel).r;
         case 2: return picture.read(texel) * in.color.a;
-        default: return picture.sample(smooth, in.uv) * in.color.a;
+        default: return picture.sample(smooth, in.uv, level(float(in.level))) * in.color.a;
     }
 }
 ";
@@ -376,6 +399,7 @@ impl Kit {
             let descriptor = msg_id(msg_id(class("MTLSamplerDescriptor"), sel("alloc")), sel("init"));
             msg_void_u64(descriptor, sel("setMinFilter:"), FILTER_LINEAR);
             msg_void_u64(descriptor, sel("setMagFilter:"), FILTER_LINEAR);
+            msg_void_u64(descriptor, sel("setMipFilter:"), MIP_FILTER_NEAREST);
             msg_void_u64(descriptor, sel("setSAddressMode:"), ADDRESS_CLAMP_TO_EDGE);
             msg_void_u64(descriptor, sel("setTAddressMode:"), ADDRESS_CLAMP_TO_EDGE);
             let sampler = msg_id_arg(device, sel("newSamplerStateWithDescriptor:"), descriptor);
@@ -416,8 +440,30 @@ impl Drop for Owned {
 
 /// A shared-storage texture of `format` holding `bytes`, rows `per_row` bytes apart.
 unsafe fn texture(device: Id, format: u64, (width, height): (u32, u32), bytes: &[u8], per_row: u32) -> Option<Owned> {
+    unsafe { texture_levels(device, format, (width, height), bytes, per_row, false) }
+}
+
+/// [`texture`], with room for its mipmaps when `mipmapped`.
+unsafe fn texture_levels(
+    device: Id,
+    format: u64,
+    (width, height): (u32, u32),
+    bytes: &[u8],
+    per_row: u32,
+    mipmapped: bool,
+) -> Option<Owned> {
     unsafe {
-        let texture = Owned(shared_texture(device, format, width.max(1), height.max(1)));
+        let descriptor = msg_id_u64_u64_u64_bool(
+            class("MTLTextureDescriptor"),
+            sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
+            format,
+            u64::from(width.max(1)),
+            u64::from(height.max(1)),
+            i8::from(mipmapped),
+        );
+        msg_void_u64(descriptor, sel("setUsage:"), TEXTURE_USAGE_SHADER_READ);
+        msg_void_u64(descriptor, sel("setStorageMode:"), STORAGE_MODE_SHARED);
+        let texture = Owned(msg_id_arg(device, sel("newTextureWithDescriptor:"), descriptor));
         if texture.0.is_null() {
             return None;
         }
@@ -454,12 +500,17 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
             return false;
         };
         let mut pictures = Vec::with_capacity(plan.pictures.len());
-        for picture in &plan.pictures {
+        let mut mipmapped = Vec::new();
+        for (picture, smaller) in &plan.pictures {
             let bytes: Vec<u8> = picture.pixels.iter().flat_map(|pixel| pixel.premultiplied()).collect();
-            let Some(made) = texture(device, PIXEL_FORMAT_RGBA8, (picture.width, picture.height), &bytes, picture.width * 4)
+            let size = (picture.width, picture.height);
+            let Some(made) = texture_levels(device, PIXEL_FORMAT_RGBA8, size, &bytes, picture.width * 4, *smaller)
             else {
                 return false;
             };
+            if *smaller {
+                mipmapped.push(made.0);
+            }
             pictures.push(made);
         }
         let blank = texture(device, PIXEL_FORMAT_RGBA8, (1, 1), &[0; 4], 4);
@@ -480,6 +531,16 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
         let command = msg_id(kit.channel.queue, sel("commandBuffer"));
         if command.is_null() {
             return false;
+        }
+        if !mipmapped.is_empty() {
+            let blit = msg_id(command, sel("blitCommandEncoder"));
+            if blit.is_null() {
+                return false;
+            }
+            for texture in mipmapped {
+                msg_void_id(blit, sel("generateMipmapsForTexture:"), texture);
+            }
+            msg_void(blit, sel("endEncoding"));
         }
         let pass = msg_id(class("MTLRenderPassDescriptor"), sel("renderPassDescriptor"));
         let attachment = msg_id_u64(msg_id(pass, sel("colorAttachments")), sel("objectAtIndexedSubscript:"), 0);
@@ -531,43 +592,55 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
     }
 }
 
-/// Draws the part of `stream` that `cut` holds (left, top, width, height of its pixels) into
-/// `surface`, premultiplied BGRA of the cut's size: false when the stream holds what this
-/// module does not draw, or the GPU failed, and the surface is then to be written otherwise.
-pub fn draw_into(stream: &Stream, cut: [u32; 4], surface: &Surface) -> bool {
+/// What a tile of a stream draws on the GPU, ready to draw into its surface.
+pub struct Prepared {
+    plan: Plan,
+    size: (u32, u32),
+}
+
+/// The part of `stream` that `cut` holds (left, top, width, height of its pixels), ready to
+/// draw; none when the stream holds what this module does not draw.
+pub fn prepare(stream: &Stream, cut: [u32; 4]) -> Option<Prepared> {
     let size = (cut[2], cut[3]);
-    if surface.size() != (size.0 as usize, size.1 as usize) {
-        return false;
-    }
-    let Some(plan) = Plan::of(stream, (i64::from(cut[0]), i64::from(cut[1])), size) else {
-        return false;
-    };
-    let Some(kit) = Kit::get() else {
-        return false;
-    };
-    unsafe {
-        let pool = objc_autoreleasePoolPush();
-        let descriptor = msg_id_u64_u64_u64_bool(
-            class("MTLTextureDescriptor"),
-            sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
-            PIXEL_FORMAT_BGRA8,
-            u64::from(size.0),
-            u64::from(size.1),
-            0,
-        );
-        msg_void_u64(descriptor, sel("setUsage:"), TEXTURE_USAGE_RENDER_TARGET);
-        msg_void_u64(descriptor, sel("setStorageMode:"), STORAGE_MODE_SHARED);
-        let target = Owned(msg_id_id_id_u64(
-            kit.channel.device,
-            sel("newTextureWithDescriptor:iosurface:plane:"),
-            descriptor,
-            surface.raw,
-            0,
-        ));
-        let drawn = !target.0.is_null() && encode(&kit, &plan, target.0, size);
-        drop(target);
-        objc_autoreleasePoolPop(pool);
-        drawn
+    let plan = Plan::of(stream, (i64::from(cut[0]), i64::from(cut[1])), size).ok()?;
+    Some(Prepared { plan, size })
+}
+
+impl Prepared {
+    /// Draws into `surface`, premultiplied BGRA of the cut's size: false when the GPU failed,
+    /// and the surface is then to be written otherwise.
+    pub fn draw_into(&self, surface: &Surface) -> bool {
+        let size = self.size;
+        if surface.size() != (size.0 as usize, size.1 as usize) {
+            return false;
+        }
+        let Some(kit) = Kit::get() else {
+            return false;
+        };
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let descriptor = msg_id_u64_u64_u64_bool(
+                class("MTLTextureDescriptor"),
+                sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
+                PIXEL_FORMAT_BGRA8,
+                u64::from(size.0),
+                u64::from(size.1),
+                0,
+            );
+            msg_void_u64(descriptor, sel("setUsage:"), TEXTURE_USAGE_RENDER_TARGET);
+            msg_void_u64(descriptor, sel("setStorageMode:"), STORAGE_MODE_SHARED);
+            let target = Owned(msg_id_id_id_u64(
+                kit.channel.device,
+                sel("newTextureWithDescriptor:iosurface:plane:"),
+                descriptor,
+                surface.raw,
+                0,
+            ));
+            let drawn = !target.0.is_null() && encode(&kit, &self.plan, target.0, size);
+            drop(target);
+            objc_autoreleasePoolPop(pool);
+            drawn
+        }
     }
 }
 
@@ -580,7 +653,7 @@ pub fn draw(stream: &Stream) -> Option<Pixmap> {
     if size.0 == 0 || size.1 == 0 {
         return None;
     }
-    let plan = Plan::of(stream, (0, 0), size)?;
+    let plan = Plan::of(stream, (0, 0), size).ok()?;
     let kit = Kit::get()?;
     unsafe {
         let pool = objc_autoreleasePoolPush();
