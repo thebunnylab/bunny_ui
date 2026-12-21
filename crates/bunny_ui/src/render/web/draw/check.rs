@@ -128,6 +128,12 @@ pub enum Executor {
         draw: fn(&Lowered) -> Option<Pixmap>,
         audit: Option<&'static Tally>,
     },
+    /// Each stream drawn whole by `draw` as a GPU raster draws it, where it can; by the CPU
+    /// reference otherwise.
+    Gpu {
+        cpu: Cpu,
+        draw: fn(&Stream) -> Option<Pixmap>,
+    },
 }
 
 impl Backend for Executor {
@@ -137,6 +143,7 @@ impl Backend for Executor {
             Self::Lowering(lowering) => lowering.execute(stream),
             Self::Checked(cpu, tally) => checked(*cpu, tally, stream),
             Self::Accelerated { cpu, draw, audit } => accelerated(*cpu, *draw, *audit, stream),
+            Self::Gpu { cpu, draw } => draw(stream).unwrap_or_else(|| cpu.execute(stream)),
         }
     }
 }

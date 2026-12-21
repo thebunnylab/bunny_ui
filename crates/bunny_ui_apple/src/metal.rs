@@ -65,6 +65,9 @@ mod window;
 mod hosting;
 #[cfg(target_os = "macos")]
 mod strip;
+pub(crate) mod channel;
+#[cfg(all(target_os = "macos", feature = "web-renderer"))]
+pub mod tiles;
 
 /// The pieces a window draws around hosted boxes: how many and their bytes.
 #[cfg(target_os = "macos")]
@@ -1143,6 +1146,9 @@ impl Sels {
 struct MetalStack {
     device: Id,
     queue: Id,
+    /// The process's one device and queue this stack draws with, when an app shares them
+    /// ([`channel::share`]); `device` and `queue` are then its own references to them.
+    _channel: Option<std::sync::Arc<channel::Channel>>,
     rect_pipeline: Id,
     /// The rect shaders under the erase blend — [`RunKind::Knockout`].
     knockout_pipeline: Id,
@@ -1253,7 +1259,11 @@ impl MetalStack {
 
     unsafe fn build(device: Id, format: u64) -> Result<MetalStack, String> {
         unsafe {
-            let queue = msg_id(device, sel("newCommandQueue"));
+            let channel = channel::shared();
+            let queue = match &channel {
+                Some(channel) => msg_id(channel.queue, sel("retain")),
+                None => msg_id(device, sel("newCommandQueue")),
+            };
             if queue.is_null() {
                 return Err("the device gave no command queue".to_string());
             }
@@ -1319,6 +1329,7 @@ impl MetalStack {
             Ok(MetalStack {
                 device,
                 queue,
+                _channel: channel,
                 rect_pipeline,
                 knockout_pipeline,
                 sprite_pipeline,
