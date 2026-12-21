@@ -152,6 +152,18 @@ impl Canvases {
         self.kept[free.index].surface.raw()
     }
 
+    /// How many canvases it keeps.
+    #[cfg(test)]
+    pub(super) fn count(&self) -> usize {
+        self.kept.len()
+    }
+
+    /// Lets go of every canvas, for a layer that hides and lets go of its contents.
+    pub(super) fn clear(&mut self) {
+        self.shown = None;
+        self.kept.clear();
+    }
+
     /// Lets go of every canvas but the one the layer shows, while the
     /// window rests — the next stroke makes what it needs. A canvas the
     /// compositor still reads lives on in its hands.
