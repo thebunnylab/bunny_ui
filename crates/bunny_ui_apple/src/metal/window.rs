@@ -946,6 +946,12 @@ impl WindowPresenter {
         self.hung = None;
         self.hosted_frames = 0;
         self.around = None;
+        if let Strategy::Native(native) = &self.strategy
+            && matches!(native.state, NativeState::Hosting(_))
+            && self.leave_hosting(display, size, scale, canvas, text, images, live)
+        {
+            return;
+        }
         if let Strategy::Native(native) = &mut self.strategy
             && matches!(native.state, NativeState::Hosting(_))
         {
@@ -1155,6 +1161,42 @@ impl WindowPresenter {
         }
     }
 
+    /// A frame of a window that showed the app's layers and shows them no more, drawn by the
+    /// window's Metal; the layers stay, as the cover, until its first frame shows: false when
+    /// the window cannot take Metal.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "same presentation boundary as MetalPresenter"
+    )]
+    fn leave_hosting(
+        &mut self,
+        display: &DisplayList,
+        size: Size,
+        scale: usize,
+        canvas: Color,
+        text: &dyn TextEngine,
+        images: &dyn ImageEngine,
+        live: bool,
+    ) -> bool {
+        let Some(metal) =
+            (unsafe { Metal::attach(self.layer, scale as f64, size, self.translucent) })
+        else {
+            return false;
+        };
+        let prior = std::mem::replace(&mut self.strategy, Strategy::Metal(Box::new(metal)));
+        if let Strategy::Metal(metal) = &mut self.strategy {
+            metal.presenter.observation = self
+                .observation_visible
+                .then(|| self.observation.clone())
+                .flatten();
+            if let Strategy::Native(native) = prior {
+                metal.cover = Some(native);
+            }
+            metal.present(display, size, scale, canvas, text, images, live);
+        }
+        true
+    }
+
     /// Shows a frame with a hosted box through the app's layers, its base
     /// drawn by whoever draws the window today: Metal under the layers, or
     /// the CPU in pieces around them. False when it cannot.
@@ -1232,7 +1274,9 @@ impl WindowPresenter {
             return false;
         };
         if let NativeState::Hosting(hosting) = &mut native.state {
-            return hosting.present(display, index, physical, scale, canvas, text, images, true);
+            let shown = hosting.present(display, index, physical, scale, canvas, text, images, true);
+            self.changed = !shown || hosting.changed;
+            return shown;
         }
         let Some(mut hosting) = super::hosting::Hosting::new(self.layer).map(Box::new) else {
             return false;

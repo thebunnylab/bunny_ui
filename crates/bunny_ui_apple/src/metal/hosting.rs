@@ -61,6 +61,8 @@ pub(super) struct Hosting {
     /// What the GPU pieces around the box drew, for a window that keeps its drawing on the GPU.
     around: Option<(DisplayList, (usize, usize), usize, Color)>,
     boxes: MeasureCache,
+    /// Whether the last present changed what the window shows.
+    pub(super) changed: bool,
 }
 
 impl Hosting {
@@ -77,6 +79,7 @@ impl Hosting {
             under_read: false,
             around: None,
             boxes: MeasureCache::default(),
+            changed: true,
         })
     }
 
@@ -125,7 +128,13 @@ impl Hosting {
         let frame = |(left, top, right, bottom): Area| {
             (points(left), points(physical.1 - bottom), points(right - left), points(bottom - top))
         };
+        self.changed = true;
         if same && self.hung.is_some_and(|(k, raw)| k == key && raw == root) {
+            // the app's layers change in transactions of their own; the version says they did
+            self.changed = !self.kept.as_ref().is_some_and(|(list, ..)| same_versions(list, display));
+            if self.changed {
+                self.kept = Some((display.clone(), physical, scale, canvas));
+            }
             let _transaction = Transaction::begin();
             unsafe { msg_void_rect(root, sel("setFrame:"), cg_rect(frame(host))) };
             return true;
