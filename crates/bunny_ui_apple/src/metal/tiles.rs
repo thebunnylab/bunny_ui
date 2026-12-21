@@ -23,13 +23,38 @@ const ATLAS_HEIGHT: u32 = 4096;
 
 const PIXEL_FORMAT_R8: u64 = 10;
 const FILTER_LINEAR: u64 = 1;
-const MIP_FILTER_NEAREST: u64 = 1;
+const MIP_FILTER_LINEAR: u64 = 2;
 const ADDRESS_CLAMP_TO_EDGE: u64 = 0;
 
 const KIND_SOLID: u32 = 0;
 const KIND_MASK: u32 = 1;
 const KIND_TEXELS: u32 = 2;
 const KIND_SAMPLED: u32 = 3;
+
+/// A shape's paint: its color, or a picture sampled through its local coordinates.
+const PAINT_COLOR: u32 = 0;
+const PAINT_PICTURE: u32 = 1;
+const PAINT_GRADIENT: u32 = 2;
+/// The height of the tiles Chrome's GPU raster draws a layer in, a one-pixel border included;
+/// the dither table restarts at each (columns are as wide as the layers here).
+const GPU_TILE_ROWS: i32 = 256;
+/// The most stops Graphite's gradient shaders hold in their uniforms.
+const RAMP_STOPS: usize = 8;
+
+/// A picture index that names a layer of the plan instead.
+const LAYER_BIT: u32 = 1 << 31;
+
+/// How far a side may lie from a whole pixel and still be drawn as on it, as Graphite's
+/// `Shape::kDefaultPixelTolerance` lets it.
+const PIXEL_TOLERANCE: f64 = 0.0039;
+
+/// Graphite's center weights: a solid interior, a stroke's hollow one, and a stroke whose
+/// insets cross.
+const SOLID_INTERIOR: f32 = 1.0;
+const STROKE_INTERIOR: f32 = 0.0;
+const FILLED_STROKE_INTERIOR: f32 = -1.0;
+/// The local AA radius that asks the vertex shader to work out insets that cross.
+const COMPLEX_AA_INSETS: f32 = -1.0;
 
 #[allow(clashing_extern_declarations)]
 #[link(name = "objc", kind = "dylib")]
@@ -38,6 +63,8 @@ unsafe extern "C" {
     fn msg_id_id_id_u64(obj: Id, sel: Sel, a: Id, b: Id, c: u64) -> Id;
     #[link_name = "objc_msgSend"]
     fn msg_id_ptr_u64_u64(obj: Id, sel: Sel, a: *const c_void, b: u64, c: u64) -> Id;
+    #[link_name = "objc_msgSend"]
+    fn msg_draw_indexed(obj: Id, sel: Sel, kind: u64, count: u64, index_type: u64, buffer: Id, offset: u64, instances: u64, base_vertex: i64, base_instance: u64);
 }
 
 /// One box drawn: a color, a glyph's coverage from the atlas, or a picture's texels.
@@ -55,17 +82,270 @@ struct Quad {
     kind: u32,
     picture: u32,
     pad: [u32; 2],
+    /// The rounded clip Graphite's `sk_analytic_clip` applies, an index into the plan's;
+    /// 0 for none.
+    analytic: u32,
+    spare: [u32; 3],
 }
 
-/// What a draw needs: its boxes in paint order, its glyph masks packed into one atlas, and its
-/// pictures.
+/// One instance of Graphite's `AnalyticRRectRenderStep` or `PerEdgeAAQuadRenderStep`: its
+/// instance attributes as Graphite writes them, the translation to the layer's pixels, the
+/// paint, and the whole-pixel clip it is scissored to.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Shape {
+    flags: [f32; 4],
+    radii: [f32; 4],
+    ltrb: [f32; 4],
+    /// Center x, y, center weight, local AA radius.
+    center: [f32; 4],
+    offset: [f32; 4],
+    color: [f32; 4],
+    clip: [f32; 4],
+    /// A picture paint's local to texel matrix: scale x, scale y, translate x, translate y.
+    map: [f32; 4],
+    /// One over the picture's width and height.
+    inv: [f32; 4],
+    kind: u32,
+    picture: u32,
+    level: u32,
+    pad: u32,
+    /// As [`Quad::analytic`].
+    analytic: u32,
+    spare: [u32; 3],
+}
+
+/// A gradient as Graphite's `sk_linear_grad_8_shader` and `sk_radial_grad_8_shader` paint it:
+/// premultiplied stops, the map from the stream's pixels to the gradient's unit space, and
+/// where its dither starts.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+struct RampGpu {
+    colors: [[f32; 4]; RAMP_STOPS],
+    offsets: [f32; RAMP_STOPS],
+    /// Unit x from the pixel: x, y and constant terms; then unit y's x term.
+    across: [f32; 4],
+    /// Unit y's y and constant terms, unused, unused.
+    down: [f32; 4],
+    /// Added to a stream pixel for its pixel in the layer Chrome tiles: x, y; then the GPU
+    /// raster tiles' width and height, each with a one-pixel border, 0 for none.
+    dither: [i32; 4],
+    count: u32,
+    spread: u32,
+    radial: u32,
+    dithered: u32,
+}
+
+/// Graphite's analytic clip uniforms for one rounded clip: the rect outset by half a pixel,
+/// in the layer's pixels, the radius plus a half and its inverse, and which edges are round.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+struct AnalyticGpu {
+    rect: [f32; 4],
+    pair: [f32; 4],
+    edges: [f32; 4],
+}
+
+/// A rounded clip as Graphite's clip stack keeps it: its rect and corner radii, upper left
+/// first and clockwise.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RoundClip {
+    rect: [f32; 4],
+    radii: [(f32, f32); 4],
+    oval: bool,
+}
+
+impl RoundClip {
+    /// Makes `shape` this clip's filled rounded rect, its paint kept.
+    fn shape(&self, shape: &mut Shape) {
+        let ltrb = self.rect;
+        let (xs, ys) = if self.oval {
+            let (x, y) = ((ltrb[2] - ltrb[0]) * 0.5, (ltrb[3] - ltrb[1]) * 0.5);
+            ([x; 4], [y; 4])
+        } else {
+            (self.radii.map(|radius| radius.0), self.radii.map(|radius| radius.1))
+        };
+        let aa = if rrect_insets_cross(ltrb, xs, ys, 0.0, 1.0) { COMPLEX_AA_INSETS } else { 1.0 };
+        shape.flags = xs;
+        shape.radii = ys;
+        shape.ltrb = ltrb;
+        shape.center = [(ltrb[0] + ltrb[2]) * 0.5, (ltrb[1] + ltrb[3]) * 0.5, SOLID_INTERIOR, aa];
+    }
+
+    /// `SkRRect::checkCornerContainment`.
+    fn corner_holds(&self, x: f32, y: f32) -> bool {
+        let [left, top, right, bottom] = self.rect;
+        let r = self.radii;
+        let (index, point) = if self.oval {
+            (0, (x - (left + right) * 0.5, y - (top + bottom) * 0.5))
+        } else if x < left + r[0].0 && y < top + r[0].1 {
+            (0, (x - (left + r[0].0), y - (top + r[0].1)))
+        } else if x < left + r[3].0 && y > bottom - r[3].1 {
+            (3, (x - (left + r[3].0), y - (bottom - r[3].1)))
+        } else if x > right - r[1].0 && y < top + r[1].1 {
+            (1, (x - (right - r[1].0), y - (top + r[1].1)))
+        } else if x > right - r[2].0 && y > bottom - r[2].1 {
+            (2, (x - (right - r[2].0), y - (bottom - r[2].1)))
+        } else {
+            return true;
+        };
+        let (rx, ry) = r[index];
+        point.0 * point.0 * (ry * ry) + point.1 * point.1 * (rx * rx) <= (rx * ry) * (rx * ry)
+    }
+
+    /// `SkRRect::contains` of a rect.
+    #[allow(clippy::cast_possible_truncation, reason = "Skia tests in single precision")]
+    fn contains(&self, rect: Box4) -> bool {
+        let [l, t, r, b] = rect.map(|side| side as f32);
+        let [left, top, right, bottom] = self.rect;
+        l >= left && t >= top && r <= right && b <= bottom
+            && self.corner_holds(l, t)
+            && self.corner_holds(r, t)
+            && self.corner_holds(r, b)
+            && self.corner_holds(l, b)
+    }
+
+    /// Graphite's `can_apply_analytic_clip` and `handleClipping` for an intersecting clip, in
+    /// the pixels of a layer at `target`; none for corners it hands to the clip atlas.
+    #[allow(clippy::cast_possible_truncation, reason = "a layer's origin")]
+    fn analytic(&self, target: Box4) -> Option<AnalyticGpu> {
+        const RADIUS_MIN: f32 = 0.5;
+        let circular = |rx: f32, ry: f32| (rx - ry).abs() <= PIXEL_TOLERANCE as f32 * rx.max(ry);
+        let simple = self.oval || self.radii.iter().all(|radius| *radius == self.radii[0]);
+        let (radius, edges) = if simple {
+            let (rx, ry) = if self.oval { ((self.rect[2] - self.rect[0]) * 0.5, (self.rect[3] - self.rect[1]) * 0.5) } else { self.radii[0] };
+            if rx < RADIUS_MIN || ry < RADIUS_MIN {
+                (RADIUS_MIN, [0.0; 4])
+            } else if circular(rx, ry) {
+                (rx, [1.0; 4])
+            } else {
+                return None;
+            }
+        } else {
+            // left, top, right, bottom per corner
+            const FLAGS: [[bool; 4]; 4] = [[true, true, false, false], [false, true, true, false], [false, false, true, true], [true, false, false, true]];
+            let (mut radius, mut edges, mut squares, mut any) = (0.0f32, [false; 4], 0, false);
+            for (corner, (rx, ry)) in self.radii.iter().copied().enumerate() {
+                if !circular(rx, ry) {
+                    return None;
+                }
+                if rx < RADIUS_MIN || ry < RADIUS_MIN {
+                    squares += 1;
+                    continue;
+                }
+                if !any {
+                    radius = rx;
+                    any = true;
+                } else if !circular(rx, radius) {
+                    return None;
+                }
+                for (edge, set) in edges.iter_mut().zip(FLAGS[corner]) {
+                    *edge |= set;
+                }
+            }
+            if !any {
+                (RADIUS_MIN, [0.0; 4])
+            } else if edges.iter().all(|edge| *edge) && squares != 0 {
+                return None;
+            } else {
+                (radius, edges.map(|edge| if edge { 1.0 } else { 0.0 }))
+            }
+        };
+        let plus = radius + 0.5;
+        let (x, y) = (target[0] as f32, target[1] as f32);
+        Some(AnalyticGpu {
+            rect: [self.rect[0] - 0.5 - x, self.rect[1] - 0.5 - y, self.rect[2] + 0.5 - x, self.rect[3] + 0.5 - y],
+            pair: [plus, 1.0 / plus, 0.0, 0.0],
+            edges,
+        })
+    }
+}
+
+/// What the rounded clips do to a draw.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Cut {
+    /// Cut by the analytic clip at this index, 0 for none.
+    Analytic(u32),
+    /// Drawn as this clip's rounded rect instead.
+    Replace(RoundClip),
+}
+
+/// Which pipeline a run of draws goes through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Quads,
+    RRect,
+    EdgeQuad,
+}
+
+/// A run of draws through one pipeline reading one picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Batch {
+    step: Step,
+    start: usize,
+    end: usize,
+    picture: Option<u32>,
+}
+
+/// One render target: the root's or a layer's, whole pixels of the stream's, with what it
+/// draws in paint order.
+#[derive(Debug, Default)]
+struct Layer {
+    /// Left, top, right, bottom in the stream's pixels.
+    bounds: [i64; 4],
+    quads: Vec<Quad>,
+    shapes: Vec<Shape>,
+    batches: Vec<Batch>,
+}
+
+impl Layer {
+    fn size(&self) -> (u32, u32) {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a layer's sides, checked small")]
+        ((self.bounds[2] - self.bounds[0]) as u32, (self.bounds[3] - self.bounds[1]) as u32)
+    }
+
+    #[allow(clippy::cast_precision_loss, reason = "a layer's sides, checked small")]
+    fn target(&self) -> Box4 {
+        self.bounds.map(|side| side as f64)
+    }
+
+    fn batch(&mut self, step: Step, index: usize, picture: Option<u32>) {
+        match self.batches.last_mut() {
+            Some(last) if last.step == step && last.end == index && (picture.is_none() || last.picture.is_none() || last.picture == picture) => {
+                last.end = index + 1;
+                last.picture = last.picture.or(picture);
+            }
+            _ => self.batches.push(Batch { step, start: index, end: index + 1, picture }),
+        }
+    }
+
+    fn quad(&mut self, quad: Quad) {
+        let picture = matches!(quad.kind, KIND_TEXELS | KIND_SAMPLED).then_some(quad.picture);
+        self.quads.push(quad);
+        self.batch(Step::Quads, self.quads.len() - 1, picture);
+    }
+
+    fn shape(&mut self, step: Step, shape: Shape) {
+        let picture = (shape.kind == PAINT_PICTURE).then_some(shape.picture);
+        self.shapes.push(shape);
+        self.batch(step, self.shapes.len() - 1, picture);
+    }
+}
+
+/// What a draw needs: its layers, the root first and each drawn before what shows it, its
+/// glyph masks packed into one atlas, and its pictures.
 #[derive(Debug, Default)]
 struct Plan {
-    quads: Vec<Quad>,
+    layers: Vec<Layer>,
+    /// The order the layers are drawn in: each before the one that shows it, the root last.
+    order: Vec<usize>,
     masks: Vec<(Arc<Coverage>, (u32, u32))>,
     atlas: (u32, u32),
     /// Each with whether a box shows it smaller than it is, and samples its mipmaps.
     pictures: Vec<(Arc<Pixmap>, bool)>,
+    ramps: Vec<RampGpu>,
+    /// The rounded clips draws are cut by, the first none.
+    analytics: Vec<AnalyticGpu>,
 }
 
 /// A box of pixels: left, top, right, bottom.
@@ -83,6 +363,18 @@ fn whole(rect: Box4) -> bool {
     rect.iter().all(|side| side.fract() == 0.0 && side.abs() < f64::from(1 << 24))
 }
 
+/// `rect` on whole pixels when each side lies within Graphite's tolerance of one.
+fn aligned(rect: Box4) -> Option<Box4> {
+    let rounded = rect.map(f64::round);
+    rect.iter().zip(&rounded).all(|(side, round)| (side - round).abs() <= PIXEL_TOLERANCE && round.abs() < f64::from(1 << 24)).then_some(rounded)
+}
+
+/// The LOD bias Graphite's Metal shaders sample every texture with (SkSL's
+/// `kSharpenTexturesBias`).
+const fn mip_bias() -> f32 {
+    -0.475
+}
+
 /// A straight color premultiplied as Skia's `SkColor4f::premul` does, from bytes scaled by
 /// `1/255` in single precision.
 #[allow(clippy::cast_lossless, reason = "bytes to single precision")]
@@ -92,130 +384,118 @@ fn premultiplied(color: Rgba, opacity: f32) -> [f32; 4] {
     [color.r as f32 * scale * alpha, color.g as f32 * scale * alpha, color.b as f32 * scale * alpha, alpha]
 }
 
-impl Plan {
-    /// The boxes `stream` draws into a target `size` pixels large whose top left lies at `origin`
-    /// in the stream's pixels; none when it draws anything a box cannot.
-    #[allow(clippy::cast_possible_truncation, reason = "boxes checked whole and small")]
-    fn of(stream: &Stream, origin: (i64, i64), size: (u32, u32)) -> Result<Self, &'static str> {
-        let surface = stream.surface();
-        let (shift_x, shift_y) = match surface {
-            Drawn::Cropped { window } => (i64::from(window.left), i64::from(window.top)),
-            _ => (0, 0),
-        };
-        let area = surface.area();
-        let mut clips = vec![[area.left, area.top, area.right, area.bottom]];
-        let (ox, oy) = ((origin.0 + shift_x) as f64, (origin.1 + shift_y) as f64);
-        let target = [ox, oy, ox + f64::from(size.0), oy + f64::from(size.1)];
-        let mut plan = Self::default();
-        let mut shelf = (0u32, 0u32, 0u32);
-        for command in stream.commands() {
-            let clip = *clips.last().ok_or("PopClip")?;
-            let refused = command.kind();
-            match command {
-                Command::PushClip(area) => clips.push(meet(clip, [area.left, area.top, area.right, area.bottom])),
-                Command::PopClip => {
-                    clips.pop();
-                    if clips.is_empty() {
-                        return Err(refused);
-                    }
-                }
-                Command::EnterTiles(_) | Command::LeaveTiles => {}
-                Command::Fill { area, color } => {
-                    let rect = meet([area.left, area.top, area.right, area.bottom], clip);
-                    if empty(rect) || color.a == 0 || empty(meet(rect, target)) {
-                        continue;
-                    }
-                    if !whole(rect) {
-                        return Err(refused);
-                    }
-                    plan.push(meet(rect, target), target, [0.0; 4], premultiplied(*color, 1.0), KIND_SOLID, 0);
-                }
-                Command::Glyph { mask, left, top, color } => {
-                    let (width, height) = (u32::try_from(mask.width).map_err(|_| refused)?, u32::try_from(mask.height).map_err(|_| refused)?);
-                    let (left, top) = (*left as f64, *top as f64);
-                    let rect = meet([left, top, left + f64::from(width), top + f64::from(height)], clip);
-                    if empty(rect) || color.a == 0 || empty(meet(rect, target)) {
-                        continue;
-                    }
-                    if !whole(rect) {
-                        return Err(refused);
-                    }
-                    let at = match plan.masks.iter().find(|(kept, _)| Arc::ptr_eq(kept, mask)) {
-                        Some((_, at)) => *at,
-                        None => {
-                            if shelf.0 + width > ATLAS_WIDTH {
-                                shelf = (0, shelf.1 + shelf.2, 0);
-                            }
-                            if width > ATLAS_WIDTH || shelf.1 + height > ATLAS_HEIGHT {
-                                return Err(refused);
-                            }
-                            let at = (shelf.0, shelf.1);
-                            shelf = (shelf.0 + width, shelf.1, shelf.2.max(height));
-                            plan.atlas = (plan.atlas.0.max(at.0 + width), plan.atlas.1.max(at.1 + height));
-                            plan.masks.push((Arc::clone(mask), at));
-                            at
-                        }
-                    };
-                    let rect = meet(rect, target);
-                    let texel = [f64::from(at.0) + rect[0] - left, f64::from(at.1) + rect[1] - top];
-                    plan.push(rect, target, [texel[0] as f32, texel[1] as f32, 0.0, 0.0], premultiplied(*color, 1.0), KIND_MASK, 0);
-                }
-                Command::Pixels { image, left, top, alpha } => {
-                    let (left, top) = (*left as f64, *top as f64);
-                    let rect = [left, top, left + f64::from(image.width), top + f64::from(image.height)];
-                    let opacity = f32::from(*alpha) / 255.0;
-                    if !plan.texels(image, rect, rect, clip, target, opacity).ok_or(refused)? {
-                        continue;
-                    }
-                }
-                Command::Image { image, area, sampling: Sampling::Mipmap(_) } => {
-                    let rect = [area.left, area.top, area.right, area.bottom];
-                    let size = (rect[2] - rect[0], rect[3] - rect[1]);
-                    let (width, height) = (f64::from(image.width), f64::from(image.height));
-                    if !whole(rect) {
-                        return Err(refused);
-                    }
-                    if size == (width, height) {
-                        if !plan.texels(image, rect, rect, clip, target, 1.0).ok_or(refused)? {
-                            continue;
-                        }
-                    } else {
-                        let shown = meet(rect, clip);
-                        if empty(shown) || empty(meet(shown, target)) {
-                            continue;
-                        }
-                        if !whole(shown) {
-                            return Err(refused);
-                        }
-                        let index = plan.picture(image);
-                        // the level Skia picks: the smaller scale's, rounded down
-                        let scale = (size.0 / width).min(size.1 / height);
-                        #[allow(clippy::cast_sign_loss, reason = "a level below one is none")]
-                        let level = if scale < 1.0 { (1.0 / scale).log2().floor() as u32 } else { 0 };
-                        if level > 0 {
-                            plan.pictures[index as usize].1 = true;
-                        }
-                        let shown = meet(shown, target);
-                        let at = |value: f64, low: f64, span: f64| ((value - low) / span) as f32;
-                        let uv = [
-                            at(shown[0], rect[0], size.0),
-                            at(shown[1], rect[1], size.1),
-                            at(shown[2], rect[0], size.0),
-                            at(shown[3], rect[1], size.1),
-                        ];
-                        plan.push(shown, target, uv, [1.0; 4], KIND_SAMPLED, index);
-                        if let Some(quad) = plan.quads.last_mut() {
-                            quad.pad[0] = level;
-                        }
-                    }
-                }
-                _ => return Err(refused),
-            }
-        }
-        Ok(plan)
+#[allow(clippy::cast_possible_truncation, reason = "Skia draws in single precision")]
+fn single(rect: Box4) -> [f32; 4] {
+    rect.map(|side| side as f32)
+}
+
+/// Graphite's `opposite_insets_intersect` for a rect.
+fn rect_insets_cross(ltrb: [f32; 4], stroke: f32, aa: f32) -> bool {
+    ltrb[2] - ltrb[0] <= 2.0 * (stroke + aa) || ltrb[3] - ltrb[1] <= 2.0 * (stroke + aa)
+}
+
+/// Graphite's `opposite_insets_intersect` for a rounded rect, radii x then y from the upper
+/// left, clockwise.
+fn rrect_insets_cross(ltrb: [f32; 4], xs: [f32; 4], ys: [f32; 4], stroke: f32, aa: f32) -> bool {
+    let most = stroke + 2.0 * aa;
+    let (width, height) = (ltrb[2] - ltrb[0], ltrb[3] - ltrb[1]);
+    xs.iter().any(|x| most >= width - x) || ys.iter().any(|y| most >= height - y)
+}
+
+/// The stream's pixels a plan draws, the clip each draw is scissored to, and the open layers.
+struct Builder {
+    plan: Plan,
+    clips: Vec<Box4>,
+    /// Beside each clip, the rounded clip it came from.
+    rounds: Vec<Option<RoundClip>>,
+    /// Why a draw under a rounded clip is left to the CPU.
+    refused: Option<&'static str>,
+    /// The open layers' indices, the root first; a layer that shows nothing is `None`, and
+    /// so is everything inside it.
+    open: Vec<Option<usize>>,
+    shelf: (u32, u32, u32),
+}
+
+impl Builder {
+    fn layer(&mut self) -> Option<&mut Layer> {
+        let index = (*self.open.last()?)?;
+        self.plan.layers.get_mut(index)
     }
 
-    fn push(&mut self, rect: Box4, target: Box4, uv: [f32; 4], color: [f32; 4], kind: u32, picture: u32) {
+    /// The clip and the open layer's pixels, or none when the open layer shows nothing.
+    fn place(&self) -> Option<(Box4, Box4)> {
+        let index = (*self.open.last()?)?;
+        Some((*self.clips.last()?, self.plan.layers[index].target()))
+    }
+
+    /// The scissor of a shape: the clip within the layer, in the layer's pixels; none when
+    /// it falls between pixels.
+    #[allow(clippy::cast_possible_truncation, reason = "whole pixels of a layer")]
+    fn scissor(clip: Box4, target: Box4) -> Option<[f32; 4]> {
+        let shown = meet(clip, target);
+        whole(shown).then(|| [shown[0] - target[0], shown[1] - target[1], shown[2] - target[0], shown[3] - target[1]].map(|side| side as f32))
+    }
+
+    #[allow(clippy::cast_possible_truncation, reason = "a layer's origin")]
+    fn offset(target: Box4) -> [f32; 4] {
+        [-target[0] as f32, -target[1] as f32, 0.0, 0.0]
+    }
+
+    /// How the rounded clips cut a draw within `bounds`, as Graphite's clip stack decides:
+    /// not at all where a clip contains it; a fill that holds the clip becomes the clip's
+    /// rounded rect; other cuts go to `sk_analytic_clip`, one clip at most, and a fill cut
+    /// otherwise (drawn as an intersection Graphite works out) is left to the CPU.
+    fn cut(&mut self, bounds: Box4, fill: bool, target: Box4) -> Cut {
+        let mut cut = Cut::Analytic(0);
+        for round in self.rounds.iter().rev().flatten().copied() {
+            if round.contains(bounds) {
+                continue;
+            }
+            if cut != Cut::Analytic(0) {
+                self.refused = Some("PushRoundedClip twice");
+                return Cut::Analytic(0);
+            }
+            if fill {
+                let rect = round.rect.map(f64::from);
+                if bounds[0] <= rect[0] && bounds[1] <= rect[1] && bounds[2] >= rect[2] && bounds[3] >= rect[3] {
+                    cut = Cut::Replace(round);
+                    continue;
+                }
+                self.refused = Some("PushRoundedClip cutting a fill");
+                return Cut::Analytic(0);
+            }
+            let Some(gpu) = round.analytic(target) else {
+                self.refused = Some("PushRoundedClip of uneven corners");
+                return Cut::Analytic(0);
+            };
+            if self.plan.analytics.is_empty() {
+                self.plan.analytics.push(AnalyticGpu::default());
+            }
+            cut = Cut::Analytic(u32::try_from(self.plan.analytics.len()).unwrap_or(0));
+            self.plan.analytics.push(gpu);
+        }
+        cut
+    }
+
+    fn put_shape(&mut self, step: Step, mut shape: Shape, bounds: Box4, fill: bool, target: Box4) {
+        match self.cut(bounds, fill, target) {
+            Cut::Analytic(index) => shape.analytic = index,
+            Cut::Replace(round) => {
+                round.shape(&mut shape);
+                if let Some(layer) = self.layer() {
+                    layer.shape(Step::RRect, shape);
+                }
+                return;
+            }
+        }
+        if let Some(layer) = self.layer() {
+            layer.shape(step, shape);
+        }
+    }
+
+    /// A box drawn over `rect` of a draw whose whole geometry is `bounds`.
+    #[allow(clippy::too_many_arguments, reason = "a quad's fields")]
+    fn push_quad(&mut self, (rect, bounds): (Box4, Box4), target: Box4, uv: [f32; 4], color: [f32; 4], kind: u32, picture: u32, level: u32) {
         #[allow(clippy::cast_possible_truncation, reason = "whole pixels of a tile")]
         let rect = [
             (rect[0] - target[0]) as f32,
@@ -223,45 +503,667 @@ impl Plan {
             (rect[2] - target[0]) as f32,
             (rect[3] - target[1]) as f32,
         ];
-        self.quads.push(Quad { rect, uv, color, kind, picture, pad: [0; 2] });
+        let analytic = match self.cut(bounds, kind != KIND_MASK, target) {
+            Cut::Analytic(index) => index,
+            Cut::Replace(round) => {
+                if kind != KIND_SOLID {
+                    self.refused = Some("PushRoundedClip around a picture");
+                    return;
+                }
+                let scissor = Self::scissor(*self.clips.last().unwrap_or(&target), target);
+                let Some(scissor) = scissor else {
+                    self.refused = Some("PushRoundedClip between pixels");
+                    return;
+                };
+                let mut shape = Shape {
+                    flags: [0.0; 4],
+                    radii: [0.0; 4],
+                    ltrb: [0.0; 4],
+                    center: [0.0; 4],
+                    offset: Self::offset(target),
+                    color,
+                    clip: scissor,
+                    map: [0.0; 4],
+                    inv: [0.0; 4],
+                    kind: PAINT_COLOR,
+                    picture: 0,
+                    level: 0,
+                    pad: 0,
+                    analytic: 0,
+                    spare: [0; 3],
+                };
+                round.shape(&mut shape);
+                if let Some(layer) = self.layer() {
+                    layer.shape(Step::RRect, shape);
+                }
+                return;
+            }
+        };
+        if let Some(layer) = self.layer() {
+            layer.quad(Quad { rect, uv, color, kind, picture, pad: [level, mip_bias().to_bits()], analytic, spare: [0; 3] });
+        }
     }
 
     fn picture(&mut self, image: &Arc<Pixmap>) -> u32 {
-        let index = match self.pictures.iter().position(|(kept, _)| Arc::ptr_eq(kept, image)) {
+        let pictures = &mut self.plan.pictures;
+        let index = match pictures.iter().position(|(kept, _)| Arc::ptr_eq(kept, image)) {
             Some(index) => index,
             None => {
-                self.pictures.push((Arc::clone(image), false));
-                self.pictures.len() - 1
+                pictures.push((Arc::clone(image), false));
+                pictures.len() - 1
             }
         };
         u32::try_from(index).unwrap_or(u32::MAX)
     }
 
-    /// A picture laid one texel a pixel over `rect`: false when nothing of it shows, none when
-    /// a side it shows falls between pixels.
-    #[allow(clippy::cast_possible_truncation, reason = "whole texels of a picture")]
-    fn texels(&mut self, image: &Arc<Pixmap>, rect: Box4, at: Box4, clip: Box4, target: Box4, opacity: f32) -> Option<bool> {
-        let shown = meet(rect, clip);
-        if empty(shown) || opacity == 0.0 || empty(meet(shown, target)) {
-            return Some(false);
+    /// A rect filled with `color`: on whole pixels as Graphite's `CoverBoundsRenderStep`
+    /// draws it, otherwise antialiased through `AnalyticRRectRenderStep`.
+    fn fill(&mut self, rect: Box4, color: Rgba) -> Result<(), &'static str> {
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        if color.a == 0 || empty(meet(meet(rect, clip), target)) {
+            return Ok(());
         }
-        if !whole(shown) || !whole(at) {
+        let paint = premultiplied(color, 1.0);
+        if let Some(rect) = aligned(rect) {
+            let shown = meet(meet(rect, clip), target);
+            if empty(shown) {
+                return Ok(());
+            }
+            if !whole(shown) {
+                return Err("Fill clipped between pixels");
+            }
+            self.push_quad((shown, rect), target, [0.0; 4], paint, KIND_SOLID, 0, 0);
+            return Ok(());
+        }
+        let scissor = Self::scissor(clip, target).ok_or("Fill clipped between pixels")?;
+        let ltrb = single(rect);
+        let aa = if rect_insets_cross(ltrb, 0.0, 1.0) { COMPLEX_AA_INSETS } else { 1.0 };
+        let shape = Shape {
+            flags: [-1.0; 4],
+            radii: [ltrb[0], ltrb[2], ltrb[2], ltrb[0]],
+            ltrb: [ltrb[1], ltrb[1], ltrb[3], ltrb[3]],
+            center: [(ltrb[0] + ltrb[2]) * 0.5, (ltrb[1] + ltrb[3]) * 0.5, SOLID_INTERIOR, aa],
+            offset: Self::offset(target),
+            color: paint,
+            clip: scissor,
+            map: [0.0; 4],
+            inv: [0.0; 4],
+            kind: PAINT_COLOR,
+            picture: 0,
+            level: 0,
+            pad: 0,
+            analytic: 0,
+            spare: [0; 3],
+        };
+        self.put_shape(Step::RRect, shape, rect, true, target);
+        Ok(())
+    }
+
+    /// A gradient's tile, drawn as Blink hands it to Graphite: its tile's rect, antialiased,
+    /// painted by the gradient within the window.
+    #[allow(clippy::cast_possible_truncation, reason = "Skia maps in single precision")]
+    fn gradient(&mut self, tile: &bunny_ui::render::web::GradientTile) -> Result<(), &'static str> {
+        use bunny_ui::render::web::{Shading, Spread};
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        let rect = [tile.tile.left, tile.tile.top, tile.tile.right, tile.tile.bottom];
+        let window = [tile.window.left, tile.window.top, tile.window.right, tile.window.bottom];
+        let shown = meet(meet(meet(rect, window), clip), target);
+        if empty(shown) || tile.scale <= 0.0 {
+            return Ok(());
+        }
+        if !whole(window) {
+            return Err("Gradient between pixels");
+        }
+        let scissor = Self::scissor(meet(clip, window), target).ok_or("Gradient clipped between pixels")?;
+        let ramp = &tile.ramp;
+        let mut stops: Vec<(f64, Rgba)> = ramp.stops.iter().map(|&(offset, color)| (offset.clamp(0.0, 1.0), color)).collect();
+        let (Some(&first), Some(&last)) = (stops.first(), stops.last()) else {
+            return Ok(());
+        };
+        if first.0 > 0.0 {
+            stops.insert(0, (0.0, first.1));
+        }
+        if last.0 < 1.0 {
+            stops.push((1.0, last.1));
+        }
+        if stops.len() > RAMP_STOPS {
+            return Err("Gradient of many stops");
+        }
+        let mut gpu = RampGpu::default();
+        for (index, (offset, color)) in stops.iter().enumerate() {
+            gpu.colors[index] = premultiplied(*color, 1.0);
+            gpu.offsets[index] = *offset as f32;
+        }
+        gpu.count = u32::try_from(stops.len()).unwrap_or(0);
+        gpu.spread = match ramp.spread {
+            Spread::Pad => 0,
+            Spread::Repeat => 1,
+            Spread::Reflect => 2,
+        };
+        // pixel to the tile's CSS pixels: (x - left) / scale
+        let (left, top, scale) = (tile.tile.left, tile.tile.top, tile.scale);
+        match ramp.shading {
+            Shading::Linear { start, end } => {
+                let (vx, vy) = (end.0 - start.0, end.1 - start.1);
+                let squared = vx * vx + vy * vy;
+                if squared == 0.0 {
+                    return Err("Gradient of no length");
+                }
+                let (ax, ay) = (vx / squared / scale, vy / squared / scale);
+                let constant = -(vx * (left / scale + start.0) + vy * (top / scale + start.1)) / squared;
+                gpu.across = [ax as f32, ay as f32, constant as f32, 0.0];
+            }
+            Shading::Radial { center, radii, inner } => {
+                if inner != 0.0 || radii.0 <= 0.0 || radii.1 <= 0.0 {
+                    return Err("Gradient radial with a focus");
+                }
+                let (sx, sy) = (1.0 / (scale * radii.0), 1.0 / (scale * radii.1));
+                gpu.across = [sx as f32, 0.0, (-(left / scale + center.0) / radii.0) as f32, 0.0];
+                gpu.down = [sy as f32, (-(top / scale + center.1) / radii.1) as f32, 0.0, 0.0];
+                gpu.radial = 1;
+            }
+            Shading::Conic { .. } => return Err("Gradient conic"),
+        }
+        if let Some(dither) = tile.dither {
+            let origin = dither.origin();
+            gpu.dither = [origin.0 - window[0] as i32, origin.1 - window[1] as i32, 0, GPU_TILE_ROWS];
+            gpu.dithered = 1;
+        }
+        let index = u32::try_from(self.plan.ramps.len()).unwrap_or(u32::MAX);
+        self.plan.ramps.push(gpu);
+        let ltrb = single(rect);
+        let aa = if rect_insets_cross(ltrb, 0.0, 1.0) { COMPLEX_AA_INSETS } else { 1.0 };
+        let shape = Shape {
+            flags: [-1.0; 4],
+            radii: [ltrb[0], ltrb[2], ltrb[2], ltrb[0]],
+            ltrb: [ltrb[1], ltrb[1], ltrb[3], ltrb[3]],
+            center: [(ltrb[0] + ltrb[2]) * 0.5, (ltrb[1] + ltrb[3]) * 0.5, SOLID_INTERIOR, aa],
+            offset: Self::offset(target),
+            color: [1.0; 4],
+            clip: scissor,
+            map: [0.0; 4],
+            inv: [0.0; 4],
+            kind: PAINT_GRADIENT,
+            picture: index,
+            level: 0,
+            pad: 0,
+            analytic: 0,
+            spare: [0; 3],
+        };
+        self.put_shape(Step::RRect, shape, rect, true, target);
+        Ok(())
+    }
+
+    /// A box shadow Graphite draws without a blur: an inset one without blur is Blink's
+    /// `FillRectWithRoundedHole`, the element's enclosing pixels grown against the offset with
+    /// the hole cut out, clipped to the element; a ring when the hole sits evenly inside.
+    fn shadow(&mut self, shadow: &bunny_ui::render::web::BoxShadow) -> Result<(), &'static str> {
+        use bunny_ui::render::web::{Area, Cast, Rounded};
+        if shadow.color.a == 0 {
+            return Ok(());
+        }
+        let Cast::Inset { hole, offset: (dx, dy) } = &shadow.cast else {
+            return Err("Shadow outer");
+        };
+        if shadow.sigma != 0.0 {
+            return Err("Shadow inset blurred");
+        }
+        let element = shadow.element.area;
+        let bound = [element.left, element.top, element.right, element.bottom];
+        if !shadow.element.is_plain() || !whole(bound) {
+            return Err("Shadow inset in a rounded element");
+        }
+        // Blink's AreaCastingShadowInHole without blur
+        let outer = Area {
+            left: element.left.floor() - dx.max(0.0).ceil(),
+            top: element.top.floor() - dy.max(0.0).ceil(),
+            right: element.right.ceil() - dx.min(0.0).floor(),
+            bottom: element.bottom.ceil() - dy.min(0.0).floor(),
+        };
+        let clip = *self.clips.last().ok_or("Shadow")?;
+        self.clips.push(meet(clip, bound));
+        self.rounds.push(None);
+        let drawn = self.ring(&Rounded::new(outer, [(0.0, 0.0); 4]), hole, shadow.color);
+        self.clips.pop();
+        self.rounds.pop();
+        drawn
+    }
+
+    /// A rounded rect: a rect when Skia reduced it to one, else `AnalyticRRectRenderStep`'s
+    /// filled round rect.
+    fn fill_rounded(&mut self, shape: &bunny_ui::render::web::Rounded, color: Rgba) -> Result<(), &'static str> {
+        let rrect = shape.skia();
+        let ltrb = rrect.rect();
+        if rrect.is_rect() {
+            return self.fill(ltrb.map(f64::from), color);
+        }
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        if color.a == 0 || empty(meet(meet(ltrb.map(f64::from), clip), target)) {
+            return Ok(());
+        }
+        let scissor = Self::scissor(clip, target).ok_or("FillRounded clipped between pixels")?;
+        let (xs, ys) = if rrect.is_oval() {
+            let (x, y) = ((ltrb[2] - ltrb[0]) * 0.5, (ltrb[3] - ltrb[1]) * 0.5);
+            ([x; 4], [y; 4])
+        } else {
+            let radii = rrect.radii();
+            (radii.map(|radius| radius.x), radii.map(|radius| radius.y))
+        };
+        let aa = if rrect_insets_cross(ltrb, xs, ys, 0.0, 1.0) { COMPLEX_AA_INSETS } else { 1.0 };
+        let instance = Shape {
+            flags: xs,
+            radii: ys,
+            ltrb,
+            center: [(ltrb[0] + ltrb[2]) * 0.5, (ltrb[1] + ltrb[3]) * 0.5, SOLID_INTERIOR, aa],
+            offset: Self::offset(target),
+            color: premultiplied(color, 1.0),
+            clip: scissor,
+            map: [0.0; 4],
+            inv: [0.0; 4],
+            kind: PAINT_COLOR,
+            picture: 0,
+            level: 0,
+            pad: 0,
+            analytic: 0,
+            spare: [0; 3],
+        };
+        self.put_shape(Step::RRect, instance, ltrb.map(f64::from), true, target);
+        Ok(())
+    }
+
+    /// A rect or rounded rect stroked down the middle of a ring `width` wide, as Graphite's
+    /// `drawDRRect` and `drawRect` with a stroke hand it to `AnalyticRRectRenderStep`: `rect`
+    /// is the stroke's middle and `radii` its corners' (zero for mitered ones), `round` when
+    /// a corner is rounded to exactly the stroke's half width.
+    fn stroke(&mut self, rect: [f32; 4], radii: [f32; 4], width: f32, round: bool, color: Rgba) -> Result<(), &'static str> {
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        let radius = width * 0.5;
+        let outer = [rect[0] - radius, rect[1] - radius, rect[2] + radius, rect[3] + radius].map(f64::from);
+        if color.a == 0 || empty(meet(meet(outer, clip), target)) {
+            return Ok(());
+        }
+        let scissor = Self::scissor(clip, target).ok_or("stroke clipped between pixels")?;
+        let size = (rect[2] - rect[0], rect[3] - rect[1]);
+        let (mut weight, inset) =
+            if (size.0 - 2.0 * radius <= 0.0 || size.1 - 2.0 * radius <= 0.0) && radius > 0.0 { (SOLID_INTERIOR, -radius) } else { (STROKE_INTERIOR, radius) };
+        let join = if round { -1.0 } else if size.0 == 0.0 || size.1 == 0.0 { 0.0 } else { 1.0 };
+        let rounded = radii.iter().any(|radius| *radius > 0.0);
+        let cross = if rounded { rrect_insets_cross(rect, radii, radii, inset, 1.0) } else { rect_insets_cross(rect, inset, 1.0) };
+        let mut aa = 1.0;
+        if cross {
+            aa = COMPLEX_AA_INSETS;
+            if weight == STROKE_INTERIOR {
+                weight = FILLED_STROKE_INTERIOR;
+            }
+        }
+        let instance = Shape {
+            flags: [-2.0, 0.0, radius, join],
+            radii,
+            ltrb: rect,
+            center: [(rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5, weight, aa],
+            offset: Self::offset(target),
+            color: premultiplied(color, 1.0),
+            clip: scissor,
+            map: [0.0; 4],
+            inv: [0.0; 4],
+            kind: PAINT_COLOR,
+            picture: 0,
+            level: 0,
+            pad: 0,
+            analytic: 0,
+            spare: [0; 3],
+        };
+        self.put_shape(Step::RRect, instance, outer, false, target);
+        Ok(())
+    }
+
+    /// A ring of one color: Graphite strokes it when it is one width all round with circular
+    /// corners that match; anything else it clips, which this module leaves to the CPU.
+    fn ring(&mut self, outer: &bunny_ui::render::web::Rounded, inner: &bunny_ui::render::web::Rounded, color: Rgba) -> Result<(), &'static str> {
+        let (outer, inner) = (outer.skia(), inner.skia());
+        let (o, i) = (outer.rect(), inner.rect());
+        let gap = [i[0] - o[0], i[1] - o[1], o[2] - i[2], o[3] - i[3]];
+        let tolerance = 0.0039f32;
+        let width = gap[0];
+        if !gap.iter().all(|side| *side > tolerance && (side - width).abs() <= tolerance) {
+            return Err("FillRing of uneven widths");
+        }
+        let radius = 0.5 * width;
+        let rect = [o[0] + radius, o[1] + radius, o[2] - radius, o[3] - radius];
+        let circular = |x: f32, y: f32| (x - y).abs() <= tolerance;
+        let (outer_radii, inner_radii) = (outer.radii(), inner.radii());
+        let mut corners = [0.0f32; 4];
+        let mut join: Option<bool> = None;
+        for (at, (o, i)) in outer_radii.iter().zip(&inner_radii).enumerate() {
+            if !circular(o.x, o.y) {
+                return Err("FillRing of elliptical corners");
+            }
+            let corner = if o.x.abs() <= tolerance {
+                if join == Some(true) {
+                    return Err("FillRing of mixed corners");
+                }
+                join = Some(false);
+                0.0
+            } else {
+                let corner = o.x - radius;
+                if corner < -tolerance {
+                    return Err("FillRing of tight corners");
+                }
+                if corner <= tolerance {
+                    if join == Some(false) {
+                        return Err("FillRing of mixed corners");
+                    }
+                    join = Some(true);
+                    0.0
+                } else {
+                    corner
+                }
+            };
+            let expected = (corner - radius).max(0.0);
+            if !circular(i.x, expected) || !circular(i.y, expected) {
+                return Err("FillRing of unmatched corners");
+            }
+            corners[at] = corner;
+        }
+        self.stroke(rect, corners, width, join.unwrap_or(true), color)
+    }
+
+    /// A picture shown in `rect` (sides between pixels), as Graphite's `drawImageRect` hands
+    /// it to `PerEdgeAAQuadRenderStep` with an image shader.
+    #[allow(clippy::cast_possible_truncation, reason = "Skia maps in single precision")]
+    #[allow(dead_code, reason = "pictures between pixels, for the cut and placed samplings")]
+    fn image_quad(&mut self, image: &Arc<Pixmap>, rect: Box4, level: u32) -> Result<(), &'static str> {
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        if empty(meet(meet(rect, clip), target)) {
+            return Ok(());
+        }
+        let scissor = Self::scissor(clip, target).ok_or("Image clipped between pixels")?;
+        let ltrb = single(rect);
+        let (width, height) = (image.width as f32, image.height as f32);
+        // SkMatrix::RectToRect(dst, src): local to texels
+        let (sx, sy) = (width / (ltrb[2] - ltrb[0]), height / (ltrb[3] - ltrb[1]));
+        let map = [sx, sy, -ltrb[0] * sx, -ltrb[1] * sy];
+        let index = self.picture(image);
+        if level > 0 {
+            self.plan.pictures[index as usize].1 = true;
+        }
+        let instance = Shape {
+            flags: [1.0; 4],
+            radii: [ltrb[0], ltrb[2], ltrb[2], ltrb[0]],
+            ltrb: [ltrb[1], ltrb[1], ltrb[3], ltrb[3]],
+            center: [0.0; 4],
+            offset: Self::offset(target),
+            color: [1.0; 4],
+            clip: scissor,
+            map,
+            inv: [1.0 / width, 1.0 / height, 0.0, 0.0],
+            kind: PAINT_PICTURE,
+            picture: index,
+            level,
+            pad: mip_bias().to_bits(),
+            analytic: 0,
+            spare: [0; 3],
+        };
+        self.put_shape(Step::EdgeQuad, instance, rect, true, target);
+        Ok(())
+    }
+
+    /// A picture laid one texel a pixel over `rect`, none when a side it shows falls between
+    /// pixels.
+    #[allow(clippy::cast_possible_truncation, reason = "whole texels of a picture")]
+    fn texels(&mut self, image: &Arc<Pixmap>, rect: Box4, opacity: f32) -> Option<()> {
+        let (clip, target) = self.place()?;
+        let shown = meet(meet(rect, clip), target);
+        if empty(shown) || opacity == 0.0 {
+            return Some(());
+        }
+        if !whole(shown) || !whole(rect) {
             return None;
         }
         let index = self.picture(image);
-        let shown = meet(shown, target);
-        let texel = [(shown[0] - at[0]) as f32, (shown[1] - at[1]) as f32, 0.0, 0.0];
-        self.push(shown, target, texel, [opacity; 4], KIND_TEXELS, index);
-        Some(true)
+        let texel = [(shown[0] - rect[0]) as f32, (shown[1] - rect[1]) as f32, 0.0, 0.0];
+        self.push_quad((shown, rect), target, texel, [opacity; 4], KIND_TEXELS, index, 0);
+        Some(())
+    }
+
+    fn glyph(&mut self, mask: &Arc<Coverage>, left: i64, top: i64, color: Rgba) -> Result<(), &'static str> {
+        let refused = "Glyph";
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        let (width, height) = (u32::try_from(mask.width).map_err(|_| refused)?, u32::try_from(mask.height).map_err(|_| refused)?);
+        #[allow(clippy::cast_precision_loss, reason = "glyph origins are small")]
+        let (left, top) = (left as f64, top as f64);
+        let rect = meet(meet([left, top, left + f64::from(width), top + f64::from(height)], clip), target);
+        if empty(rect) || color.a == 0 {
+            return Ok(());
+        }
+        if !whole(rect) {
+            return Err(refused);
+        }
+        let at = match self.plan.masks.iter().find(|(kept, _)| Arc::ptr_eq(kept, mask)) {
+            Some((_, at)) => *at,
+            None => {
+                if self.shelf.0 + width > ATLAS_WIDTH {
+                    self.shelf = (0, self.shelf.1 + self.shelf.2, 0);
+                }
+                if width > ATLAS_WIDTH || self.shelf.1 + height > ATLAS_HEIGHT {
+                    return Err(refused);
+                }
+                let at = (self.shelf.0, self.shelf.1);
+                self.shelf = (self.shelf.0 + width, self.shelf.1, self.shelf.2.max(height));
+                self.plan.atlas = (self.plan.atlas.0.max(at.0 + width), self.plan.atlas.1.max(at.1 + height));
+                self.plan.masks.push((Arc::clone(mask), at));
+                at
+            }
+        };
+        #[allow(clippy::cast_possible_truncation, reason = "texels of the atlas")]
+        let texel = [(f64::from(at.0) + rect[0] - left) as f32, (f64::from(at.1) + rect[1] - top) as f32, 0.0, 0.0];
+        self.push_quad((rect, rect), target, texel, premultiplied(color, 1.0), KIND_MASK, 0, 0);
+        Ok(())
+    }
+
+    /// A picture drawn by `Sampling::Mipmap` into `area`: snapped to whole pixels as the CPU
+    /// snaps it, sampled through the image shader's inverted local matrix, from its mipmaps when
+    /// shown smaller than Skia's `CanDisableMipmap` lets go of them.
+    #[allow(clippy::cast_possible_truncation, reason = "Skia maps in single precision")]
+    fn image(&mut self, image: &Arc<Pixmap>, area: Box4) -> Result<(), &'static str> {
+        let rect = area.map(f64::round);
+        let size = (rect[2] - rect[0], rect[3] - rect[1]);
+        let (width, height) = (f64::from(image.width), f64::from(image.height));
+        if size.0 <= 0.0 || size.1 <= 0.0 || image.width == 0 || image.height == 0 {
+            return Ok(());
+        }
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        if size == (width, height) {
+            return self.texels(image, rect, 1.0).ok_or("Image clipped between pixels");
+        }
+        let shown = meet(meet(rect, clip), target);
+        if empty(shown) {
+            return Ok(());
+        }
+        if !whole(shown) || !whole(rect) {
+            return Err("Image clipped between pixels");
+        }
+        let index = self.picture(image);
+        let mipmapped = (size.0 / width).min(size.1 / height) < f64::from(std::f32::consts::FRAC_1_SQRT_2);
+        if mipmapped {
+            self.plan.pictures[index as usize].1 = true;
+        }
+        // SkMatrix::RectToRect(src, dst), inverted
+        let (left, top) = (rect[0] as f32, rect[1] as f32);
+        let (sx, sy) = (size.0 as f32 / width as f32, size.1 as f32 / height as f32);
+        let (ix, iy) = (1.0 / sx, 1.0 / sy);
+        let uv = [ix, iy, -left * ix, -top * iy];
+        #[allow(clippy::cast_possible_truncation, reason = "a layer's origin")]
+        let color = [target[0] as f32, target[1] as f32, f32::from(u8::from(mipmapped)), 1.0];
+        self.push_quad((shown, rect), target, uv, color, KIND_SAMPLED, index, 0);
+        Ok(())
+    }
+
+    /// Opens a layer over `bound` (the clip's pixels when none): its pixels are those of the
+    /// bound within the clip and the open layer, rounded out.
+    #[allow(clippy::cast_possible_truncation, reason = "whole pixels, checked small")]
+    fn push_layer(&mut self, bound: Option<[i64; 4]>) {
+        let Some((clip, target)) = self.place() else {
+            self.open.push(None);
+            return;
+        };
+        let mut shown = meet(clip, target);
+        if let Some(bound) = bound {
+            #[allow(clippy::cast_precision_loss, reason = "a layer's bound")]
+            let bound = bound.map(|side| side as f64);
+            shown = meet(shown, bound);
+        }
+        if empty(shown) {
+            self.open.push(None);
+            return;
+        }
+        let bounds = [shown[0].floor() as i64, shown[1].floor() as i64, shown[2].ceil() as i64, shown[3].ceil() as i64];
+        self.plan.layers.push(Layer { bounds, ..Layer::default() });
+        self.open.push(Some(self.plan.layers.len() - 1));
+    }
+
+    /// Closes the open layer and shows it in the one under it at `opacity`.
+    #[allow(clippy::cast_possible_truncation, reason = "opacity in single precision")]
+    fn pop_layer(&mut self, opacity: f64) -> Result<(), &'static str> {
+        if self.open.len() < 2 {
+            return Ok(());
+        }
+        let Some(closed) = self.open.pop().flatten() else {
+            return Ok(());
+        };
+        let bounds = self.plan.layers[closed].target();
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        let opacity = opacity.clamp(0.0, 1.0) as f32;
+        self.plan.order.push(closed);
+        let shown = meet(meet(bounds, clip), target);
+        if empty(shown) || opacity == 0.0 {
+            return Ok(());
+        }
+        if !whole(shown) {
+            return Err("PopLayer clipped between pixels");
+        }
+        let texel = [(shown[0] - bounds[0]) as f32, (shown[1] - bounds[1]) as f32, 0.0, 0.0];
+        let picture = LAYER_BIT | u32::try_from(closed).unwrap_or(0);
+        self.push_quad((shown, bounds), target, texel, [opacity; 4], KIND_TEXELS, picture, 0);
+        Ok(())
+    }
+}
+
+
+impl Plan {
+    /// What `stream` draws into a target `size` pixels large whose top left lies at `origin`
+    /// in the stream's pixels; the kind of what it cannot draw when it holds one.
+    fn of(stream: &Stream, origin: (i64, i64), size: (u32, u32)) -> Result<Self, &'static str> {
+        let surface = stream.surface();
+        let (shift_x, shift_y) = match surface {
+            Drawn::Cropped { window } => (i64::from(window.left), i64::from(window.top)),
+            _ => (0, 0),
+        };
+        if size.0 > 1 << 14 || size.1 > 1 << 14 {
+            return Err("target too large");
+        }
+        let area = surface.area();
+        let (left, top) = (origin.0 + shift_x, origin.1 + shift_y);
+        let root = Layer { bounds: [left, top, left + i64::from(size.0), top + i64::from(size.1)], ..Layer::default() };
+        let mut builder = Builder {
+            plan: Self { layers: vec![root], ..Self::default() },
+            clips: vec![[area.left, area.top, area.right, area.bottom]],
+            rounds: vec![None],
+            refused: None,
+            open: vec![Some(0)],
+            shelf: (0, 0, 0),
+        };
+        for command in stream.commands() {
+            let clip = *builder.clips.last().ok_or("PopClip")?;
+            let refused = command.kind();
+            match command {
+                Command::PushClip(area) => {
+                    builder.clips.push(meet(clip, [area.left, area.top, area.right, area.bottom]));
+                    builder.rounds.push(None);
+                }
+                Command::PushRoundedClip(shape) => {
+                    let rrect = shape.skia();
+                    let rect = rrect.rect();
+                    let round = (!rrect.is_rect()).then(|| RoundClip { rect, radii: rrect.radii().map(|radius| (radius.x, radius.y)), oval: rrect.is_oval() });
+                    // Graphite scissors to the clip's bounds rounded out
+                    let bound = rect.map(f64::from);
+                    let out = [bound[0].floor(), bound[1].floor(), bound[2].ceil(), bound[3].ceil()];
+                    builder.clips.push(meet(clip, if round.is_some() { out } else { bound }));
+                    builder.rounds.push(round);
+                }
+                Command::PopClip => {
+                    builder.clips.pop();
+                    builder.rounds.pop();
+                    if builder.clips.is_empty() {
+                        return Err(refused);
+                    }
+                }
+                Command::EnterTiles(_) | Command::LeaveTiles => {}
+                Command::PushLayer => builder.push_layer(None),
+                Command::PushBoundedLayer(bound) => {
+                    builder.push_layer(Some([bound.left, bound.top, bound.right, bound.bottom].map(i64::from)));
+                }
+                Command::PopLayer(opacity) => builder.pop_layer(*opacity)?,
+                Command::Fill { area, color } => builder.fill([area.left, area.top, area.right, area.bottom], *color)?,
+                Command::FillRounded { shape, color } => builder.fill_rounded(shape, *color)?,
+                Command::FillRing { outer, inner, colors, .. } => {
+                    if colors.iter().any(|color| *color != colors[0]) {
+                        return Err("FillRing of many colors");
+                    }
+                    builder.ring(outer, inner, colors[0])?;
+                }
+                Command::Frame { area, width, color, .. } => {
+                    let half = width / 2.0;
+                    #[allow(clippy::cast_possible_truncation, reason = "Skia draws in single precision")]
+                    let rect = [(area.left + half) as f32, (area.top + half) as f32, (area.right - half) as f32, (area.bottom - half) as f32];
+                    #[allow(clippy::cast_possible_truncation, reason = "Skia draws in single precision")]
+                    builder.stroke(rect, [0.0; 4], *width as f32, false, *color)?;
+                }
+                Command::Glyph { mask, left, top, color } => builder.glyph(mask, *left, *top, *color)?,
+                Command::Gradient(tile) => builder.gradient(tile)?,
+                Command::Shadow(shadow) => builder.shadow(shadow)?,
+                Command::Pixels { image, left, top, alpha } => {
+                    #[allow(clippy::cast_precision_loss, reason = "picture origins are small")]
+                    let (left, top) = (*left as f64, *top as f64);
+                    let rect = [left, top, left + f64::from(image.width), top + f64::from(image.height)];
+                    builder.texels(image, rect, f32::from(*alpha) / 255.0).ok_or(refused)?;
+                }
+                Command::Image { image, area, sampling: Sampling::Mipmap(_) } => {
+                    builder.image(image, [area.left, area.top, area.right, area.bottom])?;
+                }
+                Command::Image { sampling: Sampling::Placed(_), .. } => return Err("Image placed"),
+                Command::Image { sampling: Sampling::Cut(..), .. } => return Err("Image cut"),
+                _ => return Err(refused),
+            }
+            if let Some(refused) = builder.refused {
+                return Err(refused);
+            }
+        }
+        let mut plan = builder.plan;
+        plan.order.push(0);
+        Ok(plan)
     }
 }
 
 /// Whether `stream` can be drawn on the GPU, whole.
 pub fn draws(stream: &Stream) -> bool {
-    let area = stream.surface().area();
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a surface's size")]
-    let size = ((area.right - area.left) as u32, (area.bottom - area.top) as u32);
-    Plan::of(stream, (0, 0), size).is_ok()
+    refusal(stream).is_none()
 }
 
 /// The kind of the first command that keeps `stream` on the CPU, if one does.
@@ -276,7 +1178,27 @@ const SHADERS: &str = r"
 #include <metal_stdlib>
 using namespace metal;
 
-struct Quad { float4 rect; float4 uv; float4 color; uint kind; uint picture; uint2 pad; };
+struct Quad { float4 rect; float4 uv; float4 color; uint kind; uint picture; uint2 pad; uint analytic; uint spare0; uint spare1; uint spare2; };
+
+struct Analytic { float4 rect; float4 pair; float4 edges; };
+
+// sk_analytic_clip
+static float analytic_clip(const device Analytic* analytics, uint index, float2 coords) {
+    if (index == 0) { return 1.0; }
+    Analytic clip = analytics[index];
+    float4 rect = clip.rect;
+    float2 radiusPlusHalf = clip.pair.xy;
+    float4 edgeSelect = clip.edges;
+    float2 radius = float2(abs(radiusPlusHalf.x));
+    float2 dxy0 = edgeSelect.xy * ((rect.xy + radius) - coords);
+    float2 dxy1 = edgeSelect.zw * (coords - (rect.zw - radius));
+    float2 dxy = max(max(dxy0, dxy1), 0.0);
+    float circleCornerAlpha = saturate(radius.x * (1.0 - length(dxy * radiusPlusHalf.y)));
+    float4 rectEdgeAlphas = saturate(float4(coords - rect.xy, rect.zw - coords));
+    rectEdgeAlphas = mix(rectEdgeAlphas, float4(1), edgeSelect);
+    float alpha = circleCornerAlpha * rectEdgeAlphas.x * rectEdgeAlphas.y * rectEdgeAlphas.z * rectEdgeAlphas.w;
+    return radiusPlusHalf.x < 0 ? (1 - alpha) : alpha;
+}
 
 struct Out {
     float4 position [[position]];
@@ -286,6 +1208,8 @@ struct Out {
     float4 texel [[flat]];
     uint kind [[flat]];
     uint level [[flat]];
+    float bias [[flat]];
+    uint analytic [[flat]];
 };
 
 vertex Out tile_vertex(uint vertex_id [[vertex_id]], uint instance [[instance_id]],
@@ -302,25 +1226,568 @@ vertex Out tile_vertex(uint vertex_id [[vertex_id]], uint instance [[instance_id
     out.texel = quad.uv;
     out.kind = quad.kind;
     out.level = quad.pad.x;
+    out.bias = as_type<float>(quad.pad.y);
+    out.analytic = quad.analytic;
     return out;
 }
 
-fragment float4 tile_fragment(Out in [[stage_in]], texture2d<float> atlas [[texture(0)]],
-                              texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]]) {
+static float4 tile_paint(Out in, texture2d<float> atlas,
+                              texture2d<float> picture, sampler smooth) {
     uint2 texel = uint2(in.position.xy - in.rect.xy + in.texel.xy);
     switch (in.kind) {
         case 0: return in.color;
         case 1: return in.color * atlas.read(texel).r;
         case 2: return picture.read(texel) * in.color.a;
-        default: return picture.sample(smooth, in.uv, level(float(in.level))) * in.color.a;
+        default: {
+            float2 local = in.position.xy + in.color.xy;
+            float2 coords = local * in.texel.xy + in.texel.zw;
+            float2 inv = float2(1.0 / float(picture.get_width()), 1.0 / float(picture.get_height()));
+            float4 texel = in.color.z != 0.0 ? picture.sample(smooth, coords * inv, bias(in.bias)) : picture.sample(smooth, coords * inv, level(0.0));
+            return texel * in.color.a;
+        }
     }
 }
+fragment float4 tile_fragment(Out in [[stage_in]], texture2d<float> atlas [[texture(0)]],
+                              texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]],
+                              const device Analytic* analytics [[buffer(2)]]) {
+    float4 color = tile_paint(in, atlas, picture, smooth);
+    return in.analytic == 0 ? color : color * analytic_clip(analytics, in.analytic, in.position.xy);
+}
+// Skia Graphite's AnalyticRRectRenderStep (sksl_graphite_vert.sksl analytic_rrect_vertex_fn and
+// sksl_graphite_frag.sksl analytic_rrect_coverage_fn), line for line in Metal.
+
+struct Shape {
+    float4 flags; float4 radii; float4 ltrb; float4 center; float4 offset;
+    float4 color; float4 clip; float4 map; float4 inv;
+    uint kind; uint picture; uint level; uint pad;
+    uint analytic; uint spare0; uint spare1; uint spare2;
+};
+
+struct CornerVertex { float2 position; float2 normal; float normalScale; float centerWeight; };
+
+constant float kHR2 = 0.70710678118654752440f;
+constant CornerVertex kCorner[9] = {
+    { float2(1.0, 0.0), float2(1.0, 0.0), 1.0, 0.0 },
+    { float2(1.0, 0.0), float2(kHR2, kHR2), 1.0, 0.0 },
+    { float2(0.0, 1.0), float2(kHR2, kHR2), 1.0, 0.0 },
+    { float2(0.0, 1.0), float2(0.0, 1.0), 1.0, 0.0 },
+    { float2(1.0, 0.0), float2(kHR2, kHR2), 0.0, 0.0 },
+    { float2(0.0, 1.0), float2(kHR2, kHR2), 0.0, 0.0 },
+    { float2(1.0, 0.0), float2(1.0, 0.0), -1.0, 0.0 },
+    { float2(0.0, 1.0), float2(0.0, 1.0), -1.0, 0.0 },
+    { float2(1.0, 0.0), float2(1.0, 0.0), -1.0, 1.0 },
+};
+
+struct ShapeOut {
+    float4 position [[position]];
+    float4 jacobian;
+    float4 edgeDistances;
+    float4 xRadii;
+    float4 yRadii;
+    float2 strokeParams;
+    float2 perPixelControl;
+    float2 local;
+    uint instance [[flat]];
+};
+
+static float2 perp2(float2 v) { return float2(-v.y, v.x); }
+static float cross_length_2d(float2 a, float2 b) { return determinant(float2x2(a, b)); }
+
+static float3x3 inverse3(float3x3 m) {
+    float a00 = m[0][0], a01 = m[0][1], a02 = m[0][2];
+    float a10 = m[1][0], a11 = m[1][1], a12 = m[1][2];
+    float a20 = m[2][0], a21 = m[2][1], a22 = m[2][2];
+    float b01 = a22 * a11 - a12 * a21;
+    float b11 = -a22 * a10 + a12 * a20;
+    float b21 = a21 * a10 - a11 * a20;
+    float det = a00 * b01 + a01 * b11 + a02 * b21;
+    return float3x3(b01, (-a22 * a01 + a02 * a21), (a12 * a01 - a02 * a11),
+                    b11, (a22 * a00 - a02 * a20), (-a12 * a00 + a02 * a10),
+                    b21, (-a21 * a00 + a01 * a20), (a11 * a00 - a01 * a10)) * (1.0 / det);
+}
+
+vertex ShapeOut shape_vertex(uint vertexID [[vertex_id]], uint instance [[instance_id]],
+                             const device Shape* shapes [[buffer(0)]], constant float2& size [[buffer(1)]]) {
+    Shape shape = shapes[instance];
+    uint cornerID = vertexID / 9;
+    CornerVertex corner = kCorner[vertexID % 9];
+    float2 position = corner.position;
+    float2 normal = corner.normal;
+    float normalScale = corner.normalScale;
+    float centerWeight = corner.centerWeight;
+    float4 xRadiiOrFlags = shape.flags;
+    float4 radiiOrQuadXs = shape.radii;
+    float4 ltrbOrQuadYs = shape.ltrb;
+    float4 center = shape.center;
+    float3x3 localToDevice = float3x3(float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float3(shape.offset.x, shape.offset.y, 1.0));
+
+    ShapeOut out;
+    float4 jacobian; float4 edgeDistances; float4 xRadii; float4 yRadii; float2 strokeParams; float2 perPixelControl;
+
+    const float kMiterScale = 1.0;
+    const float kBevelScale = 0.0;
+    const float kRoundScale = 0.41421356237;
+    const float kEpsilon = 0.00024;
+    float joinScale = kMiterScale;
+    uint nextID = (cornerID + 1) % 4;
+
+    bool bidirectionalCoverage = center.z <= 0.0;
+    bool deviceSpaceDistances = false;
+    float4 xs, ys;
+    float4 edgeAA = float4(1.0);
+    bool strokedLine = false;
+    if (xRadiiOrFlags.x < -1.0) {
+        strokedLine = xRadiiOrFlags.y > 0.0;
+        xs = strokedLine ? ltrbOrQuadYs.xxzz : ltrbOrQuadYs.xzzx;
+        ys = ltrbOrQuadYs.yyww;
+        if (xRadiiOrFlags.y < 0.0) {
+            xRadii = -xRadiiOrFlags - 2.0;
+            yRadii = radiiOrQuadXs;
+            strokeParams = float2(0.0, 1.0);
+        } else {
+            xRadii = radiiOrQuadXs;
+            yRadii = xRadii;
+            strokeParams = xRadiiOrFlags.zw;
+            joinScale = (strokeParams.y < 0.0) ? kRoundScale : sign(strokeParams.y);
+        }
+    } else if (any(xRadiiOrFlags > float4(0.0))) {
+        xs = ltrbOrQuadYs.xzzx;
+        ys = ltrbOrQuadYs.yyww;
+        xRadii = xRadiiOrFlags;
+        yRadii = radiiOrQuadXs;
+        strokeParams = float2(0.0, -1.0);
+    } else {
+        xs = radiiOrQuadXs;
+        ys = ltrbOrQuadYs;
+        edgeAA = -xRadiiOrFlags;
+        xRadii = float4(0.0);
+        yRadii = float4(0.0);
+        strokeParams = float2(0.0, 1.0);
+        deviceSpaceDistances = true;
+    }
+
+    float2 cornerRadii = float2(xRadii[cornerID], yRadii[cornerID]);
+    if (cornerID % 2 != 0) {
+        cornerRadii = cornerRadii.yx;
+    }
+    float2 cornerAspectRatio = float2(1.0);
+    if (all(cornerRadii > float2(0.0))) {
+        joinScale = kRoundScale;
+        cornerAspectRatio = cornerRadii.yx;
+    }
+
+    float4 dx = xs - xs.wxyz;
+    float4 dy = ys - ys.wxyz;
+    float4 invMag = 1.0 / max(abs(dx), max(abs(dy), float4(1.0)));
+    dx *= invMag;
+    dy *= invMag;
+    float4 edgeSquaredLen = dx*dx + dy*dy;
+
+    float4 edgeMask = sign(edgeSquaredLen);
+    float4 edgeBias = float4(0.0);
+    float2 strokeRadius = float2(strokeParams.x);
+    if (any(edgeMask == float4(0.0))) {
+        if (all(edgeMask == float4(0.0))) {
+            dx = float4( 0.0, 1.0, 0.0, -1.0);
+            dy = float4(-1.0, 0.0, 1.0,  0.0);
+            edgeSquaredLen = float4(1.0);
+        } else {
+            bool triangle = (edgeMask[0] + edgeMask[1] + edgeMask[2] + edgeMask[3]) > 2.5;
+            float4 edgeX = triangle ? dx.yzwx :  dy.yzwx;
+            float4 edgeY = triangle ? dy.yzwx : -dx.yzwx;
+            dx = mix(edgeX, dx, edgeMask);
+            dy = mix(edgeY, dy, edgeMask);
+            edgeSquaredLen = mix(edgeSquaredLen.yzwx, edgeSquaredLen, edgeMask);
+            edgeAA = mix(edgeAA.yzwx, edgeAA, edgeMask);
+            if (!triangle && joinScale == kBevelScale) {
+                strokeRadius *= float2(edgeMask[cornerID], edgeMask[nextID]);
+                edgeBias = (edgeMask - 1.0) * strokeParams.x;
+                strokeParams.y = 1.0;
+                joinScale = kMiterScale;
+            }
+        }
+    }
+
+    float4 inverseEdgeLen = rsqrt(edgeSquaredLen);
+    dx *= inverseEdgeLen;
+    dy *= inverseEdgeLen;
+
+    float2 xAxis = -float2(dx[nextID], dy[nextID]);
+    float2 yAxis =  float2(dx[cornerID], dy[cornerID]);
+    float2 localPos;
+    bool snapToCenter = false;
+    if (normalScale < 0.0) {
+        if (center.w < 0.0 || centerWeight * center.z != 0.0) {
+            snapToCenter = true;
+        } else {
+            float localAARadius = center.w;
+            float2 insetRadii = cornerRadii + (bidirectionalCoverage ? -strokeRadius : strokeRadius);
+            if (joinScale == kMiterScale || any(insetRadii <= float2(localAARadius))) {
+                localPos = (insetRadii - localAARadius);
+            } else {
+                localPos = insetRadii*position - localAARadius*normal;
+            }
+        }
+    } else {
+        localPos = (cornerRadii + strokeRadius) * (position + joinScale*position.yx);
+    }
+
+    if (snapToCenter) {
+        localPos = center.xy;
+    } else {
+        localPos -= cornerRadii;
+        localPos = float2(xs[cornerID], ys[cornerID]) + xAxis*localPos.x + yAxis*localPos.y;
+    }
+
+    edgeDistances = dy*(xs - localPos.x) - dx*(ys - localPos.y) + edgeBias;
+
+    float3x3 deviceToLocal = inverse3(localToDevice);
+    float3 devPos = localToDevice * float3(localPos, 1.0);
+    jacobian = float4(deviceToLocal[0].xy - deviceToLocal[0].z*localPos,
+                      deviceToLocal[1].xy - deviceToLocal[1].z*localPos);
+
+    if (deviceSpaceDistances) {
+        float4 gx = -dy*(deviceToLocal[0].x - deviceToLocal[0].z*xs) +
+                     dx*(deviceToLocal[0].y - deviceToLocal[0].z*ys);
+        float4 gy = -dy*(deviceToLocal[1].x - deviceToLocal[1].z*xs) +
+                     dx*(deviceToLocal[1].y - deviceToLocal[1].z*ys);
+        edgeDistances *= rsqrt(gx*gx + gy*gy);
+        edgeDistances += (1 - edgeAA)*abs(devPos.z);
+        bool subpixelCoverage = all(edgeAA == float4(1.0)) &&
+                                dot(abs(dx*dx.yzwx + dy*dy.yzwx), float4(1.0)) < kEpsilon;
+        if (subpixelCoverage) {
+            float2 dim = edgeDistances.xy + edgeDistances.zw;
+            perPixelControl.y = 1.0 + min(min(dim.x, dim.y), abs(devPos.z));
+        } else {
+            perPixelControl.y = 1.0 + abs(devPos.z);
+        }
+    }
+
+    if (normalScale > 0.0 && devPos.z > 0.0) {
+        float2x2 J = float2x2(jacobian.xy, jacobian.zw);
+        float2 edgeAANormal = float2(edgeAA[cornerID], edgeAA[nextID]) * normal;
+        float2 nx = cornerAspectRatio.x * edgeAANormal.x * perp2(-yAxis) * J;
+        float2 ny = cornerAspectRatio.y * edgeAANormal.y * perp2( xAxis) * J;
+        bool isMidVertex = all(edgeAANormal != float2(0));
+        if (joinScale == kMiterScale && isMidVertex) {
+            nx = normalize(nx);
+            ny = normalize(ny);
+            if (dot(nx, ny) < -0.8) {
+                float s = sign(cross_length_2d(nx, ny));
+                nx =  s*perp2(nx);
+                ny = -s*perp2(ny);
+            }
+        }
+        devPos.xy += devPos.z * normalize(nx + ny);
+        if (deviceSpaceDistances) {
+            edgeDistances -= devPos.z;
+        } else {
+            perPixelControl.y = -devPos.z;
+        }
+    } else if (!deviceSpaceDistances) {
+        perPixelControl.y = 0.0;
+    }
+
+    perPixelControl.x = (centerWeight != 0.0) ? 1.0 : bidirectionalCoverage ? -1.0 : 0.0;
+
+    if (strokedLine) {
+        float2x2 m = float2x2(float2(dy[0], -dy[1]), float2(-dx[0], dx[1])) * float2x2(jacobian.xy, jacobian.zw);
+        jacobian = float4(m[0], m[1]);
+    }
+
+    out.position = float4(devPos.x / size.x * 2.0 - 1.0, 1.0 - devPos.y / size.y * 2.0, 0.0, devPos.z);
+    out.jacobian = jacobian;
+    out.edgeDistances = edgeDistances;
+    out.xRadii = xRadii;
+    out.yRadii = yRadii;
+    out.strokeParams = strokeParams;
+    out.perPixelControl = perPixelControl;
+    out.local = localPos;
+    out.instance = instance;
+    return out;
+}
+
+static float coverage_bias(float scale) { return 1.0 - 0.5 * scale; }
+
+static float inverse_grad_len(float2 localGrad, float2x2 jacobian) {
+    float2 devGrad = localGrad * jacobian;
+    return rsqrt(dot(devGrad, devGrad));
+}
+
+static float2 elliptical_distance(float2 uv, float2 radii, float strokeRadius, float2x2 jacobian) {
+    float2 invR2 = 1.0 / (radii * radii + strokeRadius*strokeRadius);
+    float2 normUV = invR2 * uv;
+    float invGradLength = inverse_grad_len(normUV, jacobian);
+    float f = 0.5 * invGradLength * (dot(uv, normUV) - 1.0);
+    float width = radii.x * strokeRadius * invR2.x * invGradLength;
+    return float2(width - f, width + f);
+}
+
+static void corner_distance(thread float2& dist, float2x2 jacobian, float2 strokeParams,
+                            float2 cornerEdgeDist, float2 xyFlip, float2 radii) {
+    float2 uv = radii - cornerEdgeDist;
+    if (all(uv > float2(0.0))) {
+        if (all(radii > float2(0.0)) || (strokeParams.x > 0.0 && strokeParams.y < 0.0)) {
+            float2 d = elliptical_distance(uv * xyFlip, radii, strokeParams.x, jacobian);
+            d.y = (radii.x - strokeParams.x <= 0.0) ? 1.0 : -d.y;
+            dist = min(dist, d);
+        } else if (strokeParams.y == 0.0) {
+            float bevelDist = (strokeParams.x - uv.x - uv.y) * inverse_grad_len(xyFlip, jacobian);
+            dist.x = min(dist.x, bevelDist);
+        }
+    }
+}
+
+static void corner_distances(thread float2& d, float2x2 J, float2 stroke, float4 edgeDists, float4 xRadii, float4 yRadii) {
+    corner_distance(d, J, stroke, edgeDists.xy, float2(-1.0, -1.0), float2(xRadii[0], yRadii[0]));
+    corner_distance(d, J, stroke, edgeDists.zy, float2( 1.0, -1.0), float2(xRadii[1], yRadii[1]));
+    corner_distance(d, J, stroke, edgeDists.zw, float2( 1.0,  1.0), float2(xRadii[2], yRadii[2]));
+    corner_distance(d, J, stroke, edgeDists.xw, float2(-1.0,  1.0), float2(xRadii[3], yRadii[3]));
+}
+
+static float analytic_rrect_coverage(float4 coords, float4 jacobian, float4 edgeDistances, float4 xRadii,
+                                     float4 yRadii, float2 strokeParams, float2 perPixelControl) {
+    if (perPixelControl.x > 0.0) {
+        return 1.0;
+    } else if (perPixelControl.y > 1.0) {
+        float2 outerDist = min(edgeDistances.xy, edgeDistances.zw);
+        float c = min(outerDist.x, outerDist.y) * coords.w;
+        float scale = (perPixelControl.y - 1.0) * coords.w;
+        float bias = coverage_bias(scale);
+        return saturate(scale * (c + bias));
+    } else {
+        float2x2 J = float2x2(jacobian.xy, jacobian.zw) * (1.0 / coords.w);
+        float2 invGradLen = float2(inverse_grad_len(float2(1.0, 0.0), J), inverse_grad_len(float2(0.0, 1.0), J));
+        float2 outerDist = invGradLen * (strokeParams.x + min(edgeDistances.xy, edgeDistances.zw));
+        float2 d = float2(min(outerDist.x, outerDist.y), -1.0);
+        float scale, bias;
+        if (perPixelControl.x > -0.95) {
+            float2 dim = invGradLen * (edgeDistances.xy + edgeDistances.zw + 2*strokeParams.xx);
+            scale = min(min(dim.x, dim.y), 1.0);
+            bias = coverage_bias(scale);
+        } else {
+            float2 strokeWidth = 2.0 * strokeParams.x * invGradLen;
+            float2 innerDist = strokeWidth - outerDist;
+            d.y = -max(innerDist.x, innerDist.y);
+            if (strokeParams.x > 0.0) {
+                float narrowStroke = min(strokeWidth.x, strokeWidth.y);
+                float2 strokeDim = select(float2(narrowStroke), strokeWidth, innerDist >= float2(-0.5));
+                scale = saturate(max(strokeDim.x, strokeDim.y));
+                bias = coverage_bias(scale);
+            } else {
+                scale = bias = 1.0;
+            }
+        }
+        corner_distances(d, J, strokeParams, edgeDistances, xRadii, yRadii);
+        float outsetDist = min(perPixelControl.y, 0.0) * coords.w;
+        float finalCoverage = scale * (min(d.x + outsetDist, -d.y) + bias);
+        return saturate(finalCoverage);
+    }
+}
+
+
+struct EdgeOut {
+    float4 position [[position]];
+    float4 edgeDistances;
+    float2 local;
+    uint instance [[flat]];
+};
+
+constant float2 kEdgeNormal[4] = { float2(1.0, 0.0), float2(kHR2, kHR2), float2(0.0, 1.0), float2(0.0, 0.0) };
+
+vertex EdgeOut edge_vertex(uint vertexID [[vertex_id]], uint instance [[instance_id]],
+                           const device Shape* shapes [[buffer(0)]], constant float2& size [[buffer(1)]]) {
+    Shape shape = shapes[instance];
+    uint cornerID = vertexID / 4;
+    float2 normal = kEdgeNormal[vertexID % 4];
+    float4 edgeAA = shape.flags;
+    float4 xs = shape.radii;
+    float4 ys = shape.ltrb;
+    float3x3 localToDevice = float3x3(float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), float3(shape.offset.x, shape.offset.y, 1.0));
+    float4 edgeDistances;
+    uint nextID = (cornerID + 1) % 4;
+    float4 dx = xs - xs.wxyz;
+    float4 dy = ys - ys.wxyz;
+    float4 invMag = 1.0 / max(abs(dx), max(abs(dy), float4(1.0)));
+    dx *= invMag;
+    dy *= invMag;
+    float4 edgeSquaredLen = dx*dx + dy*dy;
+    float4 edgeMask = sign(edgeSquaredLen);
+    if (any(edgeMask == float4(0.0))) {
+        if (all(edgeMask == float4(0.0))) {
+            dx = float4( 0.0, 1.0, 0.0, -1.0);
+            dy = float4(-1.0, 0.0, 1.0,  0.0);
+            edgeSquaredLen = float4(1.0);
+        } else {
+            bool triangle = (edgeMask[0] + edgeMask[1] + edgeMask[2] + edgeMask[3]) > 2.5;
+            float4 edgeX = triangle ? dx.yzwx :  dy.yzwx;
+            float4 edgeY = triangle ? dy.yzwx : -dx.yzwx;
+            dx = mix(edgeX, dx, edgeMask);
+            dy = mix(edgeY, dy, edgeMask);
+            edgeSquaredLen = mix(edgeSquaredLen.yzwx, edgeSquaredLen, edgeMask);
+            edgeAA = mix(edgeAA.yzwx, edgeAA, edgeMask);
+        }
+    }
+    float4 inverseEdgeLen = rsqrt(edgeSquaredLen);
+    dx *= inverseEdgeLen;
+    dy *= inverseEdgeLen;
+    float2 xAxis = -float2(dx[nextID], dy[nextID]);
+    float2 yAxis =  float2(dx[cornerID], dy[cornerID]);
+    float2 localPos = float2(xs[cornerID], ys[cornerID]);
+    edgeDistances = dy*(xs - localPos.x) - dx*(ys - localPos.y);
+    float3x3 deviceToLocal = inverse3(localToDevice);
+    float3 devPos = localToDevice * float3(localPos, 1.0);
+    float4 gx = -dy*(deviceToLocal[0].x - deviceToLocal[0].z*xs) +
+                 dx*(deviceToLocal[0].y - deviceToLocal[0].z*ys);
+    float4 gy = -dy*(deviceToLocal[1].x - deviceToLocal[1].z*xs) +
+                 dx*(deviceToLocal[1].y - deviceToLocal[1].z*ys);
+    edgeDistances *= rsqrt(gx*gx + gy*gy);
+    edgeDistances += (1.5 - edgeAA)*abs(devPos.z);
+    if (any(normal != float2(0.0)) && devPos.z > 0.0) {
+        float2x2 J = float2x2(deviceToLocal[0].xy - deviceToLocal[0].z*localPos,
+                              deviceToLocal[1].xy - deviceToLocal[1].z*localPos);
+        float2 edgeAANormal = float2(edgeAA[cornerID], edgeAA[nextID]) * normal;
+        float2 nx = edgeAANormal.x * perp2(-yAxis) * J;
+        float2 ny = edgeAANormal.y * perp2( xAxis) * J;
+        bool isMidVertex = all(edgeAANormal != float2(0));
+        if (isMidVertex) {
+            nx = normalize(nx);
+            ny = normalize(ny);
+            if (dot(nx, ny) < -0.8) {
+                float s = sign(cross_length_2d(nx, ny));
+                nx =  s*perp2(nx);
+                ny = -s*perp2(ny);
+            }
+        }
+        devPos.xy += devPos.z * normalize(nx + ny);
+        edgeDistances -= devPos.z;
+    }
+    EdgeOut out;
+    out.position = float4(devPos.x / size.x * 2.0 - 1.0, 1.0 - devPos.y / size.y * 2.0, 0.0, devPos.z);
+    out.edgeDistances = edgeDistances;
+    out.local = localPos;
+    out.instance = instance;
+    return out;
+}
+
+struct Ramp {
+    float4 colors[8]; float4 offsets[2]; float4 across; float4 down; int4 dither;
+    uint count; uint spread; uint radial; uint dithered;
+};
+
+// Skia's 8x8 dither table (DitherUtils.cpp MakeDitherLUT), row by row.
+static uchar dither_entry(uint x, uint y) {
+    uint m = (y & 1) << 5 | (x & 1) << 4 | (y & 2) << 2 | (x & 2) << 1 | (y & 4) >> 1 | (x & 4) >> 2;
+    float value = float(m) * (1.0f / 64.0f) - (63.0f / 128.0f);
+    return uchar((value + 0.5f) * 255.f + 0.5f);
+}
+
+static int tile_local(int v, int size, int border) {
+    if (size <= 0) { return v; }
+    int inner = size - 2 * border;
+    int index = v < border ? 0 : (v - border) / inner;
+    return v - index * inner;
+}
+
+// sk_linear_grad_8_shader / sk_radial_grad_8_shader with clamp, repeat or mirror, then sk_dither.
+static float4 ramp_paint(const device Ramp& ramp, float2 at) {
+    float2 t;
+    float ux = ramp.across.x * at.x + ramp.across.y * at.y + ramp.across.z;
+    if (ramp.radial != 0) {
+        float uy = ramp.down.x * at.y + ramp.down.y;
+        t = float2(length(float2(ux, uy)), 1);
+    } else {
+        t = float2(ux + 0.00001, 1);
+    }
+    if (ramp.spread == 0) {
+        t.x = saturate(t.x);
+    } else if (ramp.spread == 1) {
+        t.x = fract(t.x);
+    } else {
+        float t_1 = t.x - 1;
+        t.x = abs(t_1 - 2 * floor(t_1 * 0.5) - 1);
+    }
+    uint count = ramp.count;
+    float4 color;
+    float o0 = ramp.offsets[0][0];
+    if (t.x <= o0) {
+        color = float4(ramp.colors[0]);
+    } else {
+        color = float4(ramp.colors[count - 1]);
+        for (uint i = 1; i < count; i++) {
+            float lo = ramp.offsets[(i - 1) / 4][(i - 1) % 4];
+            float hi = ramp.offsets[i / 4][i % 4];
+            if (t.x < hi) {
+                color = float4(mix(ramp.colors[i - 1], ramp.colors[i], (t.x - lo) / (hi - lo)));
+                break;
+            }
+        }
+    }
+    if (ramp.dithered != 0) {
+        int x = tile_local(int(floor(at.x)) + ramp.dither.x, ramp.dither.z, 1);
+        int y = tile_local(int(floor(at.y)) + ramp.dither.y, ramp.dither.w, 1);
+        float value = float(dither_entry(uint(x) & 7, uint(y) & 7)) / 255.0f - 0.5f;
+        float range = 1.0f / 255.0f;
+        color = float4(clamp(color.rgb + value * range, 0.0f, color.a), color.a);
+    }
+    return color;
+}
+
+static float4 shape_paint(Shape shape, float2 local, texture2d<float> picture, sampler smooth) {
+    if (shape.kind == 1) {
+        float2 coords = local * shape.map.xy + shape.map.zw;
+        return (shape.level != 0 ? picture.sample(smooth, coords * shape.inv.xy, bias(as_type<float>(shape.pad))) : picture.sample(smooth, coords * shape.inv.xy, level(0.0))) * shape.color.a;
+    }
+    return shape.color;
+}
+
+static bool clipped(Shape shape, float2 at) {
+    return at.x < shape.clip.x || at.y < shape.clip.y || at.x >= shape.clip.z || at.y >= shape.clip.w;
+}
+
+fragment float4 shape_fragment(ShapeOut in [[stage_in]], const device Shape* shapes [[buffer(0)]],
+                               const device Ramp* ramps [[buffer(1)]], const device Analytic* analytics [[buffer(2)]],
+                               texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]]) {
+    Shape shape = shapes[in.instance];
+    if (clipped(shape, in.position.xy)) {
+        discard_fragment();
+    }
+    float coverage = analytic_rrect_coverage(in.position, in.jacobian, in.edgeDistances, in.xRadii, in.yRadii,
+                                             in.strokeParams, in.perPixelControl);
+    if (shape.analytic != 0) {
+        coverage *= analytic_clip(analytics, shape.analytic, in.position.xy);
+    }
+    if (shape.kind == 2) {
+        return ramp_paint(ramps[shape.picture], in.position.xy - shape.offset.xy) * coverage;
+    }
+    return shape_paint(shape, in.local, picture, smooth) * coverage;
+}
+
+fragment float4 edge_fragment(EdgeOut in [[stage_in]], const device Shape* shapes [[buffer(0)]],
+                              const device Analytic* analytics [[buffer(2)]],
+                              texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]]) {
+    Shape shape = shapes[in.instance];
+    if (clipped(shape, in.position.xy)) {
+        discard_fragment();
+    }
+    float2 outerDist = min(in.edgeDistances.xy, in.edgeDistances.zw);
+    float coverage = saturate(min(outerDist.x, outerDist.y) * in.position.w);
+    if (shape.analytic != 0) {
+        coverage *= analytic_clip(analytics, shape.analytic, in.position.xy);
+    }
+    return shape_paint(shape, in.local, picture, smooth) * coverage;
+}
+
 ";
 
 /// What every draw of the process uses, made at the first and let go of [`IDLE`] after the last.
 struct Kit {
     channel: Arc<Channel>,
     pipeline: Id,
+    rrect: Id,
+    edge: Id,
+    rrect_indices: Id,
+    edge_indices: Id,
     sampler: Id,
 }
 
@@ -330,8 +1797,9 @@ unsafe impl Sync for Kit {}
 impl Drop for Kit {
     fn drop(&mut self) {
         unsafe {
-            msg_void(self.sampler, sel("release"));
-            msg_void(self.pipeline, sel("release"));
+            for made in [self.sampler, self.pipeline, self.rrect, self.edge, self.rrect_indices, self.edge_indices] {
+                msg_void(made, sel("release"));
+            }
         }
         RELEASED.fetch_add(1, Ordering::Relaxed);
     }
@@ -374,41 +1842,61 @@ impl Kit {
             let pool = objc_autoreleasePoolPush();
             let made = Self::build(channel.device);
             objc_autoreleasePoolPop(pool);
-            let (pipeline, sampler) = made.inspect_err(|reason| eprintln!("bunny_ui tiles: {reason}")).ok()?;
-            Some(Self { channel, pipeline, sampler })
+            let [pipeline, rrect, edge, rrect_indices, edge_indices, sampler] =
+                made.inspect_err(|reason| eprintln!("bunny_ui tiles: {reason}")).ok()?;
+            Some(Self { channel, pipeline, rrect, edge, rrect_indices, edge_indices, sampler })
         }
     }
 
-    unsafe fn build(device: Id) -> Result<(Id, Id), String> {
+    unsafe fn build(device: Id) -> Result<[Id; 6], String> {
         unsafe {
             let mut error: Id = null_mut();
+            let options = msg_id(msg_id(class("MTLCompileOptions"), sel("alloc")), sel("init"));
+            msg_void_bool(options, sel("setFastMathEnabled:"), 0);
             let library = msg_id_id_id_ptr(
                 device,
                 sel("newLibraryWithSource:options:error:"),
                 ns_string(SHADERS),
-                null_mut(),
+                options,
                 &mut error,
             );
+            msg_void(options, sel("release"));
             if library.is_null() {
                 return Err(format!("shader compile failed: {}", error_message(error)));
             }
-            let pipeline =
-                build_pipeline(device, library, "tile_vertex", "tile_fragment", PIXEL_FORMAT_BGRA8, PassBlend::Premultiplied);
+            let made = [("tile_vertex", "tile_fragment"), ("shape_vertex", "shape_fragment"), ("edge_vertex", "edge_fragment")]
+                .map(|(vertex, fragment)| build_pipeline(device, library, vertex, fragment, PIXEL_FORMAT_BGRA8, PassBlend::Premultiplied));
             msg_void(library, sel("release"));
-            let pipeline = pipeline?;
+            let mut pipelines = Vec::with_capacity(3);
+            let mut failure = None;
+            for pipeline in made {
+                match pipeline {
+                    Ok(pipeline) => pipelines.push(pipeline),
+                    Err(reason) => failure = Some(reason),
+                }
+            }
+            let rrect_indices = buffer(device, &RRECT_INDICES);
+            let edge_indices = buffer(device, &EDGE_INDICES);
             let descriptor = msg_id(msg_id(class("MTLSamplerDescriptor"), sel("alloc")), sel("init"));
             msg_void_u64(descriptor, sel("setMinFilter:"), FILTER_LINEAR);
             msg_void_u64(descriptor, sel("setMagFilter:"), FILTER_LINEAR);
-            msg_void_u64(descriptor, sel("setMipFilter:"), MIP_FILTER_NEAREST);
+            msg_void_u64(descriptor, sel("setMipFilter:"), MIP_FILTER_LINEAR);
             msg_void_u64(descriptor, sel("setSAddressMode:"), ADDRESS_CLAMP_TO_EDGE);
             msg_void_u64(descriptor, sel("setTAddressMode:"), ADDRESS_CLAMP_TO_EDGE);
-            let sampler = msg_id_arg(device, sel("newSamplerStateWithDescriptor:"), descriptor);
+            let sampler = Owned(msg_id_arg(device, sel("newSamplerStateWithDescriptor:"), descriptor));
             msg_void(descriptor, sel("release"));
-            if sampler.is_null() {
-                msg_void(pipeline, sel("release"));
+            let pipelines: Vec<Owned> = pipelines.into_iter().map(Owned).collect();
+            if let Some(reason) = failure {
+                return Err(reason);
+            }
+            let (Some(rrect_indices), Some(edge_indices)) = (rrect_indices, edge_indices) else {
+                return Err("no index buffers".to_string());
+            };
+            if sampler.0.is_null() {
                 return Err("no sampler".to_string());
             }
-            Ok((pipeline, sampler))
+            let [pipeline, rrect, edge] = <[Owned; 3]>::try_from(pipelines).map_err(|_| "missing pipelines".to_string())?;
+            Ok([pipeline, rrect, edge, rrect_indices, edge_indices, sampler].map(Owned::into_raw))
         }
     }
 }
@@ -429,6 +1917,15 @@ fn watch() {
 
 /// An object this module made and lets go of.
 struct Owned(Id);
+
+impl Owned {
+    /// The object, no longer let go of here.
+    fn into_raw(self) -> Id {
+        let raw = self.0;
+        std::mem::forget(self);
+        raw
+    }
+}
 
 impl Drop for Owned {
     fn drop(&mut self) {
@@ -484,7 +1981,79 @@ unsafe fn texture_levels(
     }
 }
 
-/// Draws `plan` into `target`, a BGRA texture `size` pixels large, cleared first.
+/// `AnalyticRRectRenderStep`'s triangle strip over its 36 vertices, nine a corner.
+const RRECT_INDICES: [u16; 69] = {
+    const TL: u16 = 0;
+    const TR: u16 = 9;
+    const BR: u16 = 18;
+    const BL: u16 = 27;
+    [
+        TL, TL + 4, TL + 1, TL + 5, TL + 2, TL + 3, TL + 5,
+        TR, TR + 4, TR + 1, TR + 5, TR + 2, TR + 3, TR + 5,
+        BR, BR + 4, BR + 1, BR + 5, BR + 2, BR + 3, BR + 5,
+        BL, BL + 4, BL + 1, BL + 5, BL + 2, BL + 3, BL + 5,
+        TL, TL + 4,
+        TL + 4, TL + 6, TL + 5, TL + 7,
+        TR + 4, TR + 6, TR + 5, TR + 7,
+        BR + 4, BR + 6, BR + 5, BR + 7,
+        BL + 4, BL + 6, BL + 5, BL + 7,
+        TL + 4, TL + 6,
+        TL + 6, TL + 8, TL + 7, TL + 7, TR + 8,
+        TR + 6, TR + 8, TR + 7, TR + 7, BR + 8,
+        BR + 6, BR + 8, BR + 7, BR + 7, BL + 8,
+        BL + 6, BL + 8, BL + 7, BL + 7, TL + 8,
+        TL + 6,
+    ]
+};
+
+/// `PerEdgeAAQuadRenderStep`'s triangle strip over its 16 vertices, four a corner.
+const EDGE_INDICES: [u16; 29] = {
+    const TL: u16 = 0;
+    const TR: u16 = 4;
+    const BR: u16 = 8;
+    const BL: u16 = 12;
+    [
+        TL + 1, TL + 2, TL + 3, TR, TR + 3, TR + 1,
+        TR + 1, TR + 2, TR + 3, BR, BR + 3, BR + 1,
+        BR + 1, BR + 2, BR + 3, BL, BL + 3, BL + 1,
+        BL + 1, BL + 2, BL + 3, TL, TL + 3, TL + 1,
+        TL + 3,
+        TL + 3, TR + 3, BL + 3, BR + 3,
+    ]
+};
+
+const PRIMITIVE_TRIANGLE_STRIP: u64 = 4;
+const INDEX_TYPE_U16: u64 = 0;
+
+/// A buffer holding `items`, none when empty or the device has no room.
+unsafe fn buffer<T>(device: Id, items: &[T]) -> Option<Owned> {
+    let length = std::mem::size_of_val(items);
+    let spare = [0u8; 16];
+    let bytes: *const c_void = if length < 16 { spare.as_ptr().cast() } else { items.as_ptr().cast() };
+    let made = unsafe { Owned(msg_id_ptr_u64_u64(device, sel("newBufferWithBytes:length:options:"), bytes, if length < 16 { 16 } else { length as u64 }, 0)) };
+    (!made.0.is_null()).then_some(made)
+}
+
+/// A private BGRA texture a layer draws into and the one under it reads.
+unsafe fn layer_texture(device: Id, (width, height): (u32, u32)) -> Option<Owned> {
+    unsafe {
+        let descriptor = msg_id_u64_u64_u64_bool(
+            class("MTLTextureDescriptor"),
+            sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
+            PIXEL_FORMAT_BGRA8,
+            u64::from(width.max(1)),
+            u64::from(height.max(1)),
+            0,
+        );
+        msg_void_u64(descriptor, sel("setUsage:"), TEXTURE_USAGE_RENDER_TARGET | TEXTURE_USAGE_SHADER_READ);
+        msg_void_u64(descriptor, sel("setStorageMode:"), STORAGE_MODE_PRIVATE);
+        let texture = Owned(msg_id_arg(device, sel("newTextureWithDescriptor:"), descriptor));
+        (!texture.0.is_null()).then_some(texture)
+    }
+}
+
+/// Draws `plan` into `target`, a BGRA texture `size` pixels large, cleared first; its layers
+/// into textures of their own first.
 unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
     let device = kit.channel.device;
     unsafe {
@@ -513,21 +2082,26 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
             }
             pictures.push(made);
         }
-        let blank = texture(device, PIXEL_FORMAT_RGBA8, (1, 1), &[0; 4], 4);
-        let Some(blank) = blank else {
+        let Some(blank) = texture(device, PIXEL_FORMAT_RGBA8, (1, 1), &[0; 4], 4) else {
             return false;
         };
-        let length = std::mem::size_of_val(plan.quads.as_slice());
-        let quads = Owned(msg_id_ptr_u64_u64(
-            device,
-            sel("newBufferWithBytes:length:options:"),
-            plan.quads.as_ptr().cast(),
-            length.max(16) as u64,
-            0,
-        ));
-        if quads.0.is_null() {
-            return false;
+        let mut layers: Vec<Option<Owned>> = Vec::with_capacity(plan.layers.len());
+        for (index, layer) in plan.layers.iter().enumerate() {
+            if index == 0 || !plan.order.contains(&index) {
+                layers.push(None);
+                continue;
+            }
+            let Some(made) = layer_texture(device, layer.size()) else {
+                return false;
+            };
+            layers.push(Some(made));
         }
+        let Some(ramps) = buffer(device, &plan.ramps) else {
+            return false;
+        };
+        let Some(analytics) = buffer(device, &plan.analytics) else {
+            return false;
+        };
         let command = msg_id(kit.channel.queue, sel("commandBuffer"));
         if command.is_null() {
             return false;
@@ -542,46 +2116,82 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
             }
             msg_void(blit, sel("endEncoding"));
         }
-        let pass = msg_id(class("MTLRenderPassDescriptor"), sel("renderPassDescriptor"));
-        let attachment = msg_id_u64(msg_id(pass, sel("colorAttachments")), sel("objectAtIndexedSubscript:"), 0);
-        msg_void_id(attachment, sel("setTexture:"), target);
-        msg_void_u64(attachment, sel("setLoadAction:"), LOAD_ACTION_CLEAR);
-        msg_void_clear_color(attachment, sel("setClearColor:"), MTLClearColor { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 });
-        msg_void_u64(attachment, sel("setStoreAction:"), STORE_ACTION_STORE);
-        let encoder = msg_id_arg(command, sel("renderCommandEncoderWithDescriptor:"), pass);
-        if encoder.is_null() {
-            return false;
+        for &index in &plan.order {
+            let layer = &plan.layers[index];
+            let (into, extent) = match &layers[index] {
+                Some(made) => (made.0, layer.size()),
+                None => (target, size),
+            };
+            let (Some(quads), Some(shapes)) = (buffer(device, &layer.quads), buffer(device, &layer.shapes)) else {
+                return false;
+            };
+            let pass = msg_id(class("MTLRenderPassDescriptor"), sel("renderPassDescriptor"));
+            let attachment = msg_id_u64(msg_id(pass, sel("colorAttachments")), sel("objectAtIndexedSubscript:"), 0);
+            msg_void_id(attachment, sel("setTexture:"), into);
+            msg_void_u64(attachment, sel("setLoadAction:"), LOAD_ACTION_CLEAR);
+            msg_void_clear_color(attachment, sel("setClearColor:"), MTLClearColor { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 });
+            msg_void_u64(attachment, sel("setStoreAction:"), STORE_ACTION_STORE);
+            let encoder = msg_id_arg(command, sel("renderCommandEncoderWithDescriptor:"), pass);
+            if encoder.is_null() {
+                return false;
+            }
+            #[allow(clippy::cast_precision_loss, reason = "a tile's size")]
+            let extent = [extent.0 as f32, extent.1 as f32];
+            msg_void_ptr_u64_u64(encoder, sel("setVertexBytes:length:atIndex:"), extent.as_ptr().cast(), 8, 1);
+            msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), atlas.0, 0);
+            msg_void_id_u64(encoder, sel("setFragmentSamplerState:atIndex:"), kit.sampler, 0);
+            msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), analytics.0, 0, 2);
+            for batch in &layer.batches {
+                let bound = match batch.picture {
+                    Some(picture) if picture & LAYER_BIT != 0 => {
+                        layers.get((picture & !LAYER_BIT) as usize).and_then(Option::as_ref).map_or(blank.0, |made| made.0)
+                    }
+                    Some(picture) => pictures.get(picture as usize).map_or(blank.0, |made| made.0),
+                    None => blank.0,
+                };
+                msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), bound, 1);
+                let count = (batch.end - batch.start) as u64;
+                match batch.step {
+                    Step::Quads => {
+                        msg_void_id(encoder, sel("setRenderPipelineState:"), kit.pipeline);
+                        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), quads.0, 0, 0);
+                        msg_void_u64x5(
+                            encoder,
+                            sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
+                            PRIMITIVE_TRIANGLE,
+                            0,
+                            6,
+                            count,
+                            batch.start as u64,
+                        );
+                    }
+                    Step::RRect | Step::EdgeQuad => {
+                        let (pipeline, indices, length) = if batch.step == Step::RRect {
+                            (kit.rrect, kit.rrect_indices, RRECT_INDICES.len())
+                        } else {
+                            (kit.edge, kit.edge_indices, EDGE_INDICES.len())
+                        };
+                        msg_void_id(encoder, sel("setRenderPipelineState:"), pipeline);
+                        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), shapes.0, 0, 0);
+                        msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), shapes.0, 0, 0);
+                        msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), ramps.0, 0, 1);
+                        msg_draw_indexed(
+                            encoder,
+                            sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:"),
+                            PRIMITIVE_TRIANGLE_STRIP,
+                            length as u64,
+                            INDEX_TYPE_U16,
+                            indices,
+                            0,
+                            count,
+                            0,
+                            batch.start as u64,
+                        );
+                    }
+                }
+            }
+            msg_void(encoder, sel("endEncoding"));
         }
-        msg_void_id(encoder, sel("setRenderPipelineState:"), kit.pipeline);
-        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), quads.0, 0, 0);
-        #[allow(clippy::cast_precision_loss, reason = "a tile's size")]
-        let extent = [size.0 as f32, size.1 as f32];
-        msg_void_ptr_u64_u64(encoder, sel("setVertexBytes:length:atIndex:"), extent.as_ptr().cast(), 8, 1);
-        msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), atlas.0, 0);
-        msg_void_id_u64(encoder, sel("setFragmentSamplerState:atIndex:"), kit.sampler, 0);
-        // runs of boxes that read the same picture, one draw each
-        let mut start = 0;
-        while start < plan.quads.len() {
-            let reads = |quad: &Quad| matches!(quad.kind, KIND_TEXELS | KIND_SAMPLED).then_some(quad.picture);
-            let picture = plan.quads[start..].iter().find_map(reads);
-            let end = plan.quads[start..]
-                .iter()
-                .position(|quad| reads(quad).is_some_and(|other| Some(other) != picture))
-                .map_or(plan.quads.len(), |at| start + at);
-            let bound = picture.and_then(|index| pictures.get(index as usize)).map_or(blank.0, |made| made.0);
-            msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), bound, 1);
-            msg_void_u64x5(
-                encoder,
-                sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
-                PRIMITIVE_TRIANGLE,
-                0,
-                6,
-                (end - start) as u64,
-                start as u64,
-            );
-            start = end;
-        }
-        msg_void(encoder, sel("endEncoding"));
         msg_void(command, sel("commit"));
         msg_void(command, sel("waitUntilCompleted"));
         let done = msg_u64(command, sel("status")) == STATUS_COMPLETED;
@@ -746,10 +2356,71 @@ mod tests {
     }
 
     #[test]
-    fn a_fill_between_pixels_is_left_to_the_cpu() {
+    fn a_fill_between_pixels_is_drawn_with_coverage() {
         let mut recorder = page(8, 8);
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 8.0, 8.0), color: Rgba::WHITE });
         recorder.push(Command::Fill { area: area(0.5, 0.0, 8.0, 8.0), color: Rgba::BLACK });
-        assert!(!draws(&recorder.finish()));
+        let stream = recorder.finish();
+        assert!(draws(&stream));
+        if channel::open().is_none() {
+            return;
+        }
+        let drawn = draw(&stream).expect("drawn on the GPU");
+        assert_eq!(drawn.pixels[0], Rgba::opaque(128, 128, 128));
+        assert_eq!(drawn.pixels[1], Rgba::BLACK);
+    }
+
+    #[test]
+    fn a_rounded_clip_cuts_glyphs_and_turns_a_covering_fill_into_its_shape() {
+        use bunny_ui::render::web::Rounded;
+        let shape = Rounded::new(area(2.0, 2.0, 30.0, 30.0), [(8.0, 8.0); 4]);
+        let mut recorder = page(32, 32);
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 32.0, 32.0), color: Rgba::WHITE });
+        recorder.push(Command::PushRoundedClip(shape));
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 32.0, 32.0), color: Rgba::BLACK });
+        let mask = Arc::new(Coverage { width: 4, height: 4, alpha: vec![255; 16] });
+        recorder.push(Command::Glyph { mask, left: 0, top: 0, color: Rgba::opaque(200, 0, 0) });
+        recorder.push(Command::PopClip);
+        let stream = recorder.finish();
+        assert_eq!(refusal(&stream), None);
+        if channel::open().is_none() {
+            return;
+        }
+        let drawn = draw(&stream).expect("drawn on the GPU");
+        let at = |x: u32, y: u32| drawn.pixels[(y * 32 + x) as usize];
+        assert_eq!(at(16, 16), Rgba::BLACK);
+        assert_eq!(at(2, 2), Rgba::WHITE);
+        assert_eq!(at(0, 16), Rgba::WHITE);
+        assert_eq!(at(3, 3), Rgba::WHITE);
+    }
+
+    #[test]
+    fn a_fill_a_rounded_clip_cuts_part_of_is_left_to_the_cpu() {
+        use bunny_ui::render::web::Rounded;
+        let shape = Rounded::new(area(2.0, 2.0, 30.0, 30.0), [(8.0, 8.0); 4]);
+        let mut recorder = page(32, 32);
+        recorder.push(Command::PushRoundedClip(shape));
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 16.0, 16.0), color: Rgba::BLACK });
+        recorder.push(Command::PopClip);
+        assert_eq!(refusal(&recorder.finish()), Some("PushRoundedClip cutting a fill"));
+    }
+
+    #[test]
+    fn a_layer_draws_at_its_opacity() {
+        let mut recorder = page(8, 8);
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 8.0, 8.0), color: Rgba::WHITE });
+        recorder.push(Command::PushLayer);
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 4.0, 8.0), color: Rgba::BLACK });
+        recorder.push(Command::Fill { area: area(4.0, 0.0, 8.0, 8.0), color: Rgba::opaque(0, 0, 255) });
+        recorder.push(Command::PopLayer(0.5));
+        let stream = recorder.finish();
+        assert_eq!(refusal(&stream), None);
+        if channel::open().is_none() {
+            return;
+        }
+        let drawn = draw(&stream).expect("drawn on the GPU");
+        assert_eq!(drawn.pixels[0], Rgba::opaque(128, 128, 128));
+        assert_eq!(drawn.pixels[7], Rgba::opaque(128, 128, 255));
     }
 
     #[test]
