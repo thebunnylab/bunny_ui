@@ -512,6 +512,23 @@ impl Shader for Linear<'_> {
                 out.fill(self.ramp.at_in(after, first));
                 return;
             }
+            if let Some(before) = after.checked_sub(1)
+                && after < self.ramp.pieces.len()
+            {
+                let Piece { factor, bias, .. } = self.ramp.pieces[before];
+                let premultiplied = self.ramp.premultiplied;
+                for (index, color) in out.iter_mut().enumerate() {
+                    let t = at(index);
+                    let [red, green, blue, alpha] =
+                        std::array::from_fn(|channel| t.mul_add(factor[channel], bias[channel]));
+                    *color = if premultiplied {
+                        [red, green, blue, alpha]
+                    } else {
+                        [red * alpha, green * alpha, blue * alpha, alpha]
+                    };
+                }
+                return;
+            }
             for (index, color) in out.iter_mut().enumerate() {
                 *color = self.ramp.at_in(after, f64::from(at(index)));
             }
