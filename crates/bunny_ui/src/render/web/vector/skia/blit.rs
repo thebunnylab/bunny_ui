@@ -59,6 +59,37 @@ impl Canvas {
         }
     }
 
+    /// [`Canvas::blend`] of each of `alphas` along row `y` from column `x` on.
+    fn blend_row(&mut self, x: i32, y: i32, alphas: &[u8], blit: SkiaBlit) {
+        let width = i32::try_from(alphas.len()).unwrap_or(i32::MAX);
+        if y < self.area.top
+            || y >= self.area.bottom
+            || x < self.area.left
+            || x.saturating_add(width) > self.area.right
+        {
+            for (at, &alpha) in (x..).zip(alphas) {
+                self.blend(at, y, alpha, blit);
+            }
+            return;
+        }
+        let start = (y - self.area.top) as usize * self.area.width() as usize
+            + (x - self.area.left) as usize;
+        let coverage = &mut self.coverage[start..start + alphas.len()];
+        let blits = &mut self.blits[start..start + alphas.len()];
+        for (((value, kept), &alpha), at) in coverage.iter_mut().zip(blits).zip(alphas).zip(x..) {
+            if alpha == 0 {
+                continue;
+            }
+            if *value == 0 {
+                *value = alpha;
+                *kept = blit;
+            } else {
+                self.rewrites += 1;
+                self.again.push((at, y, alpha, blit));
+            }
+        }
+    }
+
     /// Each pixel's coverage after all its blends, as they leave a transparent pixel.
     fn merged(&self) -> Vec<u8> {
         let mut coverage = self.coverage.clone();
@@ -88,6 +119,11 @@ impl Canvas {
             row + (end - self.area.left) as usize,
         );
         let (coverage, blits) = (&mut self.coverage[from..to], &mut self.blits[from..to]);
+        if coverage.iter().fold(0, |any, &value| any | value) == 0 {
+            coverage.fill(255);
+            blits.fill(SkiaBlit::Run);
+            return;
+        }
         for ((value, blit), at) in coverage.iter_mut().zip(blits.iter_mut()).zip(start..) {
             if *value == 0 {
                 *value = 255;
@@ -218,14 +254,18 @@ impl Canvas {
         if width == 0 {
             return;
         }
-        for (row, values) in (self.area.top..).zip(self.merged().chunks(width)) {
+        let merged;
+        let coverage = if self.again.is_empty() {
+            &self.coverage
+        } else {
+            merged = self.merged();
+            &merged
+        };
+        for (row, values) in (self.area.top..).zip(coverage.chunks(width)) {
             let mut start = 0;
             while start < width {
                 let value = values[start];
-                let mut end = start + 1;
-                while end < width && values[end] == value {
-                    end += 1;
-                }
+                let end = start + 1 + run_length(&values[start + 1..], value);
                 if value != 0 {
                     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
                     sink.span(Span {
@@ -252,10 +292,8 @@ impl Canvas {
             let mut start = 0;
             while start < width {
                 let (value, blit) = (values[start], blits[start]);
-                let mut end = start + 1;
-                while end < width && values[end] == value && blits[end] == blit {
-                    end += 1;
-                }
+                let mut end = start + 1 + run_length(&values[start + 1..], value);
+                end = end.min(start + 1 + run_length(&blits[start + 1..end], blit));
                 if value != 0 {
                     let x = self.area.left + start as i32;
                     let len = (end - start) as u32;
@@ -290,6 +328,21 @@ impl Canvas {
     }
 }
 
+/// How many of `values` from the first on equal `value`, sixteen compared at a time.
+fn run_length<T: Copy + PartialEq>(values: &[T], value: T) -> usize {
+    let (whole, _) = values.as_chunks::<16>();
+    let same = whole
+        .iter()
+        .position(|chunk| *chunk != [value; 16])
+        .unwrap_or(whole.len());
+    let start = same * 16;
+    start
+        + values[start..]
+            .iter()
+            .position(|&next| next != value)
+            .unwrap_or(values.len() - start)
+}
+
 const fn catch_overflow(alpha: i32) -> u8 {
     (alpha - (alpha >> 8)) as u8
 }
@@ -318,6 +371,16 @@ impl MaskBlitter {
         (offset >= 0 && (offset as usize) < self.storage.len()).then_some(offset as usize)
     }
 
+    /// The storage of `len` pixels from `x` on along row `y`, as [`MaskBlitter::index`] finds
+    /// each, those past either end of the storage left out.
+    fn span(&mut self, x: i32, y: i32, len: i32) -> &mut [u8] {
+        let width = i64::from(self.bounds.right - self.bounds.left);
+        let offset = 1 + i64::from(y - self.bounds.top) * width + i64::from(x - self.bounds.left);
+        let size = self.storage.len() as i64;
+        let (from, to) = (offset.clamp(0, size), (offset + i64::from(len.max(0))).clamp(0, size));
+        &mut self.storage[from as usize..to.max(from) as usize]
+    }
+
     fn update(&mut self, x: i32, y: i32, op: impl FnOnce(u8) -> u8) {
         if let Some(index) = self.index(x, y) {
             self.storage[index] = op(self.storage[index]);
@@ -325,12 +388,22 @@ impl MaskBlitter {
     }
 
     fn finish(&self, canvas: &mut Canvas) {
+        if self.clip.is_empty() {
+            return;
+        }
         for y in self.clip.top..self.clip.bottom {
-            for x in self.clip.left..self.clip.right {
-                if let Some(index) = self.index(x, y) {
-                    canvas.blend(x, y, self.storage[index], SkiaBlit::Mask);
+            let (Some(first), Some(last)) = (
+                self.index(self.clip.left, y),
+                self.index(self.clip.right - 1, y),
+            ) else {
+                for x in self.clip.left..self.clip.right {
+                    if let Some(index) = self.index(x, y) {
+                        canvas.blend(x, y, self.storage[index], SkiaBlit::Mask);
+                    }
                 }
-            }
+                continue;
+            };
+            canvas.blend_row(self.clip.left, y, &self.storage[first..=last], SkiaBlit::Mask);
         }
     }
 }
@@ -461,10 +534,8 @@ impl Blitter {
     pub(crate) fn add_run(&mut self, x: i32, y: i32, width: i32, alpha: u8) {
         match &mut self.additive {
             Additive::Mask(mask) => {
-                for i in 0..width {
-                    mask.update(x + i, y, |old| {
-                        catch_overflow(i32::from(old) + i32::from(alpha))
-                    });
+                for old in mask.span(x, y, width) {
+                    *old = catch_overflow(i32::from(*old) + i32::from(alpha));
                 }
             }
             Additive::Row(row) => {
@@ -554,6 +625,30 @@ impl Blitter {
     pub(crate) fn mask_set(&mut self, x: i32, y: i32, alpha: u8) {
         if let Additive::Mask(mask) = &mut self.additive {
             mask.update(x, y, |_| alpha);
+        }
+    }
+
+    /// [`Blitter::mask_add`] of `alpha` to `len` pixels from `x` on.
+    pub(crate) fn mask_add_run(&mut self, x: i32, y: i32, len: i32, alpha: u8) {
+        if let Additive::Mask(mask) = &mut self.additive {
+            for old in mask.span(x, y, len) {
+                *old = safely_add(*old, alpha);
+            }
+        }
+    }
+
+    /// [`Blitter::mask_add`] of each of `alphas` from `x` on.
+    pub(crate) fn mask_add_alphas(&mut self, x: i32, y: i32, alphas: &[u8]) {
+        if let Additive::Mask(mask) = &mut self.additive {
+            let len = i32::try_from(alphas.len()).unwrap_or(i32::MAX);
+            let width = i64::from(mask.bounds.right - mask.bounds.left);
+            let offset =
+                1 + i64::from(y - mask.bounds.top) * width + i64::from(x - mask.bounds.left);
+            // the alphas that fall before the storage are skipped
+            let skip = usize::try_from(-offset).unwrap_or(0).min(alphas.len());
+            for (old, &alpha) in mask.span(x, y, len).iter_mut().zip(&alphas[skip..]) {
+                *old = safely_add(*old, alpha);
+            }
         }
     }
 

@@ -9,6 +9,9 @@ use crate::render::web::vector::raster::FillRule;
 pub(crate) const HEAD: usize = 0;
 pub(crate) const TAIL: usize = 1;
 
+/// The longest row whose alphas a trapezoid row works out on the stack, plus one.
+const SHORT_ROW: usize = 64;
+
 const fn trapezoid_to_alpha(l1: Fixed, l2: Fixed) -> u8 {
     let area = (l1 + l2) / 2;
     (area >> 8) as u8
@@ -132,9 +135,7 @@ fn blit_two_alphas(
 
 fn blit_full_alpha(blitter: &mut Blitter, y: i32, x: i32, len: i32, full_alpha: u8, no_real: bool) {
     if blitter.is_mask() {
-        for i in 0..len {
-            blitter.mask_add(x + i, y, full_alpha);
-        }
+        blitter.mask_add_run(x, y, len, full_alpha);
     } else if full_alpha == 0xFF && !no_real {
         blitter.canvas.blit_h(x, y, len);
     } else {
@@ -171,8 +172,17 @@ fn blit_aaa_trapezoid_row(
         return;
     }
     let size = len.max(0) as usize;
-    let mut alphas = vec![full_alpha; size + 1];
-    let mut temp = vec![0u8; size + 1];
+    // short rows, the most, keep their alphas on the stack
+    let (mut alphas_held, mut temp_held) = ([0_u8; SHORT_ROW], [0_u8; SHORT_ROW]);
+    let (mut alphas_long, mut temp_long) = (Vec::new(), Vec::new());
+    let (alphas, temp) = if size < SHORT_ROW {
+        (&mut alphas_held[..=size], &mut temp_held[..=size])
+    } else {
+        alphas_long.resize(size + 1, 0);
+        temp_long.resize(size + 1, 0);
+        (&mut alphas_long[..], &mut temp_long[..])
+    };
+    alphas.fill(full_alpha);
 
     let u_l = floor_to_int(ul);
     let l_l = ceil_to_int(ll);
@@ -224,9 +234,7 @@ fn blit_aaa_trapezoid_row(
 
     let alphas = &alphas[..size];
     if blitter.is_mask() {
-        for (i, &alpha) in (0..).zip(alphas) {
-            blitter.mask_add(big_l + i, y, alpha);
-        }
+        blitter.mask_add_alphas(big_l, y, alphas);
     } else if full_alpha == 0xFF && !no_real {
         blitter.canvas.blit_anti_h(big_l, y, alphas);
     } else {
