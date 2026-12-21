@@ -124,48 +124,10 @@ fn later() {
     }
 }
 
-unsafe fn release_glass(glass: &GlassTextures, sels: &Sels) {
-    for texture in [glass.ping, glass.pong, glass.scene] {
-        if !texture.is_null() {
-            unsafe { msg_void(texture, sels.release) };
-        }
-    }
-}
-
-/// Lets go of everything `gpu` holds: its frames, textures, pipelines, queue and device.
-fn retire(mut gpu: OffscreenGpu) {
-    gpu.drain();
-    let stack = &gpu.stack;
-    unsafe {
-        if let Some(glass) = gpu.glass.take() {
-            release_glass(&glass, &stack.sels);
-        }
-        if !gpu.target.is_null() {
-            msg_void(gpu.target, stack.sels.release);
-        }
-    }
-    let OffscreenGpu { stack, slots, ground, atlas, batches, .. } = gpu;
-    drop((slots, ground, atlas, batches));
-    unsafe {
-        for object in [
-            stack.rect_pipeline,
-            stack.knockout_pipeline,
-            stack.sprite_pipeline,
-            stack.live_pipeline,
-            stack.premultiplied_pipeline,
-            stack.turned_pipeline,
-            stack.glass_pipeline,
-            stack.blur_pipeline,
-            stack.blit_pipeline,
-            stack.yuv_pipeline,
-            stack.queue,
-            stack.device,
-        ] {
-            if !object.is_null() {
-                msg_void(object, stack.sels.release);
-            }
-        }
-    }
+/// Lets go of everything `gpu` holds once its frames landed: its target, textures, pipelines,
+/// queue and device.
+fn retire(gpu: OffscreenGpu) {
+    drop(gpu);
 }
 
 #[cfg(test)]

@@ -1200,6 +1200,29 @@ pub(crate) unsafe fn upload_texture(texture: Id, x: u32, y: u32, w: u32, h: u32,
     }
 }
 
+impl Drop for MetalStack {
+    fn drop(&mut self) {
+        for object in [
+            self.rect_pipeline,
+            self.knockout_pipeline,
+            self.sprite_pipeline,
+            self.live_pipeline,
+            self.premultiplied_pipeline,
+            self.turned_pipeline,
+            self.glass_pipeline,
+            self.blur_pipeline,
+            self.blit_pipeline,
+            self.yuv_pipeline,
+            self.queue,
+            self.device,
+        ] {
+            if !object.is_null() {
+                unsafe { msg_void(object, self.sels.release) };
+            }
+        }
+    }
+}
+
 impl MetalStack {
     /// `format` is the render-target pixel format the pipelines bind to:
     /// BGRA for the layer, RGBA for offscreen readback.
@@ -1926,12 +1949,13 @@ impl GlassTextures {
         }
     }
 
-    unsafe fn release(&self, sels: &Sels) {
-        unsafe {
-            for texture in [self.ping, self.pong, self.scene] {
-                if !texture.is_null() {
-                    msg_void(texture, sels.release);
-                }
+}
+
+impl Drop for GlassTextures {
+    fn drop(&mut self) {
+        for texture in [self.ping, self.pong, self.scene] {
+            if !texture.is_null() {
+                unsafe { msg_void(texture, sel("release")) };
             }
         }
     }
@@ -2494,6 +2518,10 @@ impl Drop for FrameSlot {
 impl Drop for MetalGround {
     fn drop(&mut self) {
         self.clear_native();
+        self.drop_shared();
+        for (_, texture) in self.textures.drain() {
+            unsafe { msg_void(texture, sel("release")) };
+        }
         for staging in &mut self.staging {
             unsafe {
                 if !staging.buffer.is_null() {
@@ -3241,12 +3269,10 @@ impl MetalPresenter {
             return;
         }
         unsafe {
-            if let Some(textures) = &self.glass {
-                if textures.size == physical {
-                    return;
-                }
-                textures.release(&self.stack.sels);
+            if self.glass.as_ref().is_some_and(|textures| textures.size == physical) {
+                return;
             }
+            self.glass = None;
             self.glass =
                 GlassTextures::new(self.stack.device, physical, self.stack.format, true);
             if self.glass.is_none() {
@@ -4302,6 +4328,15 @@ pub struct OffscreenGpu {
     /// What the page backdrops of the last frame read and laid.
     #[cfg(feature = "web-renderer")]
     web: bunny_ui::render::web::backdrop::Resolved,
+}
+
+impl Drop for OffscreenGpu {
+    fn drop(&mut self) {
+        self.drain();
+        if !self.target.is_null() {
+            unsafe { msg_void(self.target, self.stack.sels.release) };
+        }
+    }
 }
 
 impl OffscreenGpu {
