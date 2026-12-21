@@ -130,11 +130,10 @@ impl Hosting {
         };
         self.changed = true;
         if same && self.hung.is_some_and(|(k, raw)| k == key && raw == root) {
-            // the app's layers change in transactions of their own; the version says they did
-            self.changed = !self.kept.as_ref().is_some_and(|(list, ..)| same_versions(list, display));
-            if self.changed {
-                self.kept = Some((display.clone(), physical, scale, canvas));
-            }
+            // the app's layers change in transactions of their own: the window's frame, as a
+            // Metal window's would, changed nothing
+            self.changed = false;
+            self.kept = Some((display.clone(), physical, scale, canvas));
             let _transaction = Transaction::begin();
             unsafe { msg_void_rect(root, sel("setFrame:"), cg_rect(frame(host))) };
             return true;
