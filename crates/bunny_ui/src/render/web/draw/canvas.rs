@@ -375,6 +375,11 @@ pub(crate) fn shadow_paint(color: Rgba) -> ([u32; 3], u32) {
 /// Rows of a shadow's coverage: from column `first` of row `y`, a byte per pixel.
 pub(crate) trait ShadowRows {
     fn row(&mut self, y: u32, first: u32, coverage: &[u8]);
+
+    /// Whether a row may come in parts, leaving out pixels of no coverage between them.
+    fn in_parts(&self) -> bool {
+        false
+    }
 }
 
 /// A shadow blitted into a canvas's pixels, the last blit worked out handed on.
@@ -385,6 +390,10 @@ struct ShadowBlit<'a> {
 }
 
 impl ShadowRows for ShadowBlit<'_> {
+    fn in_parts(&self) -> bool {
+        true
+    }
+
     fn row(&mut self, y: u32, first: u32, coverage: &[u8]) {
         let (color, alpha) = self.paint;
         let (right, bottom) = self.frame.end();
@@ -492,14 +501,34 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
         if inner && vertical >= 1.0 {
             if i64::from(y) >= i64::from(frame.top) && i64::from(y) < i64::from(frame.bottom) {
                 match cuts {
-                    None => merged.copy_from_slice(line),
+                    None => {
+                        merged.copy_from_slice(line);
+                        rows.row(y, first as u32, &merged);
+                    }
                     Some((cover, keep)) => {
-                        for ((out, &coverage), &cover) in merged.iter_mut().zip(line).zip(cover) {
-                            *out = cut_by(coverage, Some((cover, keep)));
+                        // the element leaves nothing of the shadow where it covers a pixel
+                        // wholly (outer) or not at all (inset): only the parts on either side
+                        // of the longest such run are blitted
+                        let hidden = if keep { 0 } else { u8::MAX };
+                        let (from, to) = if rows.in_parts() {
+                            hidden_run(cover, hidden)
+                        } else {
+                            (count, count)
+                        };
+                        for (part, start) in [(0..from, 0), (to..count, to)] {
+                            if part.is_empty() {
+                                continue;
+                            }
+                            let out = &mut merged[part.clone()];
+                            for ((out, &coverage), &cover) in
+                                out.iter_mut().zip(&line[part.clone()]).zip(&cover[part])
+                            {
+                                *out = cut_by(coverage, Some((cover, keep)));
+                            }
+                            rows.row(y, (first as usize + start) as u32, out);
                         }
                     }
                 }
-                rows.row(y, first as u32, &merged);
             }
             continue;
         }
@@ -529,6 +558,29 @@ pub(crate) fn shadow_rows<R: ShadowRows>(
         }
         rows.row(y, first as u32, &merged);
     }
+}
+
+/// The longest run of `cover` bytes equal to `hidden`, as a range; empty at the end when there
+/// is none of sixteen or more.
+fn hidden_run(cover: &[u8], hidden: u8) -> (usize, usize) {
+    let mut best = (cover.len(), cover.len());
+    let mut at = 0;
+    while at < cover.len() {
+        if cover[at] != hidden {
+            at += 1;
+            continue;
+        }
+        let end = at
+            + cover[at..]
+                .iter()
+                .position(|&byte| byte != hidden)
+                .unwrap_or(cover.len() - at);
+        if end - at >= 16 && end - at > best.1 - best.0 {
+            best = (at, end);
+        }
+        at = end;
+    }
+    best
 }
 
 /// A shadow's mask byte through the anti-aliased clip of its element: kept inside the element's
@@ -1019,7 +1071,17 @@ impl Canvas {
                     }
                 }
             }
-            for (x, column) in (first..last).zip(0..) {
+            // unclipped, the solid run is written already
+            let (skip_from, skip_to) = if shaped {
+                (first, first)
+            } else {
+                let from = low.max(first);
+                (from, high.min(last).max(from))
+            };
+            let columns = (first..skip_from)
+                .zip(0..)
+                .chain((skip_to..last).zip((skip_to - first) as usize..));
+            for (x, column) in columns {
                 if x >= low && x < high && (!shaped || clips[column] == 1.0) {
                     continue;
                 }
@@ -2115,13 +2177,27 @@ impl Canvas {
                     ..start + (i64::from(high) - left) as usize];
                 let skip = (low - first) as usize;
                 let row = self.bitmap.row_mut(y, low, high);
-                for (index, (pixel, &color)) in row.iter_mut().zip(line).enumerate() {
-                    if color.a != 0 && (!shaped || clips[skip + index] == 1.0) {
-                        *pixel = write_full(*pixel, color);
+                if !shaped && line.iter().fold(u8::MAX, |all, color| all & color.a) == u8::MAX {
+                    row.copy_from_slice(line);
+                } else {
+                    for (index, (pixel, &color)) in row.iter_mut().zip(line).enumerate() {
+                        if color.a != 0 && (!shaped || clips[skip + index] == 1.0) {
+                            *pixel = write_full(*pixel, color);
+                        }
                     }
                 }
             }
-            for (x, column) in (first..last).zip(0..) {
+            // unclipped, the solid run is written already
+            let (skip_from, skip_to) = if shaped {
+                (first, first)
+            } else {
+                let from = low.max(first);
+                (from, high.min(last).max(from))
+            };
+            let columns = (first..skip_from)
+                .zip(0..)
+                .chain((skip_to..last).zip((skip_to - first) as usize..));
+            for (x, column) in columns {
                 if x >= low && x < high && (!shaped || clips[column] == 1.0) {
                     continue;
                 }

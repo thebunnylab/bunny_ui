@@ -191,8 +191,38 @@ impl RoundedMask {
 
     /// [`RoundedMask::coverage`] of `count` pixels of row `y` from column `first` on, into
     /// `out`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_possible_wrap,
+        reason = "the columns read are clamped to the bounds"
+    )]
     fn row(&self, y: i64, first: i64, count: usize, out: &mut Vec<f64>) {
-        out.extend((first..).take(count).map(|x| self.coverage(x, y)));
+        let IntRect {
+            left,
+            top,
+            right,
+            bottom,
+        } = self.bounds;
+        let end = first.saturating_add(count as i64);
+        if y < i64::from(top) || y >= i64::from(bottom) {
+            out.resize(out.len() + count, 0.0);
+            return;
+        }
+        let (from, to) = (
+            first.clamp(i64::from(left), i64::from(right)),
+            end.clamp(i64::from(left), i64::from(right)),
+        );
+        if from >= to {
+            out.resize(out.len() + count, 0.0);
+            return;
+        }
+        let width = (right - left) as usize;
+        let start = (y - i64::from(top)) as usize * width;
+        let line = &self.bytes[start + (from - i64::from(left)) as usize..][..(to - from) as usize];
+        out.resize(out.len() + (from - first) as usize, 0.0);
+        out.extend(line.iter().map(|&byte| f64::from(byte) / 255.0));
+        out.resize(out.len() + (end - to) as usize, 0.0);
     }
 }
 
