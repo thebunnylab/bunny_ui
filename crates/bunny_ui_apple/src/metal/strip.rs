@@ -4,6 +4,7 @@
 //! let go of once nothing has been drawn for [`IDLE`], and made again at the next box.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -61,6 +62,7 @@ pub(super) fn draw(
         }
         if strips.is_none() {
             let gpu = OffscreenGpu::new(physical.0, physical.1)?;
+            MADE.fetch_add(1, Ordering::Relaxed);
             *strips = Some(Strips { gpu, last: Instant::now() });
         }
         let strips = strips.as_mut()?;
@@ -81,6 +83,8 @@ pub(super) fn draw(
             );
         }
         strips.last = Instant::now();
+        let allocated = unsafe { msg_u64(gpu.stack.device, sel("currentAllocatedSize")) };
+        DEVICE_BYTES.store(allocated, Ordering::Relaxed);
         Some(rows)
     });
     let rows = drawn?;
@@ -128,6 +132,18 @@ fn later() {
 /// queue and device.
 fn retire(gpu: OffscreenGpu) {
     drop(gpu);
+    RELEASED.fetch_add(1, Ordering::Relaxed);
+}
+
+static MADE: AtomicU64 = AtomicU64::new(0);
+static RELEASED: AtomicU64 = AtomicU64::new(0);
+static DEVICE_BYTES: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the GPU is held, the bytes its device reported at its last drawing, and how many
+/// times one was made and let go of.
+pub(super) fn census() -> (bool, u64, u64, u64) {
+    let held = MADE.load(Ordering::Relaxed) > RELEASED.load(Ordering::Relaxed);
+    (held, DEVICE_BYTES.load(Ordering::Relaxed), MADE.load(Ordering::Relaxed), RELEASED.load(Ordering::Relaxed))
 }
 
 #[cfg(test)]

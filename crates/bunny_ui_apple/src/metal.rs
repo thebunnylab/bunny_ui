@@ -65,6 +65,18 @@ mod window;
 mod hosting;
 #[cfg(target_os = "macos")]
 mod strip;
+
+/// The pieces a window draws around hosted boxes: how many and their bytes.
+#[cfg(target_os = "macos")]
+pub(crate) fn piece_census() -> (u64, u64) {
+    hosting::census()
+}
+
+/// The GPU of those pieces: held, its device's bytes at its last drawing, made, let go of.
+#[cfg(target_os = "macos")]
+pub(crate) fn strip_census() -> (bool, u64, u64, u64) {
+    strip::census()
+}
 #[cfg(test)]
 mod premultiplied_tests;
 #[cfg(test)]

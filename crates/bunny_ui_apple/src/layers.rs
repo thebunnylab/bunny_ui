@@ -159,6 +159,7 @@ impl Surface {
                 IOSurfaceSetValue(raw, kIOSurfaceColorSpace, description);
                 CFRelease(description);
             }
+            note_surface(IOSurfaceGetAllocSize(raw), true);
             Some(Self { raw, size, format })
         }
     }
@@ -230,7 +231,43 @@ impl Surface {
 
 impl Drop for Surface {
     fn drop(&mut self) {
+        note_surface(self.allocated_bytes(), false);
         unsafe { CFRelease(self.raw) };
+    }
+}
+
+static SURFACES: AtomicU64 = AtomicU64::new(0);
+static SURFACE_BYTES: AtomicU64 = AtomicU64::new(0);
+
+fn note_surface(bytes: usize, made: bool) {
+    let bytes = bytes as u64;
+    if made {
+        SURFACES.fetch_add(1, Ordering::Relaxed);
+        SURFACE_BYTES.fetch_add(bytes, Ordering::Relaxed);
+    } else {
+        SURFACES.fetch_sub(1, Ordering::Relaxed);
+        SURFACE_BYTES.fetch_sub(bytes, Ordering::Relaxed);
+    }
+}
+
+/// What the layers of this process hold, for an app's own accounting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Census {
+    /// Surfaces alive and the bytes the system holds for them.
+    pub surfaces: (u64, u64),
+    /// Of those, the pieces a window draws around and over hosted boxes.
+    pub pieces: (u64, u64),
+    /// Whether a GPU for those pieces is held, the bytes its device reported at its last drawing,
+    /// and how many times one was made and let go of.
+    pub gpu: (bool, u64, u64, u64),
+}
+
+/// What the layers of this process hold now.
+pub fn census() -> Census {
+    Census {
+        surfaces: (SURFACES.load(Ordering::Relaxed), SURFACE_BYTES.load(Ordering::Relaxed)),
+        pieces: crate::metal::piece_census(),
+        gpu: crate::metal::strip_census(),
     }
 }
 

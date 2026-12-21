@@ -28,7 +28,25 @@ pub(super) fn hosted_in(display: &DisplayList) -> Option<usize> {
 struct Piece {
     layer: Layer,
     // Keep the pixels while the layer shows them.
-    _surface: Surface,
+    surface: Surface,
+}
+
+static PIECES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PIECE_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+impl Drop for Piece {
+    fn drop(&mut self) {
+        PIECES.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        PIECE_BYTES.fetch_sub(self.surface.allocated_bytes() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The pieces alive and their bytes.
+pub(super) fn census() -> (u64, u64) {
+    (
+        PIECES.load(std::sync::atomic::Ordering::Relaxed),
+        PIECE_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+    )
 }
 
 pub(super) struct Hosting {
@@ -547,7 +565,9 @@ fn shown(surface: Surface, frame: (f64, f64, f64, f64), scale: usize, opaque: bo
     layer.set_nearest();
     layer.set_frame(frame);
     layer.set_contents(Some(&surface));
-    Some(Piece { layer, _surface: surface })
+    PIECES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    PIECE_BYTES.fetch_add(surface.allocated_bytes() as u64, std::sync::atomic::Ordering::Relaxed);
+    Some(Piece { layer, surface })
 }
 
 #[cfg(test)]
