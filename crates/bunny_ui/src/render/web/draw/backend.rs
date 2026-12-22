@@ -168,6 +168,11 @@ impl Cpu {
             } => {
                 canvas.draw_smooth(image, *area);
             }
+            Command::Part {
+                part,
+                area,
+                sampling,
+            } => canvas.draw_part(part, *area, *sampling),
             Command::Planes { .. } => {}
             Command::Gradient(tile) => gradient(canvas, tile),
             Command::Shadow(shadow) => shade::draw(canvas, shadow, self.keeping),

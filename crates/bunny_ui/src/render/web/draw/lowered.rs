@@ -15,6 +15,7 @@ use crate::render::web::draw::color::{Rgba, opacity_byte};
 use crate::render::web::draw::command::{Command, GradientTile, Sampling, Stream, Surface};
 use crate::render::web::draw::coverage::Coverage;
 use crate::render::web::draw::gradient::gradient_window;
+use crate::render::web::draw::part::Part;
 use crate::render::web::draw::pixmap::Pixmap;
 use crate::render::web::draw::place::Place;
 use crate::render::web::draw::resample::{Sampled, Tiling};
@@ -137,6 +138,16 @@ pub(crate) fn most_work(stream: &Stream) -> u64 {
                 sampling: Sampling::Mipmap(_) | Sampling::Placed(_) | Sampling::Cut(..),
                 ..
             } => {
+                let shown = area.intersect(surface);
+                if shown.is_empty() {
+                    0
+                } else {
+                    let across = shown.right.ceil() as u64 - shown.left.floor() as u64;
+                    let down = shown.bottom.ceil() as u64 - shown.top.floor() as u64;
+                    across * down
+                }
+            }
+            Command::Part { area, .. } => {
                 let shown = area.intersect(surface);
                 if shown.is_empty() {
                     0
@@ -278,12 +289,15 @@ impl Integral for Sampled {
     fn integral(&self) -> usize {
         let Self {
             level,
+            size,
+            corner,
             rect,
             rows,
             columns,
             step,
         } = self;
-        level.integral() + rect.integral() + rows.integral() + columns.integral() + step.integral()
+        let place = size.integral() + corner.integral();
+        level.integral() + place + rect.integral() + rows.integral() + columns.integral() + step.integral()
     }
 }
 
@@ -508,6 +522,11 @@ impl Lowerer {
             } => {
                 return self.image(image, Some(*source), *area, *tiling);
             }
+            Command::Part {
+                part,
+                area,
+                sampling,
+            } => return self.part(part, *area, *sampling),
             Command::Image {
                 image,
                 area,
@@ -653,6 +672,29 @@ impl Lowerer {
             Some(source) => Sampled::cut(image, source, area, target, place),
             None => Sampled::new(image, area, target, place),
         })));
+        true
+    }
+
+    fn part(&mut self, part: &Part, area: Area, sampling: Sampling) -> bool {
+        if !part.sound() {
+            return true;
+        }
+        let Some((area, target)) = image_target(&part.pixels, area, self.place.clip()) else {
+            return true;
+        };
+        if self.place.shaped() || !whole(target) {
+            return false;
+        }
+        let edge = self.place.base.left;
+        let sampled = match sampling {
+            Sampling::Mipmap(tiling) => Some(Sampled::part(part, area, target, (tiling, edge))),
+            Sampling::Cut(tiling, source) => {
+                Sampled::cut_part(part, source, area, target, (tiling, edge))
+            }
+            Sampling::Placed(_) | Sampling::Smooth => None,
+        };
+        let Some(sampled) = sampled else { return false };
+        self.ops.push(Op::Image(Arc::new(sampled)));
         true
     }
 

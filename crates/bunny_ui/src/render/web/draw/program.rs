@@ -412,8 +412,8 @@ impl Builder {
         self.slots.push((self.data.len() + 5, picture));
         self.data
             .extend([level.width, right - left, dx, dy, bottom - top, 0]);
-        let mut axes = |pos, size| {
-            let t = super::resample::tap(pos, i64::from(size) - 1);
+        let mut axes = |pos, size, corner| {
+            let t = samples.held(super::resample::tap(pos, i64::from(size) - 1), corner);
             self.data.extend([t.near, t.far, t.sixteenths]);
         };
         let mut starts = samples.columns.iter().peekable();
@@ -422,14 +422,14 @@ impl Builder {
             if starts.peek().is_some_and(|v| v.0 == x) {
                 pos = starts.next()?.1;
             }
-            axes(pos, level.width);
+            axes(pos, samples.size.0, samples.corner.0);
             pos = pos.wrapping_add(samples.step);
         }
         if samples.rows.len() != (bottom - top) as usize || level.width == 0 || level.height == 0 {
             return None;
         }
         for &row in samples.rows.iter() {
-            axes(row, level.height);
+            axes(row, samples.size.1, samples.corner.1);
         }
         Some(())
     }
