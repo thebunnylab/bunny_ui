@@ -43,7 +43,7 @@ pub use shadow::Shadow;
 pub use size::{MAX_PIXELS, MAX_SIDE, SizeError};
 pub use skia::{
     ChromeTile, ChromeTiles, LayerTiles, SkiaBlit, SkiaClip, SkiaColor, SkiaDash, SkiaFigure,
-    SkiaMatrix, SkiaPath, SkiaPoint, SkiaRRect, SkiaRadii, SkiaRasterizer, SkiaRecorded,
+    SkiaInk, SkiaMatrix, SkiaPath, SkiaPoint, SkiaRRect, SkiaRadii, SkiaRasterizer, SkiaRecorded,
     SkiaRecording, SkiaReport, SkiaShape, SkiaStroke, SkiaVerb,
 };
 pub use stroke::{Dash, DashError, LineCap, LineJoin, Stroke, ZeroLength};

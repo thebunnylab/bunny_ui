@@ -9,7 +9,7 @@ use super::curve::{
 };
 use super::dash::SkiaDash;
 use super::geometry::{SkiaPoint, unit_quad_roots};
-use super::path::{SkiaMatrix, SkiaPath, SkiaRRect, SkiaRadii, SkiaVerb, rect_contour};
+use super::path::{Round, SkiaInk, SkiaMatrix, SkiaPath, SkiaRRect, SkiaRadii, SkiaVerb, rect_contour};
 use crate::render::web::vector::raster::FillRule;
 use crate::render::web::vector::stroke::{LineCap, LineJoin};
 
@@ -44,6 +44,7 @@ impl SkiaStroke {
             return out;
         }
         out.verbs = built.verbs();
+        out.ink = self.ink(path).map(Box::new);
         let mut out = out.transformed(matrix);
         out.rect = rect_contour(&out.verbs).map(|contour| contour.rect);
         out
@@ -53,8 +54,64 @@ impl SkiaStroke {
     /// path before Skia strokes it; undashed past Skia's limit on dashes.
     pub fn outline_dashed(&self, path: &SkiaPath, dash: &SkiaDash, matrix: SkiaMatrix) -> SkiaPath {
         match dash.apply(path, res_scale(matrix)) {
-            Some(dashed) => self.outline(&dashed, matrix),
+            Some(dashed) => {
+                let mut out = self.outline(&dashed, matrix);
+                // the effect leaves a path, whatever shape it cut
+                let reach = self.reach(&dashed);
+                out.ink = reach.map(|reach| {
+                    let reach = matrix.map_bounds(reach);
+                    Box::new(SkiaInk::Path { reach })
+                });
+                out
+            }
             None => self.outline(path, matrix),
+        }
+    }
+
+    /// The bounds of `path` grown by `SkStrokeRec::getInflationRadius`.
+    fn reach(&self, path: &SkiaPath) -> Option<[f32; 4]> {
+        let mut grown = 1.0f32;
+        if self.join == LineJoin::Miter {
+            grown = grown.max(self.miter_limit);
+        }
+        if self.cap == LineCap::Square {
+            grown = grown.max(std::f32::consts::SQRT_2);
+        }
+        let by = self.width / 2.0 * grown;
+        let [left, top, right, bottom] = path.bounds()?;
+        Some([left - by, top - by, right + by, bottom + by])
+    }
+
+    /// What Graphite's `drawPath` makes of a stroke of `path`.
+    fn ink(&self, path: &SkiaPath) -> Option<SkiaInk> {
+        let width = self.width;
+        if let [SkiaVerb::Move(from), SkiaVerb::Line(to)] = *path.verbs() {
+            return Some(SkiaInk::Line {
+                ends: [from, to],
+                width,
+                cap: self.cap,
+            });
+        }
+        let round = |rrect| SkiaInk::Round {
+            rrect,
+            width,
+            join: if self.join == LineJoin::Miter && self.miter_limit < std::f32::consts::SQRT_2 {
+                LineJoin::Bevel
+            } else {
+                self.join
+            },
+        };
+        if let Some(contour) = rect_contour(path.verbs()).filter(|contour| contour.closed) {
+            return Some(round(SkiaRRect::new(contour.rect, SkiaRadii::default())));
+        }
+        if path.round == Round::Turned {
+            return Some(SkiaInk::Turned);
+        }
+        // Shape::kDefaultPixelTolerance
+        let circular = |radius: SkiaPoint| (radius.x - radius.y).abs() <= 0.0039;
+        match path.as_rrect() {
+            Some(rrect) if rrect.radii().into_iter().all(circular) => Some(round(rrect)),
+            _ => self.reach(path).map(|reach| SkiaInk::Path { reach }),
         }
     }
 
@@ -1622,6 +1679,22 @@ mod tests {
             cap,
             join,
         }
+    }
+
+    #[test]
+    fn an_outline_keeps_what_was_stroked() {
+        let pen = SkiaStroke { width: 2.0, miter_limit: 4.0, cap: LineCap::Butt, join: LineJoin::Miter };
+        let twice = SkiaMatrix { sx: 2.0, sy: 2.0, tx: 5.0, ..SkiaMatrix::IDENTITY };
+        let line = path(&[SkiaVerb::Move(P::new(1.0, 1.0)), SkiaVerb::Line(P::new(4.0, 3.0))]);
+        let ends = [P::new(7.0, 2.0), P::new(13.0, 6.0)];
+        assert_eq!(pen.outline(&line, twice).ink(), Some(SkiaInk::Line { ends, width: 4.0, cap: LineCap::Butt }));
+        let circle = pen.outline(&SkiaPath::oval(0.0, 0.0, 8.0, 8.0, 1), twice);
+        assert!(matches!(circle.ink(), Some(SkiaInk::Round { width: 4.0, .. })));
+        let ellipse = pen.outline(&SkiaPath::oval(0.0, 0.0, 8.0, 6.0, 1), twice);
+        // the pen's reach times the miter limit
+        assert_eq!(ellipse.ink(), Some(SkiaInk::Path { reach: [-3.0, -8.0, 29.0, 20.0] }));
+        let wide = SkiaMatrix { sx: 3.0, ..twice };
+        assert_eq!(pen.outline(&line, wide).ink(), Some(SkiaInk::Turned));
     }
 
     fn path(verbs: &[SkiaVerb]) -> SkiaPath {
