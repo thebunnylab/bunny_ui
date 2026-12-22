@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bunny_ui::render::web::vector::{FillRule, LineCap, LineJoin, SkiaFigure, SkiaInk, SkiaPath, SkiaPoint, SkiaVerb};
-use bunny_ui::render::web::{Backend, Command, Coverage, Cpu, IntRect, Pixmap, Recorder, Rgba, Sampling, Stream, Surface as Drawn, mipmap, mipmap_level};
+use bunny_ui::render::web::{Backend, Command, Coverage, Cpu, IntRect, Pixmap, Planes, Recorder, Rgba, Sampling, Stream, Surface as Drawn, mipmap, mipmap_level};
 
 use super::channel::{self, Channel};
 use super::*;
@@ -41,6 +41,8 @@ const KIND_TAPS: u32 = 5;
 const PAINT_COLOR: u32 = 0;
 const PAINT_PICTURE: u32 = 1;
 const PAINT_GRADIENT: u32 = 2;
+/// A picture sampled as its Y, Cb and Cr planes, three textures in a row.
+const PAINT_PLANES: u32 = 3;
 /// A picture paint's `level` when it is laid one texel a pixel, which Graphite reads unfiltered.
 const LEVEL_TEXELS: u32 = 2;
 /// Added to a picture paint's `level` when it is read within [`Shape::bound`].
@@ -442,7 +444,7 @@ impl Layer {
     }
 
     fn shape(&mut self, step: Step, shape: Shape) {
-        let picture = (shape.kind == PAINT_PICTURE).then_some(shape.picture);
+        let picture = matches!(shape.kind, PAINT_PICTURE | PAINT_PLANES).then_some(shape.picture);
         self.shapes.push(shape);
         self.batch(step, self.shapes.len() - 1, picture);
     }
@@ -458,12 +460,21 @@ struct Plan {
     masks: Vec<(Arc<Coverage>, (u32, u32))>,
     atlas: (u32, u32),
     /// Each with whether a box shows it smaller than it is, and samples its mipmaps.
-    pictures: Vec<(Arc<Pixmap>, bool)>,
+    pictures: Vec<(Source, bool)>,
     ramps: Vec<RampGpu>,
     /// The rounded clips draws are cut by, the first none.
     analytics: Vec<AnalyticGpu>,
-    /// The blurs' taps, each its offset and weight.
+    /// The blurs' taps, each its offset and weight, and what the planes' shader reads of each
+    /// picture ([`Builder::planes`]).
     taps: Vec<[f32; 2]>,
+}
+
+/// What a texture of the plan holds.
+#[derive(Debug, Clone)]
+enum Source {
+    Pixels(Arc<Pixmap>),
+    /// One of the picture's planes.
+    Plane(Arc<Planes>, usize),
 }
 
 /// A box of pixels: left, top, right, bottom.
@@ -497,6 +508,12 @@ fn premultiplied(color: Rgba, opacity: f32) -> [f32; 4] {
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "Skia draws in single precision")]
+/// The whole pixel an edge snaps to, halves up as Blink rounds them: a square further down the page
+/// snaps a picture where the first one does.
+fn nearest(side: f64) -> f64 {
+    (side + 0.5).floor()
+}
+
 fn single(rect: Box4) -> [f32; 4] {
     rect.map(|side| side as f32)
 }
@@ -617,7 +634,7 @@ impl Builder {
     fn put_shape(&mut self, step: Step, mut shape: Shape, bounds: Box4, fill: bool, target: Box4) {
         let form = if !fill {
             Form::Mask
-        } else if shape.kind == PAINT_PICTURE && shape.level & LEVEL_CUT != 0 {
+        } else if matches!(shape.kind, PAINT_PICTURE | PAINT_PLANES) && shape.level & LEVEL_CUT != 0 {
             Form::Part
         } else if step == Step::EdgeQuad || shape.flags == [-1.0; 4] {
             Form::Rect
@@ -715,10 +732,10 @@ impl Builder {
 
     fn picture(&mut self, image: &Arc<Pixmap>) -> u32 {
         let pictures = &mut self.plan.pictures;
-        let index = match pictures.iter().position(|(kept, _)| Arc::ptr_eq(kept, image)) {
+        let index = match pictures.iter().position(|(kept, _)| matches!(kept, Source::Pixels(kept) if Arc::ptr_eq(kept, image))) {
             Some(index) => index,
             None => {
-                pictures.push((Arc::clone(image), false));
+                pictures.push((Source::Pixels(Arc::clone(image)), false));
                 pictures.len() - 1
             }
         };
@@ -1638,7 +1655,7 @@ impl Builder {
     /// A picture drawn by `Sampling::Mipmap` into `area`: snapped to whole pixels as the CPU
     /// snaps it, whole.
     fn image(&mut self, image: &Arc<Pixmap>, area: Box4) -> Result<(), &'static str> {
-        let rect = area.map(f64::round);
+        let rect = area.map(nearest);
         if rect[2] - rect[0] == f64::from(image.width) && rect[3] - rect[1] == f64::from(image.height) {
             return self.texels(image, rect, 1.0).ok_or("Image clipped between pixels");
         }
@@ -1682,11 +1699,11 @@ impl Builder {
     #[allow(clippy::cast_possible_truncation, reason = "Skia maps in single precision")]
     fn picture_rect(&mut self, image: &Arc<Pixmap>, area: Box4, source: Option<[f32; 4]>) -> Result<(), &'static str> {
         let mut from = source.unwrap_or([0.0, 0.0, image.width as f32, image.height as f32]);
-        let mut to = single(area);
+        let to = single(area);
         if from[0] >= from[2] || from[1] >= from[3] || to[0] >= to[2] || to[1] >= to[3] {
             return Ok(());
         }
-        if self.place().is_none_or(|(clip, target)| empty(meet(meet(area.map(f64::round), clip), target))) {
+        if self.place().is_none_or(|(clip, target)| empty(meet(meet(area.map(nearest), clip), target))) {
             return Ok(());
         }
         // Chrome's decode cache uploads a picture shown at half its size or less from the level it
@@ -1703,7 +1720,15 @@ impl Builder {
         } else {
             image
         };
-        let (width, height) = (image.width as f32, image.height as f32);
+        let index = self.picture(image);
+        self.picture_shape((image.width, image.height), (from, to), source.is_some(), PAINT_PICTURE, index)
+    }
+
+    /// Graphite's draw of the texels `from` of a picture of `size` onto `to`, the picture's
+    /// textures the plan's from `index` on.
+    #[allow(clippy::cast_precision_loss, reason = "a picture's sides")]
+    fn picture_shape(&mut self, size: (u32, u32), (mut from, mut to): ([f32; 4], [f32; 4]), sourced: bool, kind: u32, index: u32) -> Result<(), &'static str> {
+        let (width, height) = (size.0 as f32, size.1 as f32);
         let whole_source = [0.0, 0.0, width, height];
         let Some((clip, target)) = self.place() else {
             return Ok(());
@@ -1735,17 +1760,22 @@ impl Builder {
             return Ok(());
         }
         let scissor = Self::scissor(clip, target).ok_or("Image clipped between pixels")?;
-        let index = self.picture(image);
         let mipmapped = sx.min(sy) < std::f32::consts::FRAC_1_SQRT_2;
         if mipmapped {
-            self.plan.pictures[index as usize].1 = true;
+            let textures = if kind == PAINT_PLANES { 3 } else { 1 };
+            for picture in &mut self.plan.pictures[index as usize..][..textures] {
+                picture.1 = true;
+            }
         }
+        // laid one texel a pixel, Skia drops the filter
+        let filtered = (sx, sy) != (1.0, 1.0) || tx.fract() != 0.0 || ty.fract() != 0.0;
+        let pad = if kind == PAINT_PLANES { self.planes_uniforms(index, kept, filtered) } else { 0 };
         let whole = aligned(rect);
         let ltrb = whole.map_or(to, single);
         let (ix, iy) = (1.0 / sx, 1.0 / sy);
         // Graphite's kLinearInset
         let inset = 0.5 + 0.00001;
-        let cut = source.is_some() && kept != whole_source;
+        let cut = sourced && kept != whole_source;
         let shape = Shape {
             flags: [if whole.is_some() { -1.0 } else { 1.0 }; 4],
             radii: [ltrb[0], ltrb[2], ltrb[2], ltrb[0]],
@@ -1757,15 +1787,105 @@ impl Builder {
             map: [ix, iy, -tx * ix, -ty * iy],
             inv: [1.0 / width, 1.0 / height, 0.0, 0.0],
             bound: [kept[0] + inset, kept[1] + inset, kept[2] - inset, kept[3] - inset],
-            kind: PAINT_PICTURE,
+            kind,
             picture: index,
             level: u32::from(mipmapped) + if cut { LEVEL_CUT } else { 0 },
-            pad: 0,
+            pad,
             analytic: 0,
             spare: [0; 3],
         };
         self.put_shape(if whole.is_some() { Step::Cover } else { Step::EdgeQuad }, shape, rect, true, target);
         Ok(())
+    }
+
+    /// A picture kept as planes, laid out as [`Builder::image`], [`Builder::placed`] and
+    /// [`Builder::picture_rect`] lay out one of pixels, from the level the planes hold.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "as they lay it out")]
+    fn planes(&mut self, planes: &Arc<Planes>, area: Box4, sampling: Sampling) -> Result<(), &'static str> {
+        if !planes.sound() {
+            return Err("Planes unsound");
+        }
+        let texels = [f64::from(planes.size.0), f64::from(planes.size.1)];
+        let (area, source) = match sampling {
+            Sampling::Mipmap(_) => (area.map(nearest), None),
+            Sampling::Cut(_, source) => (area, Some(source)),
+            Sampling::Placed(_) if whole(area) => (area, None),
+            // a background cut between pixels, or repeated
+            Sampling::Placed(_) => return Err("Planes placed between pixels"),
+            Sampling::Smooth => return Err("Planes standing for vectors"),
+        };
+        let held = planes.held();
+        let scale = [(f64::from(held.0) / texels[0]) as f32, (f64::from(held.1) / texels[1]) as f32];
+        let from = source.unwrap_or([0.0, 0.0, planes.size.0 as f32, planes.size.1 as f32]);
+        let from = [from[0] * scale[0], from[1] * scale[1], from[2] * scale[0], from[3] * scale[1]];
+        let to = single(area);
+        if from[0] >= from[2] || from[1] >= from[3] || to[0] >= to[2] || to[1] >= to[3] {
+            return Ok(());
+        }
+        if self.place().is_none_or(|(clip, target)| empty(meet(meet(area.map(nearest), clip), target))) {
+            return Ok(());
+        }
+        let kept = |(source, _): &(Source, bool)| matches!(source, Source::Plane(of, 0) if Arc::ptr_eq(of, planes));
+        let index = self.plan.pictures.iter().position(kept).unwrap_or_else(|| {
+            self.plan.pictures.extend([0, 1, 2].map(|plane| (Source::Plane(Arc::clone(planes), plane), false)));
+            self.plan.pictures.len() - 3
+        });
+        self.picture_shape(held, (from, to), source.is_some(), PAINT_PLANES, u32::try_from(index).unwrap_or(u32::MAX))
+    }
+
+    /// What `sk_hw_yuv_no_swizzle_image_shader` and `sk_color_space_transform` are given for the
+    /// planes from texture `index`, read within `subset` of the picture: one over the luma's and
+    /// the chroma's sides in luma texels, the boxes each is clamped to, then the profile's curve
+    /// and matrix. Where in the plan's taps they start.
+    #[allow(clippy::cast_precision_loss, reason = "a picture's sides")]
+    fn planes_uniforms(&mut self, index: u32, subset: [f32; 4], filtered: bool) -> u32 {
+        let Some((Source::Plane(planes, _), _)) = self.plan.pictures.get(index as usize) else { return 0 };
+        let (size, chroma) = (planes.held(), planes.sides[1]);
+        // SkYUVAInfo's subsampling, 1 or 2 an axis
+        let factor = |whole: u32, plane: u32| if plane < whole { 2.0_f32 } else { 1.0 };
+        let (across, down) = (factor(size.0, chroma.0), factor(size.1, chroma.1));
+        let (width, height) = (size.0 as f32, size.1 as f32);
+        let (wide, tall) = (chroma.0 as f32 * across, chroma.1 as f32 * down);
+        const OPEN: f32 = 1.0e9;
+        let mut luma = [-OPEN, -OPEN, OPEN, OPEN];
+        let mut shade = luma;
+        let holds = subset[0] <= 0.0 && subset[1] <= 0.0 && subset[2] >= width && subset[3] >= height;
+        if !holds || (wide, tall) != (width, height) {
+            let inset = 0.5 + 0.00001;
+            luma = [subset[0] + inset, subset[1] + inset, subset[2] - inset, subset[3] - inset];
+            let mut by = [inset, inset];
+            if !filtered {
+                by = [0.5; 2];
+            } else if across > 1.0 || down > 1.0 {
+                let low = |side: f32, factor: f32| ((side * (1.0 / factor)).floor() + 0.5) * factor;
+                let high = |side: f32, factor: f32| ((side * (1.0 / factor)).ceil() - 0.5) * factor;
+                let within = [
+                    (subset[0] + 0.5).max(low(subset[0], across)),
+                    (subset[1] + 0.5).max(low(subset[1], down)),
+                    (subset[2] - 0.5).min(high(subset[2], across)),
+                    (subset[3] - 0.5).min(high(subset[3], down)),
+                ];
+                by = [
+                    (within[0] - subset[0]).max(subset[2] - within[2]),
+                    (within[1] - subset[1]).max(subset[3] - within[3]),
+                ];
+            }
+            shade = [subset[0] + by[0], subset[1] + by[1], subset[2] - by[0], subset[3] - by[1]];
+        }
+        let gamut = planes.gamut;
+        let mut words = vec![1.0 / width, 1.0 / height, 1.0 / wide, 1.0 / tall];
+        words.extend(luma);
+        words.extend(shade);
+        words.push(if gamut.is_some() { 1.0 } else { 0.0 });
+        words.extend(gamut.map_or([0.0; 7], |gamut| gamut.curve));
+        words.extend(gamut.map_or([0.0; 9], |gamut| {
+            let [r, g, b] = gamut.matrix;
+            [r[0], r[1], r[2], g[0], g[1], g[2], b[0], b[1], b[2]]
+        }));
+        words.push(0.0);
+        let start = self.plan.taps.len();
+        self.plan.taps.extend_from_slice(words.as_chunks::<2>().0);
+        u32::try_from(start).unwrap_or(u32::MAX)
     }
 
     /// Opens a layer over `bound` (the clip's pixels when none): its pixels are those of the
@@ -1904,6 +2024,9 @@ impl Builder {
             Command::Image { image, area, sampling: Sampling::Placed(_) } => self.placed(image, [area.left, area.top, area.right, area.bottom], clip)?,
             Command::Image { image, area, sampling: Sampling::Cut(_, source) } => {
                 self.picture_rect(image, [area.left, area.top, area.right, area.bottom], Some(*source))?;
+            }
+            Command::Planes { planes, area, sampling } => {
+                self.planes(planes, [area.left, area.top, area.right, area.bottom], *sampling)?;
             }
             Command::PushPolygonClip(_) | Command::PushAntialiasedClip(_) | Command::PushPathClip(_) | Command::PushAliasedClip(_) => {
                 self.clips.push(clip);
@@ -2173,6 +2296,9 @@ struct Ramp {
 // Where a paint reads its picture or its gradient, worked out in the vertex shader as
 // Graphite lifts its local matrices there.
 static float2 lifted(Shape shape, const device Ramp* ramps, float2 local) {
+    if (shape.kind == 3) {
+        return local * shape.map.xy + shape.map.zw;
+    }
     if (shape.kind == 1) {
         float2 texel = local * shape.map.xy + shape.map.zw;
         return shape.level >= 4 ? texel : texel * shape.inv.xy;
@@ -2631,7 +2757,39 @@ static float4 ramp_paint(const device Ramp& ramp, float2 coords, float2 at) {
 // value read at run time.
 constant float kSharpen = -0.475;
 
-static float4 shape_paint(Shape shape, float2 coords, float2 at, const device Ramp* ramps, texture2d<float> picture, sampler smooth) {
+// $apply_srgb_xfer_fn, both ways
+static float3 transfer(float3 x, float4 gabc, float3 def) {
+    float3 low = abs(x);
+    return sign(x) * select(pow(gabc[1] * low + gabc[2], float3(gabc[0])) + def[1], (gabc[3] * low) + def[2], low < float3(def[0]));
+}
+
+// sk_hw_yuv_no_swizzle_image_shader, then sk_color_space_transform to sRGB
+static float4 planes_paint(Shape shape, float2 coords, const device float2* words, texture2d<float> luma, texture2d<float> blue, texture2d<float> red, sampler smooth) {
+    const device float* word = (const device float*)(words + shape.pad);
+    float2 shade = clamp(coords, float2(word[8], word[9]), float2(word[10], word[11])) * float2(word[2], word[3]);
+    float2 light = clamp(coords, float2(word[4], word[5]), float2(word[6], word[7])) * float2(word[0], word[1]);
+    float3 yuv;
+    if ((shape.level & 1) != 0) {
+        yuv = float3(luma.sample(smooth, light, bias(kSharpen)).r, blue.sample(smooth, shade, bias(kSharpen)).r, red.sample(smooth, shade, bias(kSharpen)).r);
+    } else {
+        yuv = float3(luma.sample(smooth, light, level(0.0)).r, blue.sample(smooth, shade, level(0.0)).r, red.sample(smooth, shade, level(0.0)).r);
+    }
+    // SkColorMatrix_YUV2RGB of kJPEG_Full
+    float3x3 turn = float3x3(float3(1.0), float3(0.0, -0.344136, 1.772), float3(1.402, -0.714136, 0.0));
+    float3 color = saturate(turn * yuv + float3(-0.703749, 0.531211, -0.889475));
+    if (word[12] != 0.0) {
+        color = transfer(color, float4(word[13], word[14], word[15], word[16]), float3(word[17], word[18], word[19]));
+        color = float3x3(float3(word[20], word[23], word[26]), float3(word[21], word[24], word[27]), float3(word[22], word[25], word[28])) * color;
+        color = transfer(color, float4(as_type<float>(0x3ed55555u), as_type<float>(0x3f919280u), 0.0, as_type<float>(0x414eb852u)), float3(as_type<float>(0x3b4d2e31u), as_type<float>(0xbd612800u), 0.0));
+    }
+    return float4(color, 1.0) * shape.color.a;
+}
+
+static float4 shape_paint(Shape shape, float2 coords, float2 at, const device Ramp* ramps, texture2d<float> picture, sampler smooth,
+                          const device float2* taps, texture2d<float> blue, texture2d<float> red) {
+    if (shape.kind == 3) {
+        return planes_paint(shape, coords, taps, picture, blue, red, smooth);
+    }
     if (shape.kind == 1) {
         if (shape.level >= 4) {
             // sk_image_shader_clamp
@@ -2655,7 +2813,9 @@ static bool clipped(Shape shape, float2 at) {
 
 fragment float4 shape_fragment(ShapeOut in [[stage_in]], const device Shape* shapes [[buffer(0)]],
                                const device Ramp* ramps [[buffer(1)]], const device Analytic* analytics [[buffer(2)]],
-                               texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]]) {
+                               texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]],
+                               const device float2* taps [[buffer(3)]],
+                               texture2d<float> blue [[texture(2)]], texture2d<float> red [[texture(3)]]) {
     Shape shape = shapes[in.instance];
     if (clipped(shape, in.position.xy)) {
         discard_fragment();
@@ -2665,23 +2825,27 @@ fragment float4 shape_fragment(ShapeOut in [[stage_in]], const device Shape* sha
     if (shape.analytic != 0) {
         coverage *= analytic_clip(analytics, shape.analytic, in.position.xy);
     }
-    return shape_paint(shape, in.local, in.position.xy, ramps, picture, smooth) * coverage;
+    return shape_paint(shape, in.local, in.position.xy, ramps, picture, smooth, taps, blue, red) * coverage;
 }
 
 fragment float4 cover_fragment(CoverOut in [[stage_in]], const device Shape* shapes [[buffer(0)]],
                                const device Ramp* ramps [[buffer(1)]], const device Analytic* analytics [[buffer(2)]],
-                               texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]]) {
+                               texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]],
+                               const device float2* taps [[buffer(3)]],
+                               texture2d<float> blue [[texture(2)]], texture2d<float> red [[texture(3)]]) {
     Shape shape = shapes[in.instance];
     if (clipped(shape, in.position.xy)) {
         discard_fragment();
     }
-    float4 color = shape_paint(shape, in.coords, in.position.xy, ramps, picture, smooth);
+    float4 color = shape_paint(shape, in.coords, in.position.xy, ramps, picture, smooth, taps, blue, red);
     return shape.analytic == 0 ? color : color * analytic_clip(analytics, shape.analytic, in.position.xy);
 }
 
 fragment float4 edge_fragment(EdgeOut in [[stage_in]], const device Shape* shapes [[buffer(0)]],
                               const device Ramp* ramps [[buffer(1)]], const device Analytic* analytics [[buffer(2)]],
-                              texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]]) {
+                              texture2d<float> picture [[texture(1)]], sampler smooth [[sampler(0)]],
+                               const device float2* taps [[buffer(3)]],
+                               texture2d<float> blue [[texture(2)]], texture2d<float> red [[texture(3)]]) {
     Shape shape = shapes[in.instance];
     if (clipped(shape, in.position.xy)) {
         discard_fragment();
@@ -2691,7 +2855,7 @@ fragment float4 edge_fragment(EdgeOut in [[stage_in]], const device Shape* shape
     if (shape.analytic != 0) {
         coverage *= analytic_clip(analytics, shape.analytic, in.position.xy);
     }
-    return shape_paint(shape, in.local, in.position.xy, ramps, picture, smooth) * coverage;
+    return shape_paint(shape, in.local, in.position.xy, ramps, picture, smooth, taps, blue, red) * coverage;
 }
 
 ";
@@ -2877,7 +3041,7 @@ unsafe fn replace(texture: &Owned, level: u64, (width, height): (u32, u32), byte
 
 /// The next of `SkMipmap::Build`'s levels: half as large rounded down, each premultiplied pixel the
 /// sum of the two (three, weighed 1-2-1, along an odd side) it covers on each axis, cut to a byte.
-fn halved(pixels: &[[u8; 4]], (width, height): (u32, u32)) -> (Vec<[u8; 4]>, (u32, u32)) {
+fn halved<const N: usize>(pixels: &[[u8; N]], (width, height): (u32, u32)) -> (Vec<[u8; N]>, (u32, u32)) {
     const ONE: &[u32] = &[1];
     const TWO: &[u32] = &[1, 1];
     const THREE: &[u32] = &[1, 2, 1];
@@ -2888,7 +3052,7 @@ fn halved(pixels: &[[u8; 4]], (width, height): (u32, u32)) -> (Vec<[u8; 4]>, (u3
     let mut half = Vec::with_capacity(size.0 as usize * size.1 as usize);
     for y in 0..size.1 {
         for x in 0..size.0 {
-            let mut sum = [0u32; 4];
+            let mut sum = [0u32; N];
             for (row, by) in (2 * y..).zip(down) {
                 for (column, weight) in (2 * x..).zip(across) {
                     let pixel = pixels[row as usize * width as usize + column as usize];
@@ -2932,6 +3096,27 @@ unsafe fn texture_levels(
             replace(&texture, 0, (width, height), bytes, per_row);
         }
         Some(texture)
+    }
+}
+
+/// A texture of `bytes`, `N` a pixel, with its mipmaps when `mipmapped`.
+unsafe fn uploaded<const N: usize>(device: Id, format: u64, size: (u32, u32), bytes: &[u8], mipmapped: bool) -> Option<Owned> {
+    unsafe {
+        #[allow(clippy::cast_possible_truncation, reason = "bytes a pixel")]
+        let pixel = N as u32;
+        let made = texture_levels(device, format, size, bytes, size.0 * pixel, mipmapped)?;
+        if mipmapped && size != (1, 1) {
+            // MakeBitmapProxyView uploads what SkMipmap::Build halves on the CPU
+            let (mut pixels, mut size) = halved(bytes.as_chunks::<N>().0, size);
+            for level in 1.. {
+                replace(&made, level, size, pixels.as_flattened(), size.0 * pixel);
+                if size == (1, 1) {
+                    break;
+                }
+                (pixels, size) = halved(&pixels, size);
+            }
+        }
+        Some(made)
     }
 }
 
@@ -3029,23 +3214,18 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
         };
         let mut pictures = Vec::with_capacity(plan.pictures.len());
         for (picture, smaller) in &plan.pictures {
-            let bytes: Vec<u8> = picture.pixels.iter().flat_map(|pixel| pixel.premultiplied()).collect();
-            let size = (picture.width, picture.height);
-            let Some(made) = texture_levels(device, PIXEL_FORMAT_RGBA8, size, &bytes, picture.width * 4, *smaller)
-            else {
+            let made = match picture {
+                Source::Pixels(picture) => {
+                    let bytes: Vec<u8> = picture.pixels.iter().flat_map(|pixel| pixel.premultiplied()).collect();
+                    uploaded::<4>(device, PIXEL_FORMAT_RGBA8, (picture.width, picture.height), &bytes, *smaller)
+                }
+                Source::Plane(planes, plane) => {
+                    uploaded::<1>(device, PIXEL_FORMAT_R8, planes.sides[*plane], &planes.samples[*plane], *smaller)
+                }
+            };
+            let Some(made) = made else {
                 return false;
             };
-            if *smaller {
-                // MakeBitmapProxyView uploads what SkMipmap::Build halves on the CPU
-                let (mut pixels, mut size) = halved(bytes.as_chunks::<4>().0, size);
-                for level in 1.. {
-                    replace(&made, level, size, pixels.as_flattened(), size.0 * 4);
-                    if size == (1, 1) {
-                        break;
-                    }
-                    (pixels, size) = halved(&pixels, size);
-                }
-            }
             pictures.push(made);
         }
         let Some(blank) = texture(device, PIXEL_FORMAT_RGBA8, (1, 1), &[0; 4], 4) else {
@@ -3110,6 +3290,13 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
                     None => blank.0,
                 };
                 msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), bound, 1);
+                for (chroma, slot) in [(1, 2), (2, 3)] {
+                    let of = batch.picture.filter(|picture| {
+                        picture & LAYER_BIT == 0 && matches!(plan.pictures.get(*picture as usize), Some((Source::Plane(..), _)))
+                    });
+                    let bound = of.and_then(|picture| pictures.get(picture as usize + chroma)).map_or(blank.0, |made| made.0);
+                    msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), bound, slot);
+                }
                 let count = (batch.end - batch.start) as u64;
                 match batch.step {
                     Step::Quads => {
@@ -3536,5 +3723,92 @@ mod tests {
         assert_eq!(at(4, 6), Rgba::WHITE);
         assert_eq!(at(11, 21), Rgba::opaque(100, 7, 99));
         assert_eq!(at(13, 22), Rgba::opaque(220, 7, 99));
+    }
+
+    /// A picture of `size` whose luma climbs across and down, its chroma flat, halved both ways.
+    fn halves(size: (u32, u32)) -> Planes {
+        let chroma = (size.0.div_ceil(2), size.1.div_ceil(2));
+        let luma = |at: u32| u8::try_from((at % size.0 * 9 + at / size.0 * 5) % 200 + 20).unwrap();
+        let flat = |value: u8| Arc::from(vec![value; (chroma.0 * chroma.1) as usize]);
+        Planes {
+            size,
+            level: 0,
+            sides: [size, chroma, chroma],
+            samples: [(0..size.0 * size.1).map(luma).collect(), flat(90), flat(170)],
+            gamut: None,
+        }
+    }
+
+    #[test]
+    fn planes_draw_the_colors_they_convert_to() {
+        let planes = halves((13, 9));
+        let luma = Arc::clone(&planes.samples[0]);
+        let mut recorder = page(32, 32);
+        let sampling = Sampling::Mipmap(bunny_ui::render::web::Tiling::PAGE);
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 32.0, 32.0), color: Rgba::WHITE });
+        recorder.push(Command::Planes { planes: Arc::new(planes), area: area(4.0, 6.0, 17.0, 15.0), sampling });
+        let stream = recorder.finish();
+        if channel::open().is_none() {
+            return;
+        }
+        let drawn = draw(&stream).expect("drawn on the GPU");
+        let byte = |value: f64| value.round().clamp(0.0, 255.0);
+        for (at, luma) in (0..).zip(luma.iter()) {
+            let (x, y) = (4 + at % 13, 6 + at / 13);
+            let pixel = drawn.pixels[(y * 32 + x) as usize];
+            let (luma, blue, red) = (f64::from(*luma), 90.0 - 128.0, 170.0 - 128.0);
+            let wanted = [
+                byte(1.402f64.mul_add(red, luma)),
+                byte(0.714_136f64.mul_add(-red, 0.344_136f64.mul_add(-blue, luma))),
+                byte(1.772f64.mul_add(blue, luma)),
+            ];
+            for (mine, wanted) in [pixel.r, pixel.g, pixel.b].into_iter().zip(wanted) {
+                assert!((f64::from(mine) - wanted).abs() <= 1.0, "{x},{y}: {pixel:?} {wanted}");
+            }
+        }
+        assert_eq!(drawn.pixels[3], Rgba::WHITE);
+    }
+
+    #[test]
+    fn planes_laid_out_wrong_or_between_pixels_are_refused() {
+        let refused = |planes: Planes, at: Area, sampling: Sampling| {
+            let mut recorder = page(32, 32);
+            recorder.push(Command::Planes { planes: Arc::new(planes), area: at, sampling });
+            draw(&recorder.finish()).is_none()
+        };
+        if channel::open().is_none() {
+            return;
+        }
+        let whole = area(4.0, 6.0, 17.0, 15.0);
+        let mut short = halves((13, 9));
+        short.sides[1] = (13, 9);
+        let tiling = bunny_ui::render::web::Tiling::PAGE;
+        assert!(refused(short, whole, Sampling::Mipmap(tiling)));
+        assert!(refused(halves((13, 9)), area(4.5, 6.0, 17.0, 15.0), Sampling::Placed(tiling)));
+        assert!(refused(halves((13, 9)), whole, Sampling::Smooth));
+        assert!(!refused(halves((13, 9)), whole, Sampling::Mipmap(tiling)));
+    }
+
+    #[test]
+    fn a_picture_between_two_pixels_snaps_alike_above_and_below_the_corner() {
+        let mut picture = Pixmap::new(8, 40);
+        for (at, pixel) in picture.pixels.iter_mut().enumerate() {
+            *pixel = Rgba::opaque(u8::try_from(at / 8 * 6).unwrap(), 7, 99);
+        }
+        let image = Arc::new(picture);
+        let drawn = |top: f64| {
+            let mut recorder = page(16, 64);
+            let sampling = Sampling::Mipmap(bunny_ui::render::web::Tiling::PAGE);
+            let area = area(2.0, top, 10.0, top + 40.0);
+            recorder.push(Command::Image { image: Arc::clone(&image), area, sampling });
+            draw(&recorder.finish())
+        };
+        if channel::open().is_none() {
+            return;
+        }
+        let (above, below) = (drawn(-20.5).expect("drawn"), drawn(3.5).expect("drawn"));
+        for y in 0..20 {
+            assert_eq!(above.pixels[y * 16 + 4], below.pixels[(y + 24) * 16 + 4], "row {y}");
+        }
     }
 }
