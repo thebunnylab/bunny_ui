@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::pixmap::Pixmap;
+use crate::render::web::draw::resample::cut_from_whole;
 
 /// How far past the texels a draw maps to a sample may still read: the far tap, and what a
 /// row of steps in fixed point drifts.
@@ -50,7 +51,8 @@ impl Part {
     }
 
     /// The texels that drawing the texels `source` of a picture of `size` over `area` reads where
-    /// it shows inside `clip`, as [`Part::read`] of a whole one.
+    /// it shows inside `clip`, as [`Part::read`] of a whole one. `None` as well where they are read
+    /// from a smaller level, which only the whole picture gives ([`Part::cuts`]).
     #[must_use]
     pub fn read_cut(
         size: (u32, u32),
@@ -58,6 +60,9 @@ impl Part {
         area: Area,
         clip: Area,
     ) -> Option<[u32; 4]> {
+        if !Self::cuts(size, source, area) {
+            return None;
+        }
         // the whole picture placed so that `source` lies on `area`
         let [left, top, right, bottom] = source.map(f64::from);
         let axis = |start: f64, end: f64, (from, to): (f64, f64), side: u32| {
@@ -73,6 +78,13 @@ impl Part {
             bottom: down.1,
         };
         Self::read(size, whole, area.intersect(clip))
+    }
+
+    /// Whether drawing the texels `source` of a picture of `size` over `area` reads them at the
+    /// picture's own size, so that a part of it draws them.
+    #[must_use]
+    pub fn cuts(size: (u32, u32), source: [f32; 4], area: Area) -> bool {
+        cut_from_whole(size, source, area)
     }
 
     /// Whether the texels lie in the level, laid out as their sides say.

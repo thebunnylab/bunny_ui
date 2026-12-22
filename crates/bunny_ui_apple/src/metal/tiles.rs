@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use bunny_ui::render::web::vector::{FillRule, LineCap, LineJoin, SkiaFigure, SkiaInk, SkiaPath, SkiaPoint, SkiaVerb};
-use bunny_ui::render::web::{Backend, Command, Coverage, Cpu, IntRect, Pixmap, Planes, Recorder, Rgba, Sampling, Stream, Surface as Drawn, mipmap, mipmap_level};
+use bunny_ui::render::web::{Backend, Command, Coverage, Cpu, IntRect, Part, Pixmap, Planes, Recorder, Rgba, Sampling, Stream, Surface as Drawn, mipmap, mipmap_level};
 
 use super::channel::{self, Channel};
 use super::*;
@@ -1927,8 +1927,13 @@ impl Builder {
 
     /// A picture laid one texel a pixel over `rect`, none when a side it shows falls between
     /// pixels.
-    #[allow(clippy::cast_possible_truncation, reason = "whole texels of a picture")]
     fn texels(&mut self, image: &Arc<Pixmap>, rect: Box4, opacity: f32) -> Option<()> {
+        self.texels_from((image, [0.0, 0.0]), rect, opacity)
+    }
+
+    /// [`Builder::texels`] of a picture whose texels from `corner` on `image` holds.
+    #[allow(clippy::cast_possible_truncation, reason = "whole texels of a picture")]
+    fn texels_from(&mut self, (image, corner): (&Arc<Pixmap>, [f64; 2]), rect: Box4, opacity: f32) -> Option<()> {
         let (clip, target) = self.place()?;
         let shown = meet(meet(rect, clip), target);
         if empty(shown) || opacity == 0.0 {
@@ -1938,7 +1943,7 @@ impl Builder {
             return None;
         }
         let index = self.picture(image);
-        let texel = [(shown[0] - rect[0]) as f32, (shown[1] - rect[1]) as f32, 0.0, 0.0];
+        let texel = [(shown[0] - rect[0] - corner[0]) as f32, (shown[1] - rect[1] - corner[1]) as f32, 0.0, 0.0];
         self.push_quad((shown, rect), target, texel, [opacity; 4], KIND_TEXELS, index, 0);
         Some(())
     }
@@ -2053,15 +2058,81 @@ impl Builder {
             image
         };
         let index = self.picture(image);
-        self.picture_shape((image.width, image.height), (from, to), source.is_some(), PAINT_PICTURE, index)
+        let size = (image.width, image.height);
+        self.picture_shape((size, ((0, 0), size)), (from, to), source.is_some(), PAINT_PICTURE, index)
+    }
+
+    /// The picture `part` holds some texels of, laid out as [`Builder::image`],
+    /// [`Builder::placed`] and [`Builder::picture_rect`] lay out the whole one.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "as they lay it out")]
+    fn part(&mut self, part: &Part, area: Box4, sampling: Sampling, clip: Box4) -> Result<(), &'static str> {
+        if !part.sound() {
+            return Err("Part unsound");
+        }
+        let source = [f64::from(part.source.0), f64::from(part.source.1)];
+        let level = [f64::from(part.size.0), f64::from(part.size.1)];
+        let (area, cut) = match sampling {
+            Sampling::Mipmap(_) => (area.map(nearest), None),
+            Sampling::Cut(_, texels) => (area, Some(texels)),
+            Sampling::Smooth => return Err("Part standing for vectors"),
+            Sampling::Placed(_) => {
+                let size = [area[2] - area[0], area[3] - area[1]];
+                let again = self.laid.as_ref().is_some_and(|(laid, at)| {
+                    let apart = [0, 1].map(|axis| (area[axis] - at[axis]) / size[axis]);
+                    Arc::ptr_eq(laid, &part.pixels) && *at != area && apart.iter().all(|tiles| (tiles - tiles.round()).abs() < 0.01)
+                });
+                self.laid = Some((Arc::clone(&part.pixels), area));
+                if again && size[0].min(size[1] * source[0] / source[1]) < source[0] * std::f64::consts::FRAC_1_SQRT_2 {
+                    return Err("Image repeated from its mipmaps");
+                }
+                if whole(area) {
+                    (area, None)
+                } else {
+                    let shown = meet(area, clip);
+                    if empty(shown) {
+                        return Ok(());
+                    }
+                    if !whole(shown) {
+                        return Err("Image moved between pixels");
+                    }
+                    let texels = [0, 1, 2, 3].map(|side| ((shown[side] - area[side % 2]) * source[side % 2] / size[side % 2]) as f32);
+                    (shown, Some(texels))
+                }
+            }
+        };
+        let corner = part.corner;
+        if cut.is_none() && [area[2] - area[0], area[3] - area[1]] == level {
+            let from = [f64::from(corner.0), f64::from(corner.1)];
+            return self.texels_from((&part.pixels, from), area, 1.0).ok_or("Image clipped between pixels");
+        }
+        let scale = [(level[0] / source[0]) as f32, (level[1] / source[1]) as f32];
+        let from = cut.unwrap_or([0.0, 0.0, source[0] as f32, source[1] as f32]);
+        let from = [from[0] * scale[0], from[1] * scale[1], from[2] * scale[0], from[3] * scale[1]];
+        let to = single(area);
+        if from[0] >= from[2] || from[1] >= from[3] || to[0] >= to[2] || to[1] >= to[3] {
+            return Ok(());
+        }
+        if self.place().is_none_or(|(clip, target)| empty(meet(meet(area.map(nearest), clip), target))) {
+            return Ok(());
+        }
+        let held = (part.pixels.width, part.pixels.height);
+        // the mipmaps of some of the texels are not those of all of them
+        let shrunk = ((to[2] - to[0]) / (from[2] - from[0])).min((to[3] - to[1]) / (from[3] - from[1]));
+        if held != part.size && shrunk < std::f32::consts::FRAC_1_SQRT_2 {
+            return Err("Part drawn from its mipmaps");
+        }
+        let index = self.picture(&part.pixels);
+        self.picture_shape((part.size, (corner, held)), (from, to), cut.is_some(), PAINT_PICTURE, index)
     }
 
     /// Graphite's draw of the texels `from` of a picture of `size` onto `to`, the picture's
-    /// textures the plan's from `index` on.
+    /// textures the plan's from `index` on: they hold `held` texels of it, from `corner`.
     #[allow(clippy::cast_precision_loss, reason = "a picture's sides")]
-    fn picture_shape(&mut self, size: (u32, u32), (mut from, mut to): ([f32; 4], [f32; 4]), sourced: bool, kind: u32, index: u32) -> Result<(), &'static str> {
+    #[allow(clippy::type_complexity, reason = "a picture's sides, and the corner and sides of what is held of it")]
+    fn picture_shape(&mut self, (size, (corner, held)): ((u32, u32), ((u32, u32), (u32, u32))), (mut from, mut to): ([f32; 4], [f32; 4]), sourced: bool, kind: u32, index: u32) -> Result<(), &'static str> {
         let (width, height) = (size.0 as f32, size.1 as f32);
         let whole_source = [0.0, 0.0, width, height];
+        let corner = (corner.0 as f32, corner.1 as f32);
         let Some((clip, target)) = self.place() else {
             return Ok(());
         };
@@ -2116,9 +2187,9 @@ impl Builder {
             offset: Self::offset(target),
             color: [1.0; 4],
             clip: scissor,
-            map: [ix, iy, -tx * ix, -ty * iy],
-            inv: [1.0 / width, 1.0 / height, 0.0, 0.0],
-            bound: [kept[0] + inset, kept[1] + inset, kept[2] - inset, kept[3] - inset],
+            map: [ix, iy, -tx * ix - corner.0, -ty * iy - corner.1],
+            inv: [1.0 / held.0 as f32, 1.0 / held.1 as f32, 0.0, 0.0],
+            bound: [kept[0] + inset - corner.0, kept[1] + inset - corner.1, kept[2] - inset - corner.0, kept[3] - inset - corner.1],
             kind,
             picture: index,
             level: u32::from(mipmapped) + if cut { LEVEL_CUT } else { 0 },
@@ -2162,7 +2233,7 @@ impl Builder {
             self.plan.pictures.extend([0, 1, 2].map(|plane| (Source::Plane(Arc::clone(planes), plane), false)));
             self.plan.pictures.len() - 3
         });
-        self.picture_shape(held, (from, to), source.is_some(), PAINT_PLANES, u32::try_from(index).unwrap_or(u32::MAX))
+        self.picture_shape((held, ((0, 0), held)), (from, to), source.is_some(), PAINT_PLANES, u32::try_from(index).unwrap_or(u32::MAX))
     }
 
     /// What `sk_hw_yuv_no_swizzle_image_shader` and `sk_color_space_transform` are given for the
@@ -2418,6 +2489,9 @@ impl Builder {
             Command::Image { image, area, sampling: Sampling::Placed(_) } => self.placed(image, [area.left, area.top, area.right, area.bottom], clip)?,
             Command::Image { image, area, sampling: Sampling::Cut(_, source) } => {
                 self.picture_rect(image, [area.left, area.top, area.right, area.bottom], Some(*source))?;
+            }
+            Command::Part { part, area, sampling } => {
+                self.part(part, [area.left, area.top, area.right, area.bottom], *sampling, clip)?;
             }
             Command::Planes { planes, area, sampling } => {
                 self.planes(planes, [area.left, area.top, area.right, area.bottom], *sampling)?;
@@ -4574,6 +4648,58 @@ mod tests {
         let (above, below) = (drawn(-20.5).expect("drawn"), drawn(3.5).expect("drawn"));
         for y in 0..20 {
             assert_eq!(above.pixels[y * 16 + 4], below.pixels[(y + 24) * 16 + 4], "row {y}");
+        }
+    }
+
+    #[test]
+    fn a_part_of_a_picture_draws_what_the_whole_one_draws() {
+        let mut picture = Pixmap::new(64, 48);
+        for (at, pixel) in picture.pixels.iter_mut().enumerate() {
+            let byte = |by: usize| u8::try_from(at * by % 251).unwrap();
+            *pixel = Rgba::opaque(byte(37), byte(101), byte(59));
+        }
+        let whole = Arc::new(picture);
+        if channel::open().is_none() {
+            return;
+        }
+        let tiling = bunny_ui::render::web::Tiling::PAGE;
+        let (tile, clip) = ((40, 32), area(0.0, 0.0, 40.0, 32.0));
+        let cases = [
+            (area(-20.0, -9.0, 44.0, 39.0), Sampling::Mipmap(tiling)),
+            (area(-50.0, -30.0, 62.0, 57.0), Sampling::Mipmap(tiling)),
+            (area(-10.0, -8.0, 43.0, 32.0), Sampling::Mipmap(tiling)),
+            (area(2.0, 3.0, 60.0, 50.0), Sampling::Cut(tiling, [10.25, 6.5, 40.0, 30.75])),
+            (area(6.0, 5.0, 38.0, 29.0), Sampling::Mipmap(tiling)),
+        ];
+        for (at, sampling) in cases {
+            let draws = |command: Command| {
+                let mut recorder = page(tile.0, tile.1);
+                recorder.push(command);
+                draw(&recorder.finish()).expect("drawn on the GPU")
+            };
+            let shown = (at.right - at.left, at.bottom - at.top);
+            let (level, read) = match sampling {
+                Sampling::Cut(_, source) => (0, Part::read_cut((64, 48), source, at, clip)),
+                _ => {
+                    let level = mipmap_level((64, 48), shown);
+                    (level, Part::read((64 >> level, 48 >> level), at, clip))
+                }
+            };
+            let [left, top, right, bottom] = read.expect("shown");
+            let from = mipmap(&whole, level);
+            let pixels = (top..bottom)
+                .flat_map(|y| {
+                    let wide = from.width;
+                    (left..right).map(move |x| (y * wide + x) as usize)
+                })
+                .map(|at| from.pixels[at])
+                .collect();
+            let held = Pixmap { width: right - left, height: bottom - top, pixels };
+            let part = Part { source: (64, 48), level, size: (from.width, from.height), corner: (left, top), pixels: Arc::new(held) };
+            let theirs = draws(Command::Image { image: Arc::clone(&whole), area: at, sampling });
+            let ours = draws(Command::Part { part: Arc::new(part), area: at, sampling });
+            let far = ours.pixels.iter().zip(&theirs.pixels).filter(|(a, b)| a != b).count();
+            assert_eq!(far, 0, "{at:?} {sampling:?}");
         }
     }
 }

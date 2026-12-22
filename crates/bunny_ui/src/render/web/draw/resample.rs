@@ -523,19 +523,7 @@ impl Sampled {
         tiling: Tiling,
     ) -> (u32, (Axis, Axis)) {
         let shown = (area.right - area.left, area.bottom - area.top);
-        #[allow(
-            clippy::cast_possible_truncation,
-            reason = "device extents as floats"
-        )]
-        let scale = (
-            shown.0 as f32 / (right - left),
-            shown.1 as f32 / (bottom - top),
-        );
-        let whole = (
-            f64::from(size.0) * f64::from(scale.0),
-            f64::from(size.1) * f64::from(scale.1),
-        );
-        let reduction = self::level(size, whole);
+        let reduction = subset_level(size, [left, top, right, bottom], area);
         let held = (level_side(size.0, reduction), level_side(size.1, reduction));
         #[allow(
             clippy::cast_possible_truncation,
@@ -668,6 +656,37 @@ fn subset_texels(size: (u32, u32), [left, top, right, bottom]: [f32; 4]) -> [u32
         return [0, 0, size.0, size.1];
     }
     [x0, y0, x1, y1]
+}
+
+/// The level the subset of `size` texels holding `source` is read from drawn over `area`.
+fn subset_level(size: (u32, u32), [left, top, right, bottom]: [f32; 4], area: Area) -> u32 {
+    let shown = (area.right - area.left, area.bottom - area.top);
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "device extents as floats"
+    )]
+    let scale = (
+        shown.0 as f32 / (right - left),
+        shown.1 as f32 / (bottom - top),
+    );
+    let whole = (
+        f64::from(size.0) * f64::from(scale.0),
+        f64::from(size.1) * f64::from(scale.1),
+    );
+    level(size, whole)
+}
+
+/// Whether the texels `source` of a picture of `size` are read from the picture itself drawn over
+/// `area`, no smaller level: a [`Part`] of it then draws them.
+pub(crate) fn cut_from_whole(size: (u32, u32), source: [f32; 4], area: Area) -> bool {
+    let area = Area {
+        left: area.left.round(),
+        top: area.top.round(),
+        right: area.right.round(),
+        bottom: area.bottom.round(),
+    };
+    let [x0, y0, x1, y1] = subset_texels(size, source);
+    subset_level((x1 - x0, y1 - y0), source, area) == 0
 }
 
 #[allow(
