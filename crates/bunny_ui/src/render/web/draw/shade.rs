@@ -812,7 +812,22 @@ fn byte_shadow(
         (area.right + 0.5).ceil() as i64,
         (area.bottom + 0.5).ceil() as i64,
     ];
-    let coverage = |part: Region| skia_coverage(part, shape, Some(mask));
+    // the path rounds where it lies in the layer, as it does when the whole layer is one canvas
+    let (dx, dy) = shift;
+    let by = |side: Region| [side[0] + dx, side[1] + dy, side[2] + dx, side[3] + dy];
+    let placed = Rounded::new(
+        Area {
+            left: area.left + dx as f64,
+            top: area.top + dy as f64,
+            right: area.right + dx as f64,
+            bottom: area.bottom + dy as f64,
+        },
+        shape.radii(),
+    );
+    let coverage = |part: Region| {
+        let drawn = skia_coverage(by(part), &placed, Some(by(mask)));
+        ByteMask { left: part[0], top: part[1], ..drawn }
+    };
     let region = [left, top, right, bottom].map(|side| side as i64);
     if region[2] <= region[0] || region[3] <= region[1] {
         return Some(Shade::Drawn(shadow::blur(&coverage(region), sigma)));
