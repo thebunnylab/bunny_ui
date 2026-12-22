@@ -65,6 +65,13 @@ mod window;
 mod hosting;
 #[cfg(target_os = "macos")]
 mod strip;
+#[cfg(all(target_os = "macos", feature = "web-renderer"))]
+mod blur;
+pub(crate) mod channel;
+#[cfg(all(target_os = "macos", feature = "web-renderer"))]
+mod tess;
+#[cfg(all(target_os = "macos", feature = "web-renderer"))]
+pub mod tiles;
 
 /// The pieces a window draws around hosted boxes: how many and their bytes.
 #[cfg(target_os = "macos")]
@@ -1147,6 +1154,9 @@ impl Sels {
 struct MetalStack {
     device: Id,
     queue: Id,
+    /// The process's one device and queue this stack draws with, when an app shares them
+    /// ([`channel::share`]); `device` and `queue` are then its own references to them.
+    _channel: Option<std::sync::Arc<channel::Channel>>,
     rect_pipeline: Id,
     /// The rect shaders under the erase blend — [`RunKind::Knockout`].
     knockout_pipeline: Id,
@@ -1257,7 +1267,11 @@ impl MetalStack {
 
     unsafe fn build(device: Id, format: u64) -> Result<MetalStack, String> {
         unsafe {
-            let queue = msg_id(device, sel("newCommandQueue"));
+            let channel = channel::shared();
+            let queue = match &channel {
+                Some(channel) => msg_id(channel.queue, sel("retain")),
+                None => msg_id(device, sel("newCommandQueue")),
+            };
             if queue.is_null() {
                 return Err("the device gave no command queue".to_string());
             }
@@ -1323,6 +1337,7 @@ impl MetalStack {
             Ok(MetalStack {
                 device,
                 queue,
+                _channel: channel,
                 rect_pipeline,
                 knockout_pipeline,
                 sprite_pipeline,
@@ -2035,6 +2050,20 @@ unsafe fn build_pipeline(
     format: u64,
     blend: PassBlend,
 ) -> Result<Id, String> {
+    unsafe { build_pipeline_with(device, library, vertex, fragment, format, blend, |_, _| {}) }
+}
+
+/// [`build_pipeline`], `finish` setting what else the pipeline's descriptor and its color
+/// attachment hold.
+unsafe fn build_pipeline_with(
+    device: Id,
+    library: Id,
+    vertex: &str,
+    fragment: &str,
+    format: u64,
+    blend: PassBlend,
+    finish: impl FnOnce(Id, Id),
+) -> Result<Id, String> {
     unsafe {
         let vertex_fn = msg_id_arg(library, sel("newFunctionWithName:"), ns_string(vertex));
         if vertex_fn.is_null() {
@@ -2079,6 +2108,7 @@ unsafe fn build_pipeline(
             sel("setDestinationAlphaBlendFactor:"),
             BLEND_ONE_MINUS_SOURCE_ALPHA,
         );
+        finish(descriptor, attachment);
         let mut error: Id = null_mut();
         let pipeline = msg_id_id_ptr(
             device,

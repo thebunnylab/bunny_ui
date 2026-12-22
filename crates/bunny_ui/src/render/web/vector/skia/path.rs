@@ -1,5 +1,6 @@
 use super::geometry::SkiaPoint;
 use crate::render::web::vector::raster::FillRule;
+use crate::render::web::vector::stroke::{LineCap, LineJoin};
 
 const ROOT2_OVER2: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
@@ -183,6 +184,15 @@ impl SkiaMatrix {
         self.kx == 0.0 && self.ky == 0.0
     }
 
+    /// The bounds of `rect` mapped through any matrix.
+    pub fn map_bounds(&self, [left, top, right, bottom]: [f32; 4]) -> [f32; 4] {
+        let corners = rect_corners(left, top, right, bottom).map(|corner| self.map(corner));
+        corners.iter().fold(
+            [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+            |[l, t, r, b], p| [l.min(p.x), t.min(p.y), r.max(p.x), b.max(p.y)],
+        )
+    }
+
     /// The device rect a rect maps to, when the matrix keeps rects as rects.
     pub fn map_rect(&self, rect: [f32; 4]) -> Option<[f32; 4]> {
         if !self.is_scale_translate() {
@@ -194,6 +204,67 @@ impl SkiaMatrix {
     }
 }
 
+/// Whether a path is what `SkPath::RRect` or `SkPath::Oval` made, which Skia knows again and draws
+/// as that shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Round {
+    #[default]
+    No,
+    Yes,
+    /// It was one, before a matrix that does not keep rects upright.
+    Turned,
+}
+
+/// What an outline is the stroke of: Skia's GPU raster strokes the simple shapes itself, and
+/// chooses how to draw any other stroke by the bounds its pen may reach.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SkiaInk {
+    Line {
+        ends: [SkiaPoint; 2],
+        width: f32,
+        cap: LineCap,
+    },
+    /// A rounded rect of circular corners, or a rect.
+    Round {
+        rrect: SkiaRRect,
+        width: f32,
+        join: LineJoin,
+    },
+    /// Any other path, with the bounds `SkStrokeRec::getInflationRadius` gives its stroke.
+    Path { reach: [f32; 4] },
+    /// A simple shape under a matrix that stretches or turns it.
+    Turned,
+}
+
+impl SkiaInk {
+    fn transformed(self, matrix: SkiaMatrix) -> Self {
+        let even = matrix.is_scale_translate() && matrix.sx > 0.0 && matrix.sx == matrix.sy;
+        match self {
+            Self::Path { reach } => Self::Path {
+                reach: matrix.map_bounds(reach),
+            },
+            Self::Line { ends, width, cap } if even => Self::Line {
+                ends: ends.map(|end| matrix.map(end)),
+                width: width * matrix.sx,
+                cap,
+            },
+            Self::Round { rrect, width, join } if even => {
+                matrix.map_rect(rrect.rect).map_or(Self::Turned, |rect| {
+                    let radii = rrect.radii.map(|radius| {
+                        SkiaPoint::new(radius.x * matrix.sx, radius.y * matrix.sx)
+                    });
+                    Self::Round {
+                        rrect: SkiaRRect::new(rect, SkiaRadii(radii)),
+                        width: width * matrix.sx,
+                        join,
+                    }
+                })
+            }
+            _ => Self::Turned,
+        }
+    }
+}
+
 /// A path in device space with Skia's geometry: f32 points, conics, and the shape it came from.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SkiaPath {
@@ -201,6 +272,8 @@ pub struct SkiaPath {
     pub(crate) rule: FillRule,
     pub(crate) rect: Option<[f32; 4]>,
     pub(crate) convex: bool,
+    pub(crate) round: Round,
+    pub(crate) ink: Option<Box<SkiaInk>>,
 }
 
 const fn midpoint(a: f32, b: f32) -> f32 {
@@ -219,12 +292,64 @@ impl SkiaPath {
             rule,
             rect: None,
             convex: false,
+            round: Round::No,
+            ink: None,
         }
+    }
+
+    /// What this outline is the stroke of, as [`super::SkiaStroke`] left it.
+    pub fn ink(&self) -> Option<SkiaInk> {
+        self.ink.as_deref().copied()
+    }
+
+    /// Whether a rounded rect was turned or skewed into this path.
+    pub fn is_turned(&self) -> bool {
+        self.round == Round::Turned
+    }
+
+    /// The rounded rect or oval this path was made as, as `SkPath::isRRect` finds it again.
+    pub fn as_rrect(&self) -> Option<SkiaRRect> {
+        if self.round != Round::Yes {
+            return None;
+        }
+        let rect = self.bounds()?;
+        let mut radii = [SkiaPoint::default(); 4];
+        let mut from = SkiaPoint::default();
+        for verb in &self.verbs {
+            match *verb {
+                SkiaVerb::Move(to) | SkiaVerb::Line(to) => from = to,
+                SkiaVerb::Conic(corner, to, _) => {
+                    let index = match (corner.x == rect[0], corner.y == rect[1]) {
+                        (true, true) => 0,
+                        (false, true) => 1,
+                        (false, false) => 2,
+                        (true, false) => 3,
+                    };
+                    radii[index] = SkiaPoint::new(
+                        (corner.x - from.x).abs().max((corner.x - to.x).abs()),
+                        (corner.y - from.y).abs().max((corner.y - to.y).abs()),
+                    );
+                    from = to;
+                }
+                _ => {}
+            }
+        }
+        Some(SkiaRRect::new(rect, SkiaRadii(radii)))
+    }
+
+    fn reshaped(&mut self) {
+        self.rect = None;
+        self.round = Round::No;
+        self.ink = None;
     }
 
     pub fn push(&mut self, verb: SkiaVerb) {
         self.verbs.push(verb);
-        self.rect = None;
+        self.reshaped();
+    }
+
+    pub const fn rule(&self) -> FillRule {
+        self.rule
     }
 
     pub fn verbs(&self) -> &[SkiaVerb] {
@@ -266,13 +391,14 @@ impl SkiaPath {
         }
         path.verbs.push(SkiaVerb::Close);
         path.convex = true;
+        path.round = Round::Yes;
         path
     }
 
     /// Adds the contours of `other`, as `SkPathBuilder::addPath` would, keeping this fill rule.
     pub fn append(&mut self, other: &Self) {
         self.verbs.extend_from_slice(&other.verbs);
-        self.rect = None;
+        self.reshaped();
         self.resolve_convexity();
     }
 
@@ -330,6 +456,13 @@ impl SkiaPath {
             rule: self.rule,
             rect,
             convex: self.convex,
+            round: match self.round {
+                Round::Yes if !(matrix.is_scale_translate() && matrix.sx > 0.0 && matrix.sy > 0.0) => {
+                    Round::Turned
+                }
+                round => round,
+            },
+            ink: self.ink.as_deref().map(|ink| Box::new(ink.transformed(matrix))),
         };
         if !(self.convex && matrix.is_scale_translate() && self.is_axis_aligned()) {
             path.resolve_convexity();
@@ -480,6 +613,7 @@ fn rrect_path(
     }
     path.verbs.push(SkiaVerb::Close);
     path.convex = true;
+    path.round = Round::Yes;
     path
 }
 
@@ -879,6 +1013,23 @@ mod tests {
         path.svg_arc(point, SkiaPoint::new(0.0, 5.0), 0.0, (false, false), end);
         path.svg_arc(point, SkiaPoint::new(5.0, 5.0), 0.0, (false, false), point);
         assert_eq!(path.verbs(), [SkiaVerb::Line(end), SkiaVerb::Line(point)]);
+    }
+
+    #[test]
+    fn a_path_knows_the_rounded_rect_it_was_made_as() {
+        let radii = [(1.0, 2.0), (3.0, 3.0), (4.0, 5.0), (0.0, 0.0)];
+        let radii = SkiaRadii(radii.map(|(x, y)| SkiaPoint::new(x, y)));
+        let rrect = SkiaRRect::new([2.0, 3.0, 40.0, 30.0], radii);
+        for start in 0..8 {
+            assert_eq!(rrect.to_path_from(start).as_rrect(), Some(rrect));
+        }
+        let oval = SkiaPath::oval(0.0, 0.0, 10.0, 6.0, 1);
+        assert!(oval.as_rrect().is_some_and(|rrect| rrect.is_oval()));
+        let turned = SkiaMatrix { sx: 0.0, kx: -1.0, ky: 1.0, sy: 0.0, ..SkiaMatrix::IDENTITY };
+        assert!(oval.transformed(turned).is_turned());
+        let mut changed = oval;
+        changed.push(SkiaVerb::Close);
+        assert_eq!(changed.as_rrect(), None);
     }
 
     #[test]

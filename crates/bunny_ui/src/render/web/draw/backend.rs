@@ -168,6 +168,7 @@ impl Cpu {
             } => {
                 canvas.draw_smooth(image, *area);
             }
+            Command::Planes { .. } => {}
             Command::Gradient(tile) => gradient(canvas, tile),
             Command::Shadow(shadow) => shade::draw(canvas, shadow, self.keeping),
             Command::BlurLayer { area, sigma } => canvas.blur_layer(*area, *sigma),

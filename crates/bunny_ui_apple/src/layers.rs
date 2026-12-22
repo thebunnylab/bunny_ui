@@ -16,6 +16,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ffi::{CFRelease, CGPoint, CGRect, CGSize, Id, Sel, class, kill_layer_actions, sel};
 
+/// Web streams drawn by Metal into surfaces, as Chrome's GPU raster draws them.
+#[cfg(feature = "web-renderer")]
+pub use crate::metal::tiles as gpu;
+
 #[link(name = "IOSurface", kind = "framework")]
 unsafe extern "C" {
     fn IOSurfaceCreate(properties: Id) -> Id;

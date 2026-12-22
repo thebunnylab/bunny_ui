@@ -52,7 +52,7 @@ pub use color::{SkiaBlit, SkiaColor};
 pub use dash::SkiaDash;
 pub use figure::SkiaFigure;
 pub use geometry::SkiaPoint;
-pub use path::{SkiaMatrix, SkiaPath, SkiaRRect, SkiaRadii, SkiaVerb};
+pub use path::{SkiaInk, SkiaMatrix, SkiaPath, SkiaRRect, SkiaRadii, SkiaVerb};
 pub use recording::{SkiaClip, SkiaRecorded, SkiaRecording};
 pub use shape::SkiaShape;
 pub use stroke::SkiaStroke;

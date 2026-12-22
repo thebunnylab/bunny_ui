@@ -31,6 +31,12 @@ impl Dither {
         }
     }
 
+    /// Where the pixmap's top left pixel lies in the layer Chrome tiles.
+    #[must_use]
+    pub const fn origin(self) -> (i32, i32) {
+        self.origin
+    }
+
     /// The dither in a composited layer `width` by `height` pixels: `cc` stretches the tiles
     /// of a narrow or short layer along it, and rasters a small one in a single tile. The
     /// tiles so far are the default ones it fits.
