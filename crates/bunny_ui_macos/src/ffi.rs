@@ -1629,9 +1629,10 @@ extern "C" fn bunny_scroll_wheel(this: Id, _sel: Sel, event: Id) {
         let mut dy = msg_f64(event, sel("scrollingDeltaY"));
         // trackpad delivers precise points; the legacy wheel delivers line
         // TICKS — converted to points here, once
-        if !msg_bool(event, sel("hasPreciseScrollingDeltas")).get() {
-            dx *= 16.0;
-            dy *= 16.0;
+        let notched = !msg_bool(event, sel("hasPreciseScrollingDeltas")).get();
+        if notched {
+            dx *= bunny_ui::custom::notch();
+            dy *= bunny_ui::custom::notch();
         }
         let modifiers = modifiers_of(msg_u64(event, sel("modifierFlags")));
         // NSEventPhase: MayBegin 32 and Began 1 open a gesture, Ended 8
@@ -1642,7 +1643,9 @@ extern "C" fn bunny_scroll_wheel(this: Id, _sel: Sel, event: Id) {
             8 | 16 => bunny_ui::custom::WheelPhase::Ended,
             _ => bunny_ui::custom::WheelPhase::Changed,
         };
-        dispatch(AppEvent::Wheel { x, y, dx, dy, modifiers, phase });
+        bunny_ui::custom::deliver_wheel(notched, || {
+            dispatch(AppEvent::Wheel { x, y, dx, dy, modifiers, phase });
+        });
     }
 }
 

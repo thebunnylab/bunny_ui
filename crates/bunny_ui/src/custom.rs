@@ -1259,6 +1259,35 @@ pub enum PointerButton {
     Middle,
 }
 
+thread_local! {
+    static NOTCH: std::cell::Cell<f64> = const { std::cell::Cell::new(16.0) };
+    static NOTCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// How many points one notch of a wheel without a trackpad's precision
+/// turns by.
+pub fn notch() -> f64 {
+    NOTCH.with(std::cell::Cell::get)
+}
+
+/// Has every notch from now on turn by `points` instead of 16.
+pub fn set_notch(points: f64) {
+    NOTCH.with(|notch| notch.set(points));
+}
+
+/// Whether the wheel being delivered turns by notches: a box that scrolls
+/// itself may ease such a step, which a trackpad's never need.
+pub fn notched() -> bool {
+    NOTCHED.with(std::cell::Cell::get)
+}
+
+/// Runs `deliver`, which delivers a turn of the wheel by notches or not.
+pub fn deliver_wheel(notched: bool, deliver: impl FnOnce()) {
+    let before = NOTCHED.with(|flag| flag.replace(notched));
+    deliver();
+    NOTCHED.with(|flag| flag.set(before));
+}
+
 /// Where one turn of the wheel sits in the gesture that made it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum WheelPhase {
