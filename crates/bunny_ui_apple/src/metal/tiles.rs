@@ -2737,6 +2737,40 @@ fn layer_picture(index: usize) -> u32 {
 }
 
 impl Plan {
+    /// Which texture each layer is drawn into, none for the root, and how large those are: one
+    /// that nothing reads any more is drawn into again, so a chain of blurs takes two.
+    fn slots(&self) -> (Vec<Option<usize>>, Vec<(u32, u32)>) {
+        let mut last = vec![0; self.layers.len()];
+        for (step, index) in self.order.iter().enumerate() {
+            for picture in self.layers[*index].batches.iter().filter_map(|batch| batch.picture) {
+                if picture & LAYER_BIT != 0
+                    && let Some(last) = last.get_mut((picture & !LAYER_BIT) as usize)
+                {
+                    *last = step;
+                }
+            }
+        }
+        let mut slots = vec![None; self.layers.len()];
+        let mut sizes: Vec<(u32, u32)> = Vec::new();
+        // until which step each texture is read
+        let mut taken: Vec<usize> = Vec::new();
+        for (step, index) in self.order.iter().enumerate() {
+            if *index == self.root {
+                continue;
+            }
+            let size = self.layers[*index].size();
+            let free = (0..sizes.len()).find(|slot| sizes[*slot] == size && taken[*slot] < step);
+            let slot = free.unwrap_or_else(|| {
+                sizes.push(size);
+                taken.push(0);
+                sizes.len() - 1
+            });
+            taken[slot] = last[*index].max(step);
+            slots[*index] = Some(slot);
+        }
+        (slots, sizes)
+    }
+
     /// What `stream` draws into a target `size` pixels large whose top left lies at `origin`
     /// in the stream's pixels; the kind of what it cannot draw when it holds one.
     fn of(stream: &Stream, origin: (i64, i64), size: (u32, u32)) -> Result<Self, &'static str> {
@@ -4194,17 +4228,15 @@ unsafe fn encode_with(
             };
             pictures.push(made);
         }
-        let mut layers: Vec<Option<Owned>> = Vec::with_capacity(plan.layers.len());
-        for (index, layer) in plan.layers.iter().enumerate() {
-            if index == plan.root || !plan.order.contains(&index) {
-                layers.push(None);
-                continue;
-            }
-            let Some(made) = layer_texture(device, layer.size()) else {
+        let (slots, sizes) = plan.slots();
+        let mut held = Vec::with_capacity(sizes.len());
+        for size in sizes {
+            let Some(made) = layer_texture(device, size) else {
                 return false;
             };
-            layers.push(Some(made));
+            held.push(made);
         }
+        let layers: Vec<Option<&Owned>> = slots.iter().map(|slot| slot.and_then(|slot| held.get(slot))).collect();
         let many = if plan.order.iter().any(|index| plan.layers[*index].stencil) {
             let Some(many) = kit.many() else {
                 return false;
@@ -4266,7 +4298,7 @@ unsafe fn encode_with(
             for batch in &layer.batches {
                 let bound = match batch.picture {
                     Some(picture) if picture & LAYER_BIT != 0 => {
-                        layers.get((picture & !LAYER_BIT) as usize).and_then(Option::as_ref).map_or(kit.blank.0, |made| made.0)
+                        layers.get((picture & !LAYER_BIT) as usize).copied().flatten().map_or(kit.blank.0, |made| made.0)
                     }
                     Some(picture) => pictures.get(picture as usize).map_or(kit.blank.0, |made| made.0),
                     None => kit.blank.0,
@@ -5058,5 +5090,21 @@ mod tests {
         assert_eq!(drawn.pixels[10 * 32 + 10], Rgba::opaque(200, 30, 10));
         assert_eq!(drawn.pixels[18 * 32 + 18], Rgba::opaque(0, 0, 255));
         assert_eq!(drawn.pixels[4 * 32 + 4].a, 0);
+    }
+
+    #[test]
+    fn a_chain_of_blurs_takes_two_textures_of_a_size() {
+        let mut recorder = page(96, 64);
+        recorder.push(Command::PushLayer);
+        bars(&mut recorder);
+        recorder.push(Command::FilterLayer(chain(vec![Filter::Blur(3.0), Filter::Blur(3.0), Filter::Matrix(INVERT)])));
+        recorder.push(Command::PopLayer(1.0));
+        let plan = Plan::of(&recorder.finish(), (0, 0), (96, 64)).expect("planned");
+        let (_, sizes) = plan.slots();
+        let mut kinds = sizes.clone();
+        kinds.sort_unstable();
+        kinds.dedup();
+        assert!(sizes.len() <= kinds.len() * 2, "{sizes:?}");
+        assert!(plan.order.len() > sizes.len() + 2, "{sizes:?}");
     }
 }
