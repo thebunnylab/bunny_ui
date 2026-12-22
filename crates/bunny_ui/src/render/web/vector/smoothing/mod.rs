@@ -12,6 +12,7 @@
 mod dilate;
 mod fit;
 mod raster;
+mod winding;
 
 use std::sync::OnceLock;
 
@@ -243,25 +244,22 @@ impl GlyphPath {
         rendering: Rendering,
         fit: Option<Fit>,
     ) -> Vec<u8> {
-        let dilated = if dilation > 0.0 {
-            dilate::dilate(&self.elements, dilation)
-        } else {
-            self.elements.clone()
+        let bent = |element: &Element| match fit {
+            Some(fit) => element.map(|point| Point::new(point.x, fit.y(point.y))),
+            None => *element,
         };
-        let fitted: Vec<Element> = match fit {
-            Some(fit) => dilated
-                .into_iter()
-                .map(|element| element.map(|point| Point::new(point.x, fit.y(point.y))))
-                .collect(),
-            None => dilated,
+        let outline = if dilation > 0.0 {
+            dilate::flatten(dilate::dilate(&self.elements, dilation).iter().map(bent))
+        } else {
+            dilate::flatten(self.elements.iter().map(bent))
         };
         let table = rendering.table();
         let mut out = vec![0u8; width * height];
-        let mut polygons = dilate::flatten(&fitted);
-        if dilation > 0.0 {
-            polygons = dilate::uncross(polygons, dilation);
-        }
-        let Some(coverage) = raster::coverage(&polygons) else {
+        let coverage = match winding::resolve(&outline) {
+            Some(edges) => raster::coverage(edges.into_iter()),
+            None => raster::coverage(outline.edges()),
+        };
+        let Some(coverage) = coverage else {
             return out;
         };
         for (index, line) in coverage.rows.chunks(coverage.width).enumerate() {

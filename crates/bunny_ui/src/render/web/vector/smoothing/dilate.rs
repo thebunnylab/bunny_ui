@@ -9,21 +9,16 @@
 //! The arithmetic follows CoreGraphics to the bit where it decides anything: current points
 //! held as `f32` and the cubic's first control in `f32`.
 //!
-//! The joins of an inner corner cross each other. CoreGraphics counts the loop between them
-//! once, so the polygon loses it at the crossing before the rasterizer sums signed areas.
+//! The joins of an inner corner cross each other; `winding` takes the loop between them out
+//! before the rasterizer sums signed areas.
 
+use super::winding::Outline;
 use crate::render::web::vector::geometry::Point;
 
 const EDGE: f64 = 1.0e-10;
 const NEARLY_ONE: f64 = 0.999_999_999_9;
 const FLATNESS: f64 = 0.071_111_111_111_111_11;
 const DEEPEST: u32 = 22;
-/// The most points a join's loop runs through, and twice the most area it holds, in pixels.
-const LONGEST_LOOP: usize = 38;
-const WIDEST_LOOP: f64 = 8.0;
-/// Twice the most area a join's loop holds when it winds against its contour, in squares of the
-/// dilation.
-const WIDEST_BACKWARD: f64 = 24.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Element {
@@ -74,7 +69,7 @@ pub fn dilate(path: &[Element], dilation: f32) -> Vec<Element> {
     } else {
         path
     };
-    let mut dilator = Dilator::new(f64::from(dilation));
+    let mut dilator = Dilator::new(f64::from(dilation), 4 * path.len());
     for element in path {
         match *element {
             Element::Move(to) => dilator.move_to(to),
@@ -157,24 +152,26 @@ fn reverse(path: &[Element]) -> Vec<Element> {
     let mut out = Vec::with_capacity(path.len());
     let mut index = 0;
     while index < path.len() {
-        let Element::Move(start) = path[index] else {
+        if !matches!(path[index], Element::Move(_)) {
             index += 1;
             continue;
-        };
+        }
         let mut end = index + 1;
         while end < path.len() && !matches!(path[end], Element::Move(_)) {
             end += 1;
         }
-        let mut from = start;
-        let mut segments = Vec::with_capacity(end - index);
-        for element in &path[index + 1..end] {
-            if let Some(to) = element.end() {
-                segments.push((*element, from));
-                from = to;
-            }
+        let mut segments = path[index..end]
+            .iter()
+            .rev()
+            .filter_map(|element| Some((*element, element.end()?)))
+            .peekable();
+        if let Some(&(_, last)) = segments.peek() {
+            out.push(Element::Move(last));
         }
-        out.push(Element::Move(from));
-        for (element, from) in segments.into_iter().rev() {
+        while let Some((element, _)) = segments.next() {
+            let Some(&(_, from)) = segments.peek() else {
+                break;
+            };
             out.push(match element {
                 Element::Quad(control, _) => Element::Quad(control, from),
                 Element::Cubic(first, second, _) => Element::Cubic(second, first, from),
@@ -197,7 +194,7 @@ struct Dilator {
 }
 
 impl Dilator {
-    fn new(dilation: f64) -> Self {
+    fn new(dilation: f64, room: usize) -> Self {
         let dilation = single(dilation);
         Self {
             across: dilation,
@@ -205,7 +202,7 @@ impl Dilator {
             current: (0.0, 0.0),
             start: (0.0, 0.0),
             fresh: true,
-            out: Vec::new(),
+            out: Vec::with_capacity(room),
         }
     }
 
@@ -386,112 +383,24 @@ fn tail([p1, p2, p3]: [Point; 3], s: f64) -> (Point, Point) {
 
 /// The contours as polygons, curves halved as CoreGraphics' rasterizer halves them, on the
 /// coordinates it receives as floats.
-pub fn flatten(path: &[Element]) -> Vec<Vec<Point>> {
+pub fn flatten(path: impl ExactSizeIterator<Item = Element>) -> Outline {
     let float = |point: Point| Point::new(single(point.x), single(point.y));
-    let mut contours: Vec<Vec<Point>> = Vec::new();
+    let mut outline = Outline::with_capacity(2 * path.len());
     let mut current = Point::ZERO;
     for element in path {
-        match element.map(float) {
-            Element::Move(to) => {
-                contours.push(vec![to]);
-                current = to;
-            }
-            Element::Line(to) => {
-                if let Some(contour) = contours.last_mut() {
-                    contour.push(to);
-                }
-                current = to;
-            }
-            Element::Quad(control, to) => {
-                if let Some(contour) = contours.last_mut() {
-                    halve_quad(contour, current, control, to);
-                }
-                current = to;
-            }
+        let element = element.map(float);
+        match element {
+            Element::Move(to) => outline.begin(to),
+            Element::Line(to) => outline.push(to),
+            Element::Quad(control, to) => halve_quad(&mut outline, [current, control, to], 0),
             Element::Cubic(first, second, to) => {
-                if let Some(contour) = contours.last_mut() {
-                    halve_cubic(contour, [current, first, second, to]);
-                }
-                current = to;
+                halve_cubic(&mut outline, [current, first, second, to], 0);
             }
             Element::Close => {}
         }
+        current = element.end().unwrap_or(current);
     }
-    contours
-}
-
-/// The contours without the small loops they make where they cross themselves, each cut at its
-/// crossing.
-pub fn uncross(mut contours: Vec<Vec<Point>>, dilation: f32) -> Vec<Vec<Point>> {
-    let backward = WIDEST_BACKWARD * f64::from(dilation) * f64::from(dilation);
-    for contour in &mut contours {
-        contour.dedup();
-        while contour.len() > 1 && contour.first() == contour.last() {
-            contour.pop();
-        }
-        let mut index = 0;
-        while index < contour.len() {
-            if !cut_loop(contour, index, backward) {
-                index += 1;
-            }
-        }
-    }
-    contours
-}
-
-/// Cuts the longest small loop that starts on the edge from point `index`, when there is one: it
-/// holds less than the rest of the contour and, where it winds the other way, no more than
-/// `backward`. A wider one is a hole the outline draws, as San Francisco's `e` draws its eye.
-fn cut_loop(contour: &mut Vec<Point>, index: usize, backward: f64) -> bool {
-    let count = contour.len();
-    if count < 4 {
-        return false;
-    }
-    let at = |step: usize| contour[(index + step) % count];
-    let (from, to) = (at(0), at(1));
-    let along = to - from;
-    for length in (2..=LONGEST_LOOP.min(count - 2)).rev() {
-        let (start, end) = (at(length), at(length + 1));
-        if start.x.min(end.x) > from.x.max(to.x)
-            || start.x.max(end.x) < from.x.min(to.x)
-            || start.y.min(end.y) > from.y.max(to.y)
-            || start.y.max(end.y) < from.y.min(to.y)
-        {
-            continue;
-        }
-        let other = end - start;
-        let slant = along.cross(other);
-        if slant == 0.0 {
-            continue;
-        }
-        let (t, u) = (
-            (start - from).cross(other) / slant,
-            (start - from).cross(along) / slant,
-        );
-        if !(t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0) {
-            continue;
-        }
-        let crossing = Point::new(from.x + along.x * t, from.y + along.y * t);
-        let mut area = 0.0;
-        let mut last = Point::ZERO;
-        for point in (1..=length).map(|step| at(step) - crossing) {
-            area += last.cross(point);
-            last = point;
-        }
-        let whole: f64 = (0..count)
-            .map(|step| (at(step) - crossing).cross(at(step + 1) - crossing))
-            .sum();
-        let rest = whole - area;
-        let widest = if area * rest < 0.0 { backward } else { WIDEST_LOOP };
-        if area.abs() > widest.min(rest.abs()) {
-            continue;
-        }
-        let past = index + length + 1;
-        contour.splice(index + 1..past.min(count), [crossing]);
-        contour.drain(..past.saturating_sub(count));
-        return true;
-    }
-    false
+    outline
 }
 
 fn flat(from: Point, control: Point, to: Point, limit: f64) -> bool {
@@ -502,102 +411,31 @@ fn flat(from: Point, control: Point, to: Point, limit: f64) -> bool {
     x * x <= limit && y * y <= limit
 }
 
-fn halve_cubic(contour: &mut Vec<Point>, curve: [Point; 4]) {
-    let mut pending = vec![(curve, 0)];
-    while let Some(([p0, p1, p2, p3], depth)) = pending.pop() {
-        if depth > DEEPEST || (flat(p0, p1, p2, FLATNESS) && flat(p1, p2, p3, FLATNESS)) {
-            contour.push(p3);
-            continue;
-        }
-        let half = |a: Point, b: Point| Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
-        let (a, b, c) = (half(p0, p1), half(p1, p2), half(p2, p3));
-        let (d, e) = (half(a, b), half(b, c));
-        let middle = half(d, e);
-        pending.push(([middle, e, c, p3], depth + 1));
-        pending.push(([p0, a, d, middle], depth + 1));
+fn half(a: Point, b: Point) -> Point {
+    Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
+}
+
+fn halve_cubic(outline: &mut Outline, [p0, p1, p2, p3]: [Point; 4], depth: u32) {
+    if depth > DEEPEST || (flat(p0, p1, p2, FLATNESS) && flat(p1, p2, p3, FLATNESS)) {
+        outline.push(p3);
+        return;
     }
+    let (a, b, c) = (half(p0, p1), half(p1, p2), half(p2, p3));
+    let (d, e) = (half(a, b), half(b, c));
+    let middle = half(d, e);
+    halve_cubic(outline, [p0, a, d, middle], depth + 1);
+    halve_cubic(outline, [middle, e, c, p3], depth + 1);
 }
 
 /// Quadratics, which only unhinted glyphs keep, halve until their second difference is at
 /// most 0.8 on both axes.
-fn halve_quad(contour: &mut Vec<Point>, from: Point, control: Point, to: Point) {
-    let mut pending = vec![(from, control, to, 0)];
-    while let Some((p0, p1, p2, depth)) = pending.pop() {
-        if depth > DEEPEST || flat(p0, p1, p2, 0.64) {
-            contour.push(p2);
-            continue;
-        }
-        let half = |a: Point, b: Point| Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
-        let (a, b) = (half(p0, p1), half(p1, p2));
-        let middle = half(a, b);
-        pending.push((middle, b, p2, depth + 1));
-        pending.push((p0, a, middle, depth + 1));
+fn halve_quad(outline: &mut Outline, [p0, p1, p2]: [Point; 3], depth: u32) {
+    if depth > DEEPEST || flat(p0, p1, p2, 0.64) {
+        outline.push(p2);
+        return;
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn contour(points: &[(f64, f64)]) -> Vec<Point> {
-        points.iter().map(|&(x, y)| Point::new(x, y)).collect()
-    }
-
-    fn area(contour: &[Point]) -> f64 {
-        let next = contour.iter().cycle().skip(1);
-        contour
-            .iter()
-            .zip(next)
-            .map(|(from, to)| from.cross(*to))
-            .sum::<f64>()
-            * 0.5
-    }
-
-    #[test]
-    fn an_inner_corners_crossed_joins_are_cut_at_the_crossing() {
-        let crossed = contour(&[
-            (0.0, 0.0),
-            (4.0, 0.0),
-            (4.0, 2.2),
-            (1.8, 2.2),
-            (2.0, 2.0),
-            (2.0, 4.0),
-            (0.0, 4.0),
-        ]);
-        let cut = uncross(vec![crossed.clone()], 0.1).remove(0);
-        assert_eq!(cut.len(), 6);
-        assert!(cut.contains(&Point::new(2.0, 2.2)));
-        assert!((area(&crossed) - area(&cut)).abs() > 0.01);
-        assert!((area(&cut) - (2.0 * 4.0 + 2.0 * 2.2)).abs() < 1.0e-12);
-    }
-
-    #[test]
-    fn a_small_counter_keeps_its_eye_and_loses_the_loop() {
-        let eye = contour(&[(0.0, 0.0), (0.1, -0.1), (0.1, 1.0), (1.0, 1.0), (1.0, 0.0)]);
-        let cut = uncross(vec![eye], 0.1).remove(0);
-        assert!((area(&cut).abs() - 0.9).abs() < 1.0e-12);
-    }
-
-    #[test]
-    fn a_loop_wound_the_other_way_stays_a_hole() {
-        let holed = contour(&[
-            (0.0, 0.0),
-            (4.0, 0.0),
-            (4.0, 4.0),
-            (0.0, 4.0),
-            (0.0, 2.5),
-            (3.0, 2.5),
-            (3.0, 1.0),
-            (1.0, 1.0),
-            (1.0, 3.0),
-            (0.0, 3.0),
-        ]);
-        assert_eq!(uncross(vec![holed.clone()], 0.1), vec![holed]);
-    }
-
-    #[test]
-    fn an_outline_that_never_crosses_itself_stays_as_it_is() {
-        let square = contour(&[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]);
-        assert_eq!(uncross(vec![square.clone()], 0.1), vec![square]);
-    }
+    let (a, b) = (half(p0, p1), half(p1, p2));
+    let middle = half(a, b);
+    halve_quad(outline, [p0, a, middle], depth + 1);
+    halve_quad(outline, [middle, b, p2], depth + 1);
 }
