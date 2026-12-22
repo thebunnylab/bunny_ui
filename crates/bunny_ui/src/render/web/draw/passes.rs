@@ -144,6 +144,23 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, route: &Route) -> Option<Pixmap>
                 continue;
             }
         }
+        if let Command::Part {
+            part,
+            area,
+            sampling: Sampling::Placed(tiling),
+        } = command
+        {
+            let target = area.intersect(state.place.clip());
+            if target.is_empty() || !part.sound() {
+                continue;
+            }
+            if !state.place.shaped() && whole(target) {
+                let place = (*tiling, state.place.base.left);
+                let sampled = Sampled::part(part, *area, target, place);
+                state.ops.push(Op::Image(Arc::new(sampled)));
+                continue;
+            }
+        }
         let start = *starts.last()?;
         // Resampling is independent of the destination. Exact-size smooth images
         // use a different full-coverage write at interior pixels of a shaped clip.
@@ -158,7 +175,10 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, route: &Route) -> Option<Pixmap>
                     && area.right - area.left == f64::from(image.width)
                     && area.bottom - area.top == f64::from(image.height))
             }
-            Command::Warp(_) | Command::Project(_) | Command::Image { .. } => true,
+            Command::Warp(_)
+            | Command::Project(_)
+            | Command::Image { .. }
+            | Command::Part { .. } => true,
             _ => false,
         };
         if source {

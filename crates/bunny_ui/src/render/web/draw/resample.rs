@@ -11,6 +11,7 @@ use crate::render::web::vector::ChromeTiles;
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::Rgba;
 
+use crate::render::web::draw::part::Part;
 use crate::render::web::draw::pixmap::Pixmap;
 
 /// Skia's premultiplication: each channel times alpha over 255, rounded.
@@ -409,6 +410,10 @@ pub(crate) fn tap(position: i64, last: i64) -> Tap {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sampled {
     pub level: Arc<Pixmap>,
+    /// The sides positions are clamped to, and the texel of them `level` starts at: its own
+    /// sides and none for a whole level, those of the level it is a [`Part`] of otherwise.
+    pub size: (u32, u32),
+    pub corner: (i32, i32),
     pub rect: [u32; 4],
     pub rows: Arc<[i64]>,
     pub columns: Arc<[(u32, i64)]>,
@@ -429,7 +434,29 @@ impl Sampled {
         let shown = (area.right - area.left, area.bottom - area.top);
         let reduction = self::level((image.width, image.height), shown);
         let level = reduced(image, reduction);
-        let sprite = (f64::from(level.width), f64::from(level.height)) == shown;
+        let source = (image.width, image.height);
+        let axes = Self::axes(source, reduction, (level.width, level.height), area);
+        Self::stepped(level, axes, area, target, (tiling, edge))
+    }
+
+    /// How the picture `part` holds some texels of is sampled, as [`Sampled::new`] samples a
+    /// whole one: `part` is of the level drawing it over `area` reads.
+    pub(crate) fn part(part: &Part, area: Area, target: Area, place: (Tiling, f64)) -> Self {
+        let axes = Self::axes(part.source, part.level, part.size, area);
+        let sampled = Self::stepped(Arc::clone(&part.pixels), axes, area, target, place);
+        sampled.within(part.size, corner(part.corner))
+    }
+
+    const fn within(mut self, size: (u32, u32), corner: (i32, i32)) -> Self {
+        self.size = size;
+        self.corner = corner;
+        self
+    }
+
+    /// Where the texels of a level of `side` texels of a `source` picture fall over `area`.
+    fn axes(source: (u32, u32), reduction: u32, side: (u32, u32), area: Area) -> (Axis, Axis) {
+        let shown = (area.right - area.left, area.bottom - area.top);
+        let sprite = (f64::from(side.0), f64::from(side.1)) == shown;
         #[allow(
             clippy::cast_precision_loss,
             reason = "image sides stay far below 2^24"
@@ -441,9 +468,10 @@ impl Sampled {
                 source as f32 * ratio(side, source)
             }
         };
-        let across = Axis::new(area.left, shown.0, extent(image.width, level.width));
-        let down = Axis::new(area.top, shown.1, extent(image.height, level.height));
-        Self::stepped(level, (across, down), area, target, (tiling, edge))
+        (
+            Axis::new(area.left, shown.0, extent(source.0, side.0)),
+            Axis::new(area.top, shown.1, extent(source.1, side.1)),
+        )
     }
 
     /// How the texels `source` (`[left, top, right, bottom]`) of `image` are sampled over
@@ -459,22 +487,44 @@ impl Sampled {
         (tiling, edge): (Tiling, f64),
     ) -> Self {
         let (subset, corner) = subset(image, source);
-        let [left, top, right, bottom] = source;
-        let shown = (area.right - area.left, area.bottom - area.top);
-        #[allow(
-            clippy::cast_possible_truncation,
-            reason = "device extents as floats"
-        )]
-        let scale = (
-            shown.0 as f32 / (right - left),
-            shown.1 as f32 / (bottom - top),
-        );
-        let whole = (
-            f64::from(subset.width) * f64::from(scale.0),
-            f64::from(subset.height) * f64::from(scale.1),
-        );
-        let reduction = self::level((subset.width, subset.height), whole);
+        let (reduction, axes) = Self::cut_axes((subset.width, subset.height), corner, source, area, tiling);
         let level = reduced(&subset, reduction);
+        Self::stepped(level, axes, area, target, (tiling, edge))
+    }
+
+    /// [`Sampled::cut`] of the picture `part` holds some texels of, at its own size: `None` where
+    /// the subset is read from a smaller level, which only the whole picture gives.
+    pub(crate) fn cut_part(
+        part: &Part,
+        source: [f32; 4],
+        area: Area,
+        target: Area,
+        (tiling, edge): (Tiling, f64),
+    ) -> Option<Self> {
+        let [x0, y0, x1, y1] = subset_texels(part.size, source);
+        let size = (x1 - x0, y1 - y0);
+        let start = subset_corner([x0, y0, x1, y1]);
+        let (reduction, axes) = Self::cut_axes(size, start, source, area, tiling);
+        if reduction > 0 || part.level > 0 {
+            return None;
+        }
+        let sampled = Self::stepped(Arc::clone(&part.pixels), axes, area, target, (tiling, edge));
+        let (from, held) = (corner((x0, y0)), corner(part.corner));
+        Some(sampled.within(size, (held.0 - from.0, held.1 - from.1)))
+    }
+
+    /// The level a subset of `size` texels from `corner` holding `source` is read from over `area`,
+    /// and where the texels of that level fall.
+    fn cut_axes(
+        size: (u32, u32),
+        corner: (f32, f32),
+        [left, top, right, bottom]: [f32; 4],
+        area: Area,
+        tiling: Tiling,
+    ) -> (u32, (Axis, Axis)) {
+        let shown = (area.right - area.left, area.bottom - area.top);
+        let reduction = subset_level(size, [left, top, right, bottom], area);
+        let held = (level_side(size.0, reduction), level_side(size.1, reduction));
         #[allow(
             clippy::cast_possible_truncation,
             clippy::suboptimal_flops,
@@ -495,9 +545,9 @@ impl Sampled {
         };
         let (across, down) = ((left, right, corner.0), (top, bottom, corner.1));
         let origin = tiling.origin;
-        let across = axis((area.left, shown.0, origin.0), across, ratio(level.width, subset.width));
-        let down = axis((area.top, shown.1, origin.1), down, ratio(level.height, subset.height));
-        Self::stepped(level, (across, down), area, target, (tiling, edge))
+        let across = axis((area.left, shown.0, origin.0), across, ratio(held.0, size.0));
+        let down = axis((area.top, shown.1, origin.1), down, ratio(held.1, size.1));
+        (reduction, (across, down))
     }
 
     fn stepped(
@@ -549,6 +599,8 @@ impl Sampled {
             }
         }
         Self {
+            size: (level.width, level.height),
+            corner: (0, 0),
             level,
             rect,
             rows,
@@ -557,44 +609,107 @@ impl Sampled {
         }
     }
 
+    /// `tap` counted in the texels `level` holds, which start at `corner`.
+    #[allow(clippy::unused_self, reason = "reads as the sampler's own")]
+    pub(crate) fn held(&self, tap: Tap, corner: i32) -> Tap {
+        let from = |texel: u32| texel.saturating_sub_signed(corner);
+        Tap {
+            near: from(tap.near),
+            far: from(tap.far),
+            sixteenths: tap.sixteenths,
+        }
+    }
+
     /// Each premultiplied sample with the canvas pixel it lands on.
     pub(crate) fn each(&self, mut sample: impl FnMut(u32, u32, [u32; 4])) {
         let [left, top, right, bottom] = self.rect;
-        let last = (
-            i64::from(self.level.width) - 1,
-            i64::from(self.level.height) - 1,
-        );
+        let last = (i64::from(self.size.0) - 1, i64::from(self.size.1) - 1);
         for (y, &row) in (top..bottom).zip(self.rows.iter()) {
-            let down = tap(row, last.1);
+            let down = self.held(tap(row, last.1), self.corner.1);
             let mut next = 0;
             let mut position = 0;
             for x in left..right {
                 if let Some(&(_, start)) = self.columns.get(next).filter(|(at, _)| *at == x) {
                     (position, next) = (start, next + 1);
                 }
-                sample(x, y, filter(&self.level, tap(position, last.0), down));
+                let across = self.held(tap(position, last.0), self.corner.0);
+                sample(x, y, filter(&self.level, across, down));
                 position = position.wrapping_add(self.step);
             }
         }
     }
 }
 
-/// The whole texels of `image` holding `source`, as Skia's raster cuts a source rect out of a
-/// bitmap before drawing it, and the subset's corner.
+/// The whole texels `[left, top, right, bottom]` of a picture of `size` holding `source`: all of
+/// them where it holds none.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
     reason = "clamped to the image's sides, which stay far below 2^24"
 )]
-fn subset(image: &Arc<Pixmap>, [left, top, right, bottom]: [f32; 4]) -> (Arc<Pixmap>, (f32, f32)) {
+fn subset_texels(size: (u32, u32), [left, top, right, bottom]: [f32; 4]) -> [u32; 4] {
     let side = |value: f32, most: u32| value.clamp(0.0, most as f32) as u32;
-    let (x0, y0) = (side(left.floor(), image.width), side(top.floor(), image.height));
-    let (x1, y1) = (side(right.ceil(), image.width), side(bottom.ceil(), image.height));
-    if x1 <= x0 || y1 <= y0 || (x0, y0, x1, y1) == (0, 0, image.width, image.height) {
+    let (x0, y0) = (side(left.floor(), size.0), side(top.floor(), size.1));
+    let (x1, y1) = (side(right.ceil(), size.0), side(bottom.ceil(), size.1));
+    if x1 <= x0 || y1 <= y0 {
+        return [0, 0, size.0, size.1];
+    }
+    [x0, y0, x1, y1]
+}
+
+/// The level the subset of `size` texels holding `source` is read from drawn over `area`.
+fn subset_level(size: (u32, u32), [left, top, right, bottom]: [f32; 4], area: Area) -> u32 {
+    let shown = (area.right - area.left, area.bottom - area.top);
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "device extents as floats"
+    )]
+    let scale = (
+        shown.0 as f32 / (right - left),
+        shown.1 as f32 / (bottom - top),
+    );
+    let whole = (
+        f64::from(size.0) * f64::from(scale.0),
+        f64::from(size.1) * f64::from(scale.1),
+    );
+    level(size, whole)
+}
+
+/// Whether the texels `source` of a picture of `size` are read from the picture itself drawn over
+/// `area`, no smaller level: a [`Part`] of it then draws them.
+pub(crate) fn cut_from_whole(size: (u32, u32), source: [f32; 4], area: Area) -> bool {
+    let area = Area {
+        left: area.left.round(),
+        top: area.top.round(),
+        right: area.right.round(),
+        bottom: area.bottom.round(),
+    };
+    let [x0, y0, x1, y1] = subset_texels(size, source);
+    subset_level((x1 - x0, y1 - y0), source, area) == 0
+}
+
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "image sides stay far below 2^24"
+)]
+const fn subset_corner([x0, y0, ..]: [u32; 4]) -> (f32, f32) {
+    (x0 as f32, y0 as f32)
+}
+
+fn corner((x, y): (u32, u32)) -> (i32, i32) {
+    let side = |at: u32| i32::try_from(at).unwrap_or(i32::MAX);
+    (side(x), side(y))
+}
+
+/// The whole texels of `image` holding `source`, as Skia's raster cuts a source rect out of a
+/// bitmap before drawing it, and the subset's corner.
+fn subset(image: &Arc<Pixmap>, source: [f32; 4]) -> (Arc<Pixmap>, (f32, f32)) {
+    let texels @ [x0, y0, x1, y1] = subset_texels((image.width, image.height), source);
+    if (x0, y0, x1, y1) == (0, 0, image.width, image.height) {
         return (Arc::clone(image), (0.0, 0.0));
     }
-    let corner = (x0 as f32, y0 as f32);
+    let corner = subset_corner(texels);
     let width = image.width as usize;
     let pixels = (y0 as usize..y1 as usize)
         .flat_map(|y| {

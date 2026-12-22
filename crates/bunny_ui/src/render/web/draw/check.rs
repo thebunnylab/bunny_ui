@@ -219,7 +219,7 @@ mod tests {
     use crate::render::web::draw::command::{Command, Recorder, Sampling, Surface};
     use crate::render::web::draw::resample::Tiling;
     use crate::render::web::draw::shapes::Rounded;
-    use crate::render::web::vector::ChromeTiles;
+    use crate::render::web::vector::{ChromeTiles, IntRect};
 
     const PAGE: Area = Area {
         left: 0.0,
@@ -302,5 +302,81 @@ mod tests {
             ),
             (0, 1, 0)
         );
+    }
+
+    #[test]
+    fn a_part_of_a_picture_draws_what_the_whole_one_draws() {
+        use crate::render::web::draw::{Part, mipmap, mipmap_level};
+        let mut whole = Pixmap::new(731, 517);
+        for (i, pixel) in whole.pixels.iter_mut().enumerate() {
+            let [a, b, c, ..] = (i.wrapping_mul(2_654_435_761) >> 7).to_le_bytes();
+            *pixel = Rgba::new(a, b, c, if i % 5 == 0 { a } else { 255 });
+        }
+        let whole = Arc::new(whole);
+        let source = (whole.width, whole.height);
+        let window = IntRect::new(256, 512, 512, 768);
+        let layer = IntRect::new(0, 0, 1200, 1200);
+        let area = |left: f64, top: f64, width: f64, height: f64| Area {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        };
+        let tiles = ChromeTiles::SOFTWARE;
+        let tiling = Tiling::page(tiles);
+        for at in [
+            area(-20.0, -300.0, 731.0, 517.0),
+            area(3.0, -100.0, 1000.0, 700.0),
+            area(3.0, -100.0, 365.0, 258.0),
+            area(-3.0, 20.0, 200.0, 141.0),
+            area(40.0, 100.0, 61.0, 90.0),
+            area(-900.0, -900.0, 4000.0, 3000.0),
+        ] {
+            let shown = (at.right - at.left, at.bottom - at.top);
+            let level = mipmap_level(source, shown);
+            let held = mipmap(&whole, level);
+            let size = (held.width, held.height);
+            let cut = [100.25, 80.5, 600.75, 401.0];
+            let shifted = area(at.left + 0.375, at.top + 0.25, shown.0, shown.1);
+            for (at, sampling) in [
+                (at, Sampling::Mipmap(tiling)),
+                (shifted, Sampling::Placed(tiling)),
+                (at, Sampling::Cut(tiling, cut)),
+            ] {
+                let mut recorders = [0, 1].map(|_| Recorder::new(Surface::Window { window, layer, tiles }));
+                let clip = recorders[0].clip();
+                let read = match sampling {
+                    Sampling::Cut(_, source) if shown.0 >= 501.0 && shown.1 >= 321.0 => {
+                        Part::read_cut(size, source, at, clip)
+                    }
+                    Sampling::Cut(..) => continue,
+                    _ => Part::read(size, at, clip),
+                };
+                let Some([left, top, right, bottom]) = read else { continue };
+                let pixels = (top..bottom)
+                    .flat_map(|y| (left..right).map(move |x| (x, y)))
+                    .filter_map(|(x, y)| held.pixel(x, y))
+                    .collect();
+                let part = Part {
+                    source,
+                    level,
+                    size,
+                    corner: (left, top),
+                    pixels: Arc::new(Pixmap { width: right - left, height: bottom - top, pixels }),
+                };
+                if matches!(sampling, Sampling::Cut(..)) && level > 0 {
+                    continue;
+                }
+                let [ours, theirs] = &mut recorders;
+                ours.push(Command::Part { part: Arc::new(part), area: at, sampling });
+                theirs.push(Command::Image { image: Arc::clone(&whole), area: at, sampling });
+                let [ours, theirs] = recorders.map(Recorder::finish);
+                let (part, whole) = (Cpu::alone().execute(&ours), Cpu::alone().execute(&theirs));
+                assert!(part == whole, "{at:?} {sampling:?} level {level}");
+                if let (Ok(ours), Ok(theirs)) = (lower(&ours), lower(&theirs)) {
+                    assert!(Cpu::alone().draw_lowered(&ours) == Cpu::alone().draw_lowered(&theirs));
+                }
+            }
+        }
     }
 }

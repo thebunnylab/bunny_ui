@@ -13,6 +13,7 @@ use crate::render::web::draw::coverage::Coverage;
 use crate::render::web::draw::filters::Chain;
 use crate::render::web::draw::gradient::Ramp;
 use crate::render::web::draw::pixmap::Pixmap;
+use crate::render::web::draw::part::Part;
 use crate::render::web::draw::planes::Planes;
 use crate::render::web::draw::resample::Tiling;
 use crate::render::web::draw::shade::BoxShadow;
@@ -127,6 +128,13 @@ pub enum Command {
         area: Area,
         sampling: Sampling,
     },
+    /// The texels a raster tile reads of a picture, sampled as [`Command::Image`] samples the whole
+    /// one: on whole pixels, placed between them or cut.
+    Part {
+        part: Arc<Part>,
+        area: Area,
+        sampling: Sampling,
+    },
     /// A picture kept as planes, sampled as [`Command::Image`] samples one. Only a GPU draws it:
     /// the CPU executors draw nothing for it, so a stream one refuses is recorded again from the
     /// picture's pixels.
@@ -198,6 +206,7 @@ impl Command {
                 sampling: Sampling::Smooth,
                 ..
             } => "SmoothImage",
+            Self::Part { .. } => "Part",
             Self::Planes { .. } => "Planes",
             Self::Lay { .. } => "Lay",
             Self::Gradient(_) => "Gradient",

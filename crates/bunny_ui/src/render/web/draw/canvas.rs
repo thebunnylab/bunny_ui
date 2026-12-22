@@ -7,6 +7,8 @@ use crate::render::web::draw::color::{
 };
 use crate::render::web::draw::coverage::Coverage as GlyphMask;
 use crate::render::web::draw::lowered::{Op, layer_frame};
+use crate::render::web::draw::command::Sampling;
+use crate::render::web::draw::part::Part;
 use crate::render::web::draw::pixmap::Pixmap;
 use crate::render::web::draw::place::Place;
 use crate::render::web::draw::plane::Plane;
@@ -2113,6 +2115,39 @@ impl Canvas {
             return;
         }
         self.sample_image(image, (area, target), tiling);
+    }
+
+    /// Draws the picture `part` holds texels of as the whole picture is drawn over `area`: on whole
+    /// pixels, placed between them, or cut. One standing for vectors is never held in part.
+    pub(crate) fn draw_part(&mut self, part: &Part, area: Area, sampling: Sampling) {
+        if !part.sound() {
+            return;
+        }
+        let edge = self.place.base.left;
+        let snapped = image_target(&part.pixels, area, self.clip());
+        let (sampled, target) = match sampling {
+            Sampling::Mipmap(tiling) => {
+                let Some((area, target)) = snapped else { return };
+                (Sampled::part(part, area, target, (tiling, edge)), target)
+            }
+            Sampling::Placed(tiling) => {
+                let target = area.intersect(self.clip());
+                if target.is_empty() {
+                    return;
+                }
+                (Sampled::part(part, area, target, (tiling, edge)), target)
+            }
+            Sampling::Cut(tiling, source) => {
+                let Some((area, target)) = snapped else { return };
+                let place = (tiling, edge);
+                let Some(sampled) = Sampled::cut_part(part, source, area, target, place) else {
+                    return;
+                };
+                (sampled, target)
+            }
+            Sampling::Smooth => return,
+        };
+        self.blend_sampled(&sampled, target);
     }
 
     fn sample_image(&mut self, image: &Arc<Pixmap>, (area, target): (Area, Area), tiling: Tiling) {
