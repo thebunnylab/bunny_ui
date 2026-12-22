@@ -7,9 +7,10 @@
 //! by halving them until both second differences are small on both axes.
 //!
 //! The arithmetic follows CoreGraphics to the bit where it decides anything: current points
-//! held as `f32`, the cubic's first control in `f32`, and the turning points of x solved with
-//! `y1 - y0` where the quadratic's constant term belongs, which splits off slivers whose
-//! direction, and so whose corner, depends on where the glyph sits.
+//! held as `f32` and the cubic's first control in `f32`.
+//!
+//! The joins of an inner corner cross each other. CoreGraphics counts the loop between them
+//! once, so the polygon loses it at the crossing before the rasterizer sums signed areas.
 
 use crate::render::web::vector::geometry::Point;
 
@@ -17,6 +18,12 @@ const EDGE: f64 = 1.0e-10;
 const NEARLY_ONE: f64 = 0.999_999_999_9;
 const FLATNESS: f64 = 0.071_111_111_111_111_11;
 const DEEPEST: u32 = 22;
+/// The most points a join's loop runs through, and twice the most area it holds, in pixels.
+const LONGEST_LOOP: usize = 38;
+const WIDEST_LOOP: f64 = 8.0;
+/// Twice the most area a join's loop holds when it winds against its contour, in squares of the
+/// dilation.
+const WIDEST_BACKWARD: f64 = 24.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Element {
@@ -279,13 +286,13 @@ impl Dilator {
     }
 
     fn cubic(&mut self, from: Point, first: Point, second: Point, to: Point) {
-        let turns = turns(from.x, first.x, second.x, to.x, first.y - from.y);
+        let turns = turns(from.x, first.x, second.x, to.x);
         self.split(turns, [from, first, second, to], Self::cubic_across);
     }
 
     fn cubic_across(&mut self, first: Point, second: Point, to: Point) {
         let from = self.current();
-        let turns = turns(from.y, first.y, second.y, to.y, first.y - from.y);
+        let turns = turns(from.y, first.y, second.y, to.y);
         self.split(turns, [from, first, second, to], Self::monotonic);
     }
 
@@ -323,9 +330,8 @@ impl Dilator {
     }
 }
 
-/// Where a cubic's coordinate turns, as CoreGraphics solves it with `constant` in place of
-/// `v1 - v0`: the first cut and, when there is one, the second.
-fn turns(v0: f64, v1: f64, v2: f64, v3: f64, constant: f64) -> Option<(f64, Option<f64>)> {
+/// Where a cubic's coordinate turns: the first cut and, when there is one, the second.
+fn turns(v0: f64, v1: f64, v2: f64, v3: f64) -> Option<(f64, Option<f64>)> {
     let discriminant = fma(v3, v0 - v1, fma(v2, v2 - v0, v1 * (v1 - v2)));
     if discriminant < 0.0 {
         return None;
@@ -342,7 +348,7 @@ fn turns(v0: f64, v1: f64, v2: f64, v3: f64, constant: f64) -> Option<(f64, Opti
     } else {
         let sign = if b < 0.0 { -1.0 } else { 1.0 };
         let q = -b - sign * discriminant.sqrt();
-        let (r1, r2) = (q / a, constant / q);
+        let (r1, r2) = (q / a, (v1 - v0) / q);
         (if r1 < r2 { r1 } else { r2 }, if r1 > r2 { r1 } else { r2 })
     };
     let (first, second) = if low < EDGE { (high, 2.0) } else { (low, high) };
@@ -414,6 +420,80 @@ pub fn flatten(path: &[Element]) -> Vec<Vec<Point>> {
     contours
 }
 
+/// The contours without the small loops they make where they cross themselves, each cut at its
+/// crossing.
+pub fn uncross(mut contours: Vec<Vec<Point>>, dilation: f32) -> Vec<Vec<Point>> {
+    let backward = WIDEST_BACKWARD * f64::from(dilation) * f64::from(dilation);
+    for contour in &mut contours {
+        contour.dedup();
+        while contour.len() > 1 && contour.first() == contour.last() {
+            contour.pop();
+        }
+        let mut index = 0;
+        while index < contour.len() {
+            if !cut_loop(contour, index, backward) {
+                index += 1;
+            }
+        }
+    }
+    contours
+}
+
+/// Cuts the longest small loop that starts on the edge from point `index`, when there is one: it
+/// holds less than the rest of the contour and, where it winds the other way, no more than
+/// `backward`. A wider one is a hole the outline draws, as San Francisco's `e` draws its eye.
+fn cut_loop(contour: &mut Vec<Point>, index: usize, backward: f64) -> bool {
+    let count = contour.len();
+    if count < 4 {
+        return false;
+    }
+    let at = |step: usize| contour[(index + step) % count];
+    let (from, to) = (at(0), at(1));
+    let along = to - from;
+    for length in (2..=LONGEST_LOOP.min(count - 2)).rev() {
+        let (start, end) = (at(length), at(length + 1));
+        if start.x.min(end.x) > from.x.max(to.x)
+            || start.x.max(end.x) < from.x.min(to.x)
+            || start.y.min(end.y) > from.y.max(to.y)
+            || start.y.max(end.y) < from.y.min(to.y)
+        {
+            continue;
+        }
+        let other = end - start;
+        let slant = along.cross(other);
+        if slant == 0.0 {
+            continue;
+        }
+        let (t, u) = (
+            (start - from).cross(other) / slant,
+            (start - from).cross(along) / slant,
+        );
+        if !(t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0) {
+            continue;
+        }
+        let crossing = Point::new(from.x + along.x * t, from.y + along.y * t);
+        let mut area = 0.0;
+        let mut last = Point::ZERO;
+        for point in (1..=length).map(|step| at(step) - crossing) {
+            area += last.cross(point);
+            last = point;
+        }
+        let whole: f64 = (0..count)
+            .map(|step| (at(step) - crossing).cross(at(step + 1) - crossing))
+            .sum();
+        let rest = whole - area;
+        let widest = if area * rest < 0.0 { backward } else { WIDEST_LOOP };
+        if area.abs() > widest.min(rest.abs()) {
+            continue;
+        }
+        let past = index + length + 1;
+        contour.splice(index + 1..past.min(count), [crossing]);
+        contour.drain(..past.saturating_sub(count));
+        return true;
+    }
+    false
+}
+
 fn flat(from: Point, control: Point, to: Point, limit: f64) -> bool {
     let (x, y) = (
         from.x + to.x - 2.0 * control.x,
@@ -452,5 +532,72 @@ fn halve_quad(contour: &mut Vec<Point>, from: Point, control: Point, to: Point) 
         let middle = half(a, b);
         pending.push((middle, b, p2, depth + 1));
         pending.push((p0, a, middle, depth + 1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contour(points: &[(f64, f64)]) -> Vec<Point> {
+        points.iter().map(|&(x, y)| Point::new(x, y)).collect()
+    }
+
+    fn area(contour: &[Point]) -> f64 {
+        let next = contour.iter().cycle().skip(1);
+        contour
+            .iter()
+            .zip(next)
+            .map(|(from, to)| from.cross(*to))
+            .sum::<f64>()
+            * 0.5
+    }
+
+    #[test]
+    fn an_inner_corners_crossed_joins_are_cut_at_the_crossing() {
+        let crossed = contour(&[
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 2.2),
+            (1.8, 2.2),
+            (2.0, 2.0),
+            (2.0, 4.0),
+            (0.0, 4.0),
+        ]);
+        let cut = uncross(vec![crossed.clone()], 0.1).remove(0);
+        assert_eq!(cut.len(), 6);
+        assert!(cut.contains(&Point::new(2.0, 2.2)));
+        assert!((area(&crossed) - area(&cut)).abs() > 0.01);
+        assert!((area(&cut) - (2.0 * 4.0 + 2.0 * 2.2)).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn a_small_counter_keeps_its_eye_and_loses_the_loop() {
+        let eye = contour(&[(0.0, 0.0), (0.1, -0.1), (0.1, 1.0), (1.0, 1.0), (1.0, 0.0)]);
+        let cut = uncross(vec![eye], 0.1).remove(0);
+        assert!((area(&cut).abs() - 0.9).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn a_loop_wound_the_other_way_stays_a_hole() {
+        let holed = contour(&[
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 4.0),
+            (0.0, 4.0),
+            (0.0, 2.5),
+            (3.0, 2.5),
+            (3.0, 1.0),
+            (1.0, 1.0),
+            (1.0, 3.0),
+            (0.0, 3.0),
+        ]);
+        assert_eq!(uncross(vec![holed.clone()], 0.1), vec![holed]);
+    }
+
+    #[test]
+    fn an_outline_that_never_crosses_itself_stays_as_it_is() {
+        let square = contour(&[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]);
+        assert_eq!(uncross(vec![square.clone()], 0.1), vec![square]);
     }
 }
