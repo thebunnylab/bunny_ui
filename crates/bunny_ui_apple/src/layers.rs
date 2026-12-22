@@ -179,6 +179,12 @@ impl Surface {
         unsafe { IOSurfaceIsInUse(self.raw) != 0 }
     }
 
+    /// Its pixels, all of them opaque, as a picture a GPU reads where they lie: nothing is copied,
+    /// and nothing writes the surface while the picture lives.
+    pub fn picture(self: &std::sync::Arc<Self>) -> Option<bunny_ui::image_engine::ImageSource> {
+        crate::metal::picture_of(self)
+    }
+
     /// Writes its rows under its lock: `fill` gets the bytes, `height`
     /// rows of `stride` bytes each, `width * 4` of them pixels. Only a
     /// surface nothing shows yet is written. False when it could not be
@@ -446,6 +452,25 @@ pub fn set_shell_strips(strips: bool) {
 
 pub(crate) fn shell_strips() -> bool {
     STRIPS.load(Ordering::Relaxed) != 0
+}
+
+/// Draws the box `area` (device pixels: left, top, right, bottom) of `display`, the list of a
+/// host `physical` pixels large, as the window's Metal draws it, opaque over `canvas`, into
+/// `surface`, which is the box's size and which nothing shows: an app's hosted layers then show
+/// what only the window's drawing can make, such as a video over a page. False when it cannot be,
+/// or when the list holds the window's own glass.
+pub fn draw_box(
+    display: &bunny_ui::layout::DisplayList,
+    scale: usize,
+    canvas: bunny_ui::layout::Color,
+    physical: (usize, usize),
+    area: (usize, usize, usize, usize),
+    surface: &Surface,
+) -> bool {
+    let glass = |command: &bunny_ui::layout::DrawCommand| {
+        matches!(command, bunny_ui::layout::DrawCommand::Backdrop { .. })
+    };
+    !display.iter().any(glass) && crate::metal::draw_box(display, scale, canvas, physical, area, surface)
 }
 
 static WHOLE_BRIDGES: AtomicU64 = AtomicU64::new(0);

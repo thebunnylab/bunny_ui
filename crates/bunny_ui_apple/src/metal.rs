@@ -72,6 +72,10 @@ pub(crate) fn piece_census() -> (u64, u64) {
     hosting::census()
 }
 
+/// A box of a list drawn into a surface ([`crate::layers::draw_box`]).
+#[cfg(target_os = "macos")]
+pub(crate) use strip::{draw_box, picture_of};
+
 /// The GPU of those pieces: held, its device's bytes at its last drawing, made, let go of.
 #[cfg(target_os = "macos")]
 pub(crate) fn strip_census() -> (bool, u64, u64, u64) {
@@ -4394,7 +4398,7 @@ impl OffscreenGpu {
         }
         let stack = MetalStack::create(format)?;
         unsafe {
-            let target = readable_target(stack.device, width, height)?;
+            let target = readable_target(stack.device, format, width, height)?;
             let (device, format) = (stack.device, stack.format);
             let mut ground = MetalGround::new(device, format);
             ground.yuv = !stack.yuv_pipeline.is_null();
@@ -4486,6 +4490,53 @@ impl OffscreenGpu {
         }
     }
 
+    /// `display` with its page backdrops put as the pictures they lay, read
+    /// from this GPU's own drawing of what lies under them; `None` when it
+    /// holds none.
+    #[cfg(feature = "web-renderer")]
+    fn resolve_web(
+        &mut self,
+        display: &DisplayList,
+        scale: usize,
+        canvas: Color,
+        text: &dyn TextEngine,
+        images: &dyn ImageEngine,
+    ) -> Option<DisplayList> {
+        let mut kept = std::mem::take(&mut self.web);
+        let size = (self.width, self.height);
+        let resolved = bunny_ui::render::web::backdrop::resolve(display, scale, size, &mut kept, |list, window| {
+            let (x0, y0, x1, y1) = window;
+            let rect = (x0 as usize, y0 as usize, x1 as usize, y1 as usize);
+            self.patch_rgba(list, scale, canvas, text, images, rect)
+        });
+        self.web = kept;
+        resolved
+    }
+
+    /// Makes this GPU stand for a window of `size` device pixels, with its
+    /// whole target only when `whole`.
+    #[cfg(target_os = "macos")]
+    fn fit(&mut self, size: (usize, usize), whole: bool) -> bool {
+        if (self.width, self.height) != size {
+            self.drain();
+            self.glass = None;
+            (self.width, self.height) = size;
+        }
+        let held = unsafe {
+            (msg_u64(self.target, sel("width")) as usize, msg_u64(self.target, sel("height")) as usize)
+        };
+        if whole && held != size {
+            self.drain();
+            let Some(target) = (unsafe { readable_target(self.stack.device, self.stack.format, size.0, size.1) })
+            else {
+                return false;
+            };
+            unsafe { msg_void(self.target, self.stack.sels.release) };
+            self.target = target;
+        }
+        true
+    }
+
     fn present_inner(
         &mut self,
         display: &DisplayList,
@@ -4495,26 +4546,8 @@ impl OffscreenGpu {
         images: &dyn ImageEngine,
         wait: bool,
     ) {
-        // a page's backdrops become the pictures they lay, read from this
-        // GPU's own drawing of what lies under them
         #[cfg(feature = "web-renderer")]
-        let resolved = {
-            let mut kept = std::mem::take(&mut self.web);
-            let size = (self.width, self.height);
-            let resolved = bunny_ui::render::web::backdrop::resolve(
-                display,
-                scale,
-                size,
-                &mut kept,
-                |list, window| {
-                    let (x0, y0, x1, y1) = window;
-                    let rect = (x0 as usize, y0 as usize, x1 as usize, y1 as usize);
-                    self.patch_rgba(list, scale, canvas, text, images, rect)
-                },
-            );
-            self.web = kept;
-            resolved
-        };
+        let resolved = self.resolve_web(display, scale, canvas, text, images);
         #[cfg(feature = "web-renderer")]
         let display = resolved.as_ref().unwrap_or(display);
         unsafe {
@@ -4648,6 +4681,35 @@ impl OffscreenGpu {
         rect: (usize, usize, usize, usize),
     ) -> Vec<u8> {
         let (width, height) = (rect.2 - rect.0, rect.3 - rect.1);
+        let format = self.stack.format;
+        let target = unsafe { readable_target(self.stack.device, format, width, height) }.expect("a patch target");
+        let drawn = self.patch_onto(display, scale, canvas, text, images, rect, target);
+        let mut bytes =
+            if drawn { unsafe { read_target(target, width, height, &self.stack.sels) } } else { Vec::new() };
+        unsafe { msg_void(target, self.stack.sels.release) };
+        if format == PIXEL_FORMAT_BGRA8 {
+            for pixel in bytes.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+        }
+        bytes
+    }
+
+    /// Renders the box `rect` of `display` into `target`, a texture of the
+    /// box's size in this GPU's format, and waits for it; false when a
+    /// command or upload encoder is unavailable.
+    #[allow(clippy::too_many_arguments, reason = "the presenter's boundary")]
+    fn patch_onto(
+        &mut self,
+        display: &DisplayList,
+        scale: usize,
+        canvas: Color,
+        text: &dyn TextEngine,
+        images: &dyn ImageEngine,
+        rect: (usize, usize, usize, usize),
+        target: Id,
+    ) -> bool {
+        let (width, height) = (rect.2 - rect.0, rect.3 - rect.1);
         unsafe {
             let pool = objc_autoreleasePoolPush();
             poll_uploads(&mut self.slots, &mut self.atlas, &self.stack.sels);
@@ -4668,7 +4730,6 @@ impl OffscreenGpu {
                 &self.stack.sels,
                 &self.batches,
             );
-            let target = readable_target(self.stack.device, width, height).expect("a patch target");
             self.slots[index].native = self.ground.native.values().cloned().collect();
             let worlds = self.ground.prepare_worlds(&self.batches);
             let textures = self.ground.bound(&self.batches.textures);
@@ -4693,9 +4754,8 @@ impl OffscreenGpu {
             });
             let command = encoded.command;
             if command.is_null() {
-                msg_void(target, self.stack.sels.release);
                 objc_autoreleasePoolPop(pool);
-                return Vec::new();
+                return false;
             }
             // the jobs are on the GPU: their targets hold what they draw
             #[cfg(feature = "3d")]
@@ -4704,10 +4764,8 @@ impl OffscreenGpu {
             msg_void(command, self.stack.sels.wait_completed);
             self.slots[index].command = msg_id(command, self.stack.sels.retain);
             self.slots[index].submitted_uploads(&mut self.ground, &self.atlas);
-            let bytes = read_target(target, width, height, &self.stack.sels);
-            msg_void(target, self.stack.sels.release);
             objc_autoreleasePoolPop(pool);
-            bytes
+            true
         }
     }
 }
@@ -4800,13 +4858,13 @@ impl OffscreenGpu {
 
 /// A render target the CPU can read: RGBA8, shared storage (the
 /// Apple-Silicon premise of the module).
-unsafe fn readable_target(device: Id, width: usize, height: usize) -> Option<Id> {
+unsafe fn readable_target(device: Id, format: u64, width: usize, height: usize) -> Option<Id> {
     unsafe {
         let pool = objc_autoreleasePoolPush();
         let descriptor = msg_id_u64_u64_u64_bool(
             class("MTLTextureDescriptor"),
             sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
-            PIXEL_FORMAT_RGBA8,
+            format,
             width as u64,
             height as u64,
             0,
