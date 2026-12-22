@@ -550,7 +550,7 @@ mod name_tests {
             let actions = msg_id(first, sel("actions"));
             assert!(!actions.is_null());
             assert_eq!(actions, msg_id(second, sel("actions")),
-                "each layer must retain the same immutable table, not copy ten entries");
+                "each layer must retain the same immutable table, not copy its entries");
             objc_autoreleasePoolPop(inner);
             // Replacing one layer's actions cannot mutate the shared table.
             msg_void_id(first, sel("setActions:"), std::ptr::null_mut());
@@ -579,7 +579,7 @@ mod name_tests {
                     let pool = objc_autoreleasePoolPush();
                     let layer = msg_id(msg_id(class("CALayer"), sel("alloc")), sel("init"));
                     kill_layer_actions(layer);
-                    assert_eq!(msg_u64(msg_id(layer, sel("actions")), sel("count")), 10);
+                    assert_eq!(msg_u64(msg_id(layer, sel("actions")), sel("count")), 11);
                     msg_void(layer, sel("release"));
                     objc_autoreleasePoolPop(pool);
                 }
