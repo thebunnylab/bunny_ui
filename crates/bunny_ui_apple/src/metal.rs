@@ -3193,14 +3193,14 @@ struct Bridged {
     under: landing::Submission,
 }
 
-/// A patch kept up over a whole frame, its box repainted from that
-/// frame, until the frame's drawable lands (see
+/// A patch kept up over a whole frame, repainted from that frame,
+/// until the frame's drawable lands (see
 /// [`MetalPresenter::bridge`]).
 struct Bridge {
     /// The patch, by its index.
     patch: usize,
     /// What it covers: the patch that showed, the scroll bands that
-    /// showed, or both.
+    /// showed, or both; or the whole window.
     rect: DamageRect,
     easel: Easel,
     /// The command that paints it, committed after the frame's own.
@@ -3227,6 +3227,8 @@ pub struct MetalPresenter {
     /// opaque layer over a translucent frame hides what is behind the
     /// window.
     translucent: bool,
+    /// A bridge covers the whole window ([`crate::layers::set_whole_bridges`]).
+    whole_bridges: bool,
     physical: (usize, usize),
     scale: usize,
     slots: [FrameSlot; 3],
@@ -3855,7 +3857,8 @@ impl MetalPresenter {
 
     /// Paints, from the frame just encoded whole into slot `index`, the
     /// box of the patch that shows and the `rows` the scroll bands cover,
-    /// for a patch to stay up over both as the bridge: the patch that
+    /// or the whole window where the app asked for it, for a patch to
+    /// stay up over both as the bridge: the patch that
     /// shows, or a spare one. `None` when nothing shows, no canvas is
     /// free, the window changed size or scale since the base (the box
     /// stands where the old window put it), or the frame reads what a
@@ -3882,11 +3885,14 @@ impl MetalPresenter {
                 return None;
             }
             let shown = self.patches.iter().position(|patch| patch.shown.is_some());
-            let rect = match (shown.and_then(|at| self.patches[at].shown), rows) {
+            let boxed = match (shown.and_then(|at| self.patches[at].shown), rows) {
                 (Some(patch), Some(rows)) => span(patch, rows),
                 (Some(only), None) | (None, Some(only)) => only,
                 (None, None) => return None,
             };
+            // the drawable can land a refresh after the transaction that shows the bridge, and
+            // a box of the new frame over the old drawable shows two frames at once
+            let rect = if self.whole_bridges { (0, 0, physical.0 as i64, physical.1 as i64) } else { boxed };
             let patch = match shown {
                 Some(at) => at,
                 None => self.spare_patch(scale)?,
@@ -3940,6 +3946,12 @@ impl MetalPresenter {
             let transaction = class("CATransaction");
             msg_void(transaction, sel("begin"));
             self.patches[at].hide();
+            // a canvas the size of the window is no patch's to keep
+            #[cfg(target_os = "macos")]
+            if self.whole_bridges {
+                msg_void_id(self.patches[at].layer, sel("setContents:"), null_mut());
+                self.patches[at].canvases.clear();
+            }
             msg_void(transaction, sel("commit"));
         }
     }
@@ -4204,6 +4216,7 @@ impl MetalPresenter {
             let scale = scale.round().max(1.0);
             msg_void_id(layer, sel("setDevice:"), stack.device);
             msg_void_u64(layer, sel("setPixelFormat:"), PIXEL_FORMAT_BGRA8);
+            #[cfg(target_os = "macos")]
             if crate::layers::window_colors() == crate::layers::WindowColors::Display {
                 let space = crate::ffi::CGDisplayCopyColorSpace(crate::ffi::CGMainDisplayID());
                 if !space.is_null() {
@@ -4247,6 +4260,10 @@ impl MetalPresenter {
             patches: Vec::new(),
             #[cfg(target_os = "macos")]
             scroll_bands: scroll_bands::Presenter::default(),
+            #[cfg(target_os = "macos")]
+            whole_bridges: crate::layers::whole_bridges(),
+            #[cfg(not(target_os = "macos"))]
+            whole_bridges: false,
             previous: None,
             bridge: None,
             boxes: MeasureCache::default(),
@@ -5442,6 +5459,41 @@ mod tests {
             present_boxes(&mut presenter, &boxes_scene(false, false, second));
             assert_eq!(bridged(&presenter), Some(at), "the unpresented base still needs its bridge");
             assert!(presenter.patches.iter().all(|patch| patch.held.is_none()), "the new frame is whole");
+            drop(presenter);
+            msg_void(layer, sel("release"));
+            objc_autoreleasePoolPop(pool);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_bridge_shows_the_whole_new_frame_and_lets_its_canvas_go_once_it_landed() {
+        // the drawable can land a refresh after the transaction that shows
+        // the bridge: a box of the new frame over the old drawable showed
+        // two scroll offsets at once
+        if !device_present() {
+            return;
+        }
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let layer = msg_id(msg_id(class("CAMetalLayer"), sel("alloc")), sel("init"));
+            let mut presenter = MetalPresenter::attach(layer, 1.0).expect("a Metal presenter");
+            presenter.whole_bridges = true;
+            let first = Color::rgb(18, 22, 34);
+            let second = Color::rgb(30, 22, 34);
+            present_boxes(&mut presenter, &boxes_scene(false, false, first));
+            confirm_base(&presenter);
+            present_boxes(&mut presenter, &boxes_scene(true, false, first));
+            let (at, small) = shown_patch(&presenter);
+            present_boxes(&mut presenter, &boxes_scene(true, false, second));
+            assert_eq!(bridged(&presenter), Some(at));
+            let (_, rect) = shown_patch(&presenter);
+            assert_eq!(rect, (0, 0, 512, 512), "the bridge covers the window, not the box {small:?}");
+            assert_eq!(contents_pixel(presenter.patches[at].layer, (2, 2)), rgba(second));
+            confirm_bridge(&presenter);
+            present_boxes(&mut presenter, &boxes_scene(true, false, second));
+            assert_eq!(bridged(&presenter), None);
+            assert!(presenter.patches[at].canvases.count() == 0, "the window-sized canvas went");
             drop(presenter);
             msg_void(layer, sel("release"));
             objc_autoreleasePoolPop(pool);
