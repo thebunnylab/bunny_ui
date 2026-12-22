@@ -313,6 +313,21 @@ impl Layer {
         unsafe { msg_void_rect(self.raw, sel("setFrame:"), frame) };
     }
 
+    /// The part of its own space its box shows, `(x, y, width, height)`: a
+    /// new corner moves all its sublayers at once, none of them touched.
+    pub fn set_bounds(&self, (x, y, width, height): (f64, f64, f64, f64)) {
+        let bounds = CGRect {
+            origin: CGPoint { x, y },
+            size: CGSize { width, height },
+        };
+        unsafe { msg_void_rect(self.raw, sel("setBounds:"), bounds) };
+    }
+
+    /// Its height over its siblings, whatever their order; 0 at first.
+    pub fn set_depth(&self, depth: f64) {
+        unsafe { msg_void_f64(self.raw, sel("setZPosition:"), depth) };
+    }
+
     /// Shows `surface` over its box, pixel for pixel when the box is the
     /// surface's size at the layer's scale; nothing when `None`. The layer
     /// does not keep the surface alive: its owner does, while it shows.
