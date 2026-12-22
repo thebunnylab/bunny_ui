@@ -1,9 +1,9 @@
 //! A picture kept as the Y, Cb and Cr planes its file holds, for a GPU to sample each on its own
-//! and convert after, as Chrome's GPU raster draws a JPEG.
+//! and convert after, as Chrome's GPU raster draws a JPEG or an opaque lossy WebP.
 
 use std::sync::Arc;
 
-/// Full-range BT.601 planes, a byte a sample, rows with no padding.
+/// BT.601 planes, a byte a sample, rows with no padding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Planes {
     /// The whole picture's sides.
@@ -14,6 +14,8 @@ pub struct Planes {
     /// The sides of each plane.
     pub sides: [(u32, u32); 3],
     pub samples: [Arc<[u8]>; 3],
+    /// Whether the samples span the range of video, as a WebP's do, rather than a byte's whole one.
+    pub limited: bool,
     /// How the picture's colors convert to sRGB; `None` when they are sRGB.
     pub gamut: Option<Gamut>,
 }
