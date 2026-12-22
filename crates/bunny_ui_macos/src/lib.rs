@@ -2229,6 +2229,10 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
             // a worker's frame with nobody at the controls, or one that only
             // follows a hand still drawing, waits for the beat
             let now = Instant::now();
+            if via.index() == trace::Origin::Wake.index() && pacer.answers(resizing(), now) {
+                blit(runtime, root, via);
+                return;
+            }
             let follows = via.index() == trace::Origin::Wake.index()
                 && (handled.get().is_none_or(|at| now - at >= ANSWERED_WITHIN)
                     || pacer.hand_drawing(now));

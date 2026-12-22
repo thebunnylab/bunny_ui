@@ -416,6 +416,7 @@ impl LayerActions {
             for key in [
                 "bounds", "position", "frame", "contents", "contentsScale",
                 "hidden", "sublayers", "onOrderIn", "onOrderOut", "transform",
+                "zPosition",
             ] {
                 msg_void_id_id(actions, sel("setObject:forKey:"), null, ns_string(key));
             }
@@ -555,10 +556,10 @@ mod name_tests {
             msg_void_id(first, sel("setActions:"), std::ptr::null_mut());
             msg_void(first, sel("release"));
             assert_eq!(msg_id(second, sel("actions")), actions);
-            assert_eq!(msg_u64(actions, sel("count")), 10);
+            assert_eq!(msg_u64(actions, sel("count")), 11);
             let null = msg_id(class("NSNull"), sel("null"));
             for key in ["bounds", "position", "frame", "contents", "contentsScale",
-                "hidden", "sublayers", "onOrderIn", "onOrderOut", "transform"] {
+                "hidden", "sublayers", "onOrderIn", "onOrderOut", "transform", "zPosition"] {
                 assert_eq!(msg_id_arg(actions, sel("objectForKey:"), ns_string(key)), null);
             }
             assert!(msg_id_arg(actions, sel("objectForKey:"), ns_string("opacity")).is_null(),

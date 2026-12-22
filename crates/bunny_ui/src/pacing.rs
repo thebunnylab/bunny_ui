@@ -53,7 +53,18 @@
 //! it stops, the beat after draws them.
 
 use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+static OVERLAID: AtomicBool = AtomicBool::new(false);
+
+/// Says that what a worker of this app draws shows through layers of its own
+/// (`Hosted`), whose commits stand in no line in front of the display: a
+/// worker's frame is then drawn as it comes, once a refresh, even in one that
+/// has a frame already ([`FramePacer::answers`]). Off unless an app asks.
+pub fn overlay(on: bool) {
+    OVERLAID.store(on, Ordering::Relaxed);
+}
 
 /// Can the frame this event asks for wait for the next display beat?
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -144,6 +155,8 @@ pub struct FramePacer {
     /// How long a frame takes on the GPU after its present: the longest of
     /// the last ones, fading.
     gpu: Cell<Duration>,
+    /// The refresh a worker's frame was last drawn into as it came.
+    answered: Cell<Option<Instant>>,
 }
 
 impl Default for FramePacer {
@@ -159,6 +172,7 @@ impl Default for FramePacer {
             lead: Cell::new(Duration::ZERO),
             led: Cell::new(None),
             gpu: Cell::new(Duration::ZERO),
+            answered: Cell::new(None),
         }
     }
 }
@@ -297,6 +311,27 @@ impl FramePacer {
         self.beat(live)
     }
 
+    /// Whether a worker's frame that came at `now` is drawn at once, over the
+    /// one its refresh may have: once a refresh, for an app whose workers draw
+    /// through layers ([`overlay`]).
+    pub fn answers(&self, live: bool, now: Instant) -> bool {
+        OVERLAID.load(Ordering::Relaxed) && !live && self.answers_in(now)
+    }
+
+    fn answers_in(&self, now: Instant) -> bool {
+        let (Some(grid), Some(aim)) = (self.grid_at(now), self.aim(now)) else {
+            return false;
+        };
+        let free = !self
+            .answered
+            .get()
+            .is_some_and(|answered| grid.same(answered, aim));
+        if free {
+            self.answered.set(Some(aim));
+        }
+        free
+    }
+
     /// An event changed the scene. `origin` names it for the tape (a small
     /// number the shell chooses); `live` says a live resize owns the window.
     pub fn ask(&self, origin: u8, urgency: Urgency, live: bool) -> Verdict {
@@ -403,6 +438,19 @@ mod tests {
         assert_eq!(pacer.ask(WHEEL, Urgency::Soon, false), Verdict::Draw);
         assert_eq!(pacer.drew(), Asked { first: WHEEL, all: 1 << WHEEL, count: 1 });
         assert!(pacer.warm(), "the shell starts the beat now");
+    }
+
+    #[test]
+    fn a_workers_frame_through_layers_shows_in_a_refresh_that_has_one_once() {
+        let (pacer, start) = (FramePacer::new(), Instant::now());
+        let interval = Duration::from_millis(8);
+        assert!(!pacer.answers_in(start), "nothing is known of the refreshes");
+        pacer.refresh(start + interval, interval);
+        pacer.claim(start);
+        assert!(!pacer.answers(false, start), "not without the app's word");
+        assert!(pacer.answers_in(start + Duration::from_millis(2)));
+        assert!(!pacer.answers_in(start + Duration::from_millis(3)));
+        assert!(pacer.answers_in(start + Duration::from_millis(9)), "the next refresh");
     }
 
     #[test]
