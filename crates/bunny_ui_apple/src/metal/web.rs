@@ -44,10 +44,9 @@ impl Drop for Pool {
     }
 }
 
-/// The device, queue and compiled kernel every thread draws with, made once a process.
+/// The process's device and queue ([`channel`]) and the compiled kernel every thread draws with.
 struct Shared {
-    device: Owned,
-    queue: Owned,
+    channel: Arc<channel::Channel>,
     pipeline: Owned,
 }
 
@@ -65,12 +64,11 @@ impl Shared {
     fn new() -> Result<Self, String> {
         let _pool = Pool::new();
         unsafe {
-            let device = Owned::new(MTLCreateSystemDefaultDevice()).ok_or("No Metal device")?;
-            let queue =
-                Owned::new(msg_id(device.id(), sel("newCommandQueue"))).ok_or("No Metal queue")?;
+            let channel = channel::open().ok_or("No Metal device")?;
+            let device = channel.device;
             let mut error = null_mut();
             let library = Owned::new(msg_id_id_id_ptr(
-                device.id(),
+                device,
                 sel("newLibraryWithSource:options:error:"),
                 ns_string(include_str!("web.metal")),
                 null_mut(),
@@ -84,15 +82,14 @@ impl Shared {
             ))
             .ok_or("No web pixel kernel")?;
             let pipeline = Owned::new(msg_id_id_ptr(
-                device.id(),
+                device,
                 sel("newComputePipelineStateWithFunction:error:"),
                 function.id(),
                 &mut error,
             ))
             .ok_or_else(|| error_message(error))?;
             Ok(Self {
-                device,
-                queue,
+                channel,
                 pipeline,
             })
         }
@@ -104,7 +101,7 @@ impl Shared {
             *kept = None;
             let buffer = unsafe {
                 Owned::new(msg_id_u64_u64(
-                    self.device.id(),
+                    self.channel.device,
                     sel("newBufferWithLength:options:"),
                     length.max(4) as u64,
                     0,
@@ -281,7 +278,7 @@ impl Renderer {
                 .buffer
                 .as_ref()
                 .map_or(work, |(buffer, _)| buffer.id());
-            let command = NonNull::new(msg_id(shared.queue.id(), sel("commandBuffer")))?;
+            let command = NonNull::new(msg_id(shared.channel.queue, sel("commandBuffer")))?;
             let encoder = NonNull::new(msg_id(command.as_ptr(), sel("computeCommandEncoder")))?;
             msg_void_id(
                 encoder.as_ptr(),

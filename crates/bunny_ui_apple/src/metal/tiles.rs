@@ -1,8 +1,8 @@
 //! Web streams drawn by Metal as Chrome's GPU raster draws them (Skia Graphite over Metal), for
 //! an app that asks for it: fills on whole pixels, glyph masks and pictures, blended by the GPU
 //! in float. Larger paths and clips by paths go through a stencil in 4x MSAA, as Graphite draws
-//! them; what it warps, projects or masks is drawn by the CPU into a picture of its own. A stream
-//! that filters what it has painted is left to the CPU, whole. The device and queue are
+//! them; what it warps, projects or masks is drawn by the CPU into a picture of its own. Filters of
+//! what is painted run in layers that take the filtered one's place. The device and queue are
 //! the process's one ([`super::channel`]); the pipeline and the device are let go of once nothing
 //! has drawn for [`IDLE`].
 
@@ -12,14 +12,14 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use bunny_ui::render::web::vector::{FillRule, LineCap, LineJoin, SkiaFigure, SkiaInk, SkiaPath, SkiaPoint, SkiaVerb};
-use bunny_ui::render::web::{Backend, Command, Coverage, Cpu, IntRect, Part, Pixmap, Planes, Recorder, Rgba, Sampling, Stream, Surface as Drawn, mipmap, mipmap_level};
+use bunny_ui::render::web::{Backend, Command, Coverage, Cpu, Filter, IntRect, Part, Pixmap, Planes, Recorder, Rgba, Sampling, Stream, Surface as Drawn, mipmap, mipmap_level};
 
 use super::channel::{self, Channel};
 use super::*;
 use crate::layers::Surface;
 
 /// How long the pipeline and the device stay after the last draw.
-const IDLE: Duration = Duration::from_secs(2);
+const IDLE: Duration = Duration::from_secs(1);
 
 /// The widest glyph atlas a draw packs its masks into, and the tallest.
 const ATLAS_WIDTH: u32 = 1024;
@@ -43,6 +43,11 @@ const KIND_TAPS: u32 = 5;
 const KIND_MASKED: u32 = 6;
 /// The box a counted path is covered over, in its color.
 const KIND_COVER: u32 = 7;
+/// A layer's texels within `uv` (left, top, right, bottom) and past them their mirror images: the
+/// quad starts `pad` texels up and left of them.
+const KIND_MIRROR: u32 = 8;
+/// A layer's texels through a color matrix, its rows of five in the plan's taps from `pad` on.
+const KIND_MATRIX: u32 = 9;
 
 const PIXEL_FORMAT_STENCIL8: u64 = 253;
 const STORAGE_MODE_MEMORYLESS: u64 = 3;
@@ -551,9 +556,33 @@ impl Layer {
     }
 
     fn quad(&mut self, quad: Quad) {
-        let picture = matches!(quad.kind, KIND_TEXELS | KIND_BLUR | KIND_TAPS | KIND_MASKED).then_some(quad.picture);
+        let picture = matches!(quad.kind, KIND_TEXELS | KIND_BLUR | KIND_TAPS | KIND_MASKED | KIND_MIRROR | KIND_MATRIX).then_some(quad.picture);
         self.quads.push(quad);
         self.batch(Step::Quads, self.quads.len() - 1, picture);
+    }
+
+    /// Lays the pixels of the layer `picture` names, which lies at `of`, as they are.
+    fn lay(&mut self, picture: u32, of: [i64; 4], within: [i64; 4]) {
+        let part = [of[0].max(within[0]), of[1].max(within[1]), of[2].min(within[2]), of[3].min(within[3])];
+        self.lay_part(picture, of, part);
+    }
+
+    #[allow(clippy::cast_precision_loss, reason = "a layer's sides, checked small")]
+    fn lay_part(&mut self, picture: u32, of: [i64; 4], part: [i64; 4]) {
+        if part[0] >= part[2] || part[1] >= part[3] {
+            return;
+        }
+        let [left, top, ..] = self.bounds;
+        self.quad(Quad {
+            rect: [part[0] - left, part[1] - top, part[2] - left, part[3] - top].map(|side| side as f32),
+            uv: [(part[0] - of[0]) as f32, (part[1] - of[1]) as f32, 0.0, 0.0],
+            color: [1.0; 4],
+            kind: KIND_TEXELS,
+            picture,
+            pad: [0; 2],
+            analytic: 0,
+            spare: [0; 3],
+        });
     }
 
     fn shape(&mut self, step: Step, shape: Shape) {
@@ -570,6 +599,8 @@ struct Plan {
     layers: Vec<Layer>,
     /// The order the layers are drawn in: each before the one that shows it, the root last.
     order: Vec<usize>,
+    /// The layer drawn into the target itself.
+    root: usize,
     masks: Vec<(Arc<Coverage>, (u32, u32))>,
     atlas: (u32, u32),
     /// Each with whether a box shows it smaller than it is, and samples its mipmaps.
@@ -2475,6 +2506,13 @@ impl Builder {
                 let rect = [left, top, left + f64::from(image.width), top + f64::from(image.height)];
                 self.texels(image, rect, f32::from(*alpha) / 255.0).ok_or(refused)?;
             }
+            Command::Lay { pixels, left, top, opacity } => {
+                #[allow(clippy::cast_precision_loss, reason = "picture origins are small")]
+                let (left, top) = (*left as f64, *top as f64);
+                let rect = [left, top, left + f64::from(pixels.width), top + f64::from(pixels.height)];
+                let shared = Arc::new(lifted(pixels));
+                self.texels(&shared, rect, f32::from(*opacity) / 255.0).ok_or(refused)?;
+            }
             Command::Image { image, area, sampling: Sampling::Mipmap(_) } => {
                 self.image(image, [area.left, area.top, area.right, area.bottom])?;
             }
@@ -2523,10 +2561,179 @@ impl Builder {
                     self.clip_to(rect, &polygon_verbs(corners.into_iter().map(point_of)), false);
                 }
             }
+            Command::BlurLayer { area, sigma } => {
+                self.filtered([area.left, area.top, area.right, area.bottom], &[Filter::Blur(*sigma)], None)?;
+            }
+            Command::FilterLayer(chain) => self.filtered(clip, &chain.filters, None)?,
+            Command::Backdrop { area, chain } => {
+                self.filtered([area.left, area.top, area.right, area.bottom], &chain.filters, Some(chain.margin))?;
+            }
             _ => return Err(refused),
         }
         self.refused.take().map_or(Ok(()), Err)
     }
+
+    /// Ends the drawing of layer `index` and starts another in its place at `bounds`, empty.
+    /// The new one is not among the open: whoever asks puts it there.
+    fn shown_in(&mut self, bounds: [i64; 4], index: usize) -> usize {
+        let from = self.plan.layers[index].bounds;
+        self.plan.order.push(index);
+        let mut layer = Layer { bounds, ..Layer::default() };
+        layer.lay(layer_picture(index), from, bounds);
+        self.plan.layers.push(layer);
+        self.plan.layers.len() - 1
+    }
+
+    /// The open layer's pixels in `area` with `filters` run over them one after the other
+    /// (`FilterResult`): what lies past them is clear, or, `mirrored` that many pixels far, their
+    /// mirror image, as Blink has Skia tile a backdrop. The layer ends here and one that starts
+    /// as its copy takes its place; a backdrop is laid through the clips.
+    #[allow(clippy::cast_possible_truncation, reason = "whole pixels of a tile")]
+    fn filtered(&mut self, area: Box4, filters: &[Filter], mirrored: Option<i64>) -> Result<(), &'static str> {
+        if filters.iter().any(|filter| matches!(filter, Filter::Matrix(matrix) if matrix[19] > 0.0)) && mirrored.is_none() {
+            // it would color what nothing was painted on
+            return Err("FilterLayer that fills");
+        }
+        let (Some((clip, target)), Some(under)) = (self.place(), self.open.last().copied().flatten()) else {
+            return Ok(());
+        };
+        let held = meet(area, target);
+        let held = [held[0].floor(), held[1].floor(), held[2].ceil(), held[3].ceil()];
+        let shown = if mirrored.is_some() { meet(held, clip) } else { held };
+        if empty(held) || empty(shown) {
+            return Ok(());
+        }
+        let shown = [shown[0].floor(), shown[1].floor(), shown[2].ceil(), shown[3].ceil()];
+        let reach = |filter: &Filter| match filter {
+            Filter::Blur(sigma) => blur::reach(*sigma as f32) as i64,
+            Filter::DropShadow { sigma, offset, .. } => blur::reach(*sigma as f32) as i64 + offset.0.abs().max(offset.1.abs()),
+            Filter::Matrix(_) => 0,
+        };
+        let margin = mirrored.unwrap_or(0).max(filters.iter().map(reach).sum::<i64>());
+        let inside = held.map(|side| side as i64);
+        let bounds = [inside[0] - margin, inside[1] - margin, inside[2] + margin, inside[3] + margin];
+        if (bounds[2] - bounds[0]).max(bounds[3] - bounds[1]) > 1 << 14 {
+            return Err("filter of a large area");
+        }
+        let before = self.plan.layers[under].bounds;
+        self.plan.order.push(under);
+        let mut read = Layer { bounds, ..Layer::default() };
+        if mirrored.is_some() {
+            let sides = bounds.map(|side| side as f32);
+            let at = [inside[0] - before[0], inside[1] - before[1], inside[2] - before[0], inside[3] - before[1]];
+            read.quad(Quad {
+                rect: [0.0, 0.0, sides[2] - sides[0], sides[3] - sides[1]],
+                uv: at.map(|side| side as f32),
+                color: [1.0; 4],
+                kind: KIND_MIRROR,
+                picture: layer_picture(under),
+                pad: [u32::try_from(margin).unwrap_or(0), 0],
+                analytic: 0,
+                spare: [0; 3],
+            });
+        } else {
+            read.lay(layer_picture(under), before, bounds);
+        }
+        let mut last = self.finished(read);
+        for filter in filters {
+            last = self.filter(last, bounds, filter);
+        }
+        let mut over = Layer { bounds: before, ..Layer::default() };
+        let within = shown.map(|side| side as i64);
+        // a clip on whole pixels only: the layer keeps what lies around it
+        let shaped = mirrored.is_some() && self.rounds.iter().flatten().any(|(_, depth)| *depth == self.open.len());
+        if shaped {
+            over.lay(layer_picture(under), before, before);
+        } else {
+            let [left, top, right, bottom] = within;
+            for part in [
+                [before[0], before[1], before[2], top],
+                [before[0], bottom, before[2], before[3]],
+                [before[0], top, left, bottom],
+                [right, top, before[2], bottom],
+            ] {
+                over.lay_part(layer_picture(under), before, part);
+            }
+            over.lay_part(last, bounds, within);
+        }
+        self.plan.layers.push(over);
+        let index = self.plan.layers.len() - 1;
+        if let Some(open) = self.open.last_mut() {
+            *open = Some(index);
+        }
+        if self.plan.root == under {
+            self.plan.root = index;
+        }
+        if shaped {
+            self.settle_clip();
+            #[allow(clippy::cast_precision_loss, reason = "pixels of a tile")]
+            let texel = [(within[0] - bounds[0]) as f32, (within[1] - bounds[1]) as f32, 0.0, 0.0];
+            self.push_quad((shown, shown), target, texel, [1.0; 4], KIND_TEXELS, last, 0);
+        }
+        Ok(())
+    }
+
+    /// `from`, a finished layer at `bounds`, with one filter run over it.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "pixels of a tile")]
+    fn filter(&mut self, from: u32, bounds: [i64; 4], filter: &Filter) -> u32 {
+        let size = [bounds[2] - bounds[0], bounds[3] - bounds[1]];
+        let blurred = |builder: &mut Self, from: u32, sigma: f32| {
+            if sigma <= 0.03 {
+                from
+            } else if sigma > blur::MOST {
+                builder.blur_small(from, size.map(|side| side as f32), sigma)
+            } else {
+                builder.blur(from, [0, 0, size[0], size[1]], sigma)
+            }
+        };
+        match filter {
+            Filter::Blur(sigma) => blurred(self, from, *sigma as f32),
+            Filter::Matrix(matrix) => self.colored(from, size, matrix),
+            Filter::DropShadow { offset, sigma, color } => {
+                let [r, g, b, a] = [color.r, color.g, color.b, color.a].map(|channel| f32::from(channel) / 255.0);
+                let mut matrix = [0.0; 20];
+                (matrix[4], matrix[9], matrix[14], matrix[18]) = (r, g, b, a);
+                let tinted = self.colored(from, size, &matrix);
+                let shadow = blurred(self, tinted, *sigma as f32);
+                let whole = [0, 0, size[0], size[1]];
+                let moved = [offset.0, offset.1, size[0] + offset.0, size[1] + offset.1];
+                let mut both = Layer { bounds: whole, ..Layer::default() };
+                both.lay(shadow, moved, whole);
+                both.lay(from, whole, whole);
+                self.finished(both)
+            }
+        }
+    }
+
+    /// `from`, a finished layer of `size`, through a color matrix over straight channels.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "pixels of a tile")]
+    fn colored(&mut self, from: u32, size: [i64; 2], matrix: &[f32; 20]) -> u32 {
+        let start = u32::try_from(self.plan.taps.len()).unwrap_or(0);
+        self.plan.taps.extend_from_slice(matrix.as_chunks::<2>().0);
+        let mut layer = Layer { bounds: [0, 0, size[0], size[1]], ..Layer::default() };
+        layer.quad(Quad {
+            rect: [0.0, 0.0, size[0] as f32, size[1] as f32],
+            uv: [0.0; 4],
+            color: [1.0; 4],
+            kind: KIND_MATRIX,
+            picture: from,
+            pad: [0, start],
+            analytic: 0,
+            spare: [0; 3],
+        });
+        self.finished(layer)
+    }
+}
+
+/// `pixels`, held premultiplied, as pictures are held.
+fn lifted(pixels: &Pixmap) -> Pixmap {
+    let straight = |pixel: &Rgba| Rgba::from_premultiplied([pixel.r, pixel.g, pixel.b, pixel.a]);
+    Pixmap { width: pixels.width, height: pixels.height, pixels: pixels.pixels.iter().map(straight).collect() }
+}
+
+/// The picture index that names the plan's layer `index`.
+fn layer_picture(index: usize) -> u32 {
+    LAYER_BIT | u32::try_from(index).unwrap_or(0)
 }
 
 impl Plan {
@@ -2548,7 +2755,16 @@ impl Plan {
         }
         let area = surface.area();
         let (left, top) = (origin.0 + shift_x, origin.1 + shift_y);
-        let root = Layer { bounds: [left, top, left + i64::from(size.0), top + i64::from(size.1)], ..Layer::default() };
+        let cut = [left, top, left + i64::from(size.0), top + i64::from(size.1)];
+        // a filter near an edge of the target reads what the stream holds past it
+        let reads = |command: &Command| matches!(command, Command::BlurLayer { .. } | Command::FilterLayer(_) | Command::Backdrop { .. });
+        let bounds = if stream.commands().iter().any(reads) {
+            #[allow(clippy::cast_possible_truncation, reason = "a surface's sides")]
+            [area.left as i64, area.top as i64, area.right as i64, area.bottom as i64]
+        } else {
+            cut
+        };
+        let root = Layer { bounds, ..Layer::default() };
         let mut builder = Builder {
             plan: Self { layers: vec![root], ..Self::default() },
             clips: vec![[area.left, area.top, area.right, area.bottom]],
@@ -2579,8 +2795,13 @@ impl Plan {
                 }
             }
         }
+        let whole = builder.plan.root;
+        if bounds != cut {
+            let root = builder.shown_in(cut, whole);
+            builder.plan.root = root;
+        }
         let mut plan = builder.plan;
-        plan.order.push(0);
+        plan.order.push(plan.root);
         Ok(plan)
     }
 }
@@ -2731,6 +2952,27 @@ static float4 tile_paint(Out in, texture2d<float> atlas,
             coverage.x = picture.sample(smooth, float2(inverse * pos.x, 0.5), level(0.0)).a;
             coverage.y = picture.sample(smooth, float2(inverse * pos.y, 0.5), level(0.0)).a;
             return in.color * (coverage.x * coverage.y);
+        }
+        case 8: {
+            // SkTileMode::kMirror
+            int2 first = int2(in.texel.xy);
+            int2 span = int2(in.texel.zw) - first;
+            int2 away = int2(in.position.xy - in.rect.xy) - int(in.level);
+            away -= 2 * span * int2(floor(float2(away) / float2(2 * span)));
+            return picture.read(uint2(first + select(away, 2 * span - 1 - away, away >= span)));
+        }
+        case 9: {
+            // sk_color_space_transform's unpremultiply, sk_matrix_colorfilter
+            const device float* m = (const device float*)(taps + as_type<uint>(in.bias));
+            float4 color = picture.read(texel);
+            color.rgb = color.a > 0.0 ? color.rgb / color.a : float3(0.0);
+            float4 out;
+            for (int row = 0; row < 4; ++row) {
+                const device float* by = m + row * 5;
+                out[row] = dot(color, float4(by[0], by[1], by[2], by[3])) + by[4];
+            }
+            out = saturate(out);
+            return float4(out.rgb * out.a, out.a);
         }
         default: return float4(0.0);
     }
@@ -3954,7 +4196,7 @@ unsafe fn encode_with(
         }
         let mut layers: Vec<Option<Owned>> = Vec::with_capacity(plan.layers.len());
         for (index, layer) in plan.layers.iter().enumerate() {
-            if index == 0 || !plan.order.contains(&index) {
+            if index == plan.root || !plan.order.contains(&index) {
                 layers.push(None);
                 continue;
             }
@@ -4177,7 +4419,11 @@ pub fn draw(stream: &Stream) -> Option<Pixmap> {
     if size.0 == 0 || size.1 == 0 {
         return None;
     }
-    let plan = Plan::of(stream, (0, 0), size).ok()?;
+    read_back(&Plan::of(stream, (0, 0), size).ok()?, size)
+}
+
+/// `plan` drawn into a target of `size` and read back, straight.
+fn read_back(plan: &Plan, size: (u32, u32)) -> Option<Pixmap> {
     let kit = Kit::get()?;
     unsafe {
         let pool = objc_autoreleasePoolPush();
@@ -4193,7 +4439,7 @@ pub fn draw(stream: &Stream) -> Option<Pixmap> {
         msg_void_u64(descriptor, sel("setStorageMode:"), STORAGE_MODE_SHARED);
         let target = Owned(msg_id_arg(kit.channel.device, sel("newTextureWithDescriptor:"), descriptor));
         let mut bytes = vec![0u8; size.0 as usize * size.1 as usize * 4];
-        let drawn = !target.0.is_null() && encode(&kit, &plan, target.0, size);
+        let drawn = !target.0.is_null() && encode(&kit, plan, target.0, size);
         if drawn {
             msg_void_ptr_u64_region_u64(
                 target.0,
@@ -4701,5 +4947,116 @@ mod tests {
             let far = ours.pixels.iter().zip(&theirs.pixels).filter(|(a, b)| a != b).count();
             assert_eq!(far, 0, "{at:?} {sampling:?}");
         }
+    }
+
+    /// Bars of three colors, `width` by `height`, filtered by `filters`.
+    fn bars(recorder: &mut Recorder) {
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 96.0, 64.0), color: Rgba::opaque(250, 250, 240) });
+        for bar in 0..12 {
+            let left = f64::from(bar) * 8.0;
+            let color = [Rgba::opaque(200, 30, 10), Rgba::opaque(0, 90, 255), Rgba::opaque(20, 160, 60)][bar as usize % 3];
+            recorder.push(Command::Fill { area: area(left, f64::from(bar), left + 5.0, 64.0 - f64::from(bar)), color });
+        }
+    }
+
+    fn chain(filters: Vec<Filter>) -> Arc<bunny_ui::render::web::Chain> {
+        Arc::new(bunny_ui::render::web::Chain { filters, margin: 40 })
+    }
+
+    const INVERT: [f32; 20] = [
+        -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0,
+    ];
+
+    #[test]
+    fn a_color_filter_changes_what_the_layer_holds_as_the_cpu_does() {
+        let mut recorder = page(96, 64);
+        recorder.push(Command::PushLayer);
+        recorder.push(Command::Fill { area: area(10.0, 10.0, 50.0, 40.0), color: Rgba::opaque(200, 30, 10) });
+        recorder.push(Command::FilterLayer(chain(vec![Filter::Matrix(INVERT)])));
+        recorder.push(Command::PopLayer(1.0));
+        let stream = recorder.finish();
+        if channel::open().is_none() {
+            return;
+        }
+        assert_eq!(draw(&stream).expect("drawn on the GPU"), Cpu::alone().execute(&stream));
+    }
+
+    #[test]
+    fn a_backdrop_changes_only_its_box_and_blurs_only_what_lies_in_it() {
+        let mut plain = page(96, 64);
+        bars(&mut plain);
+        let mut recorder = page(96, 64);
+        bars(&mut recorder);
+        let at = area(24.0, 16.0, 64.0, 48.0);
+        recorder.push(Command::Backdrop { area: at, chain: chain(vec![Filter::Blur(3.0), Filter::Matrix(INVERT)]) });
+        if channel::open().is_none() {
+            return;
+        }
+        let (plain, drawn) = (draw(&plain.finish()).expect("drawn"), draw(&recorder.finish()).expect("drawn"));
+        let mut changed = 0;
+        for (index, (a, b)) in plain.pixels.iter().zip(&drawn.pixels).enumerate() {
+            let (x, y) = (index % 96, index / 96);
+            if (24..64).contains(&x) && (16..48).contains(&y) {
+                changed += usize::from(a != b);
+            } else {
+                assert_eq!(a, b, "{x},{y}");
+            }
+        }
+        assert!(changed > 1000, "{changed}");
+
+        // one color stays one color, whatever lies around the box
+        let mut recorder = page(96, 64);
+        bars(&mut recorder);
+        let flat = Rgba::opaque(40, 80, 120);
+        recorder.push(Command::Fill { area: at, color: flat });
+        for sigma in [1.0, 3.0, 9.0] {
+            recorder.push(Command::Backdrop { area: at, chain: chain(vec![Filter::Blur(sigma)]) });
+        }
+        let drawn = draw(&recorder.finish()).expect("drawn");
+        for y in 16..48 {
+            for x in 24..64 {
+                assert_eq!(drawn.pixels[y * 96 + x], flat, "{x},{y}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tile_of_a_filtered_stream_draws_what_the_whole_of_it_draws_there() {
+        let mut recorder = page(96, 64);
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 96.0, 64.0), color: Rgba::WHITE });
+        recorder.push(Command::PushLayer);
+        bars(&mut recorder);
+        let shadow = Filter::DropShadow { offset: (3, 2), sigma: 2.0, color: Rgba::new(0, 0, 0, 160) };
+        recorder.push(Command::FilterLayer(chain(vec![Filter::Blur(2.0), shadow])));
+        recorder.push(Command::PopLayer(0.75));
+        let stream = recorder.finish();
+        if channel::open().is_none() {
+            return;
+        }
+        let whole = draw(&stream).expect("drawn");
+        let plan = Plan::of(&stream, (32, 16), (40, 30)).expect("planned");
+        let part = read_back(&plan, (40, 30)).expect("drawn");
+        for y in 0..30 {
+            let from = (y + 16) * 96 + 32;
+            assert_eq!(part.pixels[y * 40..(y + 1) * 40], whole.pixels[from..from + 40], "row {y}");
+        }
+    }
+
+    #[test]
+    fn a_shadow_dropped_without_blur_is_the_layer_moved_and_tinted_under_it() {
+        let mut recorder = page(32, 32);
+        recorder.push(Command::PushLayer);
+        recorder.push(Command::Fill { area: area(8.0, 8.0, 16.0, 16.0), color: Rgba::opaque(200, 30, 10) });
+        let shadow = Filter::DropShadow { offset: (4, 4), sigma: 0.0, color: Rgba::opaque(0, 0, 255) };
+        recorder.push(Command::FilterLayer(chain(vec![shadow])));
+        recorder.push(Command::PopLayer(1.0));
+        let stream = recorder.finish();
+        if channel::open().is_none() {
+            return;
+        }
+        let drawn = draw(&stream).expect("drawn");
+        assert_eq!(drawn.pixels[10 * 32 + 10], Rgba::opaque(200, 30, 10));
+        assert_eq!(drawn.pixels[18 * 32 + 18], Rgba::opaque(0, 0, 255));
+        assert_eq!(drawn.pixels[4 * 32 + 4].a, 0);
     }
 }
