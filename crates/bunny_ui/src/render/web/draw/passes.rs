@@ -293,6 +293,7 @@ mod tests {
     use crate::render::web::draw::command::Recorder;
     use crate::render::web::draw::lowered::lower;
     use crate::render::web::draw::shapes::Rounded;
+    use crate::render::web::vector::ChromeTiles;
 
     thread_local! {
         static DRAWS: Cell<usize> = const { Cell::new(0) };
@@ -349,6 +350,7 @@ mod tests {
         let mut recorder = Recorder::new(Surface::Page {
             width: 120,
             height: 90,
+            tiles: ChromeTiles::SOFTWARE,
         });
         recorder.push(Command::Fill {
             area: area(0.0, 0.0, 120.0, 90.0),

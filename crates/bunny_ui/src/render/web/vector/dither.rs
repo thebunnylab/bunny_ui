@@ -21,11 +21,22 @@ impl Dither {
         }
     }
 
+    /// The dither in a layer Chrome cuts into `tiles` by default.
+    #[must_use]
+    pub const fn on(self, tiles: ChromeTiles) -> Self {
+        Self {
+            columns: tiles,
+            rows: tiles,
+            ..self
+        }
+    }
+
     /// The dither in a composited layer `width` by `height` pixels: `cc` stretches the tiles
-    /// of a narrow or short layer along it, and rasters a small one in a single tile.
+    /// of a narrow or short layer along it, and rasters a small one in a single tile. The
+    /// tiles so far are the default ones it fits.
     #[must_use]
     pub fn in_layer(self, width: f64, height: f64) -> Self {
-        let (columns, rows) = ChromeTiles::in_layer(width, height);
+        let (columns, rows) = self.columns.in_layer(width, height);
         Self {
             columns,
             rows,

@@ -27,9 +27,7 @@ impl Default for ChromeTiles {
     }
 }
 
-/// The tile side `cc` gives a layer at most when it rasters it on the CPU, and the side of a
-/// layer it rasters whole in one tile.
-const TILE: i32 = 256;
+/// The side of a layer `cc` rasters whole in one tile on the CPU.
 const UNTILED: i32 = 512;
 /// What `cc` rounds the side of a tile it fits to a small layer up to.
 const ROUND_UP: i32 = 64;
@@ -40,6 +38,22 @@ impl ChromeTiles {
         size: 256,
         border: 1,
     };
+
+    /// Its default tile on a display of two device pixels a CSS pixel or more.
+    pub const DENSE: Self = Self {
+        size: 512,
+        border: 1,
+    };
+
+    /// The default tile for software raster on a display of `scale` device pixels a CSS pixel.
+    #[must_use]
+    pub const fn on_display(scale: f64) -> Self {
+        if scale >= 2.0 {
+            Self::DENSE
+        } else {
+            Self::SOFTWARE
+        }
+    }
 
     pub const fn new(size: i32, border: i32) -> Self {
         Self { size, border }
@@ -81,17 +95,18 @@ impl ChromeTiles {
     }
 
     /// The tiles `cc` rasters a composited layer `width` by `height` pixels in, across and
-    /// down: it stretches the tiles of a narrow or short layer along it, rounded up to 64
-    /// pixels, and rasters a layer under 512 pixels both ways in one tile.
+    /// down, where these are its default: it stretches the tiles of a narrow or short layer
+    /// along it, rounded up to 64 pixels, and rasters a layer under 512 pixels both ways in one
+    /// tile.
     #[must_use]
     #[allow(
         clippy::cast_possible_truncation,
         reason = "layer sides are clamped first"
     )]
-    pub fn in_layer(width: f64, height: f64) -> (Self, Self) {
+    pub fn in_layer(self, width: f64, height: f64) -> (Self, Self) {
         let side = |value: f64| value.ceil().clamp(0.0, f64::from(i32::MAX)) as i32;
         let (width, height) = (side(width), side(height));
-        let (mut wide, mut tall) = (TILE, TILE);
+        let (mut wide, mut tall) = (self.size, self.size);
         if width < wide {
             tall = UNTILED;
         }
@@ -110,8 +125,8 @@ impl ChromeTiles {
             }
         };
         (
-            Self::new(fit(width, wide), 1),
-            Self::new(fit(height, tall), 1),
+            Self::new(fit(width, wide), self.border),
+            Self::new(fit(height, tall), self.border),
         )
     }
 
@@ -167,10 +182,11 @@ pub struct LayerTiles {
 }
 
 impl LayerTiles {
-    /// The tiles of the layer `layer`, whose pixels start at its corner.
+    /// The tiles of the layer `layer`, whose pixels start at its corner, where `tiles` are the
+    /// default ones.
     #[must_use]
-    pub fn of(layer: IntRect) -> Self {
-        let (columns, rows) = ChromeTiles::in_layer(
+    pub fn of(layer: IntRect, tiles: ChromeTiles) -> Self {
+        let (columns, rows) = tiles.in_layer(
             f64::from(layer.right - layer.left),
             f64::from(layer.bottom - layer.top),
         );
@@ -236,7 +252,7 @@ mod tests {
 
     #[test]
     fn a_tile_rasters_whole_past_the_layer_and_the_grid_goes_on_beyond_it() {
-        let tiles = LayerTiles::of(IntRect::new(0, 0, 487, 528));
+        let tiles = LayerTiles::of(IntRect::new(0, 0, 487, 528), ChromeTiles::SOFTWARE);
         let corner: Vec<_> = tiles.covering(IntRect::new(470, 520, 480, 528)).collect();
         assert_eq!(corner.len(), 1);
         assert_eq!(corner[0].origin, (254, 508));

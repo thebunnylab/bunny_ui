@@ -290,10 +290,10 @@ impl Integral for Sampled {
 impl Integral for Surface {
     fn integral(&self) -> usize {
         1 + match self {
-            Self::Plain { width, height } | Self::Page { width, height } => {
+            Self::Plain { width, height } | Self::Page { width, height, .. } => {
                 width.integral() + height.integral()
             }
-            Self::Window { window, layer } => window.integral() + layer.integral(),
+            Self::Window { window, layer, .. } => window.integral() + layer.integral(),
             Self::Cropped { window } => window.integral(),
         }
     }
@@ -364,7 +364,7 @@ pub(crate) fn layer_frame(frame: IntRect, bound: Option<IntRect>) -> IntRect {
 )]
 pub(crate) fn surface_frame(surface: Surface) -> IntRect {
     let (left, top, width, height) = match surface {
-        Surface::Plain { width, height } | Surface::Page { width, height } => (0, 0, width, height),
+        Surface::Plain { width, height } | Surface::Page { width, height, .. } => (0, 0, width, height),
         Surface::Window { window, .. } => (0, 0, window.width(), window.height()),
         Surface::Cropped { window } => (
             window.left.max(0) as u32,
@@ -845,7 +845,7 @@ mod tests {
     use crate::render::web::draw::command::Recorder;
     use crate::render::web::draw::gradient::{Ramp, Shading};
     use crate::render::web::draw::shade::Cast;
-    use crate::render::web::vector::{Dither, Spread};
+    use crate::render::web::vector::{ChromeTiles, Dither, Spread};
 
     fn area(left: f64, top: f64, right: f64, bottom: f64) -> Area {
         Area {
@@ -1021,10 +1021,12 @@ mod tests {
             Surface::Page {
                 width: 300,
                 height: 300,
+                tiles: ChromeTiles::SOFTWARE,
             },
             Surface::Window {
                 window: IntRect::new(250, 0, 300, 300),
                 layer,
+                tiles: ChromeTiles::SOFTWARE,
             },
             Surface::Cropped {
                 window: IntRect::new(40, 50, 290, 260),

@@ -212,6 +212,7 @@ mod tests {
     use crate::render::web::draw::command::{Command, Recorder, Sampling, Surface};
     use crate::render::web::draw::resample::Tiling;
     use crate::render::web::draw::shapes::Rounded;
+    use crate::render::web::vector::ChromeTiles;
 
     const PAGE: Area = Area {
         left: 0.0,
@@ -224,6 +225,7 @@ mod tests {
         let mut recorder = Recorder::new(Surface::Page {
             width: 500,
             height: 400,
+            tiles: ChromeTiles::SOFTWARE,
         });
         recorder.push(Command::Fill {
             area: PAGE,

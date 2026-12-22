@@ -48,8 +48,16 @@ impl Cpu {
     fn canvas(surface: Surface) -> Canvas {
         match surface {
             Surface::Plain { width, height } => Canvas::new(width, height),
-            Surface::Page { width, height } => Canvas::page(width, height),
-            Surface::Window { window, layer } => Canvas::page_window(window, layer),
+            Surface::Page {
+                width,
+                height,
+                tiles,
+            } => Canvas::page(width, height, tiles),
+            Surface::Window {
+                window,
+                layer,
+                tiles,
+            } => Canvas::page_window(window, layer, tiles),
             Surface::Cropped { window } => Canvas::cropped(window),
         }
     }
@@ -384,7 +392,7 @@ pub(crate) fn difference(expected: &Pixmap, drawn: &Pixmap) -> Result<(), Option
 mod tests {
     use std::sync::Arc;
 
-    use crate::render::web::vector::{FillRule, SkiaFigure, SkiaPath, SkiaPoint, SkiaVerb};
+    use crate::render::web::vector::{ChromeTiles, FillRule, SkiaFigure, SkiaPath, SkiaPoint, SkiaVerb};
 
     use super::*;
     use crate::render::web::draw::color::Rgba;
@@ -542,6 +550,7 @@ mod tests {
         let page = Surface::Page {
             width: 600,
             height: 300,
+            tiles: ChromeTiles::SOFTWARE,
         };
         let polygon = Command::FillPolygon {
             points: Arc::from(POINTS.as_slice()),
@@ -567,6 +576,7 @@ mod tests {
         let page = Surface::Page {
             width: 600,
             height: 300,
+            tiles: ChromeTiles::SOFTWARE,
         };
         let square = SkiaPath::rect(10.3, 10.6, 30.7, 30.2, 0);
         let figure = Arc::new(SkiaFigure::Path(square));
@@ -622,6 +632,7 @@ mod tests {
         let page = Surface::Page {
             width: 600,
             height: 300,
+            tiles: ChromeTiles::SOFTWARE,
         };
         let square = SkiaPath::rect(10.3, 10.6, 30.7, 30.2, 0);
         let figure = Arc::new(SkiaFigure::Path(square));
@@ -722,6 +733,7 @@ mod tests {
                 Surface::Page {
                     width: 992,
                     height: 900,
+                    tiles: ChromeTiles::SOFTWARE,
                 },
                 commands,
             )
@@ -730,6 +742,7 @@ mod tests {
             Surface::Page {
                 width: 694,
                 height: 48,
+                tiles: ChromeTiles::SOFTWARE,
             },
             vec![
                 Command::Fill {
@@ -765,6 +778,7 @@ mod tests {
         let page = Surface::Page {
             width: 600,
             height: 300,
+            tiles: ChromeTiles::SOFTWARE,
         };
         let mut layered = vec![Command::PushLayer];
         layered.extend(fills);
