@@ -2,7 +2,7 @@
 //! for integer: points in 20.12 fixed point, one signed area delta per cell of a row in a
 //! wrapping 16-bit accumulator, and each pixel the prefix sum's magnitude over 16.
 
-use crate::render::web::vector::geometry::Point;
+use super::winding::Edge as Line;
 
 const ONE: i32 = 4096;
 const FRACTION: i32 = 0xfff;
@@ -19,7 +19,7 @@ struct Edge {
     dx_dy: i32,
 }
 
-/// The rows of coverage CoreGraphics leaves for `contours` (glyph space, y up), with the
+/// The rows of coverage CoreGraphics leaves for the contours (glyph space, y up), with the
 /// whole-pixel column and row of their bottom left corner, rows listed top first.
 pub struct Coverage {
     pub column: i32,
@@ -45,71 +45,66 @@ fn quotient(numerator: i64, denominator: i64) -> i32 {
     (numerator / denominator) as i32
 }
 
-fn edges(contours: &[Vec<Point>]) -> (Vec<Edge>, Option<[i32; 4]>) {
-    let mut edges = Vec::new();
+fn edges(lines: impl Iterator<Item = Line>) -> (Vec<Edge>, Option<[i32; 4]>) {
+    let mut edges = Vec::with_capacity(lines.size_hint().0.max(64));
     let mut bounds: Option<[i32; 4]> = None;
-    for contour in contours {
-        let points: Vec<(i32, i32)> = contour
-            .iter()
-            .map(|point| (fixed(point.x), fixed(point.y)))
-            .collect();
-        for (index, &(px, py)) in points.iter().enumerate() {
-            let (x, y) = points[(index + 1) % points.len()];
-            let dy = y - py;
-            if dy == 0 {
-                continue;
-            }
-            let dx = x - px;
-            let [left, bottom, right, top] = bounds.get_or_insert([px, py, px, py]);
-            *left = (*left).min(px).min(x);
-            *right = (*right).max(px).max(x);
-            *bottom = (*bottom).min(py).min(y);
-            *top = (*top).max(py).max(y);
-            let (mut start, mut end) = (px, x);
-            let (mut dy_dx, mut dx_dy) = (0, 0);
-            if dx != 0 {
-                dx_dy = quotient(i64::from(dx) << 12, i64::from(dy));
-                if dx_dy == 0 {
-                    (start, end) = ((x + px) >> 1, (x + px) >> 1);
-                } else {
-                    dy_dx = quotient(i64::from(dy) << 12, i64::from(dx));
-                    if dy_dx == 0 {
-                        (start, end) = ((x + px) >> 1, (x + px) >> 1);
-                    }
-                }
-            }
-            edges.push(if dy > 0 {
-                Edge {
-                    up: true,
-                    low_x: start,
-                    high_x: end,
-                    low_y: py,
-                    high_y: y,
-                    dy_dx,
-                    dx_dy,
-                }
-            } else {
-                Edge {
-                    up: false,
-                    low_x: end,
-                    high_x: start,
-                    low_y: y,
-                    high_y: py,
-                    dy_dx,
-                    dx_dy,
-                }
-            });
+    for (from, to) in lines {
+        let ((px, py), (x, y)) = ((fixed(from.x), fixed(from.y)), (fixed(to.x), fixed(to.y)));
+        let dy = y - py;
+        if dy == 0 {
+            continue;
         }
+        let dx = x - px;
+        let [left, bottom, right, top] = bounds.get_or_insert([px, py, px, py]);
+        *left = (*left).min(px).min(x);
+        *right = (*right).max(px).max(x);
+        *bottom = (*bottom).min(py).min(y);
+        *top = (*top).max(py).max(y);
+        let (mut start, mut end) = (px, x);
+        let (mut dy_dx, mut dx_dy) = (0, 0);
+        if dx != 0 {
+            dx_dy = quotient(i64::from(dx) << 12, i64::from(dy));
+            if dx_dy == 0 {
+                (start, end) = ((x + px) >> 1, (x + px) >> 1);
+            } else {
+                dy_dx = quotient(i64::from(dy) << 12, i64::from(dx));
+                if dy_dx == 0 {
+                    (start, end) = ((x + px) >> 1, (x + px) >> 1);
+                }
+            }
+        }
+        edges.push(if dy > 0 {
+            Edge {
+                up: true,
+                low_x: start,
+                high_x: end,
+                low_y: py,
+                high_y: y,
+                dy_dx,
+                dx_dy,
+            }
+        } else {
+            Edge {
+                up: false,
+                low_x: end,
+                high_x: start,
+                low_y: y,
+                high_y: py,
+                dy_dx,
+                dx_dy,
+            }
+        });
     }
     (edges, bounds)
 }
 
-struct Cells {
-    values: Vec<u16>,
+/// One row's accumulator.
+struct Cells<'a> {
+    values: &'a mut [u16],
     first: i32,
 }
 
-impl Cells {
+impl Cells<'_> {
     const PAD: i32 = 8;
 
     #[allow(
@@ -237,15 +232,15 @@ fn row(cells: &mut Cells, edge: &Edge, base: i32) {
     }
 }
 
-/// The coverage CoreGraphics rasterizes for closed `contours`, or none when they enclose
+/// The coverage CoreGraphics rasterizes for the closed contours `lines` draw, or none when they enclose
 /// less than 31/4096 of a pixel across either way.
 #[allow(
     clippy::cast_sign_loss,
     clippy::cast_possible_truncation,
     reason = "mask sides are small and positive"
 )]
-pub fn coverage(contours: &[Vec<Point>]) -> Option<Coverage> {
-    let (edges, bounds) = edges(contours);
+pub fn coverage(lines: impl Iterator<Item = Line>) -> Option<Coverage> {
+    let (edges, bounds) = edges(lines);
     let [left, bottom, right, top] = bounds?;
     if right - left < SMALLEST || top - bottom < SMALLEST {
         return None;
@@ -256,26 +251,25 @@ pub fn coverage(contours: &[Vec<Point>]) -> Option<Coverage> {
         ((top + FRACTION) >> 12) - row0,
     );
     let (width, height) = (width as usize, height as usize);
-    let mut cells = Cells {
-        values: vec![0; width + 2 * Cells::PAD as usize + 4],
-        first: column,
-    };
-    let mut rows = vec![0u8; width * height];
-    for index in 0..height {
-        let base = (row0 + index as i32) << 12;
-        for edge in &edges {
-            if edge.high_y <= base || edge.low_y >= base + ONE {
-                continue;
-            }
-            row(&mut cells, edge, base);
+    let stride = width + 2 * Cells::PAD as usize + 4;
+    let mut values = vec![0; stride * height];
+    for edge in &edges {
+        let (first, last) = ((edge.low_y >> 12) - row0, ((edge.high_y - 1) >> 12) - row0);
+        for index in first as usize..=last as usize {
+            let mut cells = Cells {
+                values: &mut values[index * stride..][..stride],
+                first: column,
+            };
+            row(&mut cells, edge, (row0 + index as i32) << 12);
         }
-        let out = &mut rows[(height - 1 - index) * width..][..width];
+    }
+    let mut rows = Vec::with_capacity(width * height);
+    for cells in values.chunks_exact(stride).rev() {
         let mut sum = 0i32;
-        for (pixel, cell) in out.iter_mut().zip(&mut cells.values[Cells::PAD as usize..]) {
-            sum += i32::from(*cell as i16);
-            *cell = 0;
-            *pixel = (sum.unsigned_abs() >> 4).min(255) as u8;
-        }
+        rows.extend(cells[Cells::PAD as usize..][..width].iter().map(|&cell| {
+            sum += i32::from(cell as i16);
+            (sum.unsigned_abs() >> 4).min(255) as u8
+        }));
     }
     Some(Coverage {
         column,

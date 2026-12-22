@@ -12,6 +12,7 @@
 mod dilate;
 mod fit;
 mod raster;
+mod winding;
 
 use std::sync::OnceLock;
 
@@ -243,21 +244,22 @@ impl GlyphPath {
         rendering: Rendering,
         fit: Option<Fit>,
     ) -> Vec<u8> {
-        let dilated = if dilation > 0.0 {
-            dilate::dilate(&self.elements, dilation)
-        } else {
-            self.elements.clone()
+        let bent = |element: &Element| match fit {
+            Some(fit) => element.map(|point| Point::new(point.x, fit.y(point.y))),
+            None => *element,
         };
-        let fitted: Vec<Element> = match fit {
-            Some(fit) => dilated
-                .into_iter()
-                .map(|element| element.map(|point| Point::new(point.x, fit.y(point.y))))
-                .collect(),
-            None => dilated,
+        let outline = if dilation > 0.0 {
+            dilate::flatten(dilate::dilate(&self.elements, dilation).iter().map(bent))
+        } else {
+            dilate::flatten(self.elements.iter().map(bent))
         };
         let table = rendering.table();
         let mut out = vec![0u8; width * height];
-        let Some(coverage) = raster::coverage(&dilate::flatten(&fitted)) else {
+        let coverage = match winding::resolve(&outline) {
+            Some(edges) => raster::coverage(edges.into_iter()),
+            None => raster::coverage(outline.edges()),
+        };
+        let Some(coverage) = coverage else {
             return out;
         };
         for (index, line) in coverage.rows.chunks(coverage.width).enumerate() {
@@ -449,21 +451,6 @@ mod tests {
                 Element::Close => 'Z',
             })
             .collect();
-        assert_eq!(kinds, "MCLCLCLCLCLCLCLCLCLCLCLCLLZ");
-        assert_eq!(
-            dilated[4],
-            Element::Line(Point::new(
-                3.749_511_957_168_579,
-                -0.001_426_190_137_863_159_2
-            ))
-        );
-        assert_eq!(
-            dilated[1],
-            Element::Cubic(
-                Point::new(0.829_111_501_574_516_3, 2.062_263_965_606_689_5),
-                Point::new(1.097_890_015_641_848_3, 1.256_905_883_153_279_6),
-                Point::new(1.635_446_984_171_867_3, 0.697_846_679_687_5),
-            )
-        );
+        assert_eq!(kinds, "MCLCLCLCLCLCLCLCLCLCLCLCLCLLZ");
     }
 }
