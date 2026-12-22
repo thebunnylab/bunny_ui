@@ -69,6 +69,8 @@ mod strip;
 mod blur;
 pub(crate) mod channel;
 #[cfg(all(target_os = "macos", feature = "web-renderer"))]
+mod tess;
+#[cfg(all(target_os = "macos", feature = "web-renderer"))]
 pub mod tiles;
 
 /// The pieces a window draws around hosted boxes: how many and their bytes.
@@ -2044,6 +2046,20 @@ unsafe fn build_pipeline(
     format: u64,
     blend: PassBlend,
 ) -> Result<Id, String> {
+    unsafe { build_pipeline_with(device, library, vertex, fragment, format, blend, |_, _| {}) }
+}
+
+/// [`build_pipeline`], `finish` setting what else the pipeline's descriptor and its color
+/// attachment hold.
+unsafe fn build_pipeline_with(
+    device: Id,
+    library: Id,
+    vertex: &str,
+    fragment: &str,
+    format: u64,
+    blend: PassBlend,
+    finish: impl FnOnce(Id, Id),
+) -> Result<Id, String> {
     unsafe {
         let vertex_fn = msg_id_arg(library, sel("newFunctionWithName:"), ns_string(vertex));
         if vertex_fn.is_null() {
@@ -2088,6 +2104,7 @@ unsafe fn build_pipeline(
             sel("setDestinationAlphaBlendFactor:"),
             BLEND_ONE_MINUS_SOURCE_ALPHA,
         );
+        finish(descriptor, attachment);
         let mut error: Id = null_mut();
         let pipeline = msg_id_id_ptr(
             device,

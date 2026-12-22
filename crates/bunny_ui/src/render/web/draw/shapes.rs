@@ -540,6 +540,14 @@ impl Polygon {
         Self { points, even_odd }
     }
 
+    pub fn points(&self) -> &[(f64, f64)] {
+        &self.points
+    }
+
+    pub const fn is_even_odd(&self) -> bool {
+        self.even_odd
+    }
+
     pub fn area(&self) -> Area {
         let mut area = Area {
             left: f64::INFINITY,

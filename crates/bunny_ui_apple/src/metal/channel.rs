@@ -6,8 +6,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use super::{default_device, msg_id, msg_void, sel};
+use super::{default_device, msg_id_u64, msg_void, sel};
 use crate::ffi::Id;
+
+/// The command buffers the queue holds at once, not Metal's 64: the frames under way, a tile the
+/// workers draw and one the painting thread does.
+const COMMAND_BUFFERS: u64 = 8;
 
 static SHARING: AtomicBool = AtomicBool::new(false);
 static CHANNEL: Mutex<Weak<Channel>> = Mutex::new(Weak::new());
@@ -48,7 +52,7 @@ pub(crate) fn open() -> Option<Arc<Channel>> {
         return Some(channel);
     }
     let device = unsafe { default_device()? };
-    let queue = unsafe { msg_id(device, sel("newCommandQueue")) };
+    let queue = unsafe { msg_id_u64(device, sel("newCommandQueueWithMaxCommandBufferCount:"), COMMAND_BUFFERS) };
     if queue.is_null() {
         unsafe { msg_void(device, sel("release")) };
         return None;

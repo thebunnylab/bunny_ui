@@ -1,11 +1,14 @@
 //! Web streams drawn by Metal as Chrome's GPU raster draws them (Skia Graphite over Metal), for
 //! an app that asks for it: fills on whole pixels, glyph masks and pictures, blended by the GPU
-//! in float. A stream holding anything else is left to the CPU, whole. The device and queue are
+//! in float. Larger paths and clips by paths go through a stencil in 4x MSAA, as Graphite draws
+//! them; what it warps, projects or masks is drawn by the CPU into a picture of its own. A stream
+//! that filters what it has painted is left to the CPU, whole. The device and queue are
 //! the process's one ([`super::channel`]); the pipeline and the device are let go of once nothing
 //! has drawn for [`IDLE`].
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use bunny_ui::render::web::vector::{FillRule, LineCap, LineJoin, SkiaFigure, SkiaInk, SkiaPath, SkiaPoint, SkiaVerb};
@@ -36,6 +39,32 @@ const KIND_BLUR: u32 = 4;
 /// One pass of a nine-patch's blur over the layer under it: `uv` the step of its taps, `pad`
 /// how many they are and where they start; a step of nothing is a square of weights.
 const KIND_TAPS: u32 = 5;
+/// A layer's texels where the atlas's mask covers them: `uv` the first texel of each.
+const KIND_MASKED: u32 = 6;
+/// The box a counted path is covered over, in its color.
+const KIND_COVER: u32 = 7;
+
+const PIXEL_FORMAT_STENCIL8: u64 = 253;
+const STORAGE_MODE_MEMORYLESS: u64 = 3;
+const STORE_ACTION_DONT_CARE: u64 = 0;
+const STORE_ACTION_RESOLVE: u64 = 2;
+const TEXTURE_TYPE_2D_MULTISAMPLE: u64 = 4;
+/// Graphite's sample count for what it draws in MSAA on Apple's GPUs.
+const SAMPLES: u64 = 4;
+
+const COMPARE_EQUAL: u64 = 2;
+const COMPARE_NOT_EQUAL: u64 = 5;
+const COMPARE_ALWAYS: u64 = 7;
+const STENCIL_KEEP: u64 = 0;
+const STENCIL_ZERO: u64 = 1;
+const STENCIL_REPLACE: u64 = 2;
+const STENCIL_INVERT: u64 = 5;
+const STENCIL_UP: u64 = 6;
+const STENCIL_DOWN: u64 = 7;
+
+/// The stencil's bit that says a sample lies in every path clipped to; the rest counts winding.
+const STENCIL_CLIP: u64 = 0x80;
+const STENCIL_COUNT: u64 = 0x7F;
 
 /// A shape's paint: its color, or a picture sampled through its local coordinates.
 const PAINT_COLOR: u32 = 0;
@@ -47,17 +76,35 @@ const PAINT_PLANES: u32 = 3;
 const LEVEL_TEXELS: u32 = 2;
 /// Added to a picture paint's `level` when it is read within [`Shape::bound`].
 const LEVEL_CUT: u32 = 4;
-/// The height of the tiles Chrome's GPU raster draws a layer in, a one-pixel border included;
-/// the dither table restarts at each (columns are as wide as the layers here).
-const GPU_TILE_ROWS: i32 = 256;
+/// The least height of the tiles Chrome's GPU raster draws a layer in, a one-pixel border
+/// included; the dither table restarts at each (columns are as wide as the layers here).
+const GPU_TILE_ROWS: u32 = 256;
+/// What `cc` rounds the sides of those tiles up to.
+const GPU_TILE_STEP: u32 = 32;
+
+/// The device pixels of the view the tiles are drawn for, width and height; 0 until told.
+static BASE: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+
+/// Tells the size of the view, in device pixels, `cc` works its GPU raster's tiles out from.
+pub fn set_base((width, height): (u32, u32)) {
+    BASE[0].store(width, Ordering::Relaxed);
+    BASE[1].store(height, Ordering::Relaxed);
+}
+
+/// The height of the tiles of a layer `wide` pixels wide, as `cc` picks it for GPU raster: a
+/// quarter of the view's, a half or the whole for a layer that takes at most a half or a quarter
+/// of its width.
+fn tile_rows(wide: u32) -> i32 {
+    let [across, down] = [&BASE[0], &BASE[1]].map(|side| side.load(Ordering::Relaxed));
+    let parts = if wide <= across / 4 { 1 } else if wide <= across / 2 { 2 } else { 4 };
+    let rows = (down.div_ceil(parts) + 2).next_multiple_of(GPU_TILE_STEP).max(GPU_TILE_ROWS);
+    i32::try_from(rows).unwrap_or(i32::MAX)
+}
 /// The most stops Graphite's gradient shaders hold in their uniforms.
 const RAMP_STOPS: usize = 8;
 
 /// A picture index that names a layer of the plan instead.
 const LAYER_BIT: u32 = 1 << 31;
-
-/// The widest gap an underline leaves around a glyph's ink, about an em of large text.
-const WIDEST_GAP: f64 = 24.0;
 
 /// The most pixels a shadow's mask may take.
 const MOST_MASK: f64 = 1024.0 * 1024.0;
@@ -84,6 +131,8 @@ unsafe extern "C" {
     fn msg_id_id_id_u64(obj: Id, sel: Sel, a: Id, b: Id, c: u64) -> Id;
     #[link_name = "objc_msgSend"]
     fn msg_id_ptr_u64_u64(obj: Id, sel: Sel, a: *const c_void, b: u64, c: u64) -> Id;
+    #[link_name = "objc_msgSend"]
+    fn msg_void_u32(obj: Id, sel: Sel, a: u32);
     #[link_name = "objc_msgSend"]
     fn msg_draw_indexed(obj: Id, sel: Sel, kind: u64, count: u64, index_type: u64, buffer: Id, offset: u64, instances: u64, base_vertex: i64, base_instance: u64);
 }
@@ -394,12 +443,65 @@ enum Step {
     Cover,
     RRect,
     EdgeQuad,
+    /// Triangles that only count in the stencil, three of the plan's points each.
+    Fan,
+}
+
+/// What a run of draws asks of the stencil, and leaves in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Test {
+    /// Nothing: no path clips it.
+    Free,
+    /// Only where the paths clipped to hold.
+    Clipped,
+    /// Counts the winding of a path, by its parity when `even`, within the paths clipped to.
+    Wind { even: bool, clipped: bool },
+    /// Only where the path just counted holds, forgetting the count.
+    Cover,
+    /// Narrows the clip to the path just counted.
+    Narrow,
+}
+
+impl Test {
+    const ALL: [Self; 8] = [
+        Self::Free,
+        Self::Clipped,
+        Self::Wind { even: false, clipped: false },
+        Self::Wind { even: false, clipped: true },
+        Self::Wind { even: true, clipped: false },
+        Self::Wind { even: true, clipped: true },
+        Self::Cover,
+        Self::Narrow,
+    ];
+
+    /// The comparison, the bits it reads and writes, what a failed one does, and what a passed
+    /// one does to a triangle facing front and back.
+    const fn state(self) -> (u64, u64, u64, u64, [u64; 2]) {
+        match self {
+            Self::Free => (COMPARE_ALWAYS, 0, 0, STENCIL_KEEP, [STENCIL_KEEP; 2]),
+            Self::Clipped => (COMPARE_EQUAL, STENCIL_CLIP, 0, STENCIL_KEEP, [STENCIL_KEEP; 2]),
+            Self::Wind { even, clipped } => (
+                if clipped { COMPARE_EQUAL } else { COMPARE_ALWAYS },
+                STENCIL_CLIP,
+                STENCIL_COUNT,
+                STENCIL_KEEP,
+                if even { [STENCIL_INVERT; 2] } else { [STENCIL_UP, STENCIL_DOWN] },
+            ),
+            Self::Cover => (COMPARE_NOT_EQUAL, STENCIL_COUNT, STENCIL_COUNT, STENCIL_KEEP, [STENCIL_ZERO; 2]),
+            Self::Narrow => (COMPARE_NOT_EQUAL, STENCIL_COUNT, 0xFF, STENCIL_ZERO, [STENCIL_REPLACE; 2]),
+        }
+    }
+
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|test| *test == self).unwrap_or(0)
+    }
 }
 
 /// A run of draws through one pipeline reading one picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Batch {
     step: Step,
+    test: Test,
     start: usize,
     end: usize,
     picture: Option<u32>,
@@ -414,6 +516,10 @@ struct Layer {
     quads: Vec<Quad>,
     shapes: Vec<Shape>,
     batches: Vec<Batch>,
+    /// The paths its stencil is clipped to, by the order they were pushed in.
+    clipped: Vec<u32>,
+    /// Whether it counts paths in a stencil, and so is drawn in 4x MSAA.
+    stencil: bool,
 }
 
 impl Layer {
@@ -428,17 +534,24 @@ impl Layer {
     }
 
     fn batch(&mut self, step: Step, index: usize, picture: Option<u32>) {
+        let test = if self.clipped.is_empty() { Test::Free } else { Test::Clipped };
         match self.batches.last_mut() {
-            Some(last) if last.step == step && last.end == index && (picture.is_none() || last.picture.is_none() || last.picture == picture) => {
+            Some(last) if last.step == step && last.test == test && last.end == index && (picture.is_none() || last.picture.is_none() || last.picture == picture) => {
                 last.end = index + 1;
                 last.picture = last.picture.or(picture);
             }
-            _ => self.batches.push(Batch { step, start: index, end: index + 1, picture }),
+            _ => self.batches.push(Batch { step, test, start: index, end: index + 1, picture }),
         }
     }
 
+    /// Triangles `start` to `end` of the plan's points, for the stencil.
+    fn fan(&mut self, (start, end): (usize, usize), test: Test) {
+        self.stencil = true;
+        self.batches.push(Batch { step: Step::Fan, test, start, end, picture: None });
+    }
+
     fn quad(&mut self, quad: Quad) {
-        let picture = matches!(quad.kind, KIND_TEXELS | KIND_BLUR | KIND_TAPS).then_some(quad.picture);
+        let picture = matches!(quad.kind, KIND_TEXELS | KIND_BLUR | KIND_TAPS | KIND_MASKED).then_some(quad.picture);
         self.quads.push(quad);
         self.batch(Step::Quads, self.quads.len() - 1, picture);
     }
@@ -467,6 +580,8 @@ struct Plan {
     /// The blurs' taps, each its offset and weight, and what the planes' shader reads of each
     /// picture ([`Builder::planes`]).
     taps: Vec<[f32; 2]>,
+    /// The corners of the triangles the stencils count, in the pixels of the layer that does.
+    points: Vec<[f32; 2]>,
 }
 
 /// What a texture of the plan holds.
@@ -531,12 +646,72 @@ fn rrect_insets_cross(ltrb: [f32; 4], xs: [f32; 4], ys: [f32; 4], stroke: f32, a
     xs.iter().any(|x| most >= width - x) || ys.iter().any(|y| most >= height - y)
 }
 
+/// The shape of a clip that is no plain rect.
+#[derive(Clone)]
+enum Outline {
+    /// Cut in the shaders.
+    Round(RoundClip),
+    /// Any other, cut by the stencil: which of the stream's it is, and its triangles in the
+    /// stream's pixels.
+    Path { number: u32, even: bool, points: Arc<[[f32; 2]]> },
+}
+
+/// The verbs of the rounded rect `round`.
+fn rounded_verbs(round: &RoundClip) -> Vec<SkiaVerb> {
+    let [left, top, right, bottom] = round.rect;
+    let radii = if round.oval { [((right - left) * 0.5, (bottom - top) * 0.5); 4] } else { round.radii };
+    let point = SkiaPoint::new;
+    let [a, b, c, d] = radii;
+    let weight = std::f32::consts::FRAC_1_SQRT_2;
+    vec![
+        SkiaVerb::Move(point(left + a.0, top)),
+        SkiaVerb::Line(point(right - b.0, top)),
+        SkiaVerb::Conic(point(right, top), point(right, top + b.1), weight),
+        SkiaVerb::Line(point(right, bottom - c.1)),
+        SkiaVerb::Conic(point(right, bottom), point(right - c.0, bottom), weight),
+        SkiaVerb::Line(point(left + d.0, bottom)),
+        SkiaVerb::Conic(point(left, bottom), point(left, bottom - d.1), weight),
+        SkiaVerb::Line(point(left, top + a.1)),
+        SkiaVerb::Conic(point(left, top), point(left + a.0, top), weight),
+        SkiaVerb::Close,
+    ]
+}
+
+/// The verbs of the polygon through `points`.
+fn polygon_verbs(points: impl Iterator<Item = SkiaPoint>) -> Vec<SkiaVerb> {
+    let mut verbs: Vec<SkiaVerb> =
+        points.enumerate().map(|(at, point)| if at == 0 { SkiaVerb::Move(point) } else { SkiaVerb::Line(point) }).collect();
+    verbs.push(SkiaVerb::Close);
+    verbs
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "Skia draws in single precision")]
+fn point_of((x, y): (f64, f64)) -> SkiaPoint {
+    SkiaPoint::new(x as f32, y as f32)
+}
+
+/// Whether what `command` draws holds a picture kept as planes, which the CPU does not draw.
+fn holds_planes(command: &Command) -> bool {
+    let held = |stream: &Stream| stream.commands().iter().any(holds_planes);
+    match command {
+        Command::Planes { .. } => true,
+        Command::Warp(warp) => held(&warp.stream),
+        Command::Project(project) => held(&project.stream),
+        Command::PopMasked(masks) => masks.layers.iter().any(|(stream, _)| held(stream)),
+        _ => false,
+    }
+}
+
 /// The stream's pixels a plan draws, the clip each draw is scissored to, and the open layers.
 struct Builder {
     plan: Plan,
     clips: Vec<Box4>,
-    /// Beside each clip, the rounded clip it came from.
-    rounds: Vec<Option<RoundClip>>,
+    /// Beside each clip, the shape it came from when that is no plain rect, and how many layers
+    /// were open: it cuts what is drawn in the innermost of them only, layers above it whole as
+    /// they are laid down.
+    rounds: Vec<Option<(Outline, usize)>>,
+    /// How many paths were clipped to so far.
+    paths: u32,
     /// Why a draw under a rounded clip is left to the CPU.
     refused: Option<&'static str>,
     /// The open layers' indices, the root first; a layer that shows nothing is `None`, and
@@ -547,12 +722,12 @@ struct Builder {
     patches: Vec<([f32; 3], u32)>,
     /// The picture last placed and where, to know one that repeats.
     laid: Option<(Arc<Pixmap>, Box4)>,
-    /// The bar last drawn, its color, and how many before it carry on the same line.
-    bar: Option<(Box4, Rgba, u32)>,
     /// The pictures scaled down to a mipmap level so far.
     levels: Vec<(Arc<Pixmap>, u32, Arc<Pixmap>)>,
     /// The level of each picture Chrome's cache would hold so far.
     held: Vec<(Arc<Pixmap>, u32)>,
+    /// The height of the tiles Chrome would draw the stream's layer in.
+    rows: i32,
 }
 
 impl Builder {
@@ -583,10 +758,21 @@ impl Builder {
     /// How the rounded clips cut a draw within `bounds`, as Graphite's clip stack decides:
     /// not at all where a clip contains it; a fill takes the clip's rounded rect when it holds
     /// it, and a plain rect what the two share when that is a rounded rect too; other cuts go to
-    /// `sk_analytic_clip`, one clip at most. A rounded fill cut otherwise is left to the CPU.
+    /// `sk_analytic_clip`, one clip at most.
     fn cut(&mut self, mut bounds: Box4, form: Form, target: Box4) -> Cut {
         let mut cut = Cut::Analytic(0);
-        for round in self.rounds.iter().rev().flatten().copied() {
+        let depth = self.open.len();
+        let rounds: Vec<RoundClip> = self
+            .rounds
+            .iter()
+            .rev()
+            .flatten()
+            .filter_map(|(outline, of)| match outline {
+                Outline::Round(round) if *of == depth => Some(*round),
+                _ => None,
+            })
+            .collect();
+        for round in rounds {
             if round.contains(bounds) {
                 continue;
             }
@@ -601,8 +787,7 @@ impl Builder {
                 } else if form == Form::Rect || form == Form::Part {
                     round.shared(single(bounds))
                 } else {
-                    self.refused = Some("PushRoundedClip cutting a rounded fill");
-                    return Cut::Analytic(0);
+                    None
                 };
                 if let Some(shared) = shared {
                     if shared.radii.iter().all(|radius| *radius == (0.0, 0.0)) {
@@ -666,7 +851,7 @@ impl Builder {
             (rect[2] - target[0]) as f32,
             (rect[3] - target[1]) as f32,
         ];
-        let analytic = match self.cut(bounds, if kind == KIND_MASK { Form::Mask } else { Form::Rect }, target) {
+        let analytic = match self.cut(bounds, if matches!(kind, KIND_MASK | KIND_MASKED | KIND_COVER) { Form::Mask } else { Form::Rect }, target) {
             Cut::Analytic(index) => index,
             Cut::Replace(round) => {
                 if kind != KIND_SOLID && (kind != KIND_TEXELS || picture & LAYER_BIT != 0) {
@@ -857,7 +1042,7 @@ impl Builder {
         }
         if let Some(dither) = tile.dither {
             let origin = dither.origin();
-            gpu.dither = [origin.0 - window[0] as i32, origin.1 - window[1] as i32, 0, GPU_TILE_ROWS];
+            gpu.dither = [origin.0 - window[0] as i32, origin.1 - window[1] as i32, 0, self.rows];
             gpu.dithered = 1;
         }
         let index = u32::try_from(self.plan.ramps.len()).unwrap_or(u32::MAX);
@@ -1200,7 +1385,7 @@ impl Builder {
         let sigma = sigma as f32;
         let outer = RoundClip { rect: single(outer), radii: [(0.0, 0.0); 4], oval: false };
         let (picture, uv) = self.blurred(&outer, Some(&RoundClip::of(&hole)), sigma, shown, target)?;
-        self.rounds.push((!element.is_rect()).then(|| RoundClip::of(&element)));
+        self.rounds.push((!element.is_rect()).then(|| (Outline::Round(RoundClip::of(&element)), self.open.len())));
         let cut = self.cut(shown, Form::Mask, target);
         self.rounds.pop();
         let Cut::Analytic(analytic) = cut else {
@@ -1318,29 +1503,6 @@ impl Builder {
         let index = u32::try_from(self.plan.analytics.len()).unwrap_or(0);
         self.plan.analytics.push(gpu);
         Ok(index)
-    }
-
-    /// Refuses an underline that parts for its glyphs more than once: Graphite's clip stack cuts
-    /// one gap in the shader, more of them by depth, for which it draws the whole raster tile
-    /// in 4x MSAA.
-    #[allow(clippy::float_cmp, reason = "the parts of one line share its sides")]
-    ///
-    /// The pieces of an underline come one right after the other.
-    fn gaps(&mut self, command: &Command) -> Result<(), &'static str> {
-        let (bar, color) = match command {
-            Command::Fill { area, color } => ([area.left, area.top, area.right, area.bottom], *color),
-            Command::FillPolygon { points, color } if points.len() == 4 => ([points[0].0, points[0].1, points[2].0, points[2].1], *color),
-            _ => {
-                self.bar = None;
-                return Ok(());
-            }
-        };
-        let gaps = match self.bar {
-            Some((last, of, gaps)) if of == color && last[1] == bar[1] && last[3] == bar[3] && bar[0] > last[2] && bar[0] - last[2] < WIDEST_GAP => gaps + 1,
-            _ => 0,
-        };
-        self.bar = Some((bar, color, gaps));
-        if gaps > 1 { Err("underline of several gaps") } else { Ok(()) }
     }
 
     /// One of Skia's draw calls: the shapes Graphite knows through their own steps, any other
@@ -1477,7 +1639,7 @@ impl Builder {
         let window = [shown[0].floor(), shown[1].floor(), shown[2].ceil(), shown[3].ceil()];
         // a larger path is drawn in triangles, its tile in 4x MSAA
         if reach[2] - reach[0] > SMALL_PATH || reach[3] - reach[1] > SMALL_PATH {
-            return Err("path too large for the atlas");
+            return self.stenciled(command, window, color);
         }
         #[allow(clippy::cast_possible_truncation, reason = "whole pixels of a tile")]
         let whole = window.map(|side| side as i32);
@@ -1495,6 +1657,172 @@ impl Builder {
         let drawn = Cpu::alone().execute(&recorder.finish());
         let mask = Coverage { width: drawn.width as usize, height: drawn.height as usize, alpha: drawn.pixels.iter().map(|pixel| pixel.a).collect() };
         self.glyph(&Arc::new(mask), i64::from(whole[0]), i64::from(whole[1]), color)
+    }
+
+    /// A path counted in the stencil and covered in `color` over `window`, whole pixels.
+    fn stenciled(&mut self, command: &Command, window: Box4, color: Rgba) -> Result<(), &'static str> {
+        let Some((_, target)) = self.place() else {
+            return Ok(());
+        };
+        let polygon;
+        let (verbs, rule, by) = match command {
+            Command::Figure { figure, .. } => match &**figure {
+                SkiaFigure::Path(path) => (path.verbs(), path.rule(), (0.0, 0.0)),
+                SkiaFigure::MovedPath(path, by) => (path.verbs(), path.rule(), (by.x, by.y)),
+                _ => return Err(command.kind()),
+            },
+            Command::FillPolygon { points, .. } => {
+                polygon = polygon_verbs(points.iter().copied().map(point_of));
+                (polygon.as_slice(), FillRule::NonZero, (0.0, 0.0))
+            }
+            _ => return Err(command.kind()),
+        };
+        let start = self.plan.points.len();
+        #[allow(clippy::cast_possible_truncation, reason = "a layer's origin")]
+        super::tess::fans(verbs, (by.0 - target[0] as f32, by.1 - target[1] as f32), &mut self.plan.points);
+        let end = self.plan.points.len();
+        if start == end {
+            return Ok(());
+        }
+        if let Some(layer) = self.layer() {
+            let clipped = !layer.clipped.is_empty();
+            layer.fan((start, end), Test::Wind { even: rule == FillRule::EvenOdd, clipped });
+        }
+        let before = self.layer().map(|layer| layer.quads.len());
+        self.push_quad((window, window), target, [0.0; 4], premultiplied(color, 1.0), KIND_COVER, 0, 0);
+        if let Some(layer) = self.layer()
+            && before.is_some_and(|before| layer.quads.len() == before + 1)
+        {
+            // its own run: the quads around it are not the path's
+            let index = layer.quads.len() - 1;
+            if let Some(last) = layer.batches.last_mut() {
+                last.end -= 1;
+                if last.end == last.start {
+                    layer.batches.pop();
+                }
+            }
+            layer.batches.push(Batch { step: Step::Quads, test: Test::Cover, start: index, end: index + 1, picture: None });
+            Ok(())
+        } else {
+            // the count would be left in the stencil
+            Err("path taking its clip's shape")
+        }
+    }
+
+    /// Clips what follows to the path of `verbs`, within the clip `bounds`.
+    fn clip_to(&mut self, bounds: Box4, verbs: &[SkiaVerb], even: bool) {
+        let mut points = Vec::new();
+        super::tess::fans(verbs, (0.0, 0.0), &mut points);
+        self.paths += 1;
+        let clip = *self.clips.last().unwrap_or(&bounds);
+        let out = [bounds[0].floor(), bounds[1].floor(), bounds[2].ceil(), bounds[3].ceil()];
+        self.clips.push(meet(clip, out));
+        self.rounds.push(Some((Outline::Path { number: self.paths, even, points: points.into() }, self.open.len())));
+    }
+
+    /// Has the open layer's stencil hold the paths clipped to in it now.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "a layer's sides, checked small")]
+    fn settle_clip(&mut self) {
+        let depth = self.open.len();
+        let Some(index) = self.open.last().copied().flatten() else {
+            return;
+        };
+        let numbers = self.rounds.iter().flatten().filter_map(|(outline, of)| match outline {
+            Outline::Path { number, .. } if *of == depth => Some(*number),
+            _ => None,
+        });
+        let wanted: Vec<u32> = numbers.collect();
+        let layer = &mut self.plan.layers[index];
+        if layer.clipped == wanted {
+            return;
+        }
+        let kept = if wanted.starts_with(&layer.clipped) { layer.clipped.len() } else { 0 };
+        let target = layer.target();
+        let (width, height) = ((target[2] - target[0]) as f32, (target[3] - target[1]) as f32);
+        let paths = self.rounds.iter().flatten().filter_map(|(outline, of)| match outline {
+            Outline::Path { even, points, .. } if *of == depth => Some((*even, points)),
+            _ => None,
+        });
+        let points = &mut self.plan.points;
+        for (at, (even, path)) in paths.enumerate().skip(kept) {
+            let start = points.len();
+            points.extend(path.iter().map(|[x, y]| [x - target[0] as f32, y - target[1] as f32]));
+            let end = points.len();
+            points.extend([[0.0, 0.0], [width, 0.0], [width, height], [0.0, 0.0], [width, height], [0.0, height]]);
+            if start < end {
+                layer.fan((start, end), Test::Wind { even, clipped: at > 0 });
+            }
+            layer.fan((end, end + 6), Test::Narrow);
+        }
+        layer.clipped = wanted;
+    }
+
+    /// `command` drawn by the CPU into a picture of its own, laid where it falls: for what
+    /// Graphite would warp or draw in ways this module does not.
+    #[allow(clippy::cast_possible_truncation, reason = "whole pixels of a tile")]
+    fn alone(&mut self, command: &Command) -> Result<(), &'static str> {
+        let refused = command.kind();
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        let shown = meet(clip, target);
+        if empty(shown) {
+            return Ok(());
+        }
+        let window = [shown[0].floor(), shown[1].floor(), shown[2].ceil(), shown[3].ceil()];
+        let sides = window.map(|side| side as i32);
+        if holds_planes(command) || sides[0] < 0 || sides[1] < 0 {
+            return Err(refused);
+        }
+        let mut recorder = Recorder::new(Drawn::Cropped { window: IntRect::new(sides[0], sides[1], sides[2], sides[3]) });
+        recorder.push(command.clone());
+        let drawn = Arc::new(Cpu::alone().execute(&recorder.finish()));
+        if drawn.pixels.iter().all(|pixel| pixel.a == 0) {
+            return Ok(());
+        }
+        self.texels(&drawn, window, 1.0).ok_or(refused)
+    }
+
+    /// Closes the open layer and shows it where `masks` cover it.
+    #[allow(clippy::cast_possible_truncation, reason = "whole pixels of a tile")]
+    fn pop_masked(&mut self, command: &Command, masks: &bunny_ui::render::web::Masks) -> Result<(), &'static str> {
+        let refused = command.kind();
+        if holds_planes(command) {
+            return Err(refused);
+        }
+        let Some(closed) = (self.open.len() > 1).then(|| self.open.pop()).flatten().flatten() else {
+            return Ok(());
+        };
+        let bounds = self.plan.layers[closed].target();
+        self.settle_clip();
+        let Some((clip, target)) = self.place() else {
+            return Ok(());
+        };
+        self.plan.order.push(closed);
+        let [left, top, width, height] = masks.window.map(f64::from);
+        let window = [left, top, left + width, top + height];
+        let shown = meet(meet(meet(bounds, clip), target), window);
+        if empty(shown) {
+            return Ok(());
+        }
+        let sides = shown.map(|side| side as i32);
+        if !whole(shown) || sides[0] < 0 || sides[1] < 0 {
+            return Err(refused);
+        }
+        // a white layer the masks keep: what is left of it is their coverage
+        let mut recorder = Recorder::new(Drawn::Cropped { window: IntRect::new(sides[0], sides[1], sides[2], sides[3]) });
+        recorder.push(Command::PushLayer);
+        let area = bunny_ui::render::web::Area { left: shown[0], top: shown[1], right: shown[2], bottom: shown[3] };
+        recorder.push(Command::Fill { area, color: Rgba::new(255, 255, 255, 255) });
+        recorder.push(command.clone());
+        let drawn = Cpu::alone().execute(&recorder.finish());
+        let mask = Coverage { width: drawn.width as usize, height: drawn.height as usize, alpha: drawn.pixels.iter().map(|pixel| pixel.a).collect() };
+        let at = self.packed(&Arc::new(mask)).ok_or(refused)?;
+        #[allow(clippy::cast_precision_loss, reason = "texels of the atlas")]
+        let texel = [(shown[0] - bounds[0]) as f32, (shown[1] - bounds[1]) as f32, at.0 as f32, at.1 as f32];
+        let picture = LAYER_BIT | u32::try_from(closed).unwrap_or(0);
+        self.push_quad((shown, shown), target, texel, [1.0; 4], KIND_MASKED, picture, 0);
+        Ok(())
     }
 
     /// A rect or rounded rect stroked down the middle of a ring `width` wide, as Graphite's
@@ -1615,6 +1943,25 @@ impl Builder {
         Some(())
     }
 
+    /// Where `mask` lies in the atlas, packed into it at its first use.
+    fn packed(&mut self, mask: &Arc<Coverage>) -> Option<(u32, u32)> {
+        if let Some((_, at)) = self.plan.masks.iter().find(|(kept, _)| Arc::ptr_eq(kept, mask)) {
+            return Some(*at);
+        }
+        let (width, height) = (u32::try_from(mask.width).ok()?, u32::try_from(mask.height).ok()?);
+        if self.shelf.0 + width > ATLAS_WIDTH {
+            self.shelf = (0, self.shelf.1 + self.shelf.2, 0);
+        }
+        if width > ATLAS_WIDTH || self.shelf.1 + height > ATLAS_HEIGHT {
+            return None;
+        }
+        let at = (self.shelf.0, self.shelf.1);
+        self.shelf = (self.shelf.0 + width, self.shelf.1, self.shelf.2.max(height));
+        self.plan.atlas = (self.plan.atlas.0.max(at.0 + width), self.plan.atlas.1.max(at.1 + height));
+        self.plan.masks.push((Arc::clone(mask), at));
+        Some(at)
+    }
+
     fn glyph(&mut self, mask: &Arc<Coverage>, left: i64, top: i64, color: Rgba) -> Result<(), &'static str> {
         let refused = "Glyph";
         let Some((clip, target)) = self.place() else {
@@ -1630,22 +1977,7 @@ impl Builder {
         if !whole(rect) {
             return Err(refused);
         }
-        let at = match self.plan.masks.iter().find(|(kept, _)| Arc::ptr_eq(kept, mask)) {
-            Some((_, at)) => *at,
-            None => {
-                if self.shelf.0 + width > ATLAS_WIDTH {
-                    self.shelf = (0, self.shelf.1 + self.shelf.2, 0);
-                }
-                if width > ATLAS_WIDTH || self.shelf.1 + height > ATLAS_HEIGHT {
-                    return Err(refused);
-                }
-                let at = (self.shelf.0, self.shelf.1);
-                self.shelf = (self.shelf.0 + width, self.shelf.1, self.shelf.2.max(height));
-                self.plan.atlas = (self.plan.atlas.0.max(at.0 + width), self.plan.atlas.1.max(at.1 + height));
-                self.plan.masks.push((Arc::clone(mask), at));
-                at
-            }
-        };
+        let at = self.packed(mask).ok_or(refused)?;
         #[allow(clippy::cast_possible_truncation, reason = "texels of the atlas")]
         let texel = [(f64::from(at.0) + rect[0] - left) as f32, (f64::from(at.1) + rect[1] - top) as f32, 0.0, 0.0];
         self.push_quad((rect, rect), target, texel, premultiplied(color, 1.0), KIND_MASK, 0, 0);
@@ -1921,6 +2253,7 @@ impl Builder {
             return Ok(());
         };
         let bounds = self.plan.layers[closed].target();
+        self.settle_clip();
         let Some((clip, target)) = self.place() else {
             return Ok(());
         };
@@ -1939,11 +2272,54 @@ impl Builder {
         Ok(())
     }
 
-    /// Adds what `command` draws, or tells the kind of what this module cannot draw.
+    /// Adds what `command` draws, by the CPU where the GPU's own ways do not reach, or tells the
+    /// kind of what this module cannot draw.
     fn command(&mut self, command: &Command) -> Result<(), &'static str> {
+        let holds = matches!(
+            command,
+            Command::PushClip(_)
+                | Command::PushRoundedClip(_)
+                | Command::PushPolygonClip(_)
+                | Command::PushAntialiasedClip(_)
+                | Command::PushPathClip(_)
+                | Command::PushAliasedClip(_)
+                | Command::PopClip
+                | Command::PushLayer
+                | Command::PushBoundedLayer(_)
+                | Command::EnterTiles(_)
+                | Command::LeaveTiles
+                | Command::PopLayer(_)
+                | Command::PopMasked(_)
+        );
+        // these read what is painted under them
+        let reads = matches!(command, Command::BlurLayer { .. } | Command::FilterLayer(_) | Command::Backdrop { .. });
+        if holds || reads {
+            return self.native(command);
+        }
+        self.settle_clip();
+        let open = self.open.last().copied().flatten();
+        let before = open.map(|index| {
+            let layer = &self.plan.layers[index];
+            (index, layer.quads.len(), layer.shapes.len(), layer.batches.clone())
+        });
+        let Err(refused) = self.native(command) else {
+            return Ok(());
+        };
+        if let Some((index, quads, shapes, batches)) = before {
+            let layer = &mut self.plan.layers[index];
+            layer.quads.truncate(quads);
+            layer.shapes.truncate(shapes);
+            layer.batches = batches;
+        }
+        self.refused = None;
+        self.alone(command).map_err(|_| refused)?;
+        self.refused.take().map_or(Ok(()), |_| Err(refused))
+    }
+
+    /// Adds what `command` draws through Graphite's own steps, or tells why it cannot.
+    fn native(&mut self, command: &Command) -> Result<(), &'static str> {
         let clip = *self.clips.last().ok_or("PopClip")?;
         let refused = command.kind();
-        self.gaps(command)?;
         match command {
             Command::PushClip(area) => {
                 self.clips.push(meet(clip, [area.left, area.top, area.right, area.bottom]));
@@ -1956,8 +2332,25 @@ impl Builder {
                 // Graphite scissors to the clip's bounds rounded out
                 let bound = rect.map(f64::from);
                 let out = [bound[0].floor(), bound[1].floor(), bound[2].ceil(), bound[3].ceil()];
-                self.clips.push(meet(clip, if round.is_some() { out } else { bound }));
-                self.rounds.push(round);
+                let depth = self.open.len();
+                let target = self.place().map_or(clip, |(_, target)| target);
+                let cuts = self.rounds.iter().flatten().any(|(outline, of)| {
+                    *of == depth && matches!(outline, Outline::Round(other) if !other.contains(bound))
+                });
+                match round {
+                    // the shaders cut by one clip of even corners, the stencil by the others
+                    Some(round) if cuts || round.analytic(target).is_none() => {
+                        self.clip_to(bound, &rounded_verbs(&round), false);
+                    }
+                    Some(round) => {
+                        self.clips.push(meet(clip, out));
+                        self.rounds.push(Some((Outline::Round(round), depth)));
+                    }
+                    None => {
+                        self.clips.push(meet(clip, bound));
+                        self.rounds.push(None);
+                    }
+                }
             }
             Command::PopClip => {
                 self.clips.pop();
@@ -1972,6 +2365,7 @@ impl Builder {
                 self.push_layer(Some([bound.left, bound.top, bound.right, bound.bottom].map(i64::from)));
             }
             Command::PopLayer(opacity) => self.pop_layer(*opacity)?,
+            Command::PopMasked(masks) => self.pop_masked(command, masks)?,
             Command::Fill { area, color } => self.fill([area.left, area.top, area.right, area.bottom], *color)?,
             Command::FillRounded { shape, color } => self.fill_rounded(shape, *color)?,
             Command::FillRing { outer, inner, colors, .. } => {
@@ -2028,10 +2422,32 @@ impl Builder {
             Command::Planes { planes, area, sampling } => {
                 self.planes(planes, [area.left, area.top, area.right, area.bottom], *sampling)?;
             }
-            Command::PushPolygonClip(_) | Command::PushAntialiasedClip(_) | Command::PushPathClip(_) | Command::PushAliasedClip(_) => {
-                self.clips.push(clip);
-                self.rounds.push(None);
-                return Err(refused);
+            Command::PushPolygonClip(polygon) => {
+                let area = polygon.area();
+                let verbs = polygon_verbs(polygon.points().iter().copied().map(point_of));
+                self.clip_to([area.left, area.top, area.right, area.bottom], &verbs, polygon.is_even_odd());
+            }
+            Command::PushAliasedClip(points) => {
+                let bounds = points.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |[l, t, r, b], point| {
+                    let (x, y) = (f64::from(point.x), f64::from(point.y));
+                    [l.min(x), t.min(y), r.max(x), b.max(y)]
+                });
+                self.clip_to(bounds, &polygon_verbs(points.iter().copied()), false);
+            }
+            Command::PushPathClip(path) => {
+                let bounds = path.bounds().map_or([0.0; 4], |bounds| bounds.map(f64::from));
+                self.clip_to(bounds, path.verbs(), path.rule() == FillRule::EvenOdd);
+            }
+            Command::PushAntialiasedClip(area) => {
+                let rect = [area.left, area.top, area.right, area.bottom];
+                let near = rect.map(f64::round);
+                if rect.iter().zip(&near).all(|(side, near)| (side - near).abs() <= 0.125) {
+                    self.clips.push(meet(clip, near));
+                    self.rounds.push(None);
+                } else {
+                    let corners = [(rect[0], rect[1]), (rect[2], rect[1]), (rect[2], rect[3]), (rect[0], rect[3])];
+                    self.clip_to(rect, &polygon_verbs(corners.into_iter().map(point_of)), false);
+                }
             }
             _ => return Err(refused),
         }
@@ -2063,14 +2479,19 @@ impl Plan {
             plan: Self { layers: vec![root], ..Self::default() },
             clips: vec![[area.left, area.top, area.right, area.bottom]],
             rounds: vec![None],
+            paths: 0,
             refused: None,
             open: vec![Some(0)],
             shelf: (0, 0, 0),
             patches: Vec::new(),
             laid: None,
-            bar: None,
             levels: Vec::new(),
             held: Vec::new(),
+            rows: tile_rows(match surface {
+                Drawn::Page { width, .. } => width,
+                Drawn::Window { layer, .. } => layer.width(),
+                _ => u32::MAX,
+            }),
         };
         for command in stream.commands() {
             if let Err(refused) = builder.command(command) {
@@ -2172,13 +2593,25 @@ vertex Out tile_vertex(uint vertex_id [[vertex_id]], uint instance [[instance_id
     return out;
 }
 
+// What the stencil counts: corners of triangles, in the target's pixels.
+vertex float4 fan_vertex(uint vertex_id [[vertex_id]], const device float2* points [[buffer(0)]],
+                         constant float2& size [[buffer(1)]]) {
+    float2 at = points[vertex_id];
+    return float4(at.x / size.x * 2.0 - 1.0, 1.0 - at.y / size.y * 2.0, 0.0, 1.0);
+}
+
+fragment float4 fan_fragment() {
+    return float4(0.0);
+}
+
 static float4 tile_paint(Out in, texture2d<float> atlas,
                               texture2d<float> picture, sampler smooth, const device float2* taps) {
     uint2 texel = uint2(in.position.xy - in.rect.xy + in.texel.xy);
     switch (in.kind) {
-        case 0: return in.color;
+        case 0: case 7: return in.color;
         case 1: return in.color * atlas.read(texel).r;
         case 2: return picture.read(texel) * in.color.a;
+        case 6: return picture.read(texel) * atlas.read(uint2(in.position.xy - in.rect.xy + in.texel.zw)).r;
         case 5: {
             // make_blur_1D_shader and make_blur_2D_shader
             float2 inv = float2(1.0 / float(picture.get_width()), 1.0 / float(picture.get_height()));
@@ -2860,16 +3293,36 @@ fragment float4 edge_fragment(EdgeOut in [[stage_in]], const device Shape* shape
 
 ";
 
+/// The pipelines of one sample count, and the triangles' that only count when it is many.
+struct Pipes {
+    quads: Owned,
+    cover: Owned,
+    rrect: Owned,
+    edge: Owned,
+}
+
+/// What drawing in 4x MSAA takes beside: made at the first tile that does.
+struct Many {
+    pipes: Pipes,
+    fan: Owned,
+    /// By [`Test::index`].
+    tests: Vec<Owned>,
+}
+
 /// What every draw of the process uses, made at the first and let go of [`IDLE`] after the last.
 struct Kit {
+    /// What the draws write into, one for each under way at once.
+    scratch: Mutex<Vec<Scratch>>,
+    many: OnceLock<Option<Many>>,
+    pipes: Pipes,
+    rrect_indices: Owned,
+    edge_indices: Owned,
+    sampler: Owned,
+    /// The one texel a draw without a picture binds.
+    blank: Owned,
+    library: Owned,
+    /// Last, as all the rest was made by its device.
     channel: Arc<Channel>,
-    pipeline: Id,
-    cover: Id,
-    rrect: Id,
-    edge: Id,
-    rrect_indices: Id,
-    edge_indices: Id,
-    sampler: Id,
 }
 
 unsafe impl Send for Kit {}
@@ -2877,13 +3330,103 @@ unsafe impl Sync for Kit {}
 
 impl Drop for Kit {
     fn drop(&mut self) {
-        unsafe {
-            for made in [self.sampler, self.pipeline, self.cover, self.rrect, self.edge, self.rrect_indices, self.edge_indices] {
-                msg_void(made, sel("release"));
-            }
-        }
         RELEASED.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+/// Memory a draw fills before the GPU reads it, kept for the next one so that the driver makes
+/// none for each tile; the system may take it in between.
+struct Scratch {
+    buffer: Owned,
+    room: usize,
+    atlas: Owned,
+    sides: (u32, u32),
+}
+
+/// The least bytes a scratch buffer holds.
+const SCRATCH_ROOM: usize = 1 << 16;
+/// The least rows a scratch atlas holds.
+const SCRATCH_ROWS: u32 = 256;
+/// Where a run of items may start in a scratch buffer.
+const SCRATCH_STEP: usize = 256;
+
+const PURGEABLE_NON_VOLATILE: u64 = 2;
+const PURGEABLE_VOLATILE: u64 = 3;
+
+impl Scratch {
+    /// One that holds `bytes` of items and an atlas of `sides`: a spare of the kit's when one is
+    /// large enough.
+    unsafe fn take(kit: &Kit, bytes: usize, sides: (u32, u32)) -> Option<Self> {
+        let spare = kit.scratch.lock().unwrap_or_else(PoisonError::into_inner).pop();
+        let device = kit.channel.device;
+        unsafe {
+            let (mut buffer, mut atlas) = (None, None);
+            let mut kept = (0, (0, 0));
+            if let Some(spare) = spare {
+                spare.keep(true);
+                kept = (spare.room, spare.sides);
+                (buffer, atlas) = (Some(spare.buffer), Some(spare.atlas));
+            }
+            let (mut room, mut held) = kept;
+            if buffer.is_none() || room < bytes {
+                room = bytes.next_power_of_two().max(SCRATCH_ROOM);
+                drop(buffer.take());
+                let made = Owned(msg_id_u64_u64(device, sel("newBufferWithLength:options:"), room as u64, 0));
+                buffer = (!made.0.is_null()).then_some(made);
+            }
+            if atlas.is_none() || held.0 < sides.0 || held.1 < sides.1 {
+                held = (ATLAS_WIDTH, sides.1.next_multiple_of(SCRATCH_ROWS).max(SCRATCH_ROWS));
+                drop(atlas.take());
+                atlas = texture(device, PIXEL_FORMAT_R8, held, &[], 0);
+            }
+            Some(Self { buffer: buffer?, room, atlas: atlas?, sides: held })
+        }
+    }
+
+    /// Has the system leave its memory alone, or take it when it needs some.
+    unsafe fn keep(&self, keep: bool) {
+        let state = if keep { PURGEABLE_NON_VOLATILE } else { PURGEABLE_VOLATILE };
+        unsafe {
+            msg_u64_u64(self.buffer.0, sel("setPurgeableState:"), state);
+            msg_u64_u64(self.atlas.0, sel("setPurgeableState:"), state);
+        }
+    }
+
+    /// Gives it back to `kit` once the GPU is done with it.
+    unsafe fn give(self, kit: &Kit) {
+        unsafe { self.keep(false) };
+        kit.scratch.lock().unwrap_or_else(PoisonError::into_inner).push(self);
+    }
+}
+
+/// The items of a draw laid one run after the other, as a scratch buffer holds them.
+#[derive(Default)]
+struct Items(Vec<u8>);
+
+impl Items {
+    /// Adds `items` and tells where they start; room for one even when there are none.
+    fn lay<T: Copy>(&mut self, items: &[T]) -> u64 {
+        let start = self.0.len().next_multiple_of(SCRATCH_STEP);
+        self.0.resize(start, 0);
+        // plain numbers without padding, as the shaders read them
+        self.0.extend_from_slice(unsafe { std::slice::from_raw_parts(items.as_ptr().cast::<u8>(), std::mem::size_of_val(items)) });
+        self.0.resize(self.0.len().max(start + SCRATCH_STEP), 0);
+        start as u64
+    }
+}
+
+/// Whether some thread is making the kit.
+static MAKING: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static WORKER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Says that this thread draws tiles for another to show: it takes turns with the others that do,
+/// so that the driver holds one command buffer's memory for all of them, and waits for the
+/// pipelines to be made. A thread that never says so waits for neither.
+pub fn take_turns() {
+    WORKER.set(true);
 }
 
 static KIT: Mutex<Option<(Arc<Kit>, Instant)>> = Mutex::new(None);
@@ -2905,12 +3448,18 @@ pub fn share_device() {
 
 impl Kit {
     fn get() -> Option<Arc<Self>> {
+        if !WORKER.get() && MAKING.load(Ordering::Acquire) {
+            return None;
+        }
         let mut kept = KIT.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((kit, last)) = kept.as_mut() {
             *last = Instant::now();
             return Some(Arc::clone(kit));
         }
-        let kit = Arc::new(unsafe { Self::make() }?);
+        MAKING.store(true, Ordering::Release);
+        let made = unsafe { Self::make() };
+        MAKING.store(false, Ordering::Release);
+        let kit = Arc::new(made?);
         MADE.fetch_add(1, Ordering::Relaxed);
         *kept = Some((Arc::clone(&kit), Instant::now()));
         std::thread::Builder::new().name("bunny-gpu-idle".into()).spawn(watch).ok()?;
@@ -2921,44 +3470,34 @@ impl Kit {
         let channel = channel::open()?;
         unsafe {
             let pool = objc_autoreleasePoolPush();
-            let made = Self::build(channel.device);
+            let made = Self::build(channel);
             objc_autoreleasePoolPop(pool);
-            let [pipeline, cover, rrect, edge, rrect_indices, edge_indices, sampler] =
-                made.inspect_err(|reason| eprintln!("bunny_ui tiles: {reason}")).ok()?;
-            Some(Self { channel, pipeline, cover, rrect, edge, rrect_indices, edge_indices, sampler })
+            made.inspect_err(|reason| eprintln!("bunny_ui tiles: {reason}")).ok()
         }
     }
 
-    unsafe fn build(device: Id) -> Result<[Id; 7], String> {
+    unsafe fn build(channel: Arc<Channel>) -> Result<Self, String> {
         unsafe {
+            let device = channel.device;
             let mut error: Id = null_mut();
             let options = msg_id(msg_id(class("MTLCompileOptions"), sel("alloc")), sel("init"));
             // as Dawn compiles Chrome's shaders
             msg_void_bool(options, sel("setFastMathEnabled:"), 1);
-            let library = msg_id_id_id_ptr(
+            let library = Owned(msg_id_id_id_ptr(
                 device,
                 sel("newLibraryWithSource:options:error:"),
                 ns_string(SHADERS),
                 options,
                 &mut error,
-            );
+            ));
             msg_void(options, sel("release"));
-            if library.is_null() {
+            if library.0.is_null() {
                 return Err(format!("shader compile failed: {}", error_message(error)));
             }
-            let made = [("tile_vertex", "tile_fragment"), ("cover_vertex", "cover_fragment"), ("shape_vertex", "shape_fragment"), ("edge_vertex", "edge_fragment")]
-                .map(|(vertex, fragment)| build_pipeline(device, library, vertex, fragment, PIXEL_FORMAT_BGRA8, PassBlend::Premultiplied));
-            msg_void(library, sel("release"));
-            let mut pipelines = Vec::with_capacity(4);
-            let mut failure = None;
-            for pipeline in made {
-                match pipeline {
-                    Ok(pipeline) => pipelines.push(pipeline),
-                    Err(reason) => failure = Some(reason),
-                }
-            }
-            let rrect_indices = buffer(device, &RRECT_INDICES);
-            let edge_indices = buffer(device, &EDGE_INDICES);
+            let pipes = Pipes::build(device, library.0, 1)?;
+            let (Some(rrect_indices), Some(edge_indices)) = (buffer(device, &RRECT_INDICES), buffer(device, &EDGE_INDICES)) else {
+                return Err("no index buffers".to_string());
+            };
             let descriptor = msg_id(msg_id(class("MTLSamplerDescriptor"), sel("alloc")), sel("init"));
             msg_void_u64(descriptor, sel("setMinFilter:"), FILTER_LINEAR);
             msg_void_u64(descriptor, sel("setMagFilter:"), FILTER_LINEAR);
@@ -2967,19 +3506,107 @@ impl Kit {
             msg_void_u64(descriptor, sel("setTAddressMode:"), ADDRESS_CLAMP_TO_EDGE);
             let sampler = Owned(msg_id_arg(device, sel("newSamplerStateWithDescriptor:"), descriptor));
             msg_void(descriptor, sel("release"));
-            let pipelines: Vec<Owned> = pipelines.into_iter().map(Owned).collect();
-            if let Some(reason) = failure {
-                return Err(reason);
-            }
-            let (Some(rrect_indices), Some(edge_indices)) = (rrect_indices, edge_indices) else {
-                return Err("no index buffers".to_string());
-            };
             if sampler.0.is_null() {
                 return Err("no sampler".to_string());
             }
-            let [pipeline, cover, rrect, edge] = <[Owned; 4]>::try_from(pipelines).map_err(|_| "missing pipelines".to_string())?;
-            Ok([pipeline, cover, rrect, edge, rrect_indices, edge_indices, sampler].map(Owned::into_raw))
+            let blank = texture(device, PIXEL_FORMAT_RGBA8, (1, 1), &[0; 4], 4).ok_or("no blank texture")?;
+            Ok(Self {
+                scratch: Mutex::new(Vec::new()),
+                many: OnceLock::new(),
+                pipes,
+                rrect_indices,
+                edge_indices,
+                sampler,
+                blank,
+                library,
+                channel,
+            })
         }
+    }
+
+    /// What 4x MSAA takes, made at its first use.
+    fn many(&self) -> Option<&Many> {
+        let made = || unsafe { Many::build(self.channel.device, self.library.0) };
+        self.many.get_or_init(|| made().inspect_err(|reason| eprintln!("bunny_ui tiles: {reason}")).ok()).as_ref()
+    }
+}
+
+/// A pipeline drawn into BGRA with `samples` a pixel, beside a stencil when they are many.
+unsafe fn tile_pipeline(device: Id, library: Id, (vertex, fragment): (&str, &str), samples: u64, paints: bool) -> Result<Owned, String> {
+    unsafe {
+        build_pipeline_with(device, library, vertex, fragment, PIXEL_FORMAT_BGRA8, PassBlend::Premultiplied, |descriptor, attachment| {
+            if samples > 1 {
+                msg_void_u64(descriptor, sel("setRasterSampleCount:"), samples);
+                msg_void_u64(descriptor, sel("setStencilAttachmentPixelFormat:"), PIXEL_FORMAT_STENCIL8);
+            }
+            if !paints {
+                msg_void_u64(attachment, sel("setWriteMask:"), 0);
+            }
+        })
+        .map(Owned)
+    }
+}
+
+impl Pipes {
+    unsafe fn build(device: Id, library: Id, samples: u64) -> Result<Self, String> {
+        let made = |vertex, fragment| unsafe { tile_pipeline(device, library, (vertex, fragment), samples, true) };
+        Ok(Self {
+            quads: made("tile_vertex", "tile_fragment")?,
+            cover: made("cover_vertex", "cover_fragment")?,
+            rrect: made("shape_vertex", "shape_fragment")?,
+            edge: made("edge_vertex", "edge_fragment")?,
+        })
+    }
+}
+
+impl Many {
+    unsafe fn build(device: Id, library: Id) -> Result<Self, String> {
+        unsafe {
+            Ok(Self {
+                pipes: Pipes::build(device, library, SAMPLES)?,
+                fan: tile_pipeline(device, library, ("fan_vertex", "fan_fragment"), SAMPLES, false)?,
+                tests: Test::ALL.iter().map(|test| stencil_state(device, *test)).collect::<Option<_>>().ok_or("no stencil state")?,
+            })
+        }
+    }
+}
+
+/// The depth and stencil state of `test`; its reference is always [`STENCIL_CLIP`].
+unsafe fn stencil_state(device: Id, test: Test) -> Option<Owned> {
+    let (compare, reads, writes, failed, [front, back]) = test.state();
+    unsafe {
+        let descriptor = Owned(msg_id(msg_id(class("MTLDepthStencilDescriptor"), sel("alloc")), sel("init")));
+        for (face, passed) in [("setFrontFaceStencil:", front), ("setBackFaceStencil:", back)] {
+            let stencil = Owned(msg_id(msg_id(class("MTLStencilDescriptor"), sel("alloc")), sel("init")));
+            msg_void_u64(stencil.0, sel("setStencilCompareFunction:"), compare);
+            msg_void_u64(stencil.0, sel("setStencilFailureOperation:"), failed);
+            msg_void_u64(stencil.0, sel("setDepthStencilPassOperation:"), passed);
+            msg_void_u32(stencil.0, sel("setReadMask:"), reads as u32);
+            msg_void_u32(stencil.0, sel("setWriteMask:"), writes as u32);
+            msg_void_id(descriptor.0, sel(face), stencil.0);
+        }
+        let made = Owned(msg_id_arg(device, sel("newDepthStencilStateWithDescriptor:"), descriptor.0));
+        (!made.0.is_null()).then_some(made)
+    }
+}
+
+/// An attachment of [`SAMPLES`] a pixel that lives in the GPU's own tile memory only.
+unsafe fn sampled_attachment(device: Id, format: u64, (width, height): (u32, u32)) -> Option<Owned> {
+    unsafe {
+        let descriptor = msg_id_u64_u64_u64_bool(
+            class("MTLTextureDescriptor"),
+            sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),
+            format,
+            u64::from(width.max(1)),
+            u64::from(height.max(1)),
+            0,
+        );
+        msg_void_u64(descriptor, sel("setTextureType:"), TEXTURE_TYPE_2D_MULTISAMPLE);
+        msg_void_u64(descriptor, sel("setSampleCount:"), SAMPLES);
+        msg_void_u64(descriptor, sel("setUsage:"), TEXTURE_USAGE_RENDER_TARGET);
+        msg_void_u64(descriptor, sel("setStorageMode:"), STORAGE_MODE_MEMORYLESS);
+        let texture = Owned(msg_id_arg(device, sel("newTextureWithDescriptor:"), descriptor));
+        (!texture.0.is_null()).then_some(texture)
     }
 }
 
@@ -2999,15 +3626,6 @@ fn watch() {
 
 /// An object this module made and lets go of.
 struct Owned(Id);
-
-impl Owned {
-    /// The object, no longer let go of here.
-    fn into_raw(self) -> Id {
-        let raw = self.0;
-        std::mem::forget(self);
-        raw
-    }
-}
 
 impl Drop for Owned {
     fn drop(&mut self) {
@@ -3092,7 +3710,7 @@ unsafe fn texture_levels(
         if texture.0.is_null() {
             return None;
         }
-        if width > 0 && height > 0 {
+        if width > 0 && height > 0 && !bytes.is_empty() {
             replace(&texture, 0, (width, height), bytes, per_row);
         }
         Some(texture)
@@ -3191,27 +3809,59 @@ unsafe fn layer_texture(device: Id, (width, height): (u32, u32)) -> Option<Owned
     }
 }
 
-/// Held while a tile is drawn: the driver keeps working memory for every command buffer open at
-/// once, some 5 MB each, and a tile takes the GPU about a millisecond.
+/// Held by the workers while one draws a tile: the driver keeps working memory for every command
+/// buffer open at once, some 5 MB each, and a tile takes the GPU about a millisecond.
 static DRAWING: Mutex<()> = Mutex::new(());
 
 /// Draws `plan` into `target`, a BGRA texture `size` pixels large, cleared first; its layers
 /// into textures of their own first.
 unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
-    let device = kit.channel.device;
-    let _alone = DRAWING.lock().unwrap_or_else(PoisonError::into_inner);
+    let _alone = WORKER.get().then(|| DRAWING.lock().unwrap_or_else(PoisonError::into_inner));
     unsafe {
-        let (width, height) = plan.atlas;
-        let mut atlas_bytes = vec![0u8; width as usize * height as usize];
-        for (mask, (x, y)) in plan.masks.iter().map(|(mask, at)| (mask, *at)) {
-            for row in 0..mask.height {
-                let to = (y as usize + row) * width as usize + x as usize;
-                atlas_bytes[to..to + mask.width].copy_from_slice(&mask.alpha[row * mask.width..(row + 1) * mask.width]);
-            }
-        }
-        let Some(atlas) = texture(device, PIXEL_FORMAT_R8, plan.atlas, &atlas_bytes, width.max(1)) else {
+        let mut items = Items::default();
+        let ramps = items.lay(&plan.ramps);
+        let analytics = items.lay(&plan.analytics);
+        let taps = items.lay(&plan.taps);
+        let points = items.lay(&plan.points);
+        let runs: Vec<(u64, u64)> = plan.layers.iter().map(|layer| (items.lay(&layer.quads), items.lay(&layer.shapes))).collect();
+        let Some(scratch) = Scratch::take(kit, items.0.len(), plan.atlas) else {
             return false;
         };
+        let contents = msg_id(scratch.buffer.0, sel("contents")).cast::<u8>();
+        let filled = !contents.is_null();
+        if filled {
+            std::ptr::copy_nonoverlapping(items.0.as_ptr(), contents, items.0.len());
+        }
+        drop(items);
+        let drawn = filled && encode_with(kit, plan, (target, size), &scratch, ([ramps, analytics, taps, points], &runs));
+        scratch.give(kit);
+        drawn
+    }
+}
+
+/// [`encode`], its items laid in `scratch`: the ramps, clips, taps and points at the first
+/// offsets, each layer's quads and shapes at its pair in `runs`.
+unsafe fn encode_with(
+    kit: &Kit,
+    plan: &Plan,
+    (target, size): (Id, (u32, u32)),
+    scratch: &Scratch,
+    ([ramps, analytics, taps, points], runs): ([u64; 4], &[(u64, u64)]),
+) -> bool {
+    let device = kit.channel.device;
+    let items = scratch.buffer.0;
+    unsafe {
+        let (width, height) = plan.atlas;
+        if width > 0 && height > 0 {
+            let mut bytes = vec![0u8; width as usize * height as usize];
+            for (mask, (x, y)) in plan.masks.iter().map(|(mask, at)| (mask, *at)) {
+                for row in 0..mask.height {
+                    let to = (y as usize + row) * width as usize + x as usize;
+                    bytes[to..to + mask.width].copy_from_slice(&mask.alpha[row * mask.width..(row + 1) * mask.width]);
+                }
+            }
+            replace(&scratch.atlas, 0, plan.atlas, &bytes, width);
+        }
         let mut pictures = Vec::with_capacity(plan.pictures.len());
         for (picture, smaller) in &plan.pictures {
             let made = match picture {
@@ -3228,9 +3878,6 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
             };
             pictures.push(made);
         }
-        let Some(blank) = texture(device, PIXEL_FORMAT_RGBA8, (1, 1), &[0; 4], 4) else {
-            return false;
-        };
         let mut layers: Vec<Option<Owned>> = Vec::with_capacity(plan.layers.len());
         for (index, layer) in plan.layers.iter().enumerate() {
             if index == 0 || !plan.order.contains(&index) {
@@ -3242,16 +3889,18 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
             };
             layers.push(Some(made));
         }
-        let Some(ramps) = buffer(device, &plan.ramps) else {
-            return false;
+        let many = if plan.order.iter().any(|index| plan.layers[*index].stencil) {
+            let Some(many) = kit.many() else {
+                return false;
+            };
+            Some(many)
+        } else {
+            None
         };
-        let Some(analytics) = buffer(device, &plan.analytics) else {
-            return false;
-        };
-        let Some(taps) = buffer(device, &plan.taps) else {
-            return false;
-        };
-        let command = msg_id(kit.channel.queue, sel("commandBuffer"));
+        // the attachments of each layer drawn in MSAA, held until the GPU is done
+        let mut sampled = Vec::new();
+        // all it reads is held here until it is done
+        let command = msg_id(kit.channel.queue, sel("commandBufferWithUnretainedReferences"));
         if command.is_null() {
             return false;
         }
@@ -3261,15 +3910,28 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
                 Some(made) => (made.0, layer.size()),
                 None => (target, size),
             };
-            let (Some(quads), Some(shapes)) = (buffer(device, &layer.quads), buffer(device, &layer.shapes)) else {
-                return false;
-            };
+            let (quads, shapes) = runs[index];
+            let many = many.filter(|_| layer.stencil);
             let pass = msg_id(class("MTLRenderPassDescriptor"), sel("renderPassDescriptor"));
             let attachment = msg_id_u64(msg_id(pass, sel("colorAttachments")), sel("objectAtIndexedSubscript:"), 0);
-            msg_void_id(attachment, sel("setTexture:"), into);
             msg_void_u64(attachment, sel("setLoadAction:"), LOAD_ACTION_CLEAR);
             msg_void_clear_color(attachment, sel("setClearColor:"), MTLClearColor { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 });
-            msg_void_u64(attachment, sel("setStoreAction:"), STORE_ACTION_STORE);
+            if many.is_some() {
+                let (Some(color), Some(stencil)) = (sampled_attachment(device, PIXEL_FORMAT_BGRA8, extent), sampled_attachment(device, PIXEL_FORMAT_STENCIL8, extent)) else {
+                    return false;
+                };
+                msg_void_id(attachment, sel("setTexture:"), color.0);
+                msg_void_id(attachment, sel("setResolveTexture:"), into);
+                msg_void_u64(attachment, sel("setStoreAction:"), STORE_ACTION_RESOLVE);
+                let counts = msg_id(pass, sel("stencilAttachment"));
+                msg_void_id(counts, sel("setTexture:"), stencil.0);
+                msg_void_u64(counts, sel("setLoadAction:"), LOAD_ACTION_CLEAR);
+                msg_void_u64(counts, sel("setStoreAction:"), STORE_ACTION_DONT_CARE);
+                sampled.push((color, stencil));
+            } else {
+                msg_void_id(attachment, sel("setTexture:"), into);
+                msg_void_u64(attachment, sel("setStoreAction:"), STORE_ACTION_STORE);
+            }
             let encoder = msg_id_arg(command, sel("renderCommandEncoderWithDescriptor:"), pass);
             if encoder.is_null() {
                 return false;
@@ -3277,75 +3939,89 @@ unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
             #[allow(clippy::cast_precision_loss, reason = "a tile's size")]
             let extent = [extent.0 as f32, extent.1 as f32];
             msg_void_ptr_u64_u64(encoder, sel("setVertexBytes:length:atIndex:"), extent.as_ptr().cast(), 8, 1);
-            msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), atlas.0, 0);
-            msg_void_id_u64(encoder, sel("setFragmentSamplerState:atIndex:"), kit.sampler, 0);
-            msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), analytics.0, 0, 2);
-            msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), taps.0, 0, 3);
+            msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), scratch.atlas.0, 0);
+            msg_void_id_u64(encoder, sel("setFragmentSamplerState:atIndex:"), kit.sampler.0, 0);
+            msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), items, analytics, 2);
+            msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), items, taps, 3);
+            if many.is_some() {
+                msg_void_u32(encoder, sel("setStencilReferenceValue:"), STENCIL_CLIP as u32);
+            }
+            let pipes = many.map_or(&kit.pipes, |many| &many.pipes);
             for batch in &layer.batches {
                 let bound = match batch.picture {
                     Some(picture) if picture & LAYER_BIT != 0 => {
-                        layers.get((picture & !LAYER_BIT) as usize).and_then(Option::as_ref).map_or(blank.0, |made| made.0)
+                        layers.get((picture & !LAYER_BIT) as usize).and_then(Option::as_ref).map_or(kit.blank.0, |made| made.0)
                     }
-                    Some(picture) => pictures.get(picture as usize).map_or(blank.0, |made| made.0),
-                    None => blank.0,
+                    Some(picture) => pictures.get(picture as usize).map_or(kit.blank.0, |made| made.0),
+                    None => kit.blank.0,
                 };
                 msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), bound, 1);
                 for (chroma, slot) in [(1, 2), (2, 3)] {
                     let of = batch.picture.filter(|picture| {
                         picture & LAYER_BIT == 0 && matches!(plan.pictures.get(*picture as usize), Some((Source::Plane(..), _)))
                     });
-                    let bound = of.and_then(|picture| pictures.get(picture as usize + chroma)).map_or(blank.0, |made| made.0);
+                    let bound = of.and_then(|picture| pictures.get(picture as usize + chroma)).map_or(kit.blank.0, |made| made.0);
                     msg_void_id_u64(encoder, sel("setFragmentTexture:atIndex:"), bound, slot);
                 }
+                if let Some(many) = many {
+                    msg_void_id(encoder, sel("setDepthStencilState:"), many.tests[batch.test.index()].0);
+                }
                 let count = (batch.end - batch.start) as u64;
+                if !matches!(batch.step, Step::Quads | Step::Fan) {
+                    msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), items, shapes, 0);
+                    msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), items, ramps, 2);
+                    msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), items, shapes, 0);
+                    msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), items, ramps, 1);
+                }
+                let instances = |primitive: u64, corners: u64| {
+                    msg_void_u64x5(
+                        encoder,
+                        sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
+                        primitive,
+                        0,
+                        corners,
+                        count,
+                        batch.start as u64,
+                    );
+                };
                 match batch.step {
                     Step::Quads => {
-                        msg_void_id(encoder, sel("setRenderPipelineState:"), kit.pipeline);
-                        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), quads.0, 0, 0);
-                        msg_void_u64x5(
-                            encoder,
-                            sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
-                            PRIMITIVE_TRIANGLE,
-                            0,
-                            6,
-                            count,
-                            batch.start as u64,
-                        );
+                        msg_void_id(encoder, sel("setRenderPipelineState:"), pipes.quads.0);
+                        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), items, quads, 0);
+                        instances(PRIMITIVE_TRIANGLE, 6);
                     }
                     Step::Cover => {
-                        msg_void_id(encoder, sel("setRenderPipelineState:"), kit.cover);
-                        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), shapes.0, 0, 0);
-                        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), ramps.0, 0, 2);
-                        msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), shapes.0, 0, 0);
-                        msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), ramps.0, 0, 1);
-                        msg_void_u64x5(
+                        msg_void_id(encoder, sel("setRenderPipelineState:"), pipes.cover.0);
+                        instances(PRIMITIVE_TRIANGLE_STRIP, 4);
+                    }
+                    Step::Fan => {
+                        let Some(many) = many else {
+                            continue;
+                        };
+                        msg_void_id(encoder, sel("setRenderPipelineState:"), many.fan.0);
+                        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), items, points, 0);
+                        msg_void_u64x3(
                             encoder,
-                            sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"),
-                            PRIMITIVE_TRIANGLE_STRIP,
-                            0,
-                            4,
-                            count,
+                            sel("drawPrimitives:vertexStart:vertexCount:"),
+                            PRIMITIVE_TRIANGLE,
                             batch.start as u64,
+                            count,
                         );
                     }
                     Step::RRect | Step::EdgeQuad => {
                         let (pipeline, indices, length) = if batch.step == Step::RRect {
-                            (kit.rrect, kit.rrect_indices, RRECT_INDICES.len())
+                            (&pipes.rrect, &kit.rrect_indices, RRECT_INDICES.len())
                         } else {
-                            (kit.edge, kit.edge_indices, EDGE_INDICES.len())
+                            (&pipes.edge, &kit.edge_indices, EDGE_INDICES.len())
                         };
-                        msg_void_id(encoder, sel("setRenderPipelineState:"), pipeline);
-                        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), shapes.0, 0, 0);
-                        msg_void_id_u64_u64(encoder, sel("setVertexBuffer:offset:atIndex:"), ramps.0, 0, 2);
-                        msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), shapes.0, 0, 0);
-                        msg_void_id_u64_u64(encoder, sel("setFragmentBuffer:offset:atIndex:"), ramps.0, 0, 1);
+                        msg_void_id(encoder, sel("setRenderPipelineState:"), pipeline.0);
                         msg_draw_indexed(
                             encoder,
                             sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:"),
                             PRIMITIVE_TRIANGLE_STRIP,
                             length as u64,
                             INDEX_TYPE_U16,
-                            indices,
+                            indices.0,
                             0,
                             count,
                             0,
@@ -3474,12 +4150,13 @@ pub fn draw(stream: &Stream) -> Option<Pixmap> {
 
 #[cfg(test)]
 mod tests {
-    use bunny_ui::render::web::Area;
-    use bunny_ui::render::web::vector::SkiaMatrix;
+    use bunny_ui::render::web::{Area, Rounded};
 
     use super::*;
 
     fn page(width: u32, height: u32) -> Recorder {
+        // the tests draw at once: each waits for the pipelines another is making
+        take_turns();
         Recorder::new(Drawn::Page { width, height, tiles: bunny_ui::render::web::vector::ChromeTiles::SOFTWARE })
     }
 
@@ -3625,8 +4302,6 @@ mod tests {
             recorder.push(Command::Figure { figure: Arc::new(SkiaFigure::Path(path)), color: Rgba::BLACK });
             recorder.finish()
         };
-        let twice = SkiaMatrix { sx: 2.0, sy: 2.0, ..SkiaMatrix::IDENTITY };
-        assert_eq!(refusal(&stream(path.transformed(twice))), Some("path too large for the atlas"));
         let small = stream(path);
         assert_eq!(refusal(&small), None);
         if channel::open().is_none() {
@@ -3647,26 +4322,116 @@ mod tests {
         assert_eq!(nested_rects(&path), None);
     }
 
-    #[test]
-    fn an_underline_is_drawn_with_one_gap_and_left_with_more() {
-        let line = |ends: &[(f64, f64)]| {
-            let mut recorder = page(200, 20);
-            for &(left, right) in ends {
-                let points = [(left, 10.25), (right, 10.25), (right, 11.25), (left, 11.25)];
-                recorder.push(Command::FillPolygon { points: Arc::from(points), color: Rgba::BLACK });
-            }
-            refusal(&recorder.finish())
-        };
-        assert_eq!(line(&[(5.0, 20.0), (28.0, 60.0)]), None);
-        assert_eq!(line(&[(5.0, 20.0), (28.0, 60.0), (68.0, 90.0)]), Some("underline of several gaps"));
-        // the middle piece's ends on whole pixels, as a fill
-        let mut recorder = page(200, 20);
-        for (left, right) in [(5.0, 20.0), (28.0, 60.0), (68.0, 90.0)] {
-            recorder.push(Command::Fill { area: area(left, 10.0, right, 11.0), color: Rgba::BLACK });
+    /// A white page with `draws` on it, by both; none without a GPU.
+    fn both(draws: Vec<Command>) -> Option<(Pixmap, Pixmap)> {
+        let mut recorder = page(96, 96);
+        recorder.push(Command::Fill { area: area(0.0, 0.0, 96.0, 96.0), color: Rgba::WHITE });
+        for command in draws {
+            recorder.push(command);
         }
-        assert_eq!(refusal(&recorder.finish()), Some("underline of several gaps"));
-        // links apart on one line
-        assert_eq!(line(&[(5.0, 20.0), (60.0, 80.0), (120.0, 150.0)]), None);
+        let stream = recorder.finish();
+        assert_eq!(refusal(&stream), None);
+        channel::open()?;
+        Some((draw(&stream).expect("drawn on the GPU"), Cpu::alone().execute(&stream)))
+    }
+
+    /// The most any channel of any pixel differs, and how many pixels differ by more than one.
+    fn apart((a, b): &(Pixmap, Pixmap)) -> (u8, usize) {
+        let differs = |(a, b): (&Rgba, &Rgba)| {
+            [a.r.abs_diff(b.r), a.g.abs_diff(b.g), a.b.abs_diff(b.b)].into_iter().max().unwrap_or(0)
+        };
+        let all: Vec<u8> = a.pixels.iter().zip(&b.pixels).map(differs).collect();
+        (all.iter().copied().max().unwrap_or(0), all.iter().filter(|by| **by > 1).count())
+    }
+
+    fn bow(rule: FillRule) -> SkiaPath {
+        let at = SkiaPoint::new;
+        let mut path = SkiaPath::new(rule);
+        for verb in [
+            SkiaVerb::Move(at(8.0, 8.0)),
+            SkiaVerb::Cubic(at(60.0, 20.0), at(80.0, 50.0), at(88.0, 88.0)),
+            SkiaVerb::Line(at(8.0, 88.0)),
+            SkiaVerb::Line(at(88.0, 8.0)),
+            SkiaVerb::Close,
+        ] {
+            path.push(verb);
+        }
+        path
+    }
+
+    #[test]
+    fn a_large_path_is_drawn_by_its_samples() {
+        for rule in [FillRule::NonZero, FillRule::EvenOdd] {
+            let color = Rgba::new(20, 90, 160, 255);
+            let figure = Arc::new(SkiaFigure::Path(bow(rule)));
+            // two of them, so that the first leaves no count behind
+            let draws = [color, Rgba::BLACK].map(|color| Command::Figure { figure: Arc::clone(&figure), color });
+            let Some(drawn) = both(draws.to_vec()) else { return };
+            let (most, edges) = apart(&drawn);
+            assert!(most <= 128, "two samples of four, where the path narrows to its tips: {most}");
+            assert!(edges < 700, "only along the sides: {edges}");
+        }
+    }
+
+    #[test]
+    fn a_path_clips_what_is_drawn_until_it_is_popped() {
+        let fill = |top: f64, color: Rgba| Command::Fill { area: area(0.0, top, 96.0, 96.0), color };
+        let at = SkiaPoint::new;
+        let mut half = SkiaPath::new(FillRule::NonZero);
+        for verb in [SkiaVerb::Move(at(0.0, 0.0)), SkiaVerb::Line(at(96.0, 0.0)), SkiaVerb::Line(at(0.0, 96.0)), SkiaVerb::Close] {
+            half.push(verb);
+        }
+        let draws = vec![
+            Command::PushPathClip(Arc::new(bow(FillRule::NonZero))),
+            fill(0.0, Rgba::new(200, 30, 30, 255)),
+            Command::PushPathClip(Arc::new(half)),
+            fill(0.0, Rgba::new(30, 200, 30, 255)),
+            Command::Figure { figure: Arc::new(SkiaFigure::Path(bow(FillRule::EvenOdd))), color: Rgba::BLACK },
+            Command::PopClip,
+            fill(70.0, Rgba::new(30, 30, 200, 255)),
+            Command::PopClip,
+            fill(94.0, Rgba::BLACK),
+        ];
+        let Some(drawn) = both(draws) else { return };
+        let (_, edges) = apart(&drawn);
+        assert!(edges < 900, "only along the sides: {edges}");
+    }
+
+    #[test]
+    fn two_rounded_clips_cut_a_fill_one_in_the_stencil() {
+        let round = |left: f64, corner: f64| Rounded::new(area(left, 10.0, left + 60.0, 80.0), [(corner, corner); 4]);
+        let draws = vec![
+            Command::PushRoundedClip(round(4.0, 20.0)),
+            Command::PushRoundedClip(round(20.0, 24.0)),
+            Command::Fill { area: area(0.0, 0.0, 96.0, 96.0), color: Rgba::BLACK },
+            Command::PopClip,
+            Command::PopClip,
+        ];
+        let Some(drawn) = both(draws) else { return };
+        let (most, edges) = apart(&drawn);
+        assert!(most <= 80 && edges < 160, "{most} over {edges}");
+    }
+
+    #[test]
+    fn a_masked_layer_shows_where_its_mask_covers() {
+        let mut mask = Recorder::new(Drawn::Plain { width: 40, height: 40 });
+        mask.push(Command::Fill { area: area(4.0, 4.0, 30.0, 30.0), color: Rgba::new(0, 0, 0, 128) });
+        let masks = Arc::new(bunny_ui::render::web::Masks { window: [20, 20, 40, 40], layers: vec![(mask.finish(), false)] });
+        let draws = vec![
+            Command::PushLayer,
+            Command::Fill { area: area(0.0, 0.0, 96.0, 96.0), color: Rgba::BLACK },
+            Command::PopMasked(masks),
+        ];
+        let Some(drawn) = both(draws) else { return };
+        assert!(apart(&drawn).0 <= 1, "{:?}", apart(&drawn));
+    }
+
+    #[test]
+    fn the_tiles_of_a_view_are_a_quarter_of_it_and_no_less_than_256_rows() {
+        set_base((1600, 1250));
+        assert_eq!([tile_rows(1600), tile_rows(800), tile_rows(400)], [320, 640, 1280]);
+        set_base((0, 0));
+        assert_eq!(tile_rows(1024), 256);
     }
 
     #[test]
