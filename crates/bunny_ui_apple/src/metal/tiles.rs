@@ -2347,10 +2347,15 @@ unsafe fn layer_texture(device: Id, (width, height): (u32, u32)) -> Option<Owned
     }
 }
 
+/// Held while a tile is drawn: the driver keeps working memory for every command buffer open at
+/// once, some 5 MB each, and a tile takes the GPU about a millisecond.
+static DRAWING: Mutex<()> = Mutex::new(());
+
 /// Draws `plan` into `target`, a BGRA texture `size` pixels large, cleared first; its layers
 /// into textures of their own first.
 unsafe fn encode(kit: &Kit, plan: &Plan, target: Id, size: (u32, u32)) -> bool {
     let device = kit.channel.device;
+    let _alone = DRAWING.lock().unwrap_or_else(PoisonError::into_inner);
     unsafe {
         let (width, height) = plan.atlas;
         let mut atlas_bytes = vec![0u8; width as usize * height as usize];
