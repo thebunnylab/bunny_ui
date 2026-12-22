@@ -13,6 +13,7 @@ use crate::render::web::draw::coverage::Coverage;
 use crate::render::web::draw::filters::Chain;
 use crate::render::web::draw::gradient::Ramp;
 use crate::render::web::draw::pixmap::Pixmap;
+use crate::render::web::draw::planes::Planes;
 use crate::render::web::draw::resample::Tiling;
 use crate::render::web::draw::shade::BoxShadow;
 use crate::render::web::draw::shapes::{Polygon, Rounded};
@@ -126,6 +127,14 @@ pub enum Command {
         area: Area,
         sampling: Sampling,
     },
+    /// A picture kept as planes, sampled as [`Command::Image`] samples one. Only a GPU draws it:
+    /// the CPU executors draw nothing for it, so a stream one refuses is recorded again from the
+    /// picture's pixels.
+    Planes {
+        planes: Arc<Planes>,
+        area: Area,
+        sampling: Sampling,
+    },
     /// Premultiplied pixels one per device pixel from `left`, `top`, laid at `opacity` as a
     /// layer holding them is laid when it ends.
     Lay {
@@ -189,6 +198,7 @@ impl Command {
                 sampling: Sampling::Smooth,
                 ..
             } => "SmoothImage",
+            Self::Planes { .. } => "Planes",
             Self::Lay { .. } => "Lay",
             Self::Gradient(_) => "Gradient",
             Self::Shadow(_) => "Shadow",
