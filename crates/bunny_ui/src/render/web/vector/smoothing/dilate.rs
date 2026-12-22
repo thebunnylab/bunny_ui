@@ -7,10 +7,12 @@
 //! by halving them until both second differences are small on both axes.
 //!
 //! The arithmetic follows CoreGraphics to the bit where it decides anything: current points
-//! held as `f32`, the cubic's first control in `f32`, and the turning points of x solved with
-//! `y1 - y0` where the quadratic's constant term belongs, which splits off slivers whose
-//! direction, and so whose corner, depends on where the glyph sits.
+//! held as `f32` and the cubic's first control in `f32`.
+//!
+//! The joins of an inner corner cross each other; `winding` takes the loop between them out
+//! before the rasterizer sums signed areas.
 
+use super::winding::Outline;
 use crate::render::web::vector::geometry::Point;
 
 const EDGE: f64 = 1.0e-10;
@@ -67,7 +69,7 @@ pub fn dilate(path: &[Element], dilation: f32) -> Vec<Element> {
     } else {
         path
     };
-    let mut dilator = Dilator::new(f64::from(dilation));
+    let mut dilator = Dilator::new(f64::from(dilation), 4 * path.len());
     for element in path {
         match *element {
             Element::Move(to) => dilator.move_to(to),
@@ -150,24 +152,26 @@ fn reverse(path: &[Element]) -> Vec<Element> {
     let mut out = Vec::with_capacity(path.len());
     let mut index = 0;
     while index < path.len() {
-        let Element::Move(start) = path[index] else {
+        if !matches!(path[index], Element::Move(_)) {
             index += 1;
             continue;
-        };
+        }
         let mut end = index + 1;
         while end < path.len() && !matches!(path[end], Element::Move(_)) {
             end += 1;
         }
-        let mut from = start;
-        let mut segments = Vec::with_capacity(end - index);
-        for element in &path[index + 1..end] {
-            if let Some(to) = element.end() {
-                segments.push((*element, from));
-                from = to;
-            }
+        let mut segments = path[index..end]
+            .iter()
+            .rev()
+            .filter_map(|element| Some((*element, element.end()?)))
+            .peekable();
+        if let Some(&(_, last)) = segments.peek() {
+            out.push(Element::Move(last));
         }
-        out.push(Element::Move(from));
-        for (element, from) in segments.into_iter().rev() {
+        while let Some((element, _)) = segments.next() {
+            let Some(&(_, from)) = segments.peek() else {
+                break;
+            };
             out.push(match element {
                 Element::Quad(control, _) => Element::Quad(control, from),
                 Element::Cubic(first, second, _) => Element::Cubic(second, first, from),
@@ -190,7 +194,7 @@ struct Dilator {
 }
 
 impl Dilator {
-    fn new(dilation: f64) -> Self {
+    fn new(dilation: f64, room: usize) -> Self {
         let dilation = single(dilation);
         Self {
             across: dilation,
@@ -198,7 +202,7 @@ impl Dilator {
             current: (0.0, 0.0),
             start: (0.0, 0.0),
             fresh: true,
-            out: Vec::new(),
+            out: Vec::with_capacity(room),
         }
     }
 
@@ -279,13 +283,13 @@ impl Dilator {
     }
 
     fn cubic(&mut self, from: Point, first: Point, second: Point, to: Point) {
-        let turns = turns(from.x, first.x, second.x, to.x, first.y - from.y);
+        let turns = turns(from.x, first.x, second.x, to.x);
         self.split(turns, [from, first, second, to], Self::cubic_across);
     }
 
     fn cubic_across(&mut self, first: Point, second: Point, to: Point) {
         let from = self.current();
-        let turns = turns(from.y, first.y, second.y, to.y, first.y - from.y);
+        let turns = turns(from.y, first.y, second.y, to.y);
         self.split(turns, [from, first, second, to], Self::monotonic);
     }
 
@@ -323,9 +327,8 @@ impl Dilator {
     }
 }
 
-/// Where a cubic's coordinate turns, as CoreGraphics solves it with `constant` in place of
-/// `v1 - v0`: the first cut and, when there is one, the second.
-fn turns(v0: f64, v1: f64, v2: f64, v3: f64, constant: f64) -> Option<(f64, Option<f64>)> {
+/// Where a cubic's coordinate turns: the first cut and, when there is one, the second.
+fn turns(v0: f64, v1: f64, v2: f64, v3: f64) -> Option<(f64, Option<f64>)> {
     let discriminant = fma(v3, v0 - v1, fma(v2, v2 - v0, v1 * (v1 - v2)));
     if discriminant < 0.0 {
         return None;
@@ -342,7 +345,7 @@ fn turns(v0: f64, v1: f64, v2: f64, v3: f64, constant: f64) -> Option<(f64, Opti
     } else {
         let sign = if b < 0.0 { -1.0 } else { 1.0 };
         let q = -b - sign * discriminant.sqrt();
-        let (r1, r2) = (q / a, constant / q);
+        let (r1, r2) = (q / a, (v1 - v0) / q);
         (if r1 < r2 { r1 } else { r2 }, if r1 > r2 { r1 } else { r2 })
     };
     let (first, second) = if low < EDGE { (high, 2.0) } else { (low, high) };
@@ -380,38 +383,24 @@ fn tail([p1, p2, p3]: [Point; 3], s: f64) -> (Point, Point) {
 
 /// The contours as polygons, curves halved as CoreGraphics' rasterizer halves them, on the
 /// coordinates it receives as floats.
-pub fn flatten(path: &[Element]) -> Vec<Vec<Point>> {
+pub fn flatten(path: impl ExactSizeIterator<Item = Element>) -> Outline {
     let float = |point: Point| Point::new(single(point.x), single(point.y));
-    let mut contours: Vec<Vec<Point>> = Vec::new();
+    let mut outline = Outline::with_capacity(2 * path.len());
     let mut current = Point::ZERO;
     for element in path {
-        match element.map(float) {
-            Element::Move(to) => {
-                contours.push(vec![to]);
-                current = to;
-            }
-            Element::Line(to) => {
-                if let Some(contour) = contours.last_mut() {
-                    contour.push(to);
-                }
-                current = to;
-            }
-            Element::Quad(control, to) => {
-                if let Some(contour) = contours.last_mut() {
-                    halve_quad(contour, current, control, to);
-                }
-                current = to;
-            }
+        let element = element.map(float);
+        match element {
+            Element::Move(to) => outline.begin(to),
+            Element::Line(to) => outline.push(to),
+            Element::Quad(control, to) => halve_quad(&mut outline, [current, control, to], 0),
             Element::Cubic(first, second, to) => {
-                if let Some(contour) = contours.last_mut() {
-                    halve_cubic(contour, [current, first, second, to]);
-                }
-                current = to;
+                halve_cubic(&mut outline, [current, first, second, to], 0);
             }
             Element::Close => {}
         }
+        current = element.end().unwrap_or(current);
     }
-    contours
+    outline
 }
 
 fn flat(from: Point, control: Point, to: Point, limit: f64) -> bool {
@@ -422,35 +411,31 @@ fn flat(from: Point, control: Point, to: Point, limit: f64) -> bool {
     x * x <= limit && y * y <= limit
 }
 
-fn halve_cubic(contour: &mut Vec<Point>, curve: [Point; 4]) {
-    let mut pending = vec![(curve, 0)];
-    while let Some(([p0, p1, p2, p3], depth)) = pending.pop() {
-        if depth > DEEPEST || (flat(p0, p1, p2, FLATNESS) && flat(p1, p2, p3, FLATNESS)) {
-            contour.push(p3);
-            continue;
-        }
-        let half = |a: Point, b: Point| Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
-        let (a, b, c) = (half(p0, p1), half(p1, p2), half(p2, p3));
-        let (d, e) = (half(a, b), half(b, c));
-        let middle = half(d, e);
-        pending.push(([middle, e, c, p3], depth + 1));
-        pending.push(([p0, a, d, middle], depth + 1));
+fn half(a: Point, b: Point) -> Point {
+    Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
+}
+
+fn halve_cubic(outline: &mut Outline, [p0, p1, p2, p3]: [Point; 4], depth: u32) {
+    if depth > DEEPEST || (flat(p0, p1, p2, FLATNESS) && flat(p1, p2, p3, FLATNESS)) {
+        outline.push(p3);
+        return;
     }
+    let (a, b, c) = (half(p0, p1), half(p1, p2), half(p2, p3));
+    let (d, e) = (half(a, b), half(b, c));
+    let middle = half(d, e);
+    halve_cubic(outline, [p0, a, d, middle], depth + 1);
+    halve_cubic(outline, [middle, e, c, p3], depth + 1);
 }
 
 /// Quadratics, which only unhinted glyphs keep, halve until their second difference is at
 /// most 0.8 on both axes.
-fn halve_quad(contour: &mut Vec<Point>, from: Point, control: Point, to: Point) {
-    let mut pending = vec![(from, control, to, 0)];
-    while let Some((p0, p1, p2, depth)) = pending.pop() {
-        if depth > DEEPEST || flat(p0, p1, p2, 0.64) {
-            contour.push(p2);
-            continue;
-        }
-        let half = |a: Point, b: Point| Point::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
-        let (a, b) = (half(p0, p1), half(p1, p2));
-        let middle = half(a, b);
-        pending.push((middle, b, p2, depth + 1));
-        pending.push((p0, a, middle, depth + 1));
+fn halve_quad(outline: &mut Outline, [p0, p1, p2]: [Point; 3], depth: u32) {
+    if depth > DEEPEST || flat(p0, p1, p2, 0.64) {
+        outline.push(p2);
+        return;
     }
+    let (a, b) = (half(p0, p1), half(p1, p2));
+    let middle = half(a, b);
+    halve_quad(outline, [p0, a, middle], depth + 1);
+    halve_quad(outline, [middle, b, p2], depth + 1);
 }
