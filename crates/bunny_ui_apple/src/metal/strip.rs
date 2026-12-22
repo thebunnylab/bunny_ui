@@ -4,6 +4,7 @@
 //! let go of once nothing has been drawn for [`IDLE`], and made again at the next box.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -25,9 +26,30 @@ unsafe extern "C" {
     );
 }
 
+/// How many surfaces are kept for the next boxes: the one shown, the one the compositor still
+/// reads, and one to write.
+const KEPT: usize = 3;
+
 struct Strips {
     gpu: OffscreenGpu,
     last: Instant,
+    kept: Vec<Arc<Surface>>,
+}
+
+impl Strips {
+    /// A surface of `size` that nothing holds or shows any more, or a new one.
+    fn surface(&mut self, size: (usize, usize)) -> Option<Arc<Surface>> {
+        let free = |surface: &Arc<Surface>| Arc::strong_count(surface) == 1 && !surface.in_use();
+        if let Some(kept) = self.kept.iter().find(|kept| kept.size() == size && free(kept)) {
+            return Some(Arc::clone(kept));
+        }
+        let surface = Arc::new(Surface::bgra(size, crate::layers::piece_tag())?);
+        if self.kept.len() == KEPT {
+            self.kept.remove(0);
+        }
+        self.kept.push(Arc::clone(&surface));
+        Some(surface)
+    }
 }
 
 thread_local! {
@@ -37,7 +59,7 @@ thread_local! {
 /// The box `area` (device pixels of a window `physical` pixels large: left, top, right,
 /// bottom) of `display` as the window's Metal draws it, opaque over `canvas`, in a new surface.
 /// The GPU draws the whole window, as the window's Metal does, so that glass samples its pyramid
-/// at the same coordinates; only the box is kept.
+/// at the same coordinates; only the box is kept. The surface is never one a layer still shows.
 #[allow(clippy::too_many_arguments, reason = "the presenter's boundary")]
 pub(super) fn draw(
     display: &DisplayList,
@@ -47,12 +69,11 @@ pub(super) fn draw(
     images: &dyn ImageEngine,
     physical: (usize, usize),
     (left, top, right, bottom): (usize, usize, usize, usize),
-) -> Option<Surface> {
+) -> Option<Arc<Surface>> {
     if right > physical.0 || bottom > physical.1 || left >= right || top >= bottom {
         return None;
     }
     let size = (right - left, bottom - top);
-    let surface = Surface::bgra(size, crate::layers::piece_tag())?;
     let drawn = STRIPS.with(|strips| {
         let mut strips = strips.borrow_mut();
         if strips.as_ref().is_some_and(|held| (held.gpu.width, held.gpu.height) != physical)
@@ -63,41 +84,42 @@ pub(super) fn draw(
         if strips.is_none() {
             let gpu = OffscreenGpu::new(physical.0, physical.1)?;
             MADE.fetch_add(1, Ordering::Relaxed);
-            *strips = Some(Strips { gpu, last: Instant::now() });
+            *strips = Some(Strips { gpu, last: Instant::now(), kept: Vec::new() });
         }
         let strips = strips.as_mut()?;
-        let gpu = &mut strips.gpu;
-        gpu.present_inner(display, scale, canvas, text, images, true);
-        let mut rows = vec![0u8; size.0 * size.1 * 4];
-        unsafe {
-            msg_void_ptr_u64_region_u64(
-                gpu.target,
-                gpu.stack.sels.get_bytes,
-                rows.as_mut_ptr().cast(),
-                (size.0 * 4) as u64,
-                MTLRegion {
-                    origin: MTLOrigin { x: left as u64, y: top as u64, z: 0 },
-                    size: MTLSize { width: size.0 as u64, height: size.1 as u64, depth: 1 },
-                },
-                0,
-            );
-        }
+        strips.gpu.present_inner(display, scale, canvas, text, images, true);
+        let surface = strips.surface(size)?;
+        let gpu = &strips.gpu;
+        let written = surface.write_with(|bytes, stride| {
+            unsafe {
+                msg_void_ptr_u64_region_u64(
+                    gpu.target,
+                    gpu.stack.sels.get_bytes,
+                    bytes.as_mut_ptr().cast(),
+                    stride as u64,
+                    MTLRegion {
+                        origin: MTLOrigin { x: left as u64, y: top as u64, z: 0 },
+                        size: MTLSize { width: size.0 as u64, height: size.1 as u64, depth: 1 },
+                    },
+                    0,
+                );
+            }
+            // the target holds RGBA, the surface BGRA
+            for row in bytes.chunks_mut(stride) {
+                for pixel in row[..size.0 * 4].as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                }
+            }
+        });
         strips.last = Instant::now();
         let allocated = unsafe { msg_u64(gpu.stack.device, sel("currentAllocatedSize")) };
         DEVICE_BYTES.store(allocated, Ordering::Relaxed);
-        Some(rows)
+        written.then_some(surface)
     });
-    let rows = drawn?;
-    later();
-    let written = surface.write_with(|bytes, stride| {
-        for (y, row) in rows.chunks_exact(size.0 * 4).enumerate() {
-            let out = bytes[y * stride..y * stride + size.0 * 4].as_chunks_mut::<4>().0;
-            for (bgra, [r, g, b, a]) in out.iter_mut().zip(row.as_chunks::<4>().0) {
-                *bgra = [*b, *g, *r, *a];
-            }
-        }
-    });
-    written.then_some(surface)
+    if drawn.is_some() {
+        later();
+    }
+    drawn
 }
 
 /// Whether the GPU is held now.
@@ -209,6 +231,23 @@ mod tests {
             assert_eq!(differ, 0, "strip {area:?}");
         }
         assert!(held());
+        // a surface still held is never written again, one let go of is
+        let shaded = |shade| {
+            let list = vec![fill(rect(0.0, 0.0, 300.0, 200.0), Color { r: shade, g: shade, b: shade, a: 255 })];
+            draw(&list.into(), scale, canvas, &text, &images, (width, height), (0, 0, 600, 90)).expect("a strip")
+        };
+        let first = |surface: &Surface| {
+            let mut pixel = [0; 4];
+            assert!(surface.read_with(|bytes, _| pixel.copy_from_slice(&bytes[..4])));
+            pixel
+        };
+        let (one, two, three, four) = (shaded(1), shaded(2), shaded(3), shaded(4));
+        assert_eq!([&one, &two, &three, &four].map(|held| first(held)[0]), [1, 2, 3, 4]);
+        let freed = Arc::as_ptr(&three);
+        drop(three);
+        let five = shaded(5);
+        assert_eq!(Arc::as_ptr(&five), freed);
+        assert_eq!([&one, &two, &four, &five].map(|held| first(held)[0]), [1, 2, 4, 5]);
         release_if_idle(Duration::ZERO);
         assert!(!held());
         assert!(draw(&list, scale, canvas, &text, &images, (width, height), (0, 0, 600, 192)).is_some(), "made again");

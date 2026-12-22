@@ -6,6 +6,8 @@
 //! Metal). What is drawn after the command over the box comes from one CPU
 //! layer above.
 
+use std::sync::Arc;
+
 use super::software_patch::patch_coordinates;
 use super::*;
 use crate::layers::{Layer, Surface, Transaction, root_of};
@@ -28,7 +30,7 @@ pub(super) fn hosted_in(display: &DisplayList) -> Option<usize> {
 struct Piece {
     layer: Layer,
     // Keep the pixels while the layer shows them.
-    surface: Surface,
+    surface: Arc<Surface>,
 }
 
 static PIECES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -404,7 +406,7 @@ fn gpu_over(
     scale: usize,
     canvas: Color,
     (text, images): (&dyn TextEngine, &dyn ImageEngine),
-) -> Option<Surface> {
+) -> Option<Arc<Surface>> {
     let (width, height) = (host.2 - host.0, host.3 - host.1);
     let mut under = vec![0; width * height * 4];
     if !crate::layers::under(key, (0, 0, width, height), &mut under) {
@@ -562,11 +564,11 @@ fn piece_of(
     if !written {
         return None;
     }
-    shown(surface, frame, scale, opaque)
+    shown(Arc::new(surface), frame, scale, opaque)
 }
 
 /// A layer of box `frame` showing `surface`.
-fn shown(surface: Surface, frame: (f64, f64, f64, f64), scale: usize, opaque: bool) -> Option<Piece> {
+fn shown(surface: Arc<Surface>, frame: (f64, f64, f64, f64), scale: usize, opaque: bool) -> Option<Piece> {
     let layer = Layer::new()?;
     layer.set_scale(scale as f64);
     layer.set_opaque(opaque);
