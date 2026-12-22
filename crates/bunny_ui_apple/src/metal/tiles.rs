@@ -2316,7 +2316,7 @@ impl Builder {
             let [r, g, b] = gamut.matrix;
             [r[0], r[1], r[2], g[0], g[1], g[2], b[0], b[1], b[2]]
         }));
-        words.push(0.0);
+        words.push(if planes.limited { 1.0 } else { 0.0 });
         let start = self.plan.taps.len();
         self.plan.taps.extend_from_slice(words.as_chunks::<2>().0);
         u32::try_from(start).unwrap_or(u32::MAX)
@@ -3559,7 +3559,13 @@ static float4 planes_paint(Shape shape, float2 coords, const device float2* word
     }
     // SkColorMatrix_YUV2RGB of kJPEG_Full
     float3x3 turn = float3x3(float3(1.0), float3(0.0, -0.344136, 1.772), float3(1.402, -0.714136, 0.0));
-    float3 color = saturate(turn * yuv + float3(-0.703749, 0.531211, -0.889475));
+    float3 shift = float3(-0.703749, 0.531211, -0.889475);
+    if (word[29] != 0.0) {
+        // and of kRec601_Limited
+        turn = float3x3(float3(1.164384), float3(0.0, -0.391762, 2.017232), float3(1.596027, -0.812968, 0.0));
+        shift = float3(-0.874202, 0.531668, -1.085631);
+    }
+    float3 color = saturate(turn * yuv + shift);
     if (word[12] != 0.0) {
         color = transfer(color, float4(word[13], word[14], word[15], word[16]), float3(word[17], word[18], word[19]));
         color = float3x3(float3(word[20], word[23], word[26]), float3(word[21], word[24], word[27]), float3(word[22], word[25], word[28])) * color;
@@ -4852,7 +4858,28 @@ mod tests {
             level: 0,
             sides: [size, chroma, chroma],
             samples: [(0..size.0 * size.1).map(luma).collect(), flat(90), flat(170)],
+            limited: false,
             gamut: None,
+        }
+    }
+
+    #[test]
+    fn planes_in_the_range_of_video_reach_black_and_white() {
+        let mut planes = halves((8, 2));
+        planes.limited = true;
+        planes.samples[0] = [16, 235, 0, 255, 126, 16, 235, 126].repeat(2).into();
+        planes.samples[1] = Arc::from([128; 4]);
+        planes.samples[2] = Arc::from([128; 4]);
+        let mut recorder = page(8, 2);
+        let sampling = Sampling::Mipmap(bunny_ui::render::web::Tiling::PAGE);
+        recorder.push(Command::Planes { planes: Arc::new(planes), area: area(0.0, 0.0, 8.0, 2.0), sampling });
+        let stream = recorder.finish();
+        if channel::open().is_none() {
+            return;
+        }
+        let drawn = draw(&stream).expect("drawn on the GPU");
+        for (pixel, wanted) in drawn.pixels.iter().zip([0_u8, 255, 0, 255, 128, 0, 255, 128]) {
+            assert!([pixel.r, pixel.g, pixel.b].iter().all(|side| side.abs_diff(wanted) <= 1), "{pixel:?} {wanted}");
         }
     }
 
