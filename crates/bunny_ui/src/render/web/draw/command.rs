@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use crate::render::web::vector::{Dither, IntRect, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint};
+use crate::render::web::vector::{
+    ChromeTiles, Dither, IntRect, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint,
+};
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::Rgba;
@@ -245,11 +247,20 @@ pub struct Project {
 
 /// What a stream is drawn into: a plain pixmap, a page layer Chrome tiles, a window of one, or
 /// the pixels `window` (sides not negative) of a plain pixmap, drawn in that pixmap's pixels.
+/// `tiles` are those Chrome cuts a layer into by default on the display it draws for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
     Plain { width: u32, height: u32 },
-    Page { width: u32, height: u32 },
-    Window { window: IntRect, layer: IntRect },
+    Page {
+        width: u32,
+        height: u32,
+        tiles: ChromeTiles,
+    },
+    Window {
+        window: IntRect,
+        layer: IntRect,
+        tiles: ChromeTiles,
+    },
     Cropped { window: IntRect },
 }
 
@@ -257,7 +268,7 @@ impl Surface {
     /// The pixels the surface holds, in its own pixels.
     pub fn area(self) -> Area {
         let (left, top, right, bottom) = match self {
-            Self::Plain { width, height } | Self::Page { width, height } => (0, 0, width, height),
+            Self::Plain { width, height } | Self::Page { width, height, .. } => (0, 0, width, height),
             Self::Window { window, .. } => (0, 0, window.width(), window.height()),
             #[allow(
                 clippy::cast_sign_loss,
@@ -281,10 +292,19 @@ impl Surface {
     pub(crate) fn grid(self) -> Option<Grid> {
         match self {
             Self::Plain { .. } | Self::Cropped { .. } => None,
-            Self::Page { width, height } => Some(Grid::whole(width, height)),
-            Self::Window { window, layer } => Some(Grid {
+            Self::Page {
+                width,
+                height,
+                tiles,
+            } => Some(Grid::whole(width, height, tiles)),
+            Self::Window {
+                window,
+                layer,
+                tiles,
+            } => Some(Grid {
                 offset: (window.left, window.top),
                 layer,
+                tiles,
             }),
         }
     }
@@ -455,6 +475,7 @@ mod tests {
         let mut recorder = Recorder::new(Surface::Page {
             width: 4,
             height: 4,
+            tiles: ChromeTiles::SOFTWARE,
         });
         recorder.push(Command::PopClip);
         recorder.push(Command::PushLayer);

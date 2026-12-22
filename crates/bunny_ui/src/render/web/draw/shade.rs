@@ -410,7 +410,12 @@ fn tiled(
     grid: Option<Grid>,
     mut part: impl FnMut(Region, (i64, i64)) -> ByteMask,
 ) -> ByteMask {
-    let Some(Grid { offset, layer }) = grid else {
+    let Some(Grid {
+        offset,
+        layer,
+        tiles,
+    }) = grid
+    else {
         return part(region, (0, 0));
     };
     let [left, top, right, bottom] = region;
@@ -427,7 +432,7 @@ fn tiled(
         pixel(right + dx),
         pixel(bottom + dy),
     );
-    for tile in LayerTiles::of(layer).covering(bounds) {
+    for tile in LayerTiles::of(layer, tiles).covering(bounds) {
         let owned = tile.owned.intersect(bounds);
         let (ox, oy) = tile.origin;
         let scanned = IntRect::new(

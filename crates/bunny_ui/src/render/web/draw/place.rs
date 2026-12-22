@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use crate::render::web::vector::{
-    IntRect, SkiaBlit, SkiaMatrix, SkiaPath, SkiaPoint, SkiaRasterizer,
+    ChromeTiles, IntRect, SkiaBlit, SkiaMatrix, SkiaPath, SkiaPoint, SkiaRasterizer,
 };
 
 use crate::render::web::draw::area::Area;
@@ -328,10 +328,12 @@ impl Place {
     /// `layer`, as `cc` rasters what such a layer holds, until [`Place::leave_tiles`].
     pub(crate) fn enter_tiles(&mut self, layer: IntRect) {
         self.outer_grids.push(self.grid);
+        let tiles = self.grid.map_or(ChromeTiles::SOFTWARE, |grid| grid.tiles);
         let size = |from: i32, to: i32| u32::try_from(to - from).unwrap_or(0);
         self.grid = Some(Grid {
             offset: (-layer.left, -layer.top),
             layer: IntRect::from_size(size(layer.left, layer.right), size(layer.top, layer.bottom)),
+            tiles,
         });
     }
 

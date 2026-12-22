@@ -260,11 +260,21 @@ impl Tiling {
         rows: ChromeTiles::SOFTWARE,
     };
 
-    /// The tiles of a composited layer `width` by `height` pixels whose corner is the canvas
-    /// pixel `origin`.
+    /// The page's tiles where `tiles` are the default ones, from the canvas's corner.
     #[must_use]
-    pub fn layer(origin: (i32, i32), width: f64, height: f64) -> Self {
-        let (columns, rows) = ChromeTiles::in_layer(width, height);
+    pub const fn page(tiles: ChromeTiles) -> Self {
+        Self {
+            origin: (0, 0),
+            columns: tiles,
+            rows: tiles,
+        }
+    }
+
+    /// The tiles of a composited layer `width` by `height` pixels whose corner is the canvas
+    /// pixel `origin`, where `tiles` are the default ones.
+    #[must_use]
+    pub fn layer(tiles: ChromeTiles, origin: (i32, i32), width: f64, height: f64) -> Self {
+        let (columns, rows) = tiles.in_layer(width, height);
         Self {
             origin,
             columns,
@@ -818,20 +828,30 @@ mod tests {
         assert_eq!(starts, [false, true, false, true]);
     }
 
+    /// Chrome's CPU raster at two device pixels a CSS pixel, against its picture with the tile
+    /// size forced to either.
+    #[test]
+    fn a_dense_displays_tiles_are_twice_as_large() {
+        let page = Tiling::page(ChromeTiles::on_display(2.0));
+        assert_eq!([0, 510, 511, 1021].map(|x| page.column(x)), [0, 0, 510, 1020]);
+        assert_eq!([254, 255, 510, 511].map(|x| page.starts_column(x)), [false, false, false, true]);
+        assert_eq!(Tiling::page(ChromeTiles::on_display(1.5)), Tiling::PAGE);
+    }
+
     #[test]
     fn a_composited_layers_tiles_start_at_its_corner_and_fit_it() {
-        let layer = Tiling::layer((-24, 21), 2000.0, 700.0);
+        let layer = Tiling::layer(ChromeTiles::SOFTWARE, (-24, 21), 2000.0, 700.0);
         assert_eq!([0, 230, 231].map(|x| layer.column(x)), [-24, -24, 230]);
         assert!(layer.starts_column(231));
         assert_eq!([21, 275, 276].map(|y| layer.row(y)), [21, 21, 275]);
-        let short = Tiling::layer((-24, 21), 2000.0, 200.0);
+        let short = Tiling::layer(ChromeTiles::SOFTWARE, (-24, 21), 2000.0, 200.0);
         assert_eq!(
             [486, 487].map(|x| short.column(x)),
             [-24, 486],
             "512 wide when short"
         );
         assert_eq!(short.row(220), 21, "one tile down");
-        let small = Tiling::layer((10, 10), 300.0, 200.0);
+        let small = Tiling::layer(ChromeTiles::SOFTWARE, (10, 10), 300.0, 200.0);
         assert!(!small.starts_column(265), "a small layer is one tile");
     }
 

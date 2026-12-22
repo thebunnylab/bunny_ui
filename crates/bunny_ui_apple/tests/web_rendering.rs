@@ -2,6 +2,7 @@
 
 use bunny_ui::render::web::{Area, Backend, Command, Cpu, Recorder, Rgba, Rounded, Surface, lower};
 use bunny_ui::render::web::{BoxShadow, Cast, Coverage, IntRect};
+use bunny_ui::render::web::vector::ChromeTiles;
 
 #[test]
 fn metal_web_pixels_match_cpu_for_translucent_curves_and_clips() {
@@ -61,10 +62,12 @@ fn metal_web_glyph_masks_and_shadows_match_at_every_coverage_in_cropped_tiles() 
         Surface::Page {
             width: 64,
             height: 48,
+            tiles: ChromeTiles::SOFTWARE,
         },
         Surface::Window {
             window: IntRect::new(20, 10, 84, 58),
             layer: IntRect::new(0, 0, 120, 100),
+            tiles: ChromeTiles::SOFTWARE,
         },
         Surface::Cropped {
             window: IntRect::new(20, 10, 84, 58),
@@ -401,6 +404,7 @@ fn metal_streams_that_turn_to_the_cpu_midway_match_cpu_in_and_out_of_layers() {
         let mut recording = Recorder::new(Surface::Window {
             window: IntRect::new(20, 10, 150, 98),
             layer: IntRect::new(0, 0, 200, 120),
+            tiles: ChromeTiles::SOFTWARE,
         });
         recording.push(Command::Fill {
             area: area(0., 0., 200., 120.),
@@ -474,6 +478,7 @@ fn metal_pictures_kept_for_later_draws_match_cpu_after_the_arena_empties() {
         let mut recording = Recorder::new(Surface::Window {
             window: IntRect::new(700, 300, 764, 348),
             layer: IntRect::new(0, 0, 2048, 1024),
+            tiles: ChromeTiles::SOFTWARE,
         });
         recording.push(Command::Fill {
             area: Area {

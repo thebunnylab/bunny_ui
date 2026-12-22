@@ -4,7 +4,7 @@
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::{Rgba, bytes, pixel};
 use crate::render::web::vector::{
-    IntRect, LayerTiles, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint,
+    ChromeTiles, IntRect, LayerTiles, SkiaBlit, SkiaColor, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint,
     SkiaRRect, SkiaRasterizer, Span, SpanSink,
 };
 
@@ -280,14 +280,17 @@ pub(crate) fn figure_area(figure: &SkiaFigure) -> Option<Area> {
 pub(crate) struct Grid {
     pub(crate) offset: (i32, i32),
     pub(crate) layer: IntRect,
+    /// The tiles Chrome cuts a layer into by default.
+    pub(crate) tiles: ChromeTiles,
 }
 
 impl Grid {
     /// A canvas that is its whole layer.
-    pub(crate) fn whole(width: u32, height: u32) -> Self {
+    pub(crate) fn whole(width: u32, height: u32, tiles: ChromeTiles) -> Self {
         Self {
             offset: (0, 0),
             layer: IntRect::from_size(width, height),
+            tiles,
         }
     }
 }
@@ -322,7 +325,12 @@ pub(crate) fn fill<T: Runs>(
         return;
     }
     let held = (-frame.left, -frame.top);
-    let Some(Grid { offset, layer }) = grid else {
+    let Some(Grid {
+        offset,
+        layer,
+        tiles,
+    }) = grid
+    else {
         let owned = moved(clip.intersect(frame), held);
         target.enter_tile(moved(clip, held), held.1);
         let mut sink = Owned {
@@ -335,7 +343,7 @@ pub(crate) fn fill<T: Runs>(
     };
     let back = (-offset.0, -offset.1);
     let clip = moved(clip, offset);
-    for tile in LayerTiles::of(layer).covering(moved(bounds, offset)) {
+    for tile in LayerTiles::of(layer, tiles).covering(moved(bounds, offset)) {
         let (ox, oy) = tile.origin;
         let tile_clip = tile.clip.intersect(moved(clip, (-ox, -oy)));
         if tile_clip.is_empty() {

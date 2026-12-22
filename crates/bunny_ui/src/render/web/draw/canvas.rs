@@ -19,7 +19,7 @@ use crate::render::web::draw::shadow::{ByteMask, mul_div_255};
 use crate::render::web::draw::shapes::{Mask, Polygon, Rounded, box_pass, box_radii};
 use crate::render::web::draw::skia::{self, Grid, Paint, Runs, Shape};
 use crate::render::web::vector::{
-    FillRule, IntRect, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint, SkiaRasterizer, SkiaVerb, Span,
+    ChromeTiles, FillRule, IntRect, SkiaFigure, SkiaMatrix, SkiaPath, SkiaPoint, SkiaRasterizer, SkiaVerb, Span,
 };
 
 #[allow(
@@ -946,18 +946,19 @@ impl Canvas {
     }
 
     /// A page canvas, which Chrome rasterizes in tiles.
-    pub(crate) fn page(width: u32, height: u32) -> Self {
+    pub(crate) fn page(width: u32, height: u32, tiles: ChromeTiles) -> Self {
         let mut canvas = Self::new(width, height);
-        canvas.place.grid = Some(Grid::whole(width, height));
+        canvas.place.grid = Some(Grid::whole(width, height, tiles));
         canvas
     }
 
     /// The pixels `window` of a page canvas `layer` large, tiled as the whole page would be.
-    pub(crate) fn page_window(window: IntRect, layer: IntRect) -> Self {
+    pub(crate) fn page_window(window: IntRect, layer: IntRect, tiles: ChromeTiles) -> Self {
         let mut canvas = Self::new(window.width(), window.height());
         canvas.place.grid = Some(Grid {
             offset: (window.left, window.top),
             layer,
+            tiles,
         });
         canvas
     }
@@ -2637,7 +2638,7 @@ mod tests {
         for window in windows {
             for rect in rects {
                 for clip in [None, Some(area(5.0, 7.0, 260.0, 300.0))] {
-                    let mut fast = Canvas::page_window(window, layer);
+                    let mut fast = Canvas::page_window(window, layer, ChromeTiles::SOFTWARE);
                     fast.fill(area(0.0, 0.0, 508.0, 508.0), Rgba::new(90, 90, 90, 128));
                     if let Some(clip) = clip {
                         fast.push_clip(clip);
@@ -2928,7 +2929,7 @@ mod tests {
             path.resolve_convexity();
             SkiaFigure::Path(path)
         };
-        let mut canvas = Canvas::page(992, 900);
+        let mut canvas = Canvas::page(992, 900, ChromeTiles::SOFTWARE);
         canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
         canvas.push_rounded_clip(Rounded::new(
             area(16.0, 347.0, 712.0, 839.0),
@@ -2953,7 +2954,7 @@ mod tests {
 
     #[test]
     fn the_sides_of_a_ring_missing_its_top_overlap_where_their_miters_round_alike() {
-        let mut canvas = Canvas::page(992, 900);
+        let mut canvas = Canvas::page(992, 900, ChromeTiles::SOFTWARE);
         canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
         let outer = Rounded::new(
             area(16.0, 347.0, 712.0, 839.0),
@@ -3065,7 +3066,7 @@ mod tests {
 
     fn page_shadow_of_circle(window: IntRect) -> Pixmap {
         use crate::render::web::draw::shade::{self, BoxShadow, Cast, Keeping};
-        let mut canvas = Canvas::page_window(window, IntRect::from_size(992, 900));
+        let mut canvas = Canvas::page_window(window, IntRect::from_size(992, 900), ChromeTiles::SOFTWARE);
         canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
         let (left, top) = (f64::from(744 - window.left), f64::from(718 - window.top));
         let shadow = BoxShadow {
@@ -3117,7 +3118,7 @@ mod tests {
     #[test]
     fn an_unblurred_shadow_is_scanned_inside_a_clip_on_whole_pixels() {
         use crate::render::web::draw::shade::{self, BoxShadow, Cast, Keeping};
-        let mut canvas = Canvas::page(992, 900);
+        let mut canvas = Canvas::page(992, 900, ChromeTiles::SOFTWARE);
         canvas.fill(area(0.0, 0.0, 992.0, 900.0), Rgba::WHITE);
         canvas.push_clip(area(744.0, 665.0, 968.0, 766.0));
         let shadow = BoxShadow {
