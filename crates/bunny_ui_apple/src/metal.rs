@@ -65,6 +65,8 @@ mod window;
 mod hosting;
 #[cfg(target_os = "macos")]
 mod strip;
+#[cfg(all(target_os = "macos", feature = "web-renderer"))]
+mod blur;
 pub(crate) mod channel;
 #[cfg(all(target_os = "macos", feature = "web-renderer"))]
 pub mod tiles;
