@@ -22,12 +22,13 @@ pub struct AppConfig {
     title: Option<String>,
     size: Size,
     update_checks: bool,
+    scene_bar: Option<f64>,
 }
 
 impl AppConfig {
     /// The window titled after the app, at the house size.
     pub fn new() -> AppConfig {
-        AppConfig { title: None, size: Size { width: 1024.0, height: 640.0 }, update_checks: true }
+        AppConfig { title: None, size: Size { width: 1024.0, height: 640.0 }, update_checks: true, scene_bar: None }
     }
 
     /// The window's title, when it is not the app's name.
@@ -51,6 +52,23 @@ impl AppConfig {
         self.update_checks = on;
         self
     }
+
+    /// The scene runs up to the window's top edge and draws the bar
+    /// there, `height` points tall. It means something on macOS only: the
+    /// system's bar turns clear, the title is not drawn, and the three
+    /// native buttons stand centred in the scene's bar, at its leading
+    /// end. Leave [`AppConfig::NATIVE_BUTTONS`] points free for them, and
+    /// mark the bar with `.window_drag_region()` so the window moves by
+    /// it. Everywhere else the window keeps the system's bar and this
+    /// goes unread.
+    pub fn scene_title_bar(mut self, height: f64) -> AppConfig {
+        self.scene_bar = Some(height);
+        self
+    }
+
+    /// The room the native buttons take at the leading end of a bar the
+    /// scene draws, on macOS.
+    pub const NATIVE_BUTTONS: f64 = 80.0;
 }
 
 impl Default for AppConfig {
@@ -690,6 +708,35 @@ pub mod __private {
         }
     }
 
+    /// The app's window, with the bar the app asked for.
+    #[cfg(all(feature = "shell", target_os = "macos"))]
+    fn open(title: &str, config: &AppConfig, root: impl Views) {
+        use crate::platform::{Chrome, CoreGraphicsImageEngine, CoreTextEngine, Lights, run_window_chrome};
+        use std::rc::Rc;
+
+        /// The diameter macOS draws one button at, and how far the first
+        /// stands from the window's edge.
+        const BUTTON: f64 = 14.0;
+        const INSET: f64 = 16.0;
+
+        let Some(height) = config.scene_bar else {
+            return crate::run_window(title, config.size, root);
+        };
+        let runtime = bunny_ui_core::runtime::Runtime::new()
+            .text_engine(Rc::new(CoreTextEngine::new()))
+            .image_engine(Rc::new(CoreGraphicsImageEngine::new()));
+        let lights = Lights::at(INSET, ((height - BUTTON) / 2.0).max(0.0));
+        run_window_chrome(title, config.size, Chrome::SceneAt(lights), runtime, root);
+    }
+
+    #[cfg(all(
+        feature = "shell",
+        any(target_os = "ios", target_os = "windows", target_os = "linux", target_os = "android"),
+    ))]
+    fn open(title: &str, config: &AppConfig, root: impl Views) {
+        crate::run_window(title, config.size, root)
+    }
+
     /// Says who the app is, then opens its window with the first view.
     #[cfg(all(
         feature = "shell",
@@ -714,8 +761,8 @@ pub mod __private {
         // very binary, and no window opens
         preview_host(preview);
         updater_host(updater, config.update_checks);
-        let title = config.title.unwrap_or_else(|| identity.name.to_string());
-        crate::run_window(&title, config.size, root())
+        let title = config.title.clone().unwrap_or_else(|| identity.name.to_string());
+        open(&title, &config, root())
     }
 
     /// A hot build: the window opens on the view of the generation
@@ -733,7 +780,7 @@ pub mod __private {
         _updater: UpdaterSettings,
     ) {
         set_identity(identity);
-        let title = config.title.unwrap_or_else(|| identity.name.to_string());
+        let title = config.title.clone().unwrap_or_else(|| identity.name.to_string());
         // Android names no folder an app may write but the activity's own
         #[cfg(target_os = "android")]
         let scratch = crate::platform::data_dir();
@@ -744,7 +791,7 @@ pub mod __private {
         // process — and a preview build asked to host renders them instead
         // of opening the window
         preview_host(preview);
-        crate::run_window(&title, config.size, root)
+        open(&title, &config, root)
     }
 
     /// The page starts from `start`; here there is only the name to say.
