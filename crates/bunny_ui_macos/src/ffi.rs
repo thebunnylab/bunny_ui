@@ -480,6 +480,24 @@ type CloseGate = std::rc::Rc<dyn Fn(usize) -> bool>;
 
 thread_local! {
     static CLOSE_GATE: RefCell<Option<CloseGate>> = const { RefCell::new(None) };
+    static QUIT_GATE: RefCell<Option<QuitGate>> = const { RefCell::new(None) };
+}
+
+type QuitGate = std::rc::Rc<dyn Fn() -> bool>;
+
+/// Installs the app's answer to a quit the system asks for.
+pub fn set_quit_gate(gate: QuitGate) {
+    QUIT_GATE.with(|slot| *slot.borrow_mut() = Some(gate));
+}
+
+/// Whether the app may go now. With no window left there is no one to ask:
+/// that is the `terminate:` of the last window's own close.
+pub fn may_quit() -> bool {
+    if WINDOWS.with(|windows| windows.borrow().is_empty()) {
+        return true;
+    }
+    let gate = QUIT_GATE.with(|slot| slot.borrow().clone());
+    gate.is_none_or(|gate| gate())
 }
 
 /// Installs the owning application's user-close decision gate.

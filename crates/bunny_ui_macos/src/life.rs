@@ -107,6 +107,14 @@ extern "C" fn bridge_reopen(_this: Id, _sel: Sel, _app: Id, _visible: ObjcBool) 
     ObjcBool::YES
 }
 
+/// `applicationShouldTerminate:` — every way out the system has: Quit in
+/// the Dock, a logout, a quit Apple event, and the menu's own when the app
+/// declares no command for it. The windows are asked first, as their close
+/// buttons would ask them; `NSTerminateNow` (1) or `NSTerminateCancel` (0).
+extern "C" fn bridge_should_terminate(_this: Id, _sel: Sel, _app: Id) -> u64 {
+    u64::from(crate::ffi::may_quit())
+}
+
 /// `application:openURLs:` — a url the system handed this app: each
 /// one an argument of a reopen, the same event the spool delivers.
 extern "C" fn bridge_open_urls(_this: Id, _sel: Sel, _app: Id, urls: Id) {
@@ -202,7 +210,12 @@ fn delegate() -> Id {
         let instance = unsafe {
             let name = CString::new("BunnyAppDelegate").expect("class name");
             let bridge = objc_allocateClassPair(class("NSObject"), name.as_ptr(), 0);
-            let methods: [(&str, *const c_void, &str); 6] = [
+            let methods: [(&str, *const c_void, &str); 7] = [
+                (
+                    "applicationShouldTerminate:",
+                    bridge_should_terminate as *const c_void,
+                    "Q@:@",
+                ),
                 (
                     "applicationShouldHandleReopen:hasVisibleWindows:",
                     bridge_reopen as *const c_void,

@@ -824,6 +824,10 @@ impl App {
     /// may replace/remove itself or close/open windows; recursive requests for
     /// the same window fail with [`WindowError::CloseInProgress`].
     ///
+    /// A quit the system asks for (Quit in the Dock, a logout, a quit Apple
+    /// event) asks every window too: Cancel keeps the app, and brings that
+    /// window forward; Hide does not hold it. [`App::quit`] asks no one.
+    ///
     /// # Errors
     /// Returns [`WindowError::StaleWindow`] for a closed or foreign ID.
     pub fn on_close_requested(
@@ -862,6 +866,28 @@ impl App {
             self.close_children(id);
         }
         Ok(action)
+    }
+
+    /// Whether every window lets the app go, for a quit the system asks
+    /// for. The first to refuse ends the asking and comes forward: the
+    /// person may have quit from the Dock, with the reason out of sight.
+    fn quit_decision(&self) -> bool {
+        for id in self.windows() {
+            // one a callback closed meanwhile has nothing left to say
+            let Some(slot) = self.slot(id) else { continue };
+            match slot.lifecycle.decide() {
+                // hiding answers the close button, not the end of the app
+                Ok(CloseAction::Close | CloseAction::Hide) => {}
+                Ok(CloseAction::Cancel) | Err(_) => {
+                    if self.slot(id).is_some() {
+                        let _ = self.show(id);
+                        let _ = self.focus(id);
+                    }
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Requests closure through the same policy as the native close button.
@@ -925,6 +951,10 @@ impl AppInner {
         let closing = App {
             inner: Rc::clone(&self),
         };
+        let quitting = App {
+            inner: Rc::clone(&self),
+        };
+        ffi::set_quit_gate(Rc::new(move || quitting.quit_decision()));
         ffi::set_close_gate(Rc::new(move |window| {
             let id = closing
                 .inner
