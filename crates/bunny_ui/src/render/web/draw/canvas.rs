@@ -102,6 +102,128 @@ fn mean(texels: [Rgba; 4], (across, down): (f64, f64)) -> Rgba {
     )
 }
 
+/// An image stretched a row at a time by the same columns, many pixels between two of its texels:
+/// what [`bilinear`] makes of each, worked out side by side where every texel is opaque.
+struct Stretch<'i> {
+    image: &'i Pixmap,
+    /// Where each column samples the image.
+    columns: Vec<f64>,
+    /// The texel left of each column's sample, and how far past it the sample lies.
+    lefts: Vec<u32>,
+    across: Vec<f64>,
+    /// Whether every texel of each row is opaque, once asked.
+    opaque: Vec<Option<bool>>,
+    rows: (u32, u32),
+    /// The weights of the four texels of each column, top left, top right, bottom left and
+    /// bottom right, and their sum.
+    weights: [Vec<f64>; 5],
+}
+
+impl<'i> Stretch<'i> {
+    fn new(image: &'i Pixmap, columns: impl Iterator<Item = f64>) -> Self {
+        let columns: Vec<f64> = columns.collect();
+        let many = columns.len();
+        Self {
+            image,
+            lefts: columns.iter().map(|x| pixel(x.floor())).collect(),
+            across: columns.iter().map(|x| x - x.floor()).collect(),
+            columns,
+            opaque: vec![None; image.height as usize],
+            rows: (0, 0),
+            weights: std::array::from_fn(|_| vec![0.0; many]),
+        }
+    }
+
+    fn texels(&self, row: u32) -> &'i [Rgba] {
+        let width = self.image.width as usize;
+        &self.image.pixels[row as usize * width..(row as usize + 1) * width]
+    }
+
+    /// Takes the samples at `y` of the image; whether they lie between opaque texels.
+    fn opaque_row(&mut self, y: f64) -> bool {
+        if y.is_nan() || self.across.iter().any(|x| x.is_nan()) {
+            return false;
+        }
+        let top = pixel(y.floor());
+        self.rows = (top, (top + 1).min(self.image.height - 1));
+        let opaque = [self.rows.0, self.rows.1].into_iter().all(|row| {
+            self.opaque[row as usize].unwrap_or_else(|| {
+                let opaque = self.texels(row).iter().all(|texel| texel.a == u8::MAX);
+                self.opaque[row as usize] = Some(opaque);
+                opaque
+            })
+        });
+        if !opaque {
+            return false;
+        }
+        let down = y - y.floor();
+        let [first, second, third, fourth, sums] = &mut self.weights;
+        let weights = first.iter_mut().zip(second).zip(third).zip(fourth).zip(sums);
+        for ((((first, second), third), (fourth, sum)), across) in weights
+            .map(|(((pair, third), fourth), sum)| ((pair, third), (fourth, sum)))
+            .zip(&self.across)
+        {
+            *first = (1.0 - across) * (1.0 - down);
+            *second = across * (1.0 - down);
+            *third = (1.0 - across) * down;
+            *fourth = across * down;
+            *sum = *first + *second + *third + *fourth;
+        }
+        true
+    }
+
+    /// Writes the columns `within` of the row taken last to `out`.
+    fn fill(&self, within: std::ops::Range<usize>, out: &mut [Rgba]) {
+        /// Pixels worked out at a time.
+        const LANES: usize = 8;
+        let (top, bottom) = (self.texels(self.rows.0), self.texels(self.rows.1));
+        let mut at = within.start;
+        while at < within.end {
+            let left = self.lefts[at];
+            let end = at
+                + self.lefts[at..within.end]
+                    .iter()
+                    .position(|other| *other != left)
+                    .unwrap_or(within.end - at);
+            let right = (left + 1).min(self.image.width - 1) as usize;
+            let left = left as usize;
+            let texels = [top[left], top[right], bottom[left], bottom[right]];
+            let line = &mut out[at - within.start..end - within.start];
+            if let Some(same) = alike(&texels) {
+                line.fill(same);
+                at = end;
+                continue;
+            }
+            let channels = [|texel: Rgba| texel.r, |texel: Rgba| texel.g, |texel: Rgba| texel.b]
+                .map(|of| texels.map(|texel| f64::from(of(texel))));
+            for (index, line) in line.chunks_mut(LANES).enumerate() {
+                let from = at + index * LANES;
+                let mut weights = [[0.0_f64; LANES]; 5];
+                for (lanes, held) in weights.iter_mut().zip(&self.weights) {
+                    lanes[..line.len()].copy_from_slice(&held[from..from + line.len()]);
+                }
+                // past the line's end, no division by nothing
+                weights[4][line.len()..].fill(1.0);
+                let mixed = channels.map(|[first, second, third, fourth]| {
+                    let mut mixed = [0_u8; LANES];
+                    for (lane, mixed) in mixed.iter_mut().enumerate() {
+                        let sum = first.mul_add(weights[0][lane], 0.0);
+                        let sum = second.mul_add(weights[1][lane], sum);
+                        let sum = third.mul_add(weights[2][lane], sum);
+                        let sum = fourth.mul_add(weights[3][lane], sum);
+                        *mixed = channel(sum / weights[4][lane]);
+                    }
+                    mixed
+                });
+                for (lane, pixel) in line.iter_mut().enumerate() {
+                    *pixel = Rgba::opaque(mixed[0][lane], mixed[1][lane], mixed[2][lane]);
+                }
+            }
+            at = end;
+        }
+    }
+}
+
 /// `image` at half its size, rounded down, each pixel the mean of the two by two it covers
 /// weighed by their alpha; an odd last row or column is left out.
 fn halved_smoothly(image: &Pixmap) -> Pixmap {
@@ -2302,12 +2424,38 @@ impl Canvas {
                 .mul_add(size, -0.5)
                 .clamp(0.0, size - 1.0)
         };
+        let (first, last) = (pixel(target.left.floor()), pixel(target.right.ceil()));
+        let mut stretch = Stretch::new(
+            image,
+            (first..last).map(|x| source(x, area.left, area.right, width)),
+        );
+        // the columns covered whole
+        let whole = |x: u32| coverage_byte(overlap(target.left, target.right, x)) == u8::MAX;
+        let from = (first..last).find(|x| whole(*x)).unwrap_or(last);
+        let to = (from..last).rfind(|x| whole(*x)).map_or(from, |x| x + 1);
+        let (edge_right, edge_bottom) = self.bitmap.end();
+        let plain = !self.place.shaped()
+            && from >= self.bitmap.left
+            && to <= edge_right
+            && from < to
+            && (from..to).all(whole);
         for y in pixel(target.top.floor())..pixel(target.bottom.ceil()) {
             let vertical = overlap(target.top, target.bottom, y);
             let row = source(y, area.top, area.bottom, height);
-            for x in pixel(target.left.floor())..pixel(target.right.ceil()) {
+            let opaque = plain
+                && vertical >= 1.0
+                && (self.bitmap.top..edge_bottom).contains(&y)
+                && stretch.opaque_row(row);
+            if opaque {
+                let within = (from - first) as usize..(to - first) as usize;
+                stretch.fill(within, self.bitmap.row_mut(y, from, to));
+            }
+            for x in first..last {
+                if opaque && (from..to).contains(&x) {
+                    continue;
+                }
                 let coverage = overlap(target.left, target.right, x) * vertical;
-                let color = bilinear(image, source(x, area.left, area.right, width), row);
+                let color = bilinear(image, stretch.columns[(x - first) as usize], row);
                 self.blend_texel(x, y, color, coverage);
             }
         }
@@ -3286,5 +3434,61 @@ mod tests {
         canvas.push_clip(area(0.0, f64::NAN, 3.0, 3.0));
         canvas.fill(area(0.0, 0.0, 3.0, 3.0), INK);
         assert_eq!(painted(&canvas.finish()), Vec::<(u32, u32)>::new());
+    }
+
+    #[test]
+    fn an_opaque_image_stretched_side_by_side_is_what_each_pixel_samples() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = |most: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % most
+        };
+        for round in 0..400 {
+            let (width, height) = (1 + next(9) as u32, 1 + next(9) as u32);
+            let pixels: Vec<Rgba> = (0..width * height)
+                .map(|_| {
+                    let alpha = if round % 4 == 0 && next(6) == 0 { next(256) as u8 } else { 255 };
+                    Rgba::new(next(256) as u8, (next(3) * 100) as u8, next(256) as u8, alpha)
+                })
+                .collect();
+            let image = Pixmap { width, height, pixels };
+            let place = |next: &mut dyn FnMut(u64) -> u64| next(400) as f64 / 8.0 - 12.0;
+            let (left, top) = (place(&mut next), place(&mut next));
+            let area = Area {
+                left,
+                top,
+                right: left + 1.0 + next(900) as f64 / 8.0,
+                bottom: top + 1.0 + next(900) as f64 / 8.0,
+            };
+            let mut canvas = Canvas::new(80, 60);
+            canvas.draw_smooth(&image, area);
+            let drawn = canvas.finish();
+            let mut plain = Canvas::new(80, 60);
+            let target = area.intersect(plain.clip());
+            if target.is_empty() || plain.draw_whole(&image, area, target) {
+                continue;
+            }
+            let shown = (area.right - area.left, area.bottom - area.top);
+            if f64::from(width) / shown.0 >= 2.0 && f64::from(height) / shown.1 >= 2.0 {
+                continue;
+            }
+            let source = |device: u32, start: f64, end: f64, size: f64| {
+                ((f64::from(device) + 0.5 - start) / (end - start))
+                    .mul_add(size, -0.5)
+                    .clamp(0.0, size - 1.0)
+            };
+            for y in pixel(target.top.floor())..pixel(target.bottom.ceil()) {
+                let vertical = overlap(target.top, target.bottom, y);
+                let row = source(y, area.top, area.bottom, f64::from(height));
+                for x in pixel(target.left.floor())..pixel(target.right.ceil()) {
+                    let coverage = overlap(target.left, target.right, x) * vertical;
+                    let column = source(x, area.left, area.right, f64::from(width));
+                    plain.blend_texel(x, y, bilinear(&image, column, row), coverage);
+                }
+            }
+            assert!(drawn.pixels == plain.finish().pixels, "round {round}");
+        }
     }
 }

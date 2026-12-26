@@ -293,8 +293,6 @@ pub(crate) fn filter_layer((bitmap, origin): (&mut Pixmap, (u32, u32)), clip: Ar
         return;
     };
     let margin = chain.margin;
-    let mut planes = Planes::read((bitmap, origin), painted, margin, Beyond::Transparent);
-    planes.run(&chain.filters);
     #[allow(clippy::cast_precision_loss, reason = "pixel coordinates")]
     let reach = Area {
         left: painted.left - margin as f64,
@@ -302,7 +300,13 @@ pub(crate) fn filter_layer((bitmap, origin): (&mut Pixmap, (u32, u32)), clip: Ar
         right: painted.right + margin as f64,
         bottom: painted.bottom + margin as f64,
     };
-    planes.write((bitmap, origin), reach.intersect(clip));
+    let reach = reach.intersect(clip);
+    if blurred((bitmap, origin), (painted, reach), chain, Beyond::Transparent) {
+        return;
+    }
+    let mut planes = Planes::read((bitmap, origin), painted, margin, Beyond::Transparent);
+    planes.run(&chain.filters);
+    planes.write((bitmap, origin), reach);
 }
 
 /// Runs `filters` over what is painted inside `area`, as `backdrop-filter` does: blurs see
@@ -315,9 +319,96 @@ pub(crate) fn filter_backdrop(
     if area.is_empty() || bitmap.width == 0 || bitmap.height == 0 {
         return;
     }
+    if blurred((bitmap, origin), (area, area), chain, Beyond::Mirrored) {
+        return;
+    }
     let mut planes = Planes::read((bitmap, origin), area, chain.margin, Beyond::Mirrored);
     planes.run(&chain.filters);
     planes.write((bitmap, origin), area);
+}
+
+/// Blurs `area` into `reach` as the planes do when `filters` do no more than blur, without parting the
+/// channels: the raster blur takes and leaves bytes. Whether it did.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "windows lie within a few blur radii of the bitmap, whose sides fit in u32"
+)]
+fn blurred(
+    (bitmap, (ox, oy)): (&mut Pixmap, (u32, u32)),
+    (area, reach): (Area, Area),
+    chain: &Chain,
+    beyond: Beyond,
+) -> bool {
+    let mut passes = Vec::with_capacity(chain.filters.len());
+    for filter in &chain.filters {
+        let Filter::Blur(sigma) = *filter else {
+            return false;
+        };
+        if Gauss::is_identity(sigma) {
+            continue;
+        }
+        let Some(gauss) = Gauss::new(sigma) else {
+            return false;
+        };
+        passes.push(gauss);
+    }
+    let (ox, oy) = (i64::from(ox), i64::from(oy));
+    let (floor_x, floor_y) = (area.left.floor() as i64, area.top.floor() as i64);
+    let (ceil_x, ceil_y) = (area.right.ceil() as i64, area.bottom.ceil() as i64);
+    let (x0, y0) = (floor_x.max(ox), floor_y.max(oy));
+    let x1 = ceil_x.min(ox + i64::from(bitmap.width));
+    let y1 = ceil_y.min(oy + i64::from(bitmap.height));
+    if x0 >= x1 || y0 >= y1 {
+        return false;
+    }
+    let (left, top) = (floor_x - chain.margin, floor_y - chain.margin);
+    let width = (ceil_x + chain.margin - left).max(0) as usize;
+    let height = (ceil_y + chain.margin - top).max(0) as usize;
+    // where each column and row of the window lies in the bitmap, if it does
+    let place = |at: i64, (first, last): (i64, i64), (from, side): (i64, u32)| {
+        let at = if beyond == Beyond::Mirrored { mirror(at, first, last) } else { at };
+        u32::try_from(at - from).ok().filter(|at| *at < side).map(|at| at as usize)
+    };
+    let columns: Vec<Option<usize>> = (left..left + width as i64)
+        .map(|x| place(x, (x0, x1 - 1), (ox, bitmap.width)))
+        .collect();
+    let stride = bitmap.width as usize;
+    let mut pixels = vec![[0_u8; 4]; width * height];
+    for (y, line) in (top..).zip(pixels.chunks_exact_mut(width)) {
+        let Some(row) = place(y, (y0, y1 - 1), (oy, bitmap.height)) else {
+            continue;
+        };
+        let row = &bitmap.pixels[row * stride..(row + 1) * stride];
+        for (pixel, column) in line.iter_mut().zip(&columns) {
+            if let Some(column) = column {
+                *pixel = crate::render::web::draw::color::bytes(row[*column]);
+            }
+        }
+    }
+    for gauss in passes {
+        gauss.blur(&mut pixels, width);
+    }
+    let (x0, y0) = ((reach.left.floor() as i64).max(ox), (reach.top.floor() as i64).max(oy));
+    let x1 = (reach.right.ceil() as i64).min(ox + i64::from(bitmap.width));
+    let y1 = (reach.bottom.ceil() as i64).min(oy + i64::from(bitmap.height));
+    let (x0, x1) = (x0.max(left), x1.min(left + width as i64));
+    let (y0, y1) = (y0.max(top), y1.min(top + height as i64));
+    for y in y0..y1 {
+        if x0 >= x1 {
+            break;
+        }
+        let from = (y - top) as usize * width + (x0 - left) as usize;
+        let to = (y - oy) as usize * stride + (x0 - ox) as usize;
+        let many = (x1 - x0) as usize;
+        for (target, [r, g, b, a]) in
+            bitmap.pixels[to..to + many].iter_mut().zip(&pixels[from..from + many])
+        {
+            *target = Rgba::new((*r).min(*a), (*g).min(*a), (*b).min(*a), *a);
+        }
+    }
+    true
 }
 
 /// Share the mirror boundary and write-back rules with the software filter.
@@ -555,5 +646,53 @@ mod tests {
         );
         assert_eq!(bitmap.pixel(3, 3), Some(Rgba::opaque(128, 0, 0)));
         assert_eq!(bitmap.pixel(7, 7), Some(RED));
+    }
+
+    #[test]
+    fn a_blur_of_bytes_is_the_one_the_planes_draw() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = |most: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % most
+        };
+        let mut taken = 0;
+        for round in 0..300 {
+            let (width, height) = (1 + next(40) as u32, 1 + next(40) as u32);
+            let pixels = (0..width * height)
+                .map(|_| {
+                    let a = [0, 255, next(256) as u8][next(3) as usize];
+                    let mut channel = || next(u64::from(a) + 1) as u8;
+                    Rgba::new(channel(), channel(), channel(), a)
+                })
+                .collect();
+            let bitmap = Pixmap { width, height, pixels };
+            let origin = (next(9) as u32, next(9) as u32);
+            let mut edge = |most: u64| next(most * 4) as f64 / 4.0;
+            let (left, top) = (edge(40), edge(40));
+            let area = Area { left, top, right: left + 0.25 + edge(40), bottom: top + 0.25 + edge(40) };
+            let sigmas = [[0.4, 1.0, 2.5, 6.0][next(4) as usize], 1.5];
+            let filters = sigmas[..1 + next(2) as usize].iter().map(|s| Filter::Blur(*s)).collect();
+            let chain = Chain { filters, margin: 1 + next(20) as i64 };
+            let grown = Area {
+                left: left - next(5) as f64,
+                top: top - next(5) as f64,
+                right: area.right + next(5) as f64,
+                bottom: area.bottom + next(5) as f64,
+            };
+            for (reach, beyond) in [(area, Beyond::Mirrored), (grown, Beyond::Transparent)] {
+                let (mut bytes, mut planed) = (bitmap.clone(), bitmap.clone());
+                if !blurred((&mut bytes, origin), (area, reach), &chain, beyond) {
+                    continue;
+                }
+                taken += 1;
+                let mut planes = Planes::read((&planed, origin), area, chain.margin, beyond);
+                planes.run(&chain.filters);
+                planes.write((&mut planed, origin), reach);
+                assert!(bytes.pixels == planed.pixels, "round {round} {beyond:?}");
+            }
+        }
+        assert!(taken > 150, "{taken}");
     }
 }

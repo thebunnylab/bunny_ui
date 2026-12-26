@@ -82,71 +82,103 @@ impl Gauss {
 
     /// Blurs `pixels`, rows `width` long, across and then down; what lies past them is clear.
     pub(crate) fn blur(&self, pixels: &mut [[u8; 4]], width: usize) {
-        let height = pixels.len().checked_div(width).unwrap_or(0);
-        let mut line = Vec::with_capacity(width.max(height));
-        let mut rings = self.passes.map(|size| vec![[0_u64; 4]; size]);
-        for row in pixels.chunks_exact_mut(width) {
-            line.clear();
-            line.extend_from_slice(row);
-            self.line(&line, row.iter_mut(), &mut rings);
+        if width == 0 {
+            return;
         }
-        for column in 0..width {
-            line.clear();
-            line.extend(pixels.iter().skip(column).step_by(width).copied());
-            self.line(
-                &line,
-                pixels.iter_mut().skip(column).step_by(width),
-                &mut rings,
-            );
-            debug_assert_eq!(line.len(), height);
+        let height = pixels.len() / width;
+        let mut passes = Passes::new(self);
+        let mut lines = vec![[[0; 4]; LINES]; width.max(height)];
+        for block in pixels.chunks_mut(width * LINES) {
+            for (line, row) in block.chunks_exact(width).enumerate() {
+                for (held, pixel) in lines.iter_mut().zip(row) {
+                    held[line] = *pixel;
+                }
+            }
+            passes.run(self, &mut lines[..width]);
+            for (line, row) in block.chunks_exact_mut(width).enumerate() {
+                for (held, pixel) in lines.iter().zip(row) {
+                    *pixel = held[line];
+                }
+            }
+        }
+        for left in (0..width).step_by(LINES) {
+            let many = LINES.min(width - left);
+            for (held, row) in lines.iter_mut().zip(pixels.chunks_exact(width)) {
+                held[..many].copy_from_slice(&row[left..left + many]);
+            }
+            passes.run(self, &mut lines[..height]);
+            for (held, row) in lines.iter().zip(pixels.chunks_exact_mut(width)) {
+                row[left..left + many].copy_from_slice(&held[..many]);
+            }
+        }
+    }
+}
+
+/// How many lines are blurred side by side.
+const LINES: usize = 16;
+
+/// The four channels of as many pixels, one of each line.
+type Lanes = [u32; LINES * 4];
+
+/// The windows of the three passes over [`LINES`] lines.
+struct Passes {
+    rings: [Vec<Lanes>; 3],
+}
+
+impl Passes {
+    fn new(gauss: &Gauss) -> Self {
+        Self {
+            rings: gauss.passes.map(|size| vec![[0; LINES * 4]; size]),
         }
     }
 
-    /// One line blurred into `out`, each output centered on its own input.
-    fn line<'p>(
-        &self,
-        source: &[[u8; 4]],
-        out: impl Iterator<Item = &'p mut [u8; 4]>,
-        rings: &mut [Vec<[u64; 4]>; 3],
-    ) {
-        for ring in rings.iter_mut() {
-            ring.fill([0; 4]);
+    /// Blurs `lines` along them, each output centered on its own input. The sums fit 32 bits up
+    /// to [`WIDEST`].
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the factor of a window of two or more, and the high half of a product, fit"
+    )]
+    fn run(&mut self, gauss: &Gauss, lines: &mut [[[u8; 4]; LINES]]) {
+        for ring in &mut self.rings {
+            ring.fill([0; LINES * 4]);
         }
-        let mut sums = [[0_u64; 4], [0_u64; 4], [self.half; 4]];
+        let half = gauss.half as u32;
+        let factor = gauss.factor as u32;
+        let (mut first, mut second): (Lanes, Lanes) = ([0; LINES * 4], [0; LINES * 4]);
+        let mut third: Lanes = [half; LINES * 4];
         let mut cursors = [0_usize; 3];
-        let mut step = |leading: [u8; 4]| {
-            let [first, second, third] = &mut sums;
-            let mut blurred = [0_u8; 4];
-            for channel in 0..4 {
-                first[channel] += u64::from(leading[channel]);
-                second[channel] += first[channel];
-                third[channel] += second[channel];
-                let value = (third[channel] * self.factor) >> 32;
-                blurred[channel] = u8::try_from(value.min(255)).unwrap_or(u8::MAX);
-            }
-            let [inner, middle, outer] = &mut *rings;
-            let [near, mid, far] = &mut cursors;
-            let leading = leading.map(u64::from);
-            for (sum, ring, cursor, entering) in [
-                (&mut *third, outer, far, *second),
-                (&mut *second, middle, mid, *first),
-                (&mut *first, inner, near, leading),
-            ] {
-                let kept = &mut ring[*cursor];
-                for channel in 0..4 {
-                    sum[channel] -= kept[channel];
+        for at in 0..lines.len() + gauss.border {
+            let mut leading: Lanes = [0; LINES * 4];
+            if let Some(entering) = lines.get(at) {
+                for (lane, value) in leading.iter_mut().zip(entering.as_flattened()) {
+                    *lane = u32::from(*value);
                 }
-                *kept = entering;
-                *cursor = (*cursor + 1) % ring.len();
             }
-            blurred
-        };
-        let mut entering = source.iter().copied().chain(std::iter::repeat([0; 4]));
-        for _ in 0..self.border {
-            step(entering.next().unwrap_or([0; 4]));
-        }
-        for (target, leading) in out.zip(entering) {
-            *target = step(leading);
+            let [inner, middle, outer] = &mut self.rings;
+            let [near, mid, far] = &mut cursors;
+            let (inner, middle, outer) = (&mut inner[*near], &mut middle[*mid], &mut outer[*far]);
+            let mut blurred = [[0_u8; 4]; LINES];
+            for (lane, out) in blurred.as_flattened_mut().iter_mut().enumerate() {
+                let one = first[lane] + leading[lane];
+                let two = second[lane] + one;
+                let three = third[lane] + two;
+                *out = ((u64::from(three) * u64::from(factor)) >> 32).min(255) as u8;
+                third[lane] = three - outer[lane];
+                second[lane] = two - middle[lane];
+                first[lane] = one - inner[lane];
+                outer[lane] = two;
+                middle[lane] = one;
+                inner[lane] = leading[lane];
+            }
+            if let Some(target) = at.checked_sub(gauss.border) {
+                lines[target] = blurred;
+            }
+            for (cursor, ring) in cursors.iter_mut().zip(&self.rings) {
+                *cursor += 1;
+                if *cursor == ring.len() {
+                    *cursor = 0;
+                }
+            }
         }
     }
 }
