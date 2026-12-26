@@ -80,35 +80,69 @@ impl Gauss {
         (sigma * 3.0 * (2.0 * std::f64::consts::PI).sqrt() / 4.0 + 0.5).floor() < 2.0
     }
 
+    /// How far on each side of a pixel the ones it is blurred from lie.
+    pub(crate) const fn border(&self) -> usize {
+        self.border
+    }
+
     /// Blurs `pixels`, rows `width` long, across and then down; what lies past them is clear.
     pub(crate) fn blur(&self, pixels: &mut [[u8; 4]], width: usize) {
         if width == 0 {
             return;
         }
-        let height = pixels.len() / width;
+        self.across(pixels, width);
+        let rows: Vec<Option<usize>> = (0..pixels.len() / width).map(Some).collect();
+        let mut blurred = vec![[0; 4]; pixels.len()];
+        self.down((pixels, width), &rows, 0..width, |y, x, line| {
+            blurred[y * width + x..][..line.len()].copy_from_slice(line);
+        });
+        pixels.copy_from_slice(&blurred);
+    }
+
+    /// Blurs each of the rows `pixels` holds, `width` long, along itself.
+    pub(crate) fn across(&self, pixels: &mut [[u8; 4]], width: usize) {
         let mut passes = Passes::new(self);
-        let mut lines = vec![[[0; 4]; LINES]; width.max(height)];
+        let mut lines = vec![[[0; 4]; LINES]; width];
         for block in pixels.chunks_mut(width * LINES) {
             for (line, row) in block.chunks_exact(width).enumerate() {
                 for (held, pixel) in lines.iter_mut().zip(row) {
                     held[line] = *pixel;
                 }
             }
-            passes.run(self, &mut lines[..width]);
+            passes.run(self, &mut lines);
             for (line, row) in block.chunks_exact_mut(width).enumerate() {
                 for (held, pixel) in lines.iter().zip(row) {
                     *pixel = held[line];
                 }
             }
         }
-        for left in (0..width).step_by(LINES) {
-            let many = LINES.min(width - left);
-            for (held, row) in lines.iter_mut().zip(pixels.chunks_exact(width)) {
-                held[..many].copy_from_slice(&row[left..left + many]);
+    }
+
+    /// Blurs down the `columns` of a picture whose rows are those of `pixels`, `width` long,
+    /// that `rows` names, and clear where it names none. Hands `put` each piece of a row:
+    /// which row, how far from the first of the columns, and its pixels.
+    pub(crate) fn down(
+        &self,
+        (pixels, width): (&[[u8; 4]], usize),
+        rows: &[Option<usize>],
+        columns: std::ops::Range<usize>,
+        mut put: impl FnMut(usize, usize, &[[u8; 4]]),
+    ) {
+        let mut passes = Passes::new(self);
+        let mut lines = vec![[[0; 4]; LINES]; rows.len()];
+        for left in columns.clone().step_by(LINES) {
+            let many = LINES.min(columns.end - left);
+            for (held, row) in lines.iter_mut().zip(rows) {
+                match row {
+                    Some(row) => {
+                        held[..many].copy_from_slice(&pixels[row * width + left..][..many]);
+                    }
+                    None => *held = [[0; 4]; LINES],
+                }
             }
-            passes.run(self, &mut lines[..height]);
-            for (held, row) in lines.iter().zip(pixels.chunks_exact_mut(width)) {
-                row[left..left + many].copy_from_slice(&held[..many]);
+            passes.run(self, &mut lines);
+            for (y, held) in lines.iter().enumerate() {
+                put(y, left - columns.start, &held[..many]);
             }
         }
     }

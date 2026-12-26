@@ -341,18 +341,16 @@ fn blurred(
     chain: &Chain,
     beyond: Beyond,
 ) -> bool {
-    let mut passes = Vec::with_capacity(chain.filters.len());
-    for filter in &chain.filters {
-        let Filter::Blur(sigma) = *filter else {
-            return false;
-        };
-        if Gauss::is_identity(sigma) {
-            continue;
-        }
-        let Some(gauss) = Gauss::new(sigma) else {
-            return false;
-        };
-        passes.push(gauss);
+    // one blur alone: the next one of two would start from pixels rounded down as well
+    let [Filter::Blur(sigma)] = chain.filters[..] else {
+        return false;
+    };
+    let Some(gauss) = Gauss::new(sigma) else {
+        return Gauss::is_identity(sigma);
+    };
+    let border = gauss.border() as i64;
+    if border > chain.margin {
+        return false;
     }
     let (ox, oy) = (i64::from(ox), i64::from(oy));
     let (floor_x, floor_y) = (area.left.floor() as i64, area.top.floor() as i64);
@@ -363,51 +361,76 @@ fn blurred(
     if x0 >= x1 || y0 >= y1 {
         return false;
     }
-    let (left, top) = (floor_x - chain.margin, floor_y - chain.margin);
-    let width = (ceil_x + chain.margin - left).max(0) as usize;
-    let height = (ceil_y + chain.margin - top).max(0) as usize;
-    // where each column and row of the window lies in the bitmap, if it does
-    let place = |at: i64, (first, last): (i64, i64), (from, side): (i64, u32)| {
-        let at = if beyond == Beyond::Mirrored { mirror(at, first, last) } else { at };
-        u32::try_from(at - from).ok().filter(|at| *at < side).map(|at| at as usize)
-    };
-    let columns: Vec<Option<usize>> = (left..left + width as i64)
-        .map(|x| place(x, (x0, x1 - 1), (ox, bitmap.width)))
-        .collect();
+    // all that is written, and the pixels around it that it hangs on: the ones the bitmap has
+    let out_x = (
+        (reach.left.floor() as i64).max(ox).max(x0 - chain.margin),
+        (reach.right.ceil() as i64)
+            .min(ox + i64::from(bitmap.width))
+            .min(x1 + chain.margin),
+    );
+    let out_y = (
+        (reach.top.floor() as i64).max(oy).max(y0 - chain.margin),
+        (reach.bottom.ceil() as i64)
+            .min(oy + i64::from(bitmap.height))
+            .min(y1 + chain.margin),
+    );
+    if out_x.0 >= out_x.1 || out_y.0 >= out_y.1 {
+        return true;
+    }
+    let left = out_x.0 - border;
+    let width = (out_x.1 + border - left) as usize;
     let stride = bitmap.width as usize;
-    let mut pixels = vec![[0_u8; 4]; width * height];
-    for (y, line) in (top..).zip(pixels.chunks_exact_mut(width)) {
-        let Some(row) = place(y, (y0, y1 - 1), (oy, bitmap.height)) else {
-            continue;
-        };
-        let row = &bitmap.pixels[row * stride..(row + 1) * stride];
-        for (pixel, column) in line.iter_mut().zip(&columns) {
-            if let Some(column) = column {
-                *pixel = crate::render::web::draw::color::bytes(row[*column]);
+    let mirrored = beyond == Beyond::Mirrored;
+    // a layer's own pixels past the area are read as well
+    let past = if mirrored { 0 } else { chain.margin };
+    let (x0, y0) = ((floor_x - past).max(ox), (floor_y - past).max(oy));
+    let x1 = (ceil_x + past).min(ox + i64::from(bitmap.width));
+    let y1 = (ceil_y + past).min(oy + i64::from(bitmap.height));
+    // the rows there are, each as wide as what it is blurred from
+    let mut rows = vec![[0_u8; 4]; width * (y1 - y0) as usize];
+    let middle = (x0.max(left), x1.min(left + width as i64));
+    let sides: Vec<(usize, usize)> = if mirrored {
+        (left..middle.0)
+            .chain(middle.1..left + width as i64)
+            .map(|x| ((x - left) as usize, (mirror(x, x0, x1 - 1) - ox) as usize))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for (y, line) in (y0..y1).zip(rows.chunks_exact_mut(width)) {
+        let at = (y - oy) as usize * stride;
+        let row = &bitmap.pixels[at..at + stride];
+        if middle.0 < middle.1 {
+            let from = &row[(middle.0 - ox) as usize..(middle.1 - ox) as usize];
+            for (pixel, color) in line[(middle.0 - left) as usize..].iter_mut().zip(from) {
+                *pixel = crate::render::web::draw::color::bytes(*color);
             }
         }
-    }
-    for gauss in passes {
-        gauss.blur(&mut pixels, width);
-    }
-    let (x0, y0) = ((reach.left.floor() as i64).max(ox), (reach.top.floor() as i64).max(oy));
-    let x1 = (reach.right.ceil() as i64).min(ox + i64::from(bitmap.width));
-    let y1 = (reach.bottom.ceil() as i64).min(oy + i64::from(bitmap.height));
-    let (x0, x1) = (x0.max(left), x1.min(left + width as i64));
-    let (y0, y1) = (y0.max(top), y1.min(top + height as i64));
-    for y in y0..y1 {
-        if x0 >= x1 {
-            break;
+        for (to, from) in &sides {
+            line[*to] = crate::render::web::draw::color::bytes(row[*from]);
         }
-        let from = (y - top) as usize * width + (x0 - left) as usize;
-        let to = (y - oy) as usize * stride + (x0 - ox) as usize;
-        let many = (x1 - x0) as usize;
-        for (target, [r, g, b, a]) in
-            bitmap.pixels[to..to + many].iter_mut().zip(&pixels[from..from + many])
-        {
+    }
+    // rows alike are blurred across once, then taken as many times as they are mirrored
+    let top = out_y.0 - border;
+    let taken: Vec<Option<usize>> = (top..out_y.1 + border)
+        .map(|y| {
+            let y = if mirrored { mirror(y, y0, y1 - 1) } else { y };
+            (y0..y1).contains(&y).then(|| (y - y0) as usize)
+        })
+        .collect();
+    gauss.across(&mut rows, width);
+    let columns = (out_x.0 - left) as usize..(out_x.1 - left) as usize;
+    let first = border as usize;
+    let (to_x, to_y) = ((out_x.0 - ox) as usize, (out_y.0 - oy) as usize);
+    gauss.down((&rows, width), &taken, columns, |y, x, line| {
+        let Some(y) = y.checked_sub(first).filter(|y| (*y as i64) < out_y.1 - out_y.0) else {
+            return;
+        };
+        let at = (to_y + y) * stride + to_x + x;
+        for (target, [r, g, b, a]) in bitmap.pixels[at..at + line.len()].iter_mut().zip(line) {
             *target = Rgba::new((*r).min(*a), (*g).min(*a), (*b).min(*a), *a);
         }
-    }
+    });
     true
 }
 
@@ -672,9 +695,9 @@ mod tests {
             let mut edge = |most: u64| next(most * 4) as f64 / 4.0;
             let (left, top) = (edge(40), edge(40));
             let area = Area { left, top, right: left + 0.25 + edge(40), bottom: top + 0.25 + edge(40) };
-            let sigmas = [[0.4, 1.0, 2.5, 6.0][next(4) as usize], 1.5];
-            let filters = sigmas[..1 + next(2) as usize].iter().map(|s| Filter::Blur(*s)).collect();
-            let chain = Chain { filters, margin: 1 + next(20) as i64 };
+            let sigmas = [[0.4, 1.0, 2.5, 6.0, 11.3][next(5) as usize], 1.5];
+            let filters = sigmas[..1 + usize::from(next(8) == 0)].iter().map(|s| Filter::Blur(*s)).collect();
+            let chain = Chain { filters, margin: 1 + next(40) as i64 };
             let grown = Area {
                 left: left - next(5) as f64,
                 top: top - next(5) as f64,
