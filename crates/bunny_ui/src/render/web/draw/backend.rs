@@ -235,13 +235,18 @@ impl Cpu {
         };
         let area = device.bounds(local);
         let inverse = warp.inverse;
-        canvas.draw_warped(image, (area, reach), |x, y| {
+        let source = |x: f64, y: f64| {
             let (u, v) = inverse.apply(x, y);
             (
                 (u - left).mul_add(resolution, -0.5),
                 (v - top).mul_add(resolution, -0.5),
             )
-        });
+        };
+        if inverse.is_straight() {
+            canvas.draw_scaled(image, (area, reach), source);
+        } else {
+            canvas.draw_warped(image, (area, reach), source);
+        }
     }
 
     pub(super) fn project(canvas: &mut Canvas, project: &Project, image: Pixmap) {

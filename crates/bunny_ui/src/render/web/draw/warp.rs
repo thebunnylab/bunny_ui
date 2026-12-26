@@ -58,6 +58,11 @@ impl Matrix {
         })
     }
 
+    /// Whether it maps rows to rows and columns to columns.
+    pub fn is_straight(self) -> bool {
+        self.b == 0.0 && self.c == 0.0 && (self.a + self.d + self.e + self.f).is_finite()
+    }
+
     pub fn apply(self, x: f64, y: f64) -> (f64, f64) {
         (
             self.a.mul_add(x, self.c.mul_add(y, self.e)),
