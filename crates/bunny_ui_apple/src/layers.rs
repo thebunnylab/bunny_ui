@@ -101,6 +101,9 @@ impl SurfaceFormat {
     }
 }
 
+#[cfg(feature = "web-renderer")]
+pub use crate::metal::compositor::{Compositor, Step};
+
 /// Pixels in an `IOSurface`, premultiplied BGRA unless made otherwise.
 pub struct Surface {
     pub(crate) raw: Id,

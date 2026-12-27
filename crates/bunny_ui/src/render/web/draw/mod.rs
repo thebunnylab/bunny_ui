@@ -36,7 +36,8 @@ pub use command::{
     Command, GradientTile, Masks, Project, Recorder, Sampling, Stream, Surface, Warp,
 };
 pub use coverage::Coverage;
-pub use filters::{Chain, Filter};
+pub use filters::{Chain, Filter, filter};
+pub use gauss::Kernel;
 pub use gradient::{Ramp, Shading};
 pub use lowered::{CpuOnly, Lowered, Op, lower};
 pub use part::Part;

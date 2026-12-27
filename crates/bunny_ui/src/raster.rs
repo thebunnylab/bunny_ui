@@ -519,6 +519,40 @@ impl Bitmap {
         }
     }
 
+    /// Lays `line` from `corner`, snapped once.
+    fn glyph_line(&mut self, corner: Point, line: &crate::layout::GlyphLine, scale: usize, images: &dyn ImageEngine) {
+        let factor = scale as f64;
+        let (x, y) = ((corner.x * factor).round() as i64, (corner.y * factor).round() as i64);
+        for glyph in &line.glyphs {
+            let (width, height) = (glyph.size.0 as usize, glyph.size.1 as usize);
+            if let Some(raster) = raster_source(images, &glyph.source, width, height) {
+                let (left, top) = (x + i64::from(glyph.at.0), y + i64::from(glyph.at.1));
+                self.blit_rgba(left, top, raster.width, raster.height, &raster.rgba);
+            }
+        }
+    }
+
+    /// The Gaussian shadow of a box ([`DrawCommand::BoxShadow`]).
+    fn box_shadow(&mut self, rect: Rect, shadow: &crate::layout::BoxShadow, color: Color, factor: f64) {
+        let cast = crate::box_shadow::Cast::new(shadow, rect.origin, factor);
+        let (x0, y0, x1, y1) = Self::snap(scale_rect(rect, factor));
+        let (cx0, cy0, cx1, cy1) = self.clip_box();
+        let (left, right) = (x0.max(cx0), x1.min(cx1));
+        if x0 >= x1 || y0 >= y1 || left >= right {
+            return;
+        }
+        let mask = cast.mask([x0, y0, x1, y1]);
+        for y in y0.max(cy0)..y1.min(cy1) {
+            let row = ((y - y0) * (x1 - x0)) as usize;
+            let line = &mask[row + (left - x0) as usize..row + (right - x0) as usize];
+            for (x, level) in (left..right).zip(line) {
+                if *level > 0 {
+                    self.set_covered(x, y, color, f64::from(*level) / 255.0);
+                }
+            }
+        }
+    }
+
     /// A soft halo OUTSIDE the rounded rect: quadratic falloff over
     /// `radius` px, measured from the ROUNDED edge (distance to the
     /// rect's core shrunk by `corner_radius`, minus the corner radius —
@@ -646,15 +680,17 @@ impl Bitmap {
         let shaded = Memo::answer(&lens, source, self.width, (bx0, by0, bx1, by1), || {
             let pyramid =
                 Pyramid::build(source, self.width, self.height, lens.area(), lens.levels());
-            let mut out = Vec::with_capacity(((bx1 - bx0) * (by1 - by0)).max(0) as usize);
-            for y in by0..by1 {
-                for x in bx0..bx1 {
-                    out.push(lens.shade(&pyramid, x, y).map_or((0u32, 0.0f32), |(color, cov)| {
+            let width = (bx1 - bx0).max(0) as usize;
+            let mut out = vec![(0u32, 0.0f32); width * (by1 - by0).max(0) as usize];
+            crate::glass::rows(&mut out, width, |row, line| {
+                for (x, out) in (bx0..bx1).zip(line) {
+                    if let Some((color, cov)) = lens.shade(&pyramid, x, by0 + row as i64) {
                         #[expect(clippy::cast_possible_truncation, reason = "coverage is 0..=1")]
-                        (pack(color), cov as f32)
-                    }));
+                        let cov = cov as f32;
+                        *out = (pack(color), cov);
+                    }
                 }
-            }
+            });
             out
         });
         // the answer lands at the pane's opacity, after the memo: a pane
@@ -1590,6 +1626,8 @@ pub fn list_bounds(
             | DrawCommand::Knockout { rect, .. }
             | DrawCommand::Gradient { rect, .. }
             | DrawCommand::Backdrop { rect, .. }
+            | DrawCommand::Glyphs { rect, .. }
+            | DrawCommand::BoxShadow { rect, .. }
             | DrawCommand::Image { rect, .. } => fold(
                 rect.origin.x,
                 rect.origin.y,
@@ -1697,6 +1735,8 @@ pub fn range_covers(
             | DrawCommand::Knockout { rect, .. }
             | DrawCommand::Gradient { rect, .. }
             | DrawCommand::Backdrop { rect, .. }
+            | DrawCommand::Glyphs { rect, .. }
+            | DrawCommand::BoxShadow { rect, .. }
             | DrawCommand::Image { rect, .. } => hits(
                 rect.origin.x,
                 rect.origin.y,
@@ -1775,6 +1815,8 @@ pub fn carve_covering(
         | DrawCommand::Knockout { rect, .. }
         | DrawCommand::Gradient { rect, .. }
         | DrawCommand::Backdrop { rect, .. }
+        | DrawCommand::Glyphs { rect, .. }
+        | DrawCommand::BoxShadow { rect, .. }
         | DrawCommand::Image { rect, .. } => hits(
             rect.origin.x,
             rect.origin.y,
@@ -1952,6 +1994,10 @@ fn paint(
             ),
             DrawCommand::WebBackdrop(web) => bitmap.web_backdrop(web, factor),
             DrawCommand::Hosted(_) => {}
+            DrawCommand::Glyphs { rect, line } => bitmap.glyph_line(rect.origin, line, scale, images),
+            DrawCommand::BoxShadow { rect, shadow, color } => {
+                bitmap.box_shadow(*rect, shadow, *color, factor)
+            }
             DrawCommand::StrokeRect { rect, color, width, corner_radius } => bitmap
                 .stroke_rect(
                     scale_rect(*rect, factor),
@@ -2072,6 +2118,8 @@ fn command_box(
         | DrawCommand::Knockout { rect, .. }
         | DrawCommand::StrokeRect { rect, .. }
         | DrawCommand::Backdrop { rect, .. }
+        | DrawCommand::Glyphs { rect, .. }
+        | DrawCommand::BoxShadow { rect, .. }
         | DrawCommand::Gradient { rect, .. } => Bitmap::snap(scale_rect(*rect, factor)),
         DrawCommand::Hosted(hosted) => Bitmap::snap(scale_rect(hosted.rect, factor)),
         // every whole pixel it reads and lays back
@@ -2513,6 +2561,12 @@ impl Surface {
                     }
                     DrawCommand::WebBackdrop(web) => self.bitmap.web_backdrop(web, factor),
                     DrawCommand::Hosted(_) => {}
+                    DrawCommand::Glyphs { rect, line } => {
+                        self.bitmap.glyph_line(rect.origin, line, self.scale, images)
+                    }
+                    DrawCommand::BoxShadow { rect, shadow, color } => {
+                        self.bitmap.box_shadow(*rect, shadow, *color, factor)
+                    }
                     DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
                         self.bitmap.stroke_rect(
                             scale_rect(*rect, factor),

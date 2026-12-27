@@ -237,6 +237,11 @@ pub const KIND_LINEAR: f32 = 4.0;
 /// The elliptical rings: the ASPECT rides params.x (the corner slot),
 /// start and end radii stay in params.y/.w.
 pub const KIND_ELLIPTIC: f32 = 5.0;
+/// The Gaussian shadow of a box: whether it is inset rides params.x, its
+/// deviation params.y, and the instance right after it, which draws no
+/// pixel, carries the shape that casts it (`params`) and the box it is cut
+/// by (`rect`, `radii`).
+pub const KIND_BOX_SHADOW: f32 = 6.0;
 
 // MARK: - The ground seam (what a tier must offer the atlas)
 
@@ -300,6 +305,12 @@ pub trait AtlasGround {
     /// A whole-pixel `dest` is the one-for-one read it always was.
     /// `false` = the walk snaps the origin, as for any other picture.
     fn subpixel(&self) -> bool {
+        false
+    }
+
+    /// Does this tier's rect shader draw [`KIND_BOX_SHADOW`]? `false` = the
+    /// walk lays a halo in its place.
+    fn box_shadows(&self) -> bool {
         false
     }
 }
@@ -564,6 +575,8 @@ pub struct RunAtlas {
     pub big_draws: HashMap<u32, BigDraw>,
     /// How many big draws this walk has made so far.
     big_count: u32,
+    /// The collector was last asked for by the big pictures, not by a shelf.
+    crowded: bool,
     /// The walk the last reset closed — `fresh` reads the pair.
     pub reset_walk: u64,
     /// What the ground holds for worlds: targets by slot, meshes,
@@ -580,6 +593,8 @@ pub struct Dedicated {
     pub id: u64,
     pub width: u32,
     pub height: u32,
+    /// The walk that made it.
+    pub minted: u64,
     pub walk: u64,
 }
 
@@ -617,6 +632,7 @@ impl RunAtlas {
             walk: 0,
             big_draws: HashMap::new(),
             big_count: 0,
+            crowded: false,
             reset_walk: 0,
             #[cfg(feature = "3d")]
             worlds: super::world::WorldResidency::default(),
@@ -662,10 +678,18 @@ impl RunAtlas {
             self.packer = ShelfPacker::new(self.size, self.size);
         }
         self.reset_shared();
-        for entry in self.dedicated.values() {
-            ground.drop_dedicated(entry.id);
-        }
-        self.dedicated.clear();
+        // a big picture stands on no shelf: when the shelves overflowed, one
+        // the last walk read stays, and is not uploaded again for text. One
+        // minted in the walk given up goes with that walk's uploads
+        let walk = self.walk;
+        let keeps = !std::mem::take(&mut self.crowded);
+        self.dedicated.retain(|_, entry| {
+            let kept = keeps && entry.minted != walk && walk.wrapping_sub(entry.walk) <= 1;
+            if !kept {
+                ground.drop_dedicated(entry.id);
+            }
+            kept
+        });
         // the feeds stay: their textures are their own, written in place
         // and never in virgin space, so a reset has nothing to give back
         // from them — and a camera must not go dark because text
@@ -1074,13 +1098,15 @@ impl RunAtlas {
         if self.dedicated.len() >= DEDICATED_KEEP
             && self.dedicated.values().any(|entry| entry.walk != walk)
         {
+            self.crowded = true;
             return Err(AtlasFull);
         }
         let Some(id) = ground.make_dedicated(width, height, &raster.rgba, raster.width as u32)
         else {
+            self.crowded = true;
             return Err(AtlasFull);
         };
-        self.dedicated.insert(cache_key, Dedicated { id, width, height, walk });
+        self.dedicated.insert(cache_key, Dedicated { id, width, height, minted: walk, walk });
         Ok(Some(ResolvedImage::Dedicated(id, width, height)))
     }
 
@@ -1470,6 +1496,7 @@ pub fn build_frame(
             DrawCommand::FillRect { color, .. }
             | DrawCommand::StrokeRect { color, .. }
             | DrawCommand::Shadow { color, .. }
+            | DrawCommand::BoxShadow { color, .. }
                 if color.a == 0 => {}
             // and a pane faded out lands nothing over the scene it reads
             DrawCommand::Backdrop { glass, .. } if glass.opacity <= 0.0 => {}
@@ -1695,6 +1722,76 @@ pub fn build_frame(
                 }
                 push_rect(out, expanded, clip, *color, corner, reach, KIND_SHADOW, reach_px as f64);
                 note_run(&mut batches.runs, RunKind::Rects, round_of(&clips), out.len() - 1, rect_box(&out[out.len() - 1]));
+            }
+            DrawCommand::BoxShadow { rect, shadow, color } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
+                let quad = snap_scaled(*rect, factor);
+                if box_intersect(quad, clip).is_none() {
+                    continue;
+                }
+                let cast = crate::box_shadow::Cast::new(shadow, rect.origin, factor);
+                let round = round_of(&clips);
+                if !ground.box_shadows() {
+                    let Some((shape, reach, color)) = crate::box_shadow::halo(&cast, *color) else { continue };
+                    let reach = reach.max(1.0);
+                    let reach_px = reach.round() as i64;
+                    let [x0, y0, x1, y1] = shape.map(|edge| edge.round() as i64);
+                    let quad = (x0 - reach_px, y0 - reach_px, x1 + reach_px, y1 + reach_px);
+                    push_rect(out, quad, clip, color, cast.radii, reach, KIND_SHADOW, reach_px as f64);
+                    note_run(&mut batches.runs, RunKind::Rects, round, out.len() - 1, rect_box(&out[out.len() - 1]));
+                    continue;
+                }
+                push_rect(out, quad, clip, *color, cast.radii, cast.sigma, KIND_BOX_SHADOW, 0.0);
+                let first = out.len() - 1;
+                out[first].params[0] = f32::from(u8::from(cast.inset));
+                let bounds = rect_box(&out[first]);
+                note_run(&mut batches.runs, RunKind::Rects, round, first, bounds);
+                out.push(RectInstance {
+                    rect: cast.cut.map(|edge| edge as f32),
+                    clip: [0.0; 4],
+                    params: cast.shape.map(|edge| edge as f32),
+                    color: [0; 4],
+                    pad: [0; 12],
+                    radii: wire_radii(cast.cut_radii),
+                });
+                note_run(&mut batches.runs, RunKind::Rects, round, first + 1, bounds);
+            }
+            DrawCommand::Glyphs { rect, line } => {
+                let Some(clip) = effective_clip(&clips, whole) else { continue };
+                let (x, y) = ((rect.origin.x * factor).round() as i64, (rect.origin.y * factor).round() as i64);
+                let round = round_of(&clips);
+                for glyph in &line.glyphs {
+                    let (left, top) = (x + i64::from(glyph.at.0), y + i64::from(glyph.at.1));
+                    let (width, height) = glyph.size;
+                    let dest = (left, top, left + i64::from(width), top + i64::from(height));
+                    if box_intersect(dest, clip).is_none() {
+                        continue;
+                    }
+                    let (kind, tex) = match atlas.resolve_image(ground, &glyph.source, width, height, images, true)? {
+                        None => continue,
+                        Some(ResolvedImage::Tiles(entry)) => {
+                            let Some(tile) = entry.tiles.first() else { continue };
+                            let (right, bottom) = (tile.x + tile.width, tile.y + tile.height);
+                            (RunKind::Sprites, [tile.x, tile.y, right, bottom])
+                        }
+                        Some(ResolvedImage::Dedicated(id, across, down) | ResolvedImage::Live(id, across, down)) => {
+                            let known = batches.textures.iter().position(|texture| *texture == id);
+                            let index = known.unwrap_or_else(|| {
+                                batches.textures.push(id);
+                                batches.textures.len() - 1
+                            });
+                            (RunKind::Texture(index as u16), [0, 0, across, down])
+                        }
+                    };
+                    batches.sprites.push(SpriteInstance {
+                        dest: [dest.0 as f32, dest.1 as f32, dest.2 as f32, dest.3 as f32],
+                        tex: tex.map(|edge| edge as f32),
+                        clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
+                    });
+                    let index = batches.sprites.len() - 1;
+                    let bounds = sprite_box(&batches.sprites[index]);
+                    note_run(&mut batches.runs, kind, round, index, bounds);
+                }
             }
             DrawCommand::TextLine { origin, content, range, color, font } => {
                 let Some(clip) = effective_clip(&clips, whole) else { continue };
@@ -3617,5 +3714,34 @@ mod tests {
         }
         assert_eq!(ground.drops, 0, "no drain");
         assert!(atlas.dedicated.len() <= DEDICATED_KEEP, "within the cap: {}", atlas.dedicated.len());
+    }
+
+    #[test]
+    fn a_big_picture_outlives_an_overflow_of_the_shelves() {
+        let mut ground = RecordingGround::default();
+        let mut atlas = RunAtlas::new();
+        let display = DisplayList::from(vec![DrawCommand::Image {
+            rect: crate::layout::Rect {
+                origin: crate::layout::Point { x: 0.0, y: 0.0 },
+                size: crate::layout::Size { width: 200.0, height: 200.0 },
+            },
+            source: photo(0xb17),
+            placement: ImagePlacement::Pixel,
+        }]);
+        let show = |ground: &mut RecordingGround, atlas: &mut RunAtlas| {
+            present_as_tiers(ground, atlas, &display, (1000, 500));
+            atlas.dedicated.values().map(|entry| entry.id).collect::<Vec<_>>()
+        };
+        let made = show(&mut ground, &mut atlas);
+        assert_eq!(made.len(), 1);
+        atlas.reset(&mut ground, true);
+        assert!(atlas.dedicated.is_empty(), "made in the walk given up, its pixels went with it");
+        let made = show(&mut ground, &mut atlas);
+        assert_eq!(show(&mut ground, &mut atlas), made);
+        atlas.reset(&mut ground, true);
+        assert_eq!(show(&mut ground, &mut atlas), made, "text overflowing uploads no picture again");
+        atlas.crowded = true;
+        atlas.reset(&mut ground, true);
+        assert!(atlas.dedicated.is_empty(), "the collector the pictures asked for takes them");
     }
 }

@@ -69,6 +69,8 @@ mod strip;
 mod blur;
 pub(crate) mod channel;
 #[cfg(all(target_os = "macos", feature = "web-renderer"))]
+pub mod compositor;
+#[cfg(all(target_os = "macos", feature = "web-renderer"))]
 mod tess;
 #[cfg(all(target_os = "macos", feature = "web-renderer"))]
 pub mod tiles;
@@ -574,6 +576,63 @@ constexpr sampler live_sampler(coord::pixel, filter::linear, address::clamp_to_e
 
 // The rest of the 2D library: the fragments, the panes, the blur.
 const SHADER_BODY: &str = r#"
+// the Gaussian shadow of a box, `bunny_ui::box_shadow` line by line
+constant int SHADOW_ROWS = 16;
+
+static float shadow_erf(float x) {
+    float t = 1.0 / (1.0 + 0.47047 * abs(x));
+    float tail = t * (0.3480242 + t * (-0.0958798 + t * 0.7478556)) * exp(-x * x);
+    return x < 0.0 ? tail - 1.0 : 1.0 - tail;
+}
+
+static float shadow_within(float from, float to, float at, float scale) {
+    return 0.5 * (shadow_erf((at - from) * scale) - shadow_erf((at - to) * scale));
+}
+
+static float shadow_indent(float radius, float depth) {
+    float rise = max(radius - depth, 0.0);
+    return depth >= radius ? 0.0 : radius - sqrt(max(radius * radius - rise * rise, 0.0));
+}
+
+static float shadow_blur(float2 p, float4 shape, float4 radii, float sigma) {
+    if (shape.z <= shape.x || shape.w <= shape.y) {
+        return 0.0;
+    }
+    float scale = 1.0 / (sigma * 1.41421356);
+    float reach = 3.0 * sigma;
+    float upper = max(radii.x, radii.y);
+    float lower = max(radii.z, radii.w);
+    if ((p.y - reach >= shape.y + upper && p.y + reach <= shape.w - lower) || upper + lower <= 0.0) {
+        return shadow_within(shape.x, shape.z, p.x, scale) * shadow_within(shape.y, shape.w, p.y, scale);
+    }
+    float from = max(p.y - reach, shape.y);
+    float to = min(p.y + reach, shape.w);
+    if (to <= from) {
+        return 0.0;
+    }
+    float row = (to - from) / float(SHADOW_ROWS);
+    float sum = 0.0;
+    for (int index = 0; index < SHADOW_ROWS; index++) {
+        float start = from + row * float(index);
+        float middle = start + row * 0.5;
+        float above = middle - shape.y;
+        float below = shape.w - middle;
+        float west = max(shadow_indent(radii.x, above), shadow_indent(radii.w, below));
+        float east = max(shadow_indent(radii.y, above), shadow_indent(radii.z, below));
+        sum += shadow_within(start, start + row, p.y, scale)
+            * shadow_within(shape.x + west, shape.z - east, p.x, scale);
+    }
+    return sum;
+}
+
+static float shadow_cov(float2 p, RectInstance shadow, RectInstance cast) {
+    float own = rect_cov(p, cast.rect, cast.radii);
+    if (shadow.params.x > 0.0) {
+        return own <= 0.0 ? 0.0 : own * (1.0 - shadow_blur(p, cast.params, shadow.radii, shadow.params.y));
+    }
+    return own >= 1.0 ? 0.0 : (1.0 - own) * shadow_blur(p, cast.params, shadow.radii, shadow.params.y);
+}
+
 fragment float4 rect_fragment(RectVary in [[stage_in]],
                               device const RectInstance* rects [[buffer(0)]],
                               constant ClipRound& round [[buffer(1)]],
@@ -607,6 +666,8 @@ fragment float4 rect_fragment(RectVary in [[stage_in]],
         float distance = length(delta) - corner;
         float strength = 1.0 - distance / reach;
         coverage = (distance > 0.0 && distance < reach) ? strength * strength : 0.0;
+    } else if (kind == 6.0) {
+        coverage = shadow_cov(p, rect, rects[in.id + 1]);
     } else {
         // the gradients cover the fill's shape and change color per
         // pixel: rings from point2 (params.y and .w are the radii), or
@@ -2164,12 +2225,19 @@ struct MetalGround {
     world: world::MetalWorld,
 }
 
+/// The bytes a slot's staging buffer keeps however little a frame asks of it.
+const STAGING_KEEP: usize = 1 << 20;
+/// Turns of a slot a larger one may go mostly unused before it is given back.
+const STAGING_IDLE: u32 = 20;
+
 /// The staging buffer of one ring slot. Grows when a frame's feeds
 /// outgrow it; the buffer it grew out of waits in `retired` until the
 /// slot comes round again, because the command buffer in flight still
 /// reads it.
 struct Staging {
     buffer: Id,
+    /// Turns in a row that needed less than a quarter of it.
+    idle: u32,
     capacity: usize,
     cursor: usize,
     retired: Vec<Id>,
@@ -2231,6 +2299,7 @@ impl MetalGround {
             native: HashMap::new(),
             staging: std::array::from_fn(|_| Staging {
                 buffer: null_mut(),
+                idle: 0,
                 capacity: 0,
                 cursor: 0,
                 retired: Vec::new(),
@@ -2257,6 +2326,13 @@ impl MetalGround {
         }
         self.slot = index;
         let staging = &mut self.staging[index];
+        // a page of pictures landing at once grows it far past what a feed
+        // asks: given back once a while of frames needed little of it
+        staging.idle = if staging.cursor * 4 < staging.capacity { staging.idle + 1 } else { 0 };
+        if staging.capacity > STAGING_KEEP && staging.idle > STAGING_IDLE {
+            staging.retired.push(std::mem::replace(&mut staging.buffer, null_mut()));
+            (staging.capacity, staging.idle) = (0, 0);
+        }
         staging.cursor = 0;
         for buffer in staging.retired.drain(..) {
             unsafe { msg_void(buffer, sel("release")) };
@@ -2514,6 +2590,10 @@ impl AtlasGround for MetalGround {
     /// `sprite_fragment` shares a pixel among the texels over it when a
     /// sprite's `dest` keeps a fraction.
     fn subpixel(&self) -> bool {
+        true
+    }
+
+    fn box_shadows(&self) -> bool {
         true
     }
 }
@@ -6024,6 +6104,59 @@ mod tests {
         let (gpu, cpu) =
             scene_bytes(&root, Size { width: 300.0, height: 110.0 }, 2, Color::CANVAS);
         assert_close(&gpu, &cpu, 2, "elliptical wash");
+    }
+
+    /// Box shadows, outer and inset, round and square, offset and grown, and a line of
+    /// glyphs over them.
+    fn page_scene() -> impl View {
+        use bunny_ui::custom::canvas;
+        use bunny_ui::image_engine::ImageSource;
+        use bunny_ui::layout::{BoxShadow, Corners, DisplayList, DrawCommand, Glyph, GlyphLine, Point, Rect};
+        use std::sync::Arc;
+        let at = |x: f64, y: f64, width: f64, height: f64| Rect {
+            origin: Point { x, y },
+            size: Size { width, height },
+        };
+        let cast = move |x: f64, y: f64, radius: f64, sigma: f64, inset: bool| {
+            let radii = Corners { bottom_right: radius / 2.0, ..Corners::all(radius) };
+            let shadow = BoxShadow {
+                shape: at(38.0, 42.0, 64.0, 44.0),
+                radii,
+                sigma,
+                cut: at(40.0, 40.0, 60.0, 40.0),
+                cut_radii: radii,
+                inset,
+            };
+            let color = Color { r: 20, g: 40, b: 90, a: 180 };
+            DrawCommand::BoxShadow { rect: at(x, y, 140.0, 120.0), shadow: Arc::new(shadow), color }
+        };
+        let glyph = |key: u64, x: i32| Glyph {
+            at: (x, 3),
+            size: (4, 5),
+            source: ImageSource::rgba_shared(key, (4, 5), (0..80).map(|byte| byte * 3).collect()),
+        };
+        let line = GlyphLine { glyphs: vec![glyph(1, 0), glyph(2, 5), glyph(1, 11)] };
+        let scene = DisplayList::from(vec![
+            cast(0.0, 0.0, 0.0, 6.0, false),
+            cast(140.0, 0.0, 12.0, 6.0, false),
+            cast(0.0, 120.0, 20.0, 2.5, false),
+            cast(140.0, 120.0, 12.0, 5.0, true),
+            DrawCommand::Glyphs { rect: at(30.25, 20.75, 12.0, 6.0), line: Arc::new(line) },
+        ]);
+        canvas(move |_, p| p.draw_list(&scene)).frame(280.0, 240.0)
+    }
+
+    #[test]
+    fn box_shadows_and_glyph_lines_match_the_raster() {
+        if !device_present() {
+            return;
+        }
+        for scale in [1, 2] {
+            let size = Size { width: 280.0, height: 240.0 };
+            let (gpu, cpu) = scene_bytes(&page_scene(), size, scale, Color::CANVAS);
+            assert_close(&gpu, &cpu, 1, "box shadows and glyphs");
+            assert!(cpu.chunks(4).any(|pixel| pixel != &cpu[..4]), "the scene paints");
+        }
     }
 
     #[test]

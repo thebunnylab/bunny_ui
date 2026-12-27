@@ -50,6 +50,7 @@ pub mod anim;
 pub mod beat;
 pub mod bind;
 mod blur;
+pub mod box_shadow;
 pub mod calendar;
 pub mod catalog;
 pub mod choice;

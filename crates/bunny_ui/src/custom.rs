@@ -633,6 +633,23 @@ impl PaintCtx<'_> {
     }
 }
 
+/// What `paint` draws on a clear ground `size` device pixels large, a
+/// device pixel a unit, by the CPU painter: straight `R,G,B,A` bytes, row
+/// by row. For an app that needs a part of its scene as a picture, to mask
+/// or to filter it, drawn as the window draws the rest.
+pub fn picture(size: (u32, u32), paint: impl FnOnce(&mut Painter<'_>, Metrics<'_>)) -> Vec<u8> {
+    let clear = Color { r: 0, g: 0, b: 0, a: 0 };
+    let engine = crate::text_engine::PixelFont;
+    let cache = MeasureCache::default();
+    let mut display = DisplayList::default();
+    let mut painter = Painter::new(&mut display, Point { x: 0.0, y: 0.0 }, FontSpec::DEFAULT, clear);
+    paint(&mut painter, Metrics::new(&engine, &cache, FontSpec::DEFAULT));
+    let images = crate::image_engine::RawImages::default();
+    let (width, height) = (size.0 as usize, size.1 as usize);
+    let drawn = crate::raster::rasterize_translucent(&display, width, height, 1, clear, &engine, &images);
+    crate::raster::unpremultiplied(&drawn.to_rgba_bytes())
+}
+
 /// The paint vocabulary, in LOCAL coordinates.
 ///
 /// Every call becomes one of the same draw commands the built-in views
@@ -756,6 +773,12 @@ impl<'a> Painter<'a> {
                 }
                 DrawCommand::Shadow { rect, radius, color, corner_radius } => {
                     DrawCommand::Shadow { rect: self.shift(rect), radius, color, corner_radius }
+                }
+                DrawCommand::Glyphs { rect, line } => {
+                    DrawCommand::Glyphs { rect: self.shift(rect), line }
+                }
+                DrawCommand::BoxShadow { rect, shadow, color } => {
+                    DrawCommand::BoxShadow { rect: self.shift(rect), shadow, color }
                 }
                 DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
                     DrawCommand::StrokeRect { rect: self.shift(rect), color, width, corner_radius }

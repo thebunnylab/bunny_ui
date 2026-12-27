@@ -40,6 +40,11 @@ unsafe extern "C" {
 /// A texture of `device` over the pixels of `surface`, retained once: a render target the
 /// shaders can read too.
 unsafe fn texture_over(device: Id, surface: &Surface) -> Option<Id> {
+    unsafe { texture_for(device, surface, TEXTURE_USAGE_RENDER_TARGET | TEXTURE_USAGE_SHADER_READ) }
+}
+
+/// [`texture_over`], for `usage`.
+pub(super) unsafe fn texture_for(device: Id, surface: &Surface, usage: u64) -> Option<Id> {
     unsafe {
         let pool = objc_autoreleasePoolPush();
         let descriptor = msg_id_u64_u64_u64_bool(
@@ -50,7 +55,7 @@ unsafe fn texture_over(device: Id, surface: &Surface) -> Option<Id> {
             surface.size().1 as u64,
             0,
         );
-        msg_void_u64(descriptor, sel("setUsage:"), TEXTURE_USAGE_RENDER_TARGET | TEXTURE_USAGE_SHADER_READ);
+        msg_void_u64(descriptor, sel("setUsage:"), usage);
         msg_void_u64(descriptor, sel("setStorageMode:"), STORAGE_MODE_SHARED);
         let texture = msg_id_id_id_u64(
             device,

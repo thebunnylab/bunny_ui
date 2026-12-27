@@ -890,6 +890,11 @@ pub fn lower(display: &DisplayList, strings: &mut Strings) -> (Vec<Draw>, Vec<Im
                 color: layout::Color { r: 0, g: 0, b: 0, a: 0 }.into(),
                 corners: layout::Corners::ZERO.into(),
             },
+            DrawCommand::Glyphs { rect, .. } | DrawCommand::BoxShadow { rect, .. } => Draw::FillRect {
+                rect: (*rect).into(),
+                color: layout::Color { r: 0, g: 0, b: 0, a: 0 }.into(),
+                corners: layout::Corners::ZERO.into(),
+            },
             DrawCommand::WebBackdrop(web) => Draw::FillRect {
                 rect: web.rect.into(),
                 color: layout::Color { r: 0, g: 0, b: 0, a: 0 }.into(),

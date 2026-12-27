@@ -210,6 +210,8 @@ impl Scene {
                 | DrawCommand::WebBackdrop(_)
                 | DrawCommand::Hosted(_)
                 | DrawCommand::Shadow { .. }
+                | DrawCommand::Glyphs { .. }
+                | DrawCommand::BoxShadow { .. }
                 | DrawCommand::Image { .. }
                 | DrawCommand::Sprite { .. } => return None,
             }
@@ -539,6 +541,8 @@ pub(super) fn patch_coordinates(
                 | DrawCommand::WebBackdrop(_)
                 | DrawCommand::Hosted(_)
                 | DrawCommand::Shadow { .. }
+                | DrawCommand::Glyphs { .. }
+                | DrawCommand::BoxShadow { .. }
                 | DrawCommand::Image { .. }
                 | DrawCommand::Sprite { .. } => return None,
             }

@@ -286,6 +286,25 @@ fn byte(value: f32) -> u8 {
     (value * 255.0).round_ties_even().clamp(0.0, 255.0) as u8
 }
 
+/// Runs `chain` over a whole picture of straight pixels.
+pub fn filter(picture: &mut Pixmap, chain: &Chain) {
+    // a layer holds its pixels premultiplied
+    for pixel in &mut picture.pixels {
+        let [r, g, b, a] = pixel.premultiplied();
+        *pixel = Rgba::new(r, g, b, a);
+    }
+    let whole = Area {
+        left: 0.0,
+        top: 0.0,
+        right: f64::from(picture.width),
+        bottom: f64::from(picture.height),
+    };
+    filter_layer((picture, (0, 0)), whole, chain);
+    for pixel in &mut picture.pixels {
+        *pixel = Rgba::from_premultiplied([pixel.r, pixel.g, pixel.b, pixel.a]);
+    }
+}
+
 /// Runs `filters` over what a layer painted inside `clip`: the bounds of its painted pixels,
 /// grown by how far the filters reach.
 pub(crate) fn filter_layer((bitmap, origin): (&mut Pixmap, (u32, u32)), clip: Area, chain: &Chain) {
@@ -620,6 +639,15 @@ mod tests {
             filter_layer((&mut bitmap, (0, 0)), whole(4), &chain(&[diagonal(0.9, 0.0)], 1));
             assert_eq!(bitmap.pixel(1, 1), Some(Rgba::opaque(dimmed, dimmed, dimmed)), "{byte}");
         }
+    }
+
+    #[test]
+    fn a_picture_blurred_whole_keeps_its_color_where_it_fades() {
+        let mut picture = square(24, Rgba::WHITE, 8);
+        filter(&mut picture, &chain(&[Filter::Blur(2.0)], 7));
+        let edge = picture.pixels[12 * 24 + 6];
+        assert!(edge.a > 0 && edge.a < 255, "{edge:?}");
+        assert!(edge.r >= 250, "{edge:?}");
     }
 
     #[test]

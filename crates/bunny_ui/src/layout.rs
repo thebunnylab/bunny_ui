@@ -3247,10 +3247,59 @@ pub enum DrawCommand {
     /// on its account. Without the `web-renderer` feature it draws
     /// nothing.
     WebBackdrop(Arc<WebBackdrop>),
+    /// A line of glyphs already shaped and placed on the device grid, by
+    /// whoever measured it: `rect` holds their ink, and each stands whole
+    /// device pixels from its corner, snapped once. A glyph is a picture
+    /// kept by its own identity, so one that repeats, on this line or
+    /// another, is one tile.
+    Glyphs { rect: Rect, line: Arc<GlyphLine> },
+    /// The Gaussian shadow of a rounded box, as CSS casts it. `rect` is
+    /// all it may touch; the boxes of `shadow` stand from its corner.
+    BoxShadow { rect: Rect, shadow: Arc<BoxShadow>, color: Color },
     /// A box the app shows with layers of its own that the window hangs
     /// there (see [`Hosted`]). No raster draws it: a window that cannot
     /// host leaves the box to the commands around it.
     Hosted(Arc<Hosted>),
+}
+
+/// What a [`DrawCommand::Glyphs`] draws, in paint order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GlyphLine {
+    pub glyphs: Vec<Glyph>,
+}
+
+impl GlyphLine {
+    /// The same glyphs at `opacity` of their strength.
+    pub fn faded(&self, opacity: f64) -> GlyphLine {
+        let faded = |glyph: &Glyph| Glyph { source: glyph.source.faded(opacity), ..glyph.clone() };
+        GlyphLine { glyphs: self.glyphs.iter().map(faded).collect() }
+    }
+}
+
+/// One glyph of a [`GlyphLine`]: its pixels, already in their colour, and
+/// the device pixels from the line's corner to theirs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Glyph {
+    pub at: (i32, i32),
+    pub size: (u32, u32),
+    pub source: crate::image_engine::ImageSource,
+}
+
+/// What a [`DrawCommand::BoxShadow`] casts, in logical px from the
+/// command's corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoxShadow {
+    /// The box that casts it, moved and grown; for an inset one, the hole
+    /// the light comes through.
+    pub shape: Rect,
+    pub radii: Corners,
+    /// The standard deviation of its blur.
+    pub sigma: f64,
+    /// The element's own box: an outer shadow is not drawn inside it, and
+    /// an inset one nowhere else.
+    pub cut: Rect,
+    pub cut_radii: Corners,
+    pub inset: bool,
 }
 
 /// What a [`DrawCommand::Hosted`] shows: the layers the app keeps under
@@ -3395,6 +3444,10 @@ impl PartialEq for DrawCommand {
                     if rect == r && source == s && transform == t && opacity == o),
             WebBackdrop(backdrop) => matches!(other,
                 WebBackdrop(b) if Arc::ptr_eq(backdrop, b) || backdrop == b),
+            Glyphs { rect, line } => matches!(other,
+                Glyphs { rect: r, line: l } if rect == r && (Arc::ptr_eq(line, l) || line == l)),
+            BoxShadow { rect, shadow, color } => matches!(other,
+                BoxShadow { rect: r, shadow: d, color: c } if rect == r && shadow == d && color == c),
             Hosted(hosted) => matches!(other, Hosted(h) if hosted == h),
         }
     }
@@ -3577,6 +3630,8 @@ impl DrawCommand {
             | DrawCommand::Knockout { rect, .. }
             | DrawCommand::Gradient { rect, .. }
             | DrawCommand::Backdrop { rect, .. }
+            | DrawCommand::Glyphs { rect, .. }
+            | DrawCommand::BoxShadow { rect, .. }
             | DrawCommand::Image { rect, .. } => around(rect, 0.0),
             DrawCommand::WebBackdrop(web) => around(&web.rect, 0.0),
             DrawCommand::Hosted(hosted) => around(&hosted.rect, 0.0),
@@ -3663,6 +3718,12 @@ impl DrawCommand {
             }
             DrawCommand::Image { rect, source, placement } => {
                 DrawCommand::Image { rect: moved(rect), source: source.clone(), placement: *placement }
+            }
+            DrawCommand::Glyphs { rect, line } => {
+                DrawCommand::Glyphs { rect: moved(rect), line: Arc::clone(line) }
+            }
+            DrawCommand::BoxShadow { rect, shadow, color } => {
+                DrawCommand::BoxShadow { rect: moved(rect), shadow: Arc::clone(shadow), color: *color }
             }
             DrawCommand::PushClip { rect, corner_radius } => {
                 DrawCommand::PushClip { rect: moved(rect), corner_radius: *corner_radius }
@@ -3901,6 +3962,7 @@ impl DisplayList {
                 DrawCommand::FillRect { color, .. }
                 | DrawCommand::StrokeRect { color, .. }
                 | DrawCommand::Shadow { color, .. }
+                | DrawCommand::BoxShadow { color, .. }
                 | DrawCommand::TextLine { color, .. }
                 | DrawCommand::TurnedText { color, .. } => fade(color),
                 // the pane fades whole: what it lands over is the scene it
@@ -3925,6 +3987,7 @@ impl DisplayList {
                     }
                 },
                 DrawCommand::Image { source, .. } => *source = source.faded(opacity),
+                DrawCommand::Glyphs { line, .. } => *line = Arc::new(line.faded(opacity)),
                 DrawCommand::Sprite {
                     opacity: strength, ..
                 } => *strength *= opacity,
@@ -4066,6 +4129,12 @@ impl DisplayList {
                         }
                     }
                 }
+                // placed by a web engine, which never turns one: they go with
+                // their box and stay upright
+                DrawCommand::Glyphs { rect: r, line } => DrawCommand::Glyphs { rect: rect(r), line },
+                DrawCommand::BoxShadow { rect: r, shadow, color } => {
+                    DrawCommand::BoxShadow { rect: rect(r), shadow, color }
+                }
                 DrawCommand::Image { rect: r, source, placement } => DrawCommand::Image {
                     rect: rect(r),
                     placement,
@@ -4176,6 +4245,12 @@ impl DisplayList {
                 }
                 DrawCommand::Image { rect, source, placement } => {
                     DrawCommand::Image { rect: shift_rect(rect), source, placement }
+                }
+                DrawCommand::Glyphs { rect, line } => {
+                    DrawCommand::Glyphs { rect: shift_rect(rect), line }
+                }
+                DrawCommand::BoxShadow { rect, shadow, color } => {
+                    DrawCommand::BoxShadow { rect: shift_rect(rect), shadow, color }
                 }
                 DrawCommand::PushClip { rect, corner_radius } => {
                     DrawCommand::PushClip { rect: shift_rect(rect), corner_radius }
@@ -6222,6 +6297,8 @@ fn painted_reach(command: &DrawCommand, env: &LayoutEnv<'_>) -> Option<Rect> {
         | DrawCommand::Knockout { rect, .. }
         | DrawCommand::Gradient { rect, .. }
         | DrawCommand::Backdrop { rect, .. }
+        | DrawCommand::Glyphs { rect, .. }
+        | DrawCommand::BoxShadow { rect, .. }
         | DrawCommand::Image { rect, .. } => Some(*rect),
         DrawCommand::WebBackdrop(web) => Some(web.rect),
         DrawCommand::Hosted(hosted) => Some(hosted.rect),

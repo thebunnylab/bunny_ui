@@ -2649,6 +2649,10 @@ fn island_commands(node: &DomNode, ctx: &LowerCtx) -> Vec<DrawCommand> {
             DrawCommand::Shadow { rect, radius, color, corner_radius } => {
                 DrawCommand::Shadow { rect: shift(rect), radius, color, corner_radius }
             }
+            DrawCommand::Glyphs { rect, line } => DrawCommand::Glyphs { rect: shift(rect), line },
+            DrawCommand::BoxShadow { rect, shadow, color } => {
+                DrawCommand::BoxShadow { rect: shift(rect), shadow, color }
+            }
             DrawCommand::Backdrop { rect, glass, corner_radius } => DrawCommand::Backdrop {
                 rect: shift(rect),
                 glass: glass.shifted(dx, dy),

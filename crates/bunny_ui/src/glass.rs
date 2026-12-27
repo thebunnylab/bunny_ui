@@ -445,6 +445,51 @@ impl Plane {
     }
 }
 
+/// Where a bilinear sample along one axis falls: its two texels, clamped
+/// to the window as [`Plane::bytes`] clamps, and the weight of the second.
+type Tap = (usize, usize, f32);
+
+#[expect(clippy::cast_possible_truncation, reason = "a weight within 0..1")]
+fn tap(at: f64, full: usize, start: i64, count: usize) -> Tap {
+    let place = at * full as f64 - 0.5;
+    let low = place.floor();
+    let texel = |index: i64| {
+        (index.clamp(0, full as i64 - 1) - start).clamp(0, count as i64 - 1) as usize
+    };
+    (texel(low as i64), texel(low as i64 + 1), (place - low) as f32)
+}
+
+/// Runs `fill` over `count` rows of `width` items, shared out among the
+/// cores in bands when there are enough of them to be worth a thread.
+pub(crate) fn rows<T: Send>(
+    out: &mut [T],
+    width: usize,
+    fill: impl Fn(usize, &mut [T]) + Sync,
+) {
+    /// Items under which one thread is as fast.
+    const ALONE: usize = 1 << 14;
+    if out.is_empty() || width == 0 {
+        return;
+    }
+    let run = |first: usize, band: &mut [T]| {
+        for (row, line) in band.chunks_mut(width).enumerate() {
+            fill(first + row, line);
+        }
+    };
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(8);
+    let workers = (out.len() / ALONE).clamp(1, cores);
+    if workers == 1 {
+        return run(0, out);
+    }
+    let share = (out.len() / width).div_ceil(workers).max(1);
+    std::thread::scope(|scope| {
+        for (index, band) in out.chunks_mut(share * width).enumerate() {
+            let run = &run;
+            scope.spawn(move || run(index * share, band));
+        }
+    });
+}
+
 /// One separable pass: nine bilinear taps along `direction`, in the
 /// DESTINATION's texels. The destination is `full` for the whole
 /// viewport and this call fills `window` of it.
@@ -456,41 +501,146 @@ fn blur_pass(
 ) -> Plane {
     let (x0, y0) = (window.0, window.1);
     let (width, height) = ((window.2 - x0).max(0) as usize, (window.3 - y0).max(0) as usize);
+    let mut texels = vec![[0; 4]; width * height];
+    if source.width == 0 || source.height == 0 {
+        return Plane { full, x0, y0, width, height, texels, srgb: true };
+    }
     let inv = (1.0 / full.0 as f64, 1.0 / full.1 as f64);
     let step = (direction.0 * inv.0, direction.1 * inv.1);
-    let mut texels = Vec::with_capacity(width * height);
-    for ty in 0..height {
-        for tx in 0..width {
-            let u = (x0 + tx as i64) as f64 * inv.0 + inv.0 * 0.5;
-            let v = (y0 + ty as i64) as f64 * inv.1 + inv.1 * 0.5;
-            let mut sum = [0.0f64; 4];
-            for (index, (weight, offset)) in TAPS.iter().enumerate() {
-                let mut add = |du: f64, dv: f64| {
-                    let tap = source.sample(u + du, v + dv);
-                    for channel in 0..4 {
-                        sum[channel] += tap[channel] * weight;
-                    }
+    let column = |index: usize, shift: f64| {
+        let u = (x0 + index as i64) as f64 * inv.0 + inv.0 * 0.5;
+        tap(u + shift * step.0, source.full.0, source.x0, source.width)
+    };
+    let line = |index: usize, shift: f64| {
+        let v = (y0 + index as i64) as f64 * inv.1 + inv.1 * 0.5;
+        tap(v + shift * step.1, source.full.1, source.y0, source.height)
+    };
+    let mut offsets = vec![TAPS[0]];
+    offsets.extend(TAPS[1..].iter().flat_map(|&(weight, at)| [(weight, at), (weight, -at)]));
+    // every tap of a row falls between the same two columns, and every
+    // tap of a column between the same two rows: worked out once
+    let columns: Vec<Vec<Tap>> = offsets
+        .iter()
+        .map(|&(_, shift)| (0..width).map(|index| column(index, shift)).collect())
+        .collect();
+    let across = step.1 == 0.0;
+    let stored = &*STORED;
+    rows(&mut texels, width, |row, out| {
+        let mut sums = vec![[0.0f32; 4]; width];
+        let mut mixed = vec![[0.0f32; 4]; source.width];
+        for (index, &(weight, shift)) in offsets.iter().enumerate() {
+            if index == 0 || !across {
+                let (near, far, ratio) = line(row, shift);
+                let near = &source.texels[near * source.width..][..source.width];
+                let far = &source.texels[far * source.width..][..source.width];
+                let table = if source.srgb { &stored.linear } else { &stored.encoded };
+                let read = |texel: &[u8; 4]| {
+                    let [r, g, b, a] = texel.map(usize::from);
+                    [table[r], table[g], table[b], stored.encoded[a]]
                 };
-                if index == 0 {
-                    add(0.0, 0.0);
-                } else {
-                    add(step.0 * offset, step.1 * offset);
-                    add(-step.0 * offset, -step.1 * offset);
+                for ((mixed, near), far) in mixed.iter_mut().zip(near).zip(far) {
+                    let (near, far) = (read(near), read(far));
+                    *mixed = std::array::from_fn(|c| near[c] + (far[c] - near[c]) * ratio);
                 }
             }
-            texels.push([
-                encode(sum[0]),
-                encode(sum[1]),
-                encode(sum[2]),
-                (sum[3].clamp(0.0, 1.0) * 255.0).round() as u8,
-            ]);
+            #[expect(clippy::cast_possible_truncation, reason = "a weight of the kernel")]
+            let weight = weight as f32;
+            for (sum, &(left, right, ratio)) in sums.iter_mut().zip(&columns[index]) {
+                let (left, right) = (mixed[left], mixed[right]);
+                let mut texel: [f32; 4] =
+                    std::array::from_fn(|c| left[c] + (right[c] - left[c]) * ratio);
+                if !source.srgb {
+                    // colour only: a transfer function never applies to alpha
+                    for channel in &mut texel[..3] {
+                        *channel = stored.decode(*channel);
+                    }
+                }
+                for (sum, texel) in sum.iter_mut().zip(texel) {
+                    *sum += texel * weight;
+                }
+            }
         }
-    }
+        for (out, sum) in out.iter_mut().zip(&sums) {
+            *out = [
+                stored.encode(sum[0]),
+                stored.encode(sum[1]),
+                stored.encode(sum[2]),
+                (sum[3].clamp(0.0, 1.0) * 255.0).round() as u8,
+            ];
+        }
+    });
     Plane { full, x0, y0, width, height, texels, srgb: true }
 }
 
-fn encode(linear: f64) -> u8 {
-    (linear_to_srgb(linear.clamp(0.0, 1.0)) * 255.0).round().clamp(0.0, 255.0) as u8
+/// The transfer functions as tables: the curves are a `powf` each, and a
+/// pass reads them a few million times.
+struct Curves {
+    /// A stored byte as a fraction, and that in linear light.
+    encoded: [f32; 256],
+    linear: [f32; 256],
+    /// [`srgb_to_linear`] on a grid, read between its points.
+    decoded: Vec<f32>,
+    /// The byte the start of each cell of linear light encodes as, and
+    /// the light each byte starts at.
+    bytes: Vec<u8>,
+    starts: [f32; 257],
+    /// [`linear_to_srgb`] over the square root of its input, which is
+    /// nearly straight, read between its points.
+    roots: Vec<f64>,
+}
+
+/// Cells of each grid of [`Curves`].
+const CELLS: usize = 4096;
+
+static STORED: std::sync::LazyLock<Curves> = std::sync::LazyLock::new(Curves::new);
+
+impl Curves {
+    #[expect(clippy::cast_possible_truncation, reason = "f32 tables of f64 curves")]
+    fn new() -> Self {
+        let cell = |index: usize| index as f64 / CELLS as f64;
+        let byte = |light: f64| (linear_to_srgb(light) * 255.0).round() as u8;
+        Curves {
+            encoded: std::array::from_fn(|byte| (byte as f64 / 255.0) as f32),
+            linear: std::array::from_fn(|byte| DECODE[byte] as f32),
+            decoded: (0..=CELLS + 1).map(|index| srgb_to_linear(cell(index)) as f32).collect(),
+            bytes: (0..=CELLS).map(|index| byte(cell(index))).collect(),
+            starts: std::array::from_fn(|byte| match byte {
+                0 => 0.0,
+                256 => f32::INFINITY,
+                _ => srgb_to_linear((byte as f64 - 0.5) / 255.0) as f32,
+            }),
+            roots: (0..=CELLS + 1).map(|index| linear_to_srgb(cell(index).powi(2))).collect(),
+        }
+    }
+
+    /// [`srgb_to_linear`] of a value within 0..=1.
+    fn decode(&self, value: f32) -> f32 {
+        let place = value.clamp(0.0, 1.0) * CELLS as f32;
+        let cell = place as usize;
+        let (low, high) = (self.decoded[cell], self.decoded[cell + 1]);
+        low + (high - low) * (place - cell as f32)
+    }
+
+    /// The byte linear light is stored as.
+    fn encode(&self, light: f32) -> u8 {
+        let light = light.clamp(0.0, 1.0);
+        let mut byte = self.bytes[(light * CELLS as f32) as usize];
+        while light >= self.starts[usize::from(byte) + 1] {
+            byte += 1;
+        }
+        byte
+    }
+
+    /// [`linear_to_srgb`], whatever the value.
+    fn encoded(&self, light: f64) -> f64 {
+        if !(0.0..=1.0).contains(&light) {
+            return linear_to_srgb(light);
+        }
+        let place = light.sqrt() * CELLS as f64;
+        let cell = place as usize;
+        let (low, high) = (self.roots[cell], self.roots[cell + 1]);
+        low + (high - low) * (place - cell as f64)
+    }
 }
 
 // MARK: - The composite
@@ -622,10 +772,11 @@ impl Lens {
         // saturation this material is tuned against run on ENCODED
         // values, unlike the blur, which must average in linear light
         let alpha = sampled[3].max(1e-4);
+        let curves = &*STORED;
         let mut rgb = [
-            linear_to_srgb(sampled[0] / alpha),
-            linear_to_srgb(sampled[1] / alpha),
-            linear_to_srgb(sampled[2] / alpha),
+            curves.encoded(sampled[0] / alpha),
+            curves.encoded(sampled[1] / alpha),
+            curves.encoded(sampled[2] / alpha),
         ];
         let luma = rgb[0] * LUMA.0 + rgb[1] * LUMA.1 + rgb[2] * LUMA.2;
         for channel in &mut rgb {
@@ -645,8 +796,12 @@ impl Lens {
         // the specular rim: a thin band lit along BOTH diagonals, in
         // the colour of the scene under it, added instead of painted
         let rim = 1.0 - (depth / self.glass.highlight_band.max(1.0)).clamp(0.0, 1.0);
-        let axis = (normal.0 * LIGHT_DIR.0 + normal.1 * LIGHT_DIR.1).abs();
-        let ring = RIM_FLOOR + (1.0 - RIM_FLOOR) * axis.powf(RIM_FALLOFF);
+        let ring = if rim > 0.0 {
+            let axis = (normal.0 * LIGHT_DIR.0 + normal.1 * LIGHT_DIR.1).abs();
+            RIM_FLOOR + (1.0 - RIM_FLOOR) * axis.powf(RIM_FALLOFF)
+        } else {
+            0.0
+        };
         let highlight = self.glass.highlight;
         let strength = self.glass.highlight_intensity
             * rim
@@ -756,6 +911,57 @@ mod tests {
             blur.contains(&format!("const float BLUR_O[5] = float[5]({});", offsets.join(", "))),
             "the blur offsets drifted from the taps this module resolves",
         );
+    }
+
+    /// The tables answer what the curves they stand for answer.
+    #[test]
+    fn the_tables_answer_the_transfer_functions() {
+        let mut near = 0;
+        for step in 0..=100_000 {
+            let value = f64::from(step) / 100_000.0;
+            assert!((f64::from(STORED.decode(value as f32)) - srgb_to_linear(value)).abs() < 1e-6);
+            assert!((STORED.encoded(value) - linear_to_srgb(value)).abs() < 2e-6, "{value}");
+            let byte = (linear_to_srgb(value) * 255.0).round() as u8;
+            // right at the light a byte starts at, either is as near
+            near += u32::from(STORED.encode(value as f32) != byte);
+            assert!(STORED.encode(value as f32).abs_diff(byte) <= 1);
+        }
+        assert!(near <= 2, "{near}");
+    }
+
+    /// A pass answers what sampling its source tap by tap answers.
+    #[test]
+    fn a_pass_reads_its_source_as_the_sampler_does() {
+        let noise = |index: usize| (index.wrapping_mul(2_654_435_761) >> 7) as u8;
+        for srgb in [false, true] {
+            let (width, height) = (90, 70);
+            let texels = (0..width * height)
+                .map(|index| [noise(index), noise(index * 3 + 1), noise(index * 7 + 2), 255])
+                .collect();
+            let source = Plane { full: (100, 80), x0: 4, y0: 6, width, height, texels, srgb };
+            for (full, direction) in [((50, 40), (1.0, 0.0)), ((100, 80), (0.0, 1.0))] {
+                let window = (3, 5, 40, 33);
+                let pass = blur_pass(&source, full, window, direction);
+                for (index, texel) in pass.texels.iter().enumerate() {
+                    let at = (3 + index % 37, 5 + index / 37);
+                    let (iu, iv) = (1.0 / full.0 as f64, 1.0 / full.1 as f64);
+                    let (u, v) = ((at.0 as f64 + 0.5) * iu, (at.1 as f64 + 0.5) * iv);
+                    let mut sum = [0.0; 4];
+                    for (place, &(weight, shift)) in TAPS.iter().enumerate() {
+                        let both = [shift, -shift];
+                        for shift in &both[..if place == 0 { 1 } else { 2 }] {
+                            let (du, dv) = (direction.0 * iu * shift, direction.1 * iv * shift);
+                            let read = source.sample(u + du, v + dv);
+                            (0..4).for_each(|channel| sum[channel] += read[channel] * weight);
+                        }
+                    }
+                    for channel in 0..3 {
+                        let byte = (linear_to_srgb(sum[channel].clamp(0.0, 1.0)) * 255.0).round();
+                        assert!((byte - f64::from(texel[channel])).abs() <= 1.0);
+                    }
+                }
+            }
+        }
     }
 
     /// Every texel a pass of a windowed pyramid reads lies in a window an

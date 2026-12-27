@@ -14,6 +14,24 @@ pub(crate) struct Gauss {
 /// The widest window the passes sum without overflowing Skia's 32-bit sums.
 const WIDEST: usize = 254;
 
+/// The three passes as one convolution along an axis: a pixel is the sum of those around it by
+/// `weights` (the middle one its own), plus `bias`, times `factor`, its high 32 bits kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kernel {
+    pub weights: Vec<u32>,
+    pub bias: u32,
+    pub factor: u32,
+}
+
+impl Kernel {
+    /// The one a blur of `sigma` device pixels runs, `None` when it changes nothing or is wider
+    /// than the passes hold.
+    pub fn new(sigma: f64) -> Option<Self> {
+        let (weights, bias, factor) = Gauss::new(sigma)?.kernel()?;
+        Some(Self { weights, bias, factor })
+    }
+}
+
 impl Gauss {
     /// The passes of `sigma`, or `None` when its window is one pixel (nothing to blur) or wider
     /// than the passes hold.

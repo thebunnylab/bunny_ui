@@ -114,6 +114,10 @@ fn graft(
     height: f64,
     translucent: bool,
 ) -> Option<MetalPresenter> {
+    // the CPU painter on request, to see or to time it beside the GPU
+    if std::env::var_os("BUNNY_CPU_PAINT").is_some_and(|value| value == "1") {
+        return None;
+    }
     unsafe {
         let layer = msg_id(msg_id(class("CALayer"), sel("alloc")), sel("init"));
         if layer.is_null() {
