@@ -2249,6 +2249,7 @@ impl GradientPaint {
     }
 
     /// Lays the ramp over the pixels of a row, one unit apart, from `at`.
+    #[cfg(feature = "canvas")]
     pub(crate) fn lay(&self, at: Point, row: &mut [u32]) {
         let pack = |color: Color| u32::from_be_bytes([color.r, color.g, color.b, color.a]);
         let GradientPaint::Linear { start, end, from, to } = *self else {
