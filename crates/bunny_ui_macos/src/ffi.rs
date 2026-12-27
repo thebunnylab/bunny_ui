@@ -42,6 +42,8 @@ use crate::objc_bool::{self, ObjcBool};
 
 #[path = "active.rs"]
 mod active;
+#[path = "software.rs"]
+mod software;
 #[path = "appearance.rs"]
 mod appearance;
 #[path = "confirmation.rs"]
@@ -466,6 +468,7 @@ fn forget_window(window: usize) {
     if let Some(view) = view {
         crate::metal::forget_view(view as Id);
         BACKING.with(|store| store.borrow_mut().remove(&view));
+        software::forget(view);
         PANEL_ORIGINS.with(|origins| origins.borrow_mut().remove(&view));
     }
 }
@@ -3342,6 +3345,24 @@ impl WindowHandle {
         });
     }
 
+    /// Presents what the CPU painter changed: `pixels` is its whole
+    /// picture, `damage` the rects that changed, in PHYSICAL pixels,
+    /// top-left origin.
+    pub fn present_pixels(
+        &self,
+        size: (usize, usize),
+        pixels: &[u32],
+        damage: &[(i64, i64, i64, i64)],
+    ) {
+        if damage.is_empty()
+            || software::present(self.view, self.scale() as f64, (size, pixels), damage)
+        {
+            return;
+        }
+        let rgba: Vec<u8> = pixels.iter().flat_map(|pixel| pixel.to_be_bytes()).collect();
+        self.blit_partial(size.0, size.1, &rgba, damage);
+    }
+
     /// Presents damaged rects only: syncs the ffi-owned backing store
     /// (partial copy — a hover copies one row of bytes) and marks each
     /// rect dirty; AppKit calls `drawRect:` with the union and the view
@@ -4611,15 +4632,16 @@ pub fn create_window(
         register_file_drag(view);
         // the GPU graft goes BEFORE setWantsLayer: — a layer set first
         // makes the view layer-HOSTING (drawRect: never runs) and the
-        // window presents by Metal; otherwise today's layer-backed CPU
-        // path, byte for byte
-        let _ = crate::metal::try_install(
+        // window presents by Metal, or from the CPU painter's surfaces
+        if !crate::metal::try_install(
             view,
             msg_f64(window, sel("backingScaleFactor")),
             size.width,
             size.height,
             translucent,
-        );
+        ) {
+            software::install(view, translucent);
+        }
         msg_void_bool(view, sel("setWantsLayer:"), ObjcBool::YES);
         if background == WindowBackground::Blurred {
             // the blur is the SYSTEM's: its effect view is the content
@@ -4902,14 +4924,16 @@ pub fn create_dialog(
         // discipline. A dialog is a real window that the reader
         // resizes, and a CPU raster of its whole content on every step
         // of the drag is what made one lag its own corner. Refused or
-        // failed, the view stays on the CPU road (blit_partial).
-        let _ = crate::metal::try_install(
+        // failed, the view takes the CPU road (present_pixels).
+        if !crate::metal::try_install(
             view,
             msg_f64(parent.window, sel("backingScaleFactor")),
             width,
             height,
             false,
-        );
+        ) {
+            software::install(view, false);
+        }
         msg_void_bool(view, sel("setWantsLayer:"), ObjcBool::YES);
         msg_void_id(window, sel("setContentView:"), view);
 
@@ -4995,6 +5019,7 @@ impl WindowHandle {
         BACKING.with(|stores| {
             stores.borrow_mut().remove(&(self.view as usize));
         });
+        software::forget(self.view as usize);
     }
 
     /// Lets a closed POPOVER panel go: the panel and its view were made

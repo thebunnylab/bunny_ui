@@ -158,6 +158,12 @@ fn corner_reach(corner: Option<(f64, f64)>) -> i64 {
     corner.map_or(0, |(radius, _)| radius.ceil() as i64)
 }
 
+/// `color` packed, its alpha scaled by `coverage`.
+fn covered(color: Color, coverage: f64) -> u32 {
+    let alpha = (color.a as f64 * coverage).round() as u32;
+    pack(Color { a: 0, ..color }) | alpha
+}
+
 fn pack(color: Color) -> u32 {
     ((color.r as u32) << 24) | ((color.g as u32) << 16) | ((color.b as u32) << 8) | color.a as u32
 }
@@ -283,7 +289,8 @@ fn div255(x: u32) -> u32 {
 /// Source-over of `src` onto `dst` (both `0xRRGGBBAA`, straight alpha):
 /// `out = src·sa + dst·(1−sa)` per channel. Fast paths: opaque
 /// overwrites, invisible does not touch.
-fn blend_px(src: u32, dst: u32) -> u32 {
+#[inline]
+pub(crate) fn blend_px(src: u32, dst: u32) -> u32 {
     let sa = src & 0xFF;
     if sa == 255 {
         return src;
@@ -299,6 +306,31 @@ fn blend_px(src: u32, dst: u32) -> u32 {
     };
     let a = sa + div255((dst & 0xFF) * inv);
     (channel(24) << 24) | (channel(16) << 16) | (channel(8) << 8) | a
+}
+
+/// [`blend_px`] of one colour over a run of pixels, its share worked out
+/// once: two channels to a word, each in sixteen bits of its own.
+pub(crate) fn wash(run: &mut [u32], src: u32) {
+    let sa = src & 0xFF;
+    if sa == 255 {
+        run.fill(src);
+        return;
+    }
+    if sa == 0 {
+        return;
+    }
+    const PAIR: u32 = 0x00FF_00FF;
+    const HALF: u32 = 0x0080_0080;
+    let inv = 255 - sa;
+    // red and blue; green and alpha, whose own share is its whole
+    let (high, low) = (((src >> 8) & PAIR) * sa + HALF, (((src >> 16) & 0xFF) * sa) << 16);
+    let low = low + sa * 255 + HALF;
+    let share = |sum: u32| ((sum + ((sum >> 8) & PAIR)) >> 8) & PAIR;
+    for under in run {
+        let over_high = share(high + ((*under >> 8) & PAIR) * inv);
+        let over_low = share(low + (*under & PAIR) * inv);
+        *under = over_high << 8 | over_low;
+    }
 }
 
 /// Source-over of a PREMULTIPLIED `src` onto `dst`: `out = s + d·(1−sa)`
@@ -446,6 +478,19 @@ impl Bitmap {
         self.pixels[index] = blend_premultiplied_px(color, self.pixels[index]);
     }
 
+    /// The `count` pixels from `(x, y)`, already inside [`Self::clip_box`],
+    /// when no curve cuts that row: a blit walks them as a slice.
+    fn open_row(&mut self, x: i64, y: i64, count: usize) -> Option<&mut [u32]> {
+        if let Some(round) = &self.top_round {
+            let (from, to) = round.straight(y);
+            if x < from || x + count as i64 > to {
+                return None;
+            }
+        }
+        let start = y as usize * self.width + x as usize;
+        self.pixels.get_mut(start..start + count)
+    }
+
     /// Refreshes the flat mirror after a push or a pop.
     fn sync_top(&mut self) {
         match self.clip.last() {
@@ -545,9 +590,17 @@ impl Bitmap {
         for y in y0.max(cy0)..y1.min(cy1) {
             let row = ((y - y0) * (x1 - x0)) as usize;
             let line = &mask[row + (left - x0) as usize..row + (right - x0) as usize];
-            for (x, level) in (left..right).zip(line) {
-                if *level > 0 {
-                    self.set_covered(x, y, color, f64::from(*level) / 255.0);
+            let mut x = left;
+            for run in line.chunk_by(|a, b| a == b) {
+                let (from, level) = (x, run[0]);
+                x += run.len() as i64;
+                if level == 0 {
+                    continue;
+                }
+                let coverage = f64::from(level) / 255.0;
+                match self.open_row(from, y, run.len()) {
+                    Some(row) => wash(row, covered(color, coverage)),
+                    None => (from..x).for_each(|x| self.set_covered(x, y, color, coverage)),
                 }
             }
         }
@@ -683,8 +736,17 @@ impl Bitmap {
             let width = (bx1 - bx0).max(0) as usize;
             let mut out = vec![(0u32, 0.0f32); width * (by1 - by0).max(0) as usize];
             crate::glass::rows(&mut out, width, |row, line| {
+                let y = by0 + row as i64;
+                let face = lens.face(y, bx0, bx1);
+                let (start, end) = ((face.start - bx0) as usize, (face.end - bx0) as usize);
+                if start < end {
+                    lens.shade_face(&pyramid, y, face.start, &mut line[start..end]);
+                }
                 for (x, out) in (bx0..bx1).zip(line) {
-                    if let Some((color, cov)) = lens.shade(&pyramid, x, by0 + row as i64) {
+                    if face.contains(&x) {
+                        continue;
+                    }
+                    if let Some((color, cov)) = lens.shade(&pyramid, x, y) {
                         #[expect(clippy::cast_possible_truncation, reason = "coverage is 0..=1")]
                         let cov = cov as f32;
                         *out = (pack(color), cov);
@@ -697,7 +759,17 @@ impl Bitmap {
         // fading in or out reuses the pixels it derived once
         let opacity = glass.opacity.min(1.0);
         let mut at = 0usize;
+        let count = (bx1 - bx0) as usize;
+        let whole = |&(color, coverage): &(u32, f32)| coverage >= 1.0 && color & 0xFF == 0xFF;
         for y in by0..by1 {
+            let line = &shaded[at..at + count];
+            if opacity >= 1.0 && line.iter().all(whole) && let Some(run) = self.open_row(bx0, y, count) {
+                for (under, (color, _)) in run.iter_mut().zip(line) {
+                    *under = *color;
+                }
+                at += count;
+                continue;
+            }
             for x in bx0..bx1 {
                 let (color, coverage) = shaded[at];
                 at += 1;
@@ -744,7 +816,17 @@ impl Bitmap {
             let left = corner_at(y, y0, y1, radii.top_left, radii.bottom_left);
             let right = corner_at(y, y0, y1, radii.top_right, radii.bottom_right);
             let (left_reach, right_reach) = (corner_reach(left), corner_reach(right));
+            let from = (x0 + left_reach).max(cx0);
+            let to = (x1 - right_reach).min(cx1);
+            let open = (from < to)
+                .then(|| self.open_row(from, y, (to - from) as usize))
+                .flatten()
+                .map(|row| paint.lay(Point { x: from as f64 + 0.5, y: py }, row))
+                .map_or(from..from, |()| from..to);
             for x in x0.max(cx0)..x1.min(cx1) {
+                if open.contains(&x) {
+                    continue;
+                }
                 let px = x as f64 + 0.5;
                 let coverage = match (left, right) {
                     (Some((radius, center_y)), _) if x < x0 + left_reach => {
@@ -819,7 +901,18 @@ impl Bitmap {
                 self.set(x, y, packed);
             }
         } else {
-            for x in from..to {
+            let (straight_from, straight_to) = match &self.top_round {
+                Some(round) => round.straight(y),
+                None => (i64::MIN, i64::MAX),
+            };
+            let middle_from = from.max(straight_from).min(to);
+            let middle_to = to.min(straight_to).max(middle_from);
+            for x in from..middle_from {
+                self.set(x, y, packed);
+            }
+            let row = y as usize * self.width;
+            wash(&mut self.pixels[row + middle_from as usize..row + middle_to as usize], packed);
+            for x in middle_to..to {
                 self.set(x, y, packed);
             }
         }
@@ -860,15 +953,10 @@ impl Bitmap {
 
     /// One anti-aliased pixel: `coverage` scales the color's alpha.
     fn set_covered(&mut self, x: i64, y: i64, color: Color, coverage: f64) {
-        let alpha = (color.a as f64 * coverage).round() as u32;
-        if alpha == 0 {
-            return;
+        let packed = covered(color, coverage);
+        if packed & 0xFF != 0 {
+            self.set(x, y, packed);
         }
-        let packed = ((color.r as u32) << 24)
-            | ((color.g as u32) << 16)
-            | ((color.b as u32) << 8)
-            | alpha;
-        self.set(x, y, packed);
     }
 
     /// Before the command at `index` paints: a pane that captures keeps
@@ -1325,7 +1413,17 @@ impl Bitmap {
         let row_last = ((cy1 - base_y).max(0) as usize).min(height);
         let col_first = (cx0 - base_x).max(0) as usize;
         let col_last = ((cx1 - base_x).max(0) as usize).min(width);
+        if col_first >= col_last {
+            return;
+        }
         for row in row_first..row_last {
+            if let Some(under) = self.open_row(base_x + col_first as i64, base_y + row as i64, col_last - col_first) {
+                let texels = &rgba[(row * width + col_first) * 4..(row * width + col_last) * 4];
+                for (under, texel) in under.iter_mut().zip(texels.as_chunks::<4>().0) {
+                    *under = blend_premultiplied_px(u32::from_be_bytes(*texel), *under);
+                }
+                continue;
+            }
             for col in col_first..col_last {
                 let index = (row * width + col) * 4;
                 let texel = [rgba[index], rgba[index + 1], rgba[index + 2], rgba[index + 3]];
@@ -1366,7 +1464,20 @@ impl Bitmap {
         let row_last = ((cy1 - base_y).max(0) as usize).min(height);
         let col_first = (cx0 - base_x).max(0) as usize;
         let col_last = ((cx1 - base_x).max(0) as usize).min(width);
+        if col_first >= col_last {
+            return;
+        }
         for row in row_first..row_last {
+            if let Some(under) = self.open_row(base_x + col_first as i64, base_y + row as i64, col_last - col_first) {
+                let texels = &rgba[(row * width + col_first) * 4..(row * width + col_last) * 4];
+                for (under, texel) in under.iter_mut().zip(texels.as_chunks::<4>().0) {
+                    let texel = u32::from_be_bytes(*texel);
+                    if texel & 0xFF != 0 {
+                        *under = blend_px(texel, *under);
+                    }
+                }
+                continue;
+            }
             for col in col_first..col_last {
                 let index = (row * width + col) * 4;
                 let alpha = rgba[index + 3];
@@ -2711,13 +2822,10 @@ impl Surface {
             let y1 = y1.clamp(0, self.bitmap.height as i64) as usize;
             for y in y0..y1 {
                 let row = y * width;
-                for x in x0..x1 {
-                    let pixel = self.bitmap.pixels[row + x];
-                    let out = (row + x) * 4;
-                    self.rgba[out] = (pixel >> 24) as u8;
-                    self.rgba[out + 1] = (pixel >> 16) as u8;
-                    self.rgba[out + 2] = (pixel >> 8) as u8;
-                    self.rgba[out + 3] = pixel as u8;
+                let from = &self.bitmap.pixels[row + x0..row + x1];
+                let to = &mut self.rgba[(row + x0) * 4..(row + x1) * 4];
+                for (to, pixel) in to.as_chunks_mut::<4>().0.iter_mut().zip(from) {
+                    *to = pixel.to_be_bytes();
                 }
             }
         }
@@ -2728,6 +2836,52 @@ impl Surface {
 
 #[cfg(test)]
 mod tests {
+
+    /// A run washed as one is every pixel of it blended alone.
+    #[test]
+    fn a_ramp_laid_by_row_is_the_ramp_of_every_pixel() {
+        let (from, to) = (Color::rgba(9, 200, 31, 255), Color::rgba(250, 4, 90, 70));
+        let ends = |x: f64, y: f64| (Point { x: 3.5, y: 1.0 }, Point { x, y });
+        let linear = |(start, end)| GradientPaint::Linear { start, end, from, to };
+        let radial = GradientPaint::Radial {
+            center: Point { x: 20.0, y: 4.0 },
+            start: 2.0,
+            end: 30.0,
+            aspect: 0.7,
+            inner: from,
+            outer: to,
+        };
+        for paint in [linear(ends(60.0, 9.0)), linear(ends(3.5, 9.0)), linear(ends(3.5, 1.0)), radial] {
+            for y in 0..10 {
+                let at = Point { x: 0.5, y: f64::from(y) + 0.5 };
+                let mut row = vec![0x3040_50FF; 80];
+                paint.lay(at, &mut row);
+                for (x, pixel) in row.into_iter().enumerate() {
+                    let color = paint.at(Point { x: at.x + x as f64, y: at.y });
+                    assert_eq!(pixel, blend_px(pack(color), 0x3040_50FF), "{x},{y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wash_is_the_blend_of_every_pixel() {
+        let mut seed = 0x9E37_79B9_u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for alpha in 0..=255 {
+            let src = next() & !0xFF | alpha;
+            let mut run: Vec<u32> = (0..64).map(|_| next()).collect();
+            run.extend([0, u32::MAX, 0xFF, 0xFFFF_FF00]);
+            let alone: Vec<u32> = run.iter().map(|under| blend_px(src, *under)).collect();
+            wash(&mut run, src);
+            assert_eq!(run, alone, "alpha {alpha}");
+        }
+    }
 
     /// The carve's overlap question errs toward carving, never toward
     /// hiding: rects answer exactly, a text line reaches right to

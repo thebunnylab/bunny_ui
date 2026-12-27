@@ -201,6 +201,18 @@ impl Plane {
         self.texels[ty * self.width + tx]
     }
 
+    /// The texels of a level of the pyramid mixed down to `v`.
+    fn line(&self, v: f64) -> Line {
+        let (near, far, ratio) = tap(v, self.full.1, self.y0, self.height);
+        let row = |at: usize| &self.texels[at * self.width..][..self.width];
+        let stored = &*STORED;
+        let mix = |(near, far): (&[u8; 4], &[u8; 4])| -> [f32; 4] {
+            let (near, far) = (stored.light(*near), stored.light(*far));
+            std::array::from_fn(|c| near[c] + (far[c] - near[c]) * ratio)
+        };
+        Line { full: self.full.0, x0: self.x0, light: row(near).iter().zip(row(far)).map(mix).collect() }
+    }
+
     /// A bilinear sample in uv, answering in LINEAR light — the filter
     /// the hardware runs, decoding on the side the format decodes on.
     fn sample(&self, u: f64, v: f64) -> [f64; 4] {
@@ -377,6 +389,19 @@ impl Pyramid {
         Pyramid { levels }
     }
 
+    /// [`Self::sample`] along one row: every level it mixes, filtered down
+    /// to `v` once, and the share of each.
+    fn row(&self, level: f64, v: f64) -> Row {
+        let top = (self.levels.len() - 1) as f64;
+        let level = level.clamp(0.0, top);
+        let low = level.floor();
+        #[expect(clippy::cast_possible_truncation, reason = "a weight within 0..1")]
+        let ratio = (level - low) as f32;
+        let near = self.levels[low as usize].line(v);
+        let far = (ratio > 0.0).then(|| self.levels[(low + 1.0).min(top) as usize].line(v));
+        Row { near, far, ratio }
+    }
+
     /// Trilinear: the two levels the blur falls between, mixed.
     fn sample(&self, level: f64, u: f64, v: f64) -> [f64; 4] {
         let top = (self.levels.len() - 1) as f64;
@@ -395,6 +420,37 @@ impl Pyramid {
             near[2] + (far[2] - near[2]) * ratio,
             near[3] + (far[3] - near[3]) * ratio,
         ]
+    }
+}
+
+/// One row of a level, filtered down to a place between its texels.
+struct Line {
+    full: usize,
+    x0: i64,
+    light: Vec<[f32; 4]>,
+}
+
+impl Line {
+    fn read(&self, u: f64) -> [f32; 4] {
+        let (left, right, ratio) = tap(u, self.full, self.x0, self.light.len());
+        let (left, right) = (self.light[left], self.light[right]);
+        std::array::from_fn(|c| left[c] + (right[c] - left[c]) * ratio)
+    }
+}
+
+/// What [`Pyramid::sample`] answers along one row.
+struct Row {
+    near: Line,
+    far: Option<Line>,
+    ratio: f32,
+}
+
+impl Row {
+    fn read(&self, u: f64) -> [f64; 4] {
+        let near = self.near.read(u);
+        let Some(far) = &self.far else { return near.map(f64::from) };
+        let far = far.read(u);
+        std::array::from_fn(|c| f64::from(near[c] + (far[c] - near[c]) * self.ratio))
     }
 }
 
@@ -525,6 +581,34 @@ fn blur_pass(
         .collect();
     let across = step.1 == 0.0;
     let stored = &*STORED;
+    if !across && source.srgb && let Some(shift) = straight(&columns[0], source.width) {
+        // the pass down reads every row of its source for nine rows of its
+        // own, each texel of the column right above it: decoded once
+        let mut light = vec![[0.0f32; 4]; source.texels.len()];
+        rows(&mut light, source.width, |row, out| {
+            let texels = &source.texels[row * source.width..][..source.width];
+            for (out, texel) in out.iter_mut().zip(texels) {
+                *out = stored.light(*texel);
+            }
+        });
+        rows(&mut texels, width, |row, out| {
+            let mut sums = vec![[0.0f32; 4]; width];
+            for &(weight, at) in &offsets {
+                let (near, far, ratio) = line(row, at);
+                let near = &light[near * source.width + shift..][..width];
+                let far = &light[far * source.width + shift..][..width];
+                #[expect(clippy::cast_possible_truncation, reason = "a weight of the kernel")]
+                let weight = weight as f32;
+                for ((sum, near), far) in sums.iter_mut().zip(near).zip(far) {
+                    for c in 0..4 {
+                        sum[c] += (near[c] + (far[c] - near[c]) * ratio) * weight;
+                    }
+                }
+            }
+            stored.keep(&sums, out);
+        });
+        return Plane { full, x0, y0, width, height, texels, srgb: true };
+    }
     rows(&mut texels, width, |row, out| {
         let mut sums = vec![[0.0f32; 4]; width];
         let mut mixed = vec![[0.0f32; 4]; source.width];
@@ -560,16 +644,21 @@ fn blur_pass(
                 }
             }
         }
-        for (out, sum) in out.iter_mut().zip(&sums) {
-            *out = [
-                stored.encode(sum[0]),
-                stored.encode(sum[1]),
-                stored.encode(sum[2]),
-                (sum[3].clamp(0.0, 1.0) * 255.0).round() as u8,
-            ];
-        }
+        stored.keep(&sums, out);
     });
     Plane { full, x0, y0, width, height, texels, srgb: true }
+}
+
+/// The column of the source the first of `columns` reads, when each reads
+/// one texel whole and the next one reads the next.
+fn straight(columns: &[Tap], width: usize) -> Option<usize> {
+    let texel = |&(low, high, ratio): &Tap| {
+        // what a texel's middle is off by once it went through a uv
+        if ratio < 1e-6 { Some(low) } else if ratio > 1.0 - 1e-6 { Some(high) } else { None }
+    };
+    let first = texel(columns.first()?)?;
+    let runs = columns.iter().enumerate().all(|(index, tap)| texel(tap) == Some(first + index));
+    (runs && first + columns.len() <= width).then_some(first)
 }
 
 /// The transfer functions as tables: the curves are a `powf` each, and a
@@ -610,6 +699,24 @@ impl Curves {
                 _ => srgb_to_linear((byte as f64 - 0.5) / 255.0) as f32,
             }),
             roots: (0..=CELLS + 1).map(|index| linear_to_srgb(cell(index).powi(2))).collect(),
+        }
+    }
+
+    /// A stored texel in linear light.
+    fn light(&self, texel: [u8; 4]) -> [f32; 4] {
+        let [r, g, b, a] = texel.map(usize::from);
+        [self.linear[r], self.linear[g], self.linear[b], self.encoded[a]]
+    }
+
+    /// Stores `sums` of linear light as `out`.
+    fn keep(&self, sums: &[[f32; 4]], out: &mut [[u8; 4]]) {
+        for (out, sum) in out.iter_mut().zip(sums) {
+            *out = [
+                self.encode(sum[0]),
+                self.encode(sum[1]),
+                self.encode(sum[2]),
+                (sum[3].clamp(0.0, 1.0) * 255.0).round() as u8,
+            ];
         }
     }
 
@@ -697,6 +804,70 @@ impl Lens {
         read_area(self.rect, &self.glass)
     }
 
+    /// The pixels of row `y` within `from..to` the pane's face covers
+    /// whole when it has no lens: nothing there but the blur, the
+    /// saturation and the tint, which [`Self::shade_face`] answers by row.
+    #[must_use]
+    pub fn face(&self, y: i64, from: i64, to: i64) -> std::ops::Range<i64> {
+        let glass = &self.glass;
+        let lit = glass.highlight_intensity > 0.0 && glass.highlight.a > 0;
+        let touched = glass.sheen > 0.0 || (glass.spot_alpha > 0.0 && glass.spot_radius > 0.0);
+        if glass.refraction_amount != 0.0 || lit || touched || self.levels() > MAX_LEVEL {
+            return from..from;
+        }
+        // the rim, where the blur backs off and a corner may cut
+        let rim = (glass.refraction_band.max(1.0).max(self.radii.max())).ceil() as i64 + 1;
+        let (x0, y0, x1, y1) =
+            (self.rect.0 as i64, self.rect.1 as i64, self.rect.2 as i64, self.rect.3 as i64);
+        if y < y0 + rim || y >= y1 - rim {
+            return from..from;
+        }
+        let start = from.max(x0 + rim);
+        start..to.min(x1 - rim).max(start)
+    }
+
+    /// [`Self::shade`] of the pixels of row `y` from `from`, within
+    /// [`Self::face`].
+    pub fn shade_face(&self, pyramid: &Pyramid, y: i64, from: i64, out: &mut [(u32, f32)]) {
+        let row = pyramid.row(level_for(self.glass.blur), (y as f64 + 0.5) / self.viewport.1);
+        let byte = |value: f64| u32::from((value.clamp(0.0, 1.0) * 255.0).round() as u8);
+        for (index, out) in out.iter_mut().enumerate() {
+            let u = ((from + index as i64) as f64 + 0.5) / self.viewport.0;
+            let [r, g, b, a] = self.tinted(row.read(u)).map(byte);
+            *out = (r << 24 | g << 16 | b << 8 | a, 1.0);
+        }
+    }
+
+    /// The face of the pane over a sample of its blur, in linear light:
+    /// encoded, saturated and tinted.
+    fn tinted(&self, sampled: [f64; 4]) -> [f64; 4] {
+        // back to the engine's colour space FIRST: the vibrancy and the
+        // saturation this material is tuned against run on ENCODED
+        // values, unlike the blur, which must average in linear light
+        let alpha = sampled[3].max(1e-4);
+        let curves = &*STORED;
+        let mut rgb = [
+            curves.encoded(sampled[0] / alpha),
+            curves.encoded(sampled[1] / alpha),
+            curves.encoded(sampled[2] / alpha),
+        ];
+        let luma = rgb[0] * LUMA.0 + rgb[1] * LUMA.1 + rgb[2] * LUMA.2;
+        for channel in &mut rgb {
+            *channel = (luma + (*channel - luma) * self.glass.saturation) * self.glass.brightness;
+        }
+        let mut color = [rgb[0], rgb[1], rgb[2], sampled[3]];
+
+        // the tint, over
+        let tint = self.glass.tint;
+        let tint_alpha = tint.a as f64 / 255.0;
+        for (channel, value) in [tint.r, tint.g, tint.b].into_iter().enumerate() {
+            let tint_channel = value as f64 / 255.0;
+            color[channel] += (tint_channel - color[channel]) * tint_alpha;
+        }
+        color[3] = tint_alpha + color[3] * (1.0 - tint_alpha);
+        color
+    }
+
     /// The colour one pixel of the pane becomes, and how much of the
     /// pixel the pane covers. `None` means the pane does not reach this
     /// pixel at all.
@@ -768,30 +939,7 @@ impl Lens {
             at(1.0)
         };
 
-        // back to the engine's colour space FIRST: the vibrancy and the
-        // saturation this material is tuned against run on ENCODED
-        // values, unlike the blur, which must average in linear light
-        let alpha = sampled[3].max(1e-4);
-        let curves = &*STORED;
-        let mut rgb = [
-            curves.encoded(sampled[0] / alpha),
-            curves.encoded(sampled[1] / alpha),
-            curves.encoded(sampled[2] / alpha),
-        ];
-        let luma = rgb[0] * LUMA.0 + rgb[1] * LUMA.1 + rgb[2] * LUMA.2;
-        for channel in &mut rgb {
-            *channel = (luma + (*channel - luma) * self.glass.saturation) * self.glass.brightness;
-        }
-        let mut color = [rgb[0], rgb[1], rgb[2], sampled[3]];
-
-        // the tint, over
-        let tint = self.glass.tint;
-        let tint_alpha = tint.a as f64 / 255.0;
-        for (channel, value) in [tint.r, tint.g, tint.b].into_iter().enumerate() {
-            let tint_channel = value as f64 / 255.0;
-            color[channel] += (tint_channel - color[channel]) * tint_alpha;
-        }
-        color[3] = tint_alpha + color[3] * (1.0 - tint_alpha);
+        let mut color = self.tinted(sampled);
 
         // the specular rim: a thin band lit along BOTH diagonals, in
         // the colour of the scene under it, added instead of painted
@@ -969,6 +1117,59 @@ mod tests {
     /// composite samples. A GPU that confines its passes to these windows
     /// keeps the texels outside from the panes before: a window one texel
     /// short would show the last pane's leftovers at this one's rim.
+    #[test]
+    fn a_face_shaded_by_row_is_the_pixel_shaded_alone() {
+        let (width, height) = (97usize, 61usize);
+        let scene: Vec<u32> = (0..width * height)
+            .map(|at| (at as u32).wrapping_mul(0x9E37_79B1).rotate_left(11) | 0xFF)
+            .collect();
+        for (blur, tint) in [(3.0, 0), (9.0, 90), (24.0, 0), (60.0, 200)] {
+            let clear = Color { r: 0, g: 0, b: 0, a: 0 };
+            let glass = GlassPaint {
+                blur,
+                tint: Color { r: 10, g: 200, b: 90, a: tint },
+                refraction_band: 0.0,
+                refraction_amount: 0.0,
+                chromatic: 0.0,
+                highlight: clear,
+                highlight_band: 0.0,
+                highlight_intensity: 0.0,
+                saturation: 1.4,
+                brightness: 1.0,
+                sheen: 0.0,
+                spot_center: crate::layout::Point { x: 0.0, y: 0.0 },
+                spot_radius: 0.0,
+                spot_alpha: 0.0,
+                opacity: 1.0,
+                shares: false,
+            };
+            let lens = Lens {
+                rect: (4.0, 6.0, 90.0, 50.0),
+                radii: Corners::all(5.0),
+                glass,
+                viewport: (width as f64, height as f64),
+            };
+            let pyramid = Pyramid::build(&scene, width, height, lens.area(), lens.levels());
+            let mut seen = 0;
+            for y in 0..height as i64 {
+                let face = lens.face(y, 0, width as i64);
+                let mut row = vec![(0, 0.0); (face.end - face.start) as usize];
+                lens.shade_face(&pyramid, y, face.start, &mut row);
+                for (x, (color, coverage)) in face.zip(row) {
+                    let (alone, whole) = lens.shade(&pyramid, x, y).expect("inside");
+                    assert_eq!((coverage, whole), (1.0, 1.0));
+                    let near = [alone.r, alone.g, alone.b, alone.a]
+                        .into_iter()
+                        .zip(color.to_be_bytes())
+                        .all(|(a, b)| a.abs_diff(b) <= 1);
+                    assert!(near, "{x},{y} at {blur}: {alone:?} {color:08x}");
+                    seen += 1;
+                }
+            }
+            assert!(seen > 2000, "the face is most of the pane: {seen}");
+        }
+    }
+
     #[test]
     fn the_windows_hold_every_texel_a_pass_or_the_composite_reads() {
         // the texels a bilinear sample at `u` weighs across a level `size`

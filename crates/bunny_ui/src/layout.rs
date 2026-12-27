@@ -2248,6 +2248,30 @@ impl GradientPaint {
         }
     }
 
+    /// Lays the ramp over the pixels of a row, one unit apart, from `at`.
+    pub(crate) fn lay(&self, at: Point, row: &mut [u32]) {
+        let pack = |color: Color| u32::from_be_bytes([color.r, color.g, color.b, color.a]);
+        let GradientPaint::Linear { start, end, from, to } = *self else {
+            for (index, under) in row.iter_mut().enumerate() {
+                let color = self.at(Point { x: at.x + index as f64, y: at.y });
+                *under = crate::raster::blend_px(pack(color), *under);
+            }
+            return;
+        };
+        let (dx, dy) = (end.x - start.x, end.y - start.y);
+        let length = dx * dx + dy * dy;
+        if dx == 0.0 || length <= 0.0 {
+            // the row is one colour
+            return crate::raster::wash(row, pack(self.at(at)));
+        }
+        let down = (at.y - start.y) * dy;
+        for (index, under) in row.iter_mut().enumerate() {
+            let along = ((at.x + index as f64 - start.x) * dx + down) / length;
+            let color = mix(from, to, along.clamp(0.0, 1.0));
+            *under = crate::raster::blend_px(pack(color), *under);
+        }
+    }
+
     /// The same ramp in device pixels — the rasterizers work there.
     pub fn scaled(self, factor: f64) -> GradientPaint {
         let scale = |point: Point| Point { x: point.x * factor, y: point.y * factor };
@@ -2283,6 +2307,7 @@ impl GradientPaint {
 }
 
 /// Straight per-channel interpolation — the formula both shaders repeat.
+#[inline]
 fn mix(from: Color, to: Color, t: f64) -> Color {
     let channel = |a: u8, b: u8| (a as f64 + (b as f64 - a as f64) * t).round() as u8;
     Color {

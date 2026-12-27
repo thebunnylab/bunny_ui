@@ -1555,12 +1555,7 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
                         let damage =
                             retained.frame(slice, &*runtime.text(), &*runtime.images());
                         if !damage.is_empty() {
-                            dialog.blit_partial(
-                                physical.0,
-                                physical.1,
-                                retained.rgba(),
-                                &damage,
-                            );
+                            dialog.present_pixels(physical, retained.bitmap().pixels(), &damage);
                         }
                         continue;
                     }
@@ -1813,11 +1808,8 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
                 };
                 let damage = retained.frame(display, &*runtime.text(), &*runtime.images());
                 if !damage.is_empty() {
-                    // present only the wounds: damage-only mirror sync +
-                    // damage-only backing copy + dirty-rect redraw
-                    let (width, height) =
-                        (retained.bitmap().width(), retained.bitmap().height());
-                    window.blit_partial(width, height, retained.rgba(), &damage);
+                    // present only the wounds
+                    window.present_pixels(physical, retained.bitmap().pixels(), &damage);
                 }
             }
             traced.stage(
