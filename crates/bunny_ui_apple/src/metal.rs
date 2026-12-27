@@ -4485,9 +4485,9 @@ impl Drop for OffscreenGpu {
 impl OffscreenGpu {
     /// A GPU that draws boxes of a target of `width`×`height` device pixels
     /// ([`OffscreenGpu::patch_rgba`]) without holding the target itself:
-    /// how a window reads what lies under a page's backdrop.
-    #[cfg(feature = "web-renderer")]
-    pub(crate) fn reader(width: usize, height: usize, translucent: bool) -> Option<OffscreenGpu> {
+    /// how a window reads what lies under a page's backdrop, and how a
+    /// picture taller than a texture may be is read in parts.
+    pub fn reader(width: usize, height: usize, translucent: bool) -> Option<OffscreenGpu> {
         let mut gpu = OffscreenGpu::new(1, 1)?;
         gpu.width = width;
         gpu.height = height;
