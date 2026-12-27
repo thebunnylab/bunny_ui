@@ -637,6 +637,7 @@ impl PaintCtx<'_> {
 /// device pixel a unit, by the CPU painter: straight `R,G,B,A` bytes, row
 /// by row. For an app that needs a part of its scene as a picture, to mask
 /// or to filter it, drawn as the window draws the rest.
+#[cfg(feature = "canvas")]
 pub fn picture(size: (u32, u32), paint: impl FnOnce(&mut Painter<'_>, Metrics<'_>)) -> Vec<u8> {
     let clear = Color { r: 0, g: 0, b: 0, a: 0 };
     let engine = crate::text_engine::PixelFont;
