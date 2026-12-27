@@ -162,8 +162,10 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, route: &Route) -> Option<Pixmap>
             }
         }
         let start = *starts.last()?;
-        // Resampling is independent of the destination. Exact-size smooth images
-        // use a different full-coverage write at interior pixels of a shaped clip.
+        // Smooth resampling, and what is turned, is independent of the destination. Exact-size
+        // smooth images use a different full-coverage write at interior pixels of a shaped
+        // clip, and a pixel a raster image covers in part keeps of the destination what
+        // `bitmap_over` rounds, which laying it from a clear canvas does not give back.
         #[allow(clippy::float_cmp, reason = "matches Canvas::draw_whole")]
         let source = match command {
             Command::Image {
@@ -175,10 +177,8 @@ pub(crate) fn render(cpu: Cpu, stream: &Stream, route: &Route) -> Option<Pixmap>
                     && area.right - area.left == f64::from(image.width)
                     && area.bottom - area.top == f64::from(image.height))
             }
-            Command::Warp(_)
-            | Command::Project(_)
-            | Command::Image { .. }
-            | Command::Part { .. } => true,
+            Command::Part { sampling, .. } => matches!(sampling, Sampling::Smooth),
+            Command::Warp(_) | Command::Project(_) => true,
             _ => false,
         };
         if source {
@@ -312,6 +312,7 @@ mod tests {
     use crate::render::web::draw::color::Rgba;
     use crate::render::web::draw::command::Recorder;
     use crate::render::web::draw::lowered::lower;
+    use crate::render::web::draw::resample::Tiling;
     use crate::render::web::draw::shapes::Rounded;
     use crate::render::web::vector::ChromeTiles;
 
@@ -431,5 +432,28 @@ mod tests {
         // The inner layer holds nothing when the pass starts; each layer under it is drawn
         // once when the one over it ends, and the root ends on the canvas.
         assert_eq!(draws(&recorder.finish()), 2);
+    }
+
+    #[test]
+    fn a_picture_covering_pixels_in_part_keeps_of_what_is_under_it_what_the_cpu_does() {
+        let pixels = (0..24 * 18_u32)
+            .map(|at| Rgba::opaque((at * 7) as u8, (at * 13) as u8, (at * 29) as u8))
+            .collect();
+        let image = Arc::new(Pixmap { width: 24, height: 18, pixels });
+        let mut recorder = Recorder::new(Surface::Page {
+            width: 120,
+            height: 90,
+            tiles: ChromeTiles::SOFTWARE,
+        });
+        recorder.push(Command::Fill {
+            area: area(0.0, 0.0, 120.0, 90.0),
+            color: Rgba::new(34, 51, 68, 255),
+        });
+        recorder.push(Command::Image {
+            image,
+            area: area(10.25, 7.75, 85.25, 64.25),
+            sampling: Sampling::Placed(Tiling::PAGE),
+        });
+        draws(&recorder.finish());
     }
 }
