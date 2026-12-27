@@ -111,6 +111,10 @@ struct Stretch<'i> {
     /// The texel left of each column's sample, and how far past it the sample lies.
     lefts: Vec<u32>,
     across: Vec<f64>,
+    /// `across` as [`Stretch::fill`] first works with it, and how far past the row above the
+    /// row taken lies.
+    near: Vec<f32>,
+    down: f32,
     /// Whether every texel of each row is opaque, once asked.
     opaque: Vec<Option<bool>>,
     rows: (u32, u32),
@@ -122,12 +126,25 @@ struct Stretch<'i> {
 impl<'i> Stretch<'i> {
     fn new(image: &'i Pixmap, columns: impl Iterator<Item = f64>) -> Self {
         let columns: Vec<f64> = columns.collect();
-        let many = columns.len();
+        let lefts = columns.iter().map(|x| pixel(x.floor())).collect();
+        let across = columns.iter().map(|x| x - x.floor()).collect();
+        Self {
+            columns,
+            ..Self::between(image, lefts, across)
+        }
+    }
+
+    /// Columns that lie `across` past the texels `lefts`.
+    #[allow(clippy::cast_possible_truncation, reason = "told near enough")]
+    fn between(image: &'i Pixmap, lefts: Vec<u32>, across: Vec<f64>) -> Self {
+        let many = lefts.len();
         Self {
             image,
-            lefts: columns.iter().map(|x| pixel(x.floor())).collect(),
-            across: columns.iter().map(|x| x - x.floor()).collect(),
-            columns,
+            lefts,
+            near: across.iter().map(|x| *x as f32).collect(),
+            down: 0.0,
+            across,
+            columns: Vec::new(),
             opaque: vec![None; image.height as usize],
             rows: (0, 0),
             weights: std::array::from_fn(|_| vec![0.0; many]),
@@ -144,8 +161,15 @@ impl<'i> Stretch<'i> {
         if y.is_nan() || self.across.iter().any(|x| x.is_nan()) {
             return false;
         }
-        let top = pixel(y.floor());
+        self.opaque_between(pixel(y.floor()), y - y.floor())
+    }
+
+    /// Takes the samples `down` past the row `top` of the image; whether they lie between
+    /// opaque texels.
+    #[allow(clippy::cast_possible_truncation, reason = "told near enough")]
+    fn opaque_between(&mut self, top: u32, down: f64) -> bool {
         self.rows = (top, (top + 1).min(self.image.height - 1));
+        self.down = down as f32;
         let opaque = [self.rows.0, self.rows.1].into_iter().all(|row| {
             self.opaque[row as usize].unwrap_or_else(|| {
                 let opaque = self.texels(row).iter().all(|texel| texel.a == u8::MAX);
@@ -156,7 +180,6 @@ impl<'i> Stretch<'i> {
         if !opaque {
             return false;
         }
-        let down = y - y.floor();
         let [first, second, third, fourth, sums] = &mut self.weights;
         let weights = first.iter_mut().zip(second).zip(third).zip(fourth).zip(sums);
         for ((((first, second), third), (fourth, sum)), across) in weights
@@ -172,10 +195,18 @@ impl<'i> Stretch<'i> {
         true
     }
 
-    /// Writes the columns `within` of the row taken last to `out`.
+    /// Writes the columns `within` of the row taken last to `out`: each worked out in short
+    /// floats, and again in long ones where those leave the rounding open.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "means of bytes"
+    )]
     fn fill(&self, within: std::ops::Range<usize>, out: &mut [Rgba]) {
         /// Pixels worked out at a time.
         const LANES: usize = 8;
+        /// More than short floats stray by on means of bytes.
+        const CLOSE: f32 = 1.0 / 1024.0;
         let (top, bottom) = (self.texels(self.rows.0), self.texels(self.rows.1));
         let mut at = within.start;
         while at < within.end {
@@ -196,8 +227,32 @@ impl<'i> Stretch<'i> {
             }
             let channels = [|texel: Rgba| texel.r, |texel: Rgba| texel.g, |texel: Rgba| texel.b]
                 .map(|of| texels.map(|texel| f64::from(of(texel))));
+            let short = channels.map(|texels| texels.map(|texel| texel as f32));
             for (index, line) in line.chunks_mut(LANES).enumerate() {
                 let from = at + index * LANES;
+                let ahead = self.near[from..].first_chunk::<LANES>();
+                if let Some(across) = ahead {
+                    let mut open = false;
+                    let mixed = short.map(|[first, second, third, fourth]| {
+                        // the line from the mean at the texel left to the one at the right
+                        let left = (third - first).mul_add(self.down, first);
+                        let slope = (fourth - second).mul_add(self.down, second) - left;
+                        let mut mixed = [0_u8; LANES];
+                        for (across, mixed) in across.iter().zip(&mut mixed) {
+                            let value = slope.mul_add(*across, left + 0.5);
+                            let floor = value.floor();
+                            open |= !(CLOSE..=1.0 - CLOSE).contains(&(value - floor));
+                            *mixed = floor as u8;
+                        }
+                        mixed
+                    });
+                    if !open {
+                        for (lane, pixel) in line.iter_mut().enumerate() {
+                            *pixel = Rgba::opaque(mixed[0][lane], mixed[1][lane], mixed[2][lane]);
+                        }
+                        continue;
+                    }
+                }
                 let mut weights = [[0.0_f64; LANES]; 5];
                 for (lanes, held) in weights.iter_mut().zip(&self.weights) {
                     lanes[..line.len()].copy_from_slice(&held[from..from + line.len()]);
@@ -329,6 +384,18 @@ fn alike(texels: &[Rgba; 4]) -> Option<Rgba> {
     rest.iter().all(|texel| texel == first).then_some(*first)
 }
 
+/// `pixels` of a layer laid on `targets` at an `opacity` short of whole, as [`lay_pixel`] lays
+/// each, many side by side; a clear one leaves what is under it.
+fn lay_faded(targets: &mut [Rgba], pixels: &[Rgba], opacity: u8) {
+    use crate::render::web::draw::color::{blend_argb32, bytes, pixel};
+    let runs = targets.chunks_mut(CLEAR_RUN).zip(pixels.chunks(CLEAR_RUN));
+    for (targets, pixels) in runs.filter(|(_, pixels)| !is_clear(pixels)) {
+        for (target, over) in targets.iter_mut().zip(pixels) {
+            *target = pixel(blend_argb32(bytes(*over), bytes(*target), opacity));
+        }
+    }
+}
+
 /// `pixels` of a layer laid on `targets` at `opacity`, the last blend worked out handed on.
 fn lay(
     targets: &mut [Rgba],
@@ -336,6 +403,10 @@ fn lay(
     opacity: u8,
     mut last: Option<(Rgba, Rgba, Rgba)>,
 ) -> Option<(Rgba, Rgba, Rgba)> {
+    if opacity < 255 {
+        lay_faded(targets, pixels, opacity);
+        return last;
+    }
     let runs = targets.chunks_mut(CLEAR_RUN).zip(pixels.chunks(CLEAR_RUN));
     for (targets, pixels) in runs.filter(|(_, pixels)| !is_clear(pixels)) {
         for (target, pixel) in targets.iter_mut().zip(pixels) {
@@ -2461,6 +2532,85 @@ impl Canvas {
         }
     }
 
+    /// [`Canvas::draw_warped`] where `source` maps rows to rows and columns to columns: the
+    /// pixels inside it that lie between opaque texels are worked out a row at a time.
+    pub(crate) fn draw_scaled(
+        &mut self,
+        image: Texels<'_>,
+        (area, reach): (Area, Area),
+        source: impl Fn(f64, f64) -> (f64, f64),
+    ) {
+        let target = area.intersect(self.clip());
+        let scan = target.intersect(reach);
+        let held = image.pixels;
+        let (right, bottom) = self.bitmap.end();
+        let columns = pixel(scan.left.floor())..pixel(scan.right.ceil());
+        let rows = pixel(scan.top.floor())..pixel(scan.bottom.ceil());
+        let texel = |at: f64, origin: u32, held: u32, size: u32| {
+            let from = pixel(at.floor().max(0.0));
+            let inside = at >= 0.0 && from >= origin && from + 1 < size.min(origin + held);
+            inside.then(|| (from - origin, at - at.floor()))
+        };
+        // the columns covered whole between texels held on either side
+        let across = |x: u32| {
+            let whole = overlap(target.left, target.right, x) >= 1.0
+                && (self.bitmap.left..right).contains(&x);
+            whole
+                .then(|| source(f64::from(x) + 0.5, 0.5).0)
+                .and_then(|u| texel(u, image.origin.0, held.width, image.size.0))
+        };
+        let first = columns.clone().find(|x| across(*x).is_some());
+        let many = first.map_or(0, |first| {
+            (first..columns.end).take_while(|x| across(*x).is_some()).count()
+        });
+        let Some(first) = first.filter(|_| many > 0 && !scan.is_empty() && !self.place.shaped())
+        else {
+            self.draw_warped(image, (area, reach), source);
+            return;
+        };
+        let (lefts, betweens) =
+            (first..first + many as u32).filter_map(|x| across(x)).unzip();
+        let mut stretch = Stretch::between(held, lefts, betweens);
+        let last = first + many as u32;
+        let mut warped = |canvas: &mut Self, rect: Area| {
+            canvas.draw_warped(image, (area, reach.intersect(rect)), &source);
+        };
+        let row = |top: u32, bottom: u32, left: f64, right: f64| Area {
+            left,
+            top: f64::from(top),
+            right,
+            bottom: f64::from(bottom),
+        };
+        // rows left to the way above, gathered while they follow one another
+        let mut left_out = rows.start;
+        for y in rows.clone() {
+            let v = source(0.5, f64::from(y) + 0.5).1;
+            let whole = overlap(target.top, target.bottom, y) >= 1.0
+                && (self.bitmap.top..bottom).contains(&y);
+            let Some((top, down)) =
+                texel(v, image.origin.1, held.height, image.size.1).filter(|_| whole)
+            else {
+                continue;
+            };
+            if !stretch.opaque_between(top, down) {
+                continue;
+            }
+            if left_out < y {
+                warped(self, row(left_out, y, scan.left, scan.right));
+            }
+            left_out = y + 1;
+            stretch.fill(0..many, self.bitmap.row_mut(y, first, last));
+            for (from, to) in [(scan.left, f64::from(first)), (f64::from(last), scan.right)] {
+                if from < to {
+                    warped(self, row(y, y + 1, from, to));
+                }
+            }
+        }
+        if left_out < rows.end {
+            warped(self, row(left_out, rows.end, scan.left, scan.right));
+        }
+    }
+
     /// Draws `image` over `area`, each device pixel sampled where `source` maps its center;
     /// pixels outside `reach` are left alone, as their samples would be clear.
     pub(crate) fn draw_warped(
@@ -3434,6 +3584,78 @@ mod tests {
         canvas.push_clip(area(0.0, f64::NAN, 3.0, 3.0));
         canvas.fill(area(0.0, 0.0, 3.0, 3.0), INK);
         assert_eq!(painted(&canvas.finish()), Vec::<(u32, u32)>::new());
+    }
+
+    #[test]
+    fn an_image_scaled_a_row_at_a_time_is_what_each_pixel_samples() {
+        let mut seed = 0x51_7C_C1_B7_27_22_0A_95_u64;
+        let mut next = |most: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % most
+        };
+        for round in 0..600 {
+            let (width, height) = (1 + next(30) as u32, 1 + next(30) as u32);
+            let pixels: Vec<Rgba> = (0..width * height)
+                .map(|_| {
+                    let alpha = if round % 3 == 0 && next(40) == 0 { next(256) as u8 } else { 255 };
+                    Rgba::new(next(256) as u8, (next(3) * 100) as u8, next(256) as u8, alpha)
+                })
+                .collect();
+            let held = Pixmap { width, height, pixels };
+            // the image is held in part: its texels past these are clear
+            let origin = (next(3) as u32 * 4, next(3) as u32 * 4);
+            let image = Texels {
+                pixels: &held,
+                origin,
+                size: (origin.0 + width + next(5) as u32, origin.1 + height + next(5) as u32),
+            };
+            let mut place = |most: u64| next(most * 8) as f64 / 8.0;
+            let area = Area {
+                left: place(30) - 9.0,
+                top: place(30) - 9.0,
+                right: 20.0 + place(80),
+                bottom: 15.0 + place(60),
+            };
+            let reach = Area { left: place(20) - 4.0, right: 30.0 + place(60), ..area };
+            let (across, down) = (0.02 + place(9) / 7.0, 0.02 + place(9) / 7.0);
+            let (left, top) = (place(24) - 5.0, place(24) - 5.0);
+            let source = |x: f64, y: f64| (x.mul_add(across, left), y.mul_add(down, top));
+            let under = Rgba::opaque(9, 80, 200);
+            let mut scaled = Canvas::new(80, 60);
+            scaled.fill(scaled.clip(), under);
+            let mut warped = Canvas::new(80, 60);
+            warped.fill(warped.clip(), under);
+            scaled.draw_scaled(image, (area, reach), source);
+            warped.draw_warped(image, (area, reach), source);
+            assert!(scaled.finish().pixels == warped.finish().pixels, "round {round}");
+        }
+    }
+
+    #[test]
+    fn a_faded_layer_is_laid_side_by_side_as_each_pixel_is() {
+        let level = |at: u32, step: u32| (at * step % 256) as u8;
+        let under: Vec<Rgba> = (0..4096)
+            .map(|at| {
+                let a = level(at, 37);
+                Rgba::new(level(at, 11).min(a), level(at, 5).min(a), level(at, 3).min(a), a)
+            })
+            .collect();
+        let over: Vec<Rgba> = (0..4096)
+            .map(|at| {
+                let a = if at % 7 == 0 { 0 } else { level(at, 91) };
+                Rgba::new(level(at, 13).min(a), level(at, 29).min(a), level(at, 53).min(a), a)
+            })
+            .collect();
+        for opacity in [1, 40, 127, 128, 200, 254] {
+            let mut laid = under.clone();
+            lay(&mut laid, &over, opacity, None);
+            for ((laid, under), over) in laid.iter().zip(&under).zip(&over) {
+                let expected = if over.a == 0 { *under } else { lay_pixel(*under, *over, opacity) };
+                assert_eq!(*laid, expected, "{under:?} {over:?} at {opacity}");
+            }
+        }
     }
 
     #[test]
