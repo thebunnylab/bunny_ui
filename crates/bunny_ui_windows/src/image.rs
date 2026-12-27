@@ -450,6 +450,7 @@ impl WicImageEngine {
             | ImageSource::Feed { .. }
             | ImageSource::Faded { .. }
             | ImageSource::Mirrored { .. }
+            | ImageSource::Rimmed { .. }
             | ImageSource::World { .. } => None,
         };
         let answer = decoded.as_ref().map(read);
@@ -620,6 +621,7 @@ impl ImageEngine for WicImageEngine {
             | ImageSource::Feed { .. }
             | ImageSource::Faded { .. }
             | ImageSource::Mirrored { .. }
+            | ImageSource::Rimmed { .. }
             | ImageSource::World { .. } => {
                 debug_assert!(false, "a house drawing never reaches an engine");
                 return None;

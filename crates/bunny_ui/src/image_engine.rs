@@ -105,6 +105,12 @@ pub enum ImageSource {
     /// veil does, so a mirrored image is simply another image to every
     /// pipeline; the raster is the inner's with each row read backwards.
     Mirrored { key: u64, inner: Rc<ImageSource> },
+    /// A picture of `size` pixels with one more all around, each a copy of
+    /// the edge pixel beside it: what a stretched sprite samples past the
+    /// edge, as a clamped sampler would. The rim is copied when a tier asks
+    /// for the pixels and never kept, so a picture whose texture stands
+    /// costs a frame nothing.
+    Rimmed { key: u64, size: (u32, u32), rgba: FeedBytes },
     /// A picture of a world in three dimensions, drawn by the tier — or
     /// by the CPU where no tier draws worlds. `key` is the SLOT, the
     /// target a tier keeps for the box that paints it; `generation` moves
@@ -135,6 +141,7 @@ const ICON_TAG: u64 = 0x62_6e_79_5f_69_63_6f_6e; // "bny_icon"
 const PATH_TAG: u64 = 0x62_6e_79_5f_70_61_74_68; // "bny_path"
 const FADE_TAG: u64 = 0x62_6e_79_5f_66_61_64_65; // "bny_fade"
 const MIRROR_TAG: u64 = 0x62_6e_79_5f_6d_69_72_72; // "bny_mirr"
+const RIM_TAG: u64 = 0x62_6e_79_5f_72_69_6d_6d; // "bny_rimm"
 const RGBA_TAG: u64 = 0x62_6e_79_5f_72_67_62_61; // "bny_rgba"
 const PREMULTIPLIED_TAG: u64 = 0x62_6e_79_5f_70_72_65_6d; // "bny_prem"
 const FEED_TAG: u64 = 0x626e_795f_6665_6564; // "bny_feed"
@@ -514,6 +521,19 @@ impl ImageSource {
         ImageSource::Mirrored { key: hasher.finish(), inner }
     }
 
+    /// The picture with a one-pixel rim copied from its own edge
+    /// ([`ImageSource::Rimmed`]). `None` for a source whose straight
+    /// pixels the app does not hold.
+    pub fn rimmed(&self) -> Option<ImageSource> {
+        let ImageSource::Rgba { key, size, rgba } = self else { return None };
+        let mut hasher = motor::hash::FxHasher::default();
+        hasher.write_u64(RIM_TAG);
+        hasher.write_u64(*key);
+        hasher.write_u32(size.0);
+        hasher.write_u32(size.1);
+        Some(ImageSource::Rimmed { key: hasher.finish(), size: *size, rgba: rgba.clone() })
+    }
+
     /// The cheap identity — what diffs, caches and the wire carry.
     pub fn key(&self) -> u64 {
         match self {
@@ -527,6 +547,7 @@ impl ImageSource {
             | ImageSource::Feed { key, .. }
             | ImageSource::Faded { key, .. }
             | ImageSource::Mirrored { key, .. }
+            | ImageSource::Rimmed { key, .. }
             | ImageSource::World { key, .. } => *key,
         }
     }
@@ -603,6 +624,10 @@ impl PartialEq for ImageSource {
             | (
                 ImageSource::Mirrored { key, .. },
                 ImageSource::Mirrored { key: other_key, .. },
+            )
+            | (
+                ImageSource::Rimmed { key, .. },
+                ImageSource::Rimmed { key: other_key, .. },
             ) => key == other_key,
             // the slot, the picture and the veil: one target, many frames
             (
@@ -658,6 +683,9 @@ impl fmt::Debug for ImageSource {
                 write!(f, "faded({inner:?}, {alpha})")
             }
             ImageSource::Mirrored { inner, .. } => write!(f, "mirrored({inner:?})"),
+            ImageSource::Rimmed { key, size, .. } => {
+                write!(f, "rimmed(0x{key:016x}, {}×{})", size.0, size.1)
+            }
             ImageSource::World { key, generation, veil, .. } => {
                 write!(f, "world(0x{key:016x} #{generation}, veil {veil})")
             }
@@ -827,6 +855,7 @@ pub fn raster_source(
             fade_raster(*key, engine, inner, *alpha, width, height)
         }
         ImageSource::Mirrored { key, inner } => mirror_raster(*key, engine, inner, width, height),
+        ImageSource::Rimmed { size, rgba, .. } => rim_raster(rgba, *size, width, height),
         // the oracle draws the world where no tier does
         #[cfg(feature = "3d")]
         ImageSource::World { key, generation, veil, shot } => {
@@ -858,6 +887,7 @@ pub fn intrinsic_of(engine: &dyn ImageEngine, source: &ImageSource) -> Option<(u
         | ImageSource::Premultiplied { size, .. }
         | ImageSource::Native { size, .. }
         | ImageSource::Feed { size, .. } => Some(*size),
+        ImageSource::Rimmed { size, .. } => Some((size.0 + 2, size.1 + 2)),
         // a veil never changes a size, and neither does a mirror
         ImageSource::Faded { inner, .. } | ImageSource::Mirrored { inner, .. } => {
             intrinsic_of(engine, inner)
@@ -953,6 +983,42 @@ fn mirror_raster(
         cache.insert((key, width, height), Rc::clone(&mirrored));
     });
     Some(mirrored)
+}
+
+/// `rgba`, `size` large, with its edge pixels copied once around it.
+/// `None` for no pixels.
+pub fn rimmed_pixels(rgba: &[u8], (across, down): (u32, u32)) -> Option<Vec<u8>> {
+    let (inner, rows) = (across as usize, down as usize);
+    if inner == 0 || rows == 0 || rgba.len() < inner * rows * 4 {
+        return None;
+    }
+    let mut rimmed = Vec::with_capacity((inner + 2) * (rows + 2) * 4);
+    for row in 0..rows + 2 {
+        let line = &rgba[(row.clamp(1, rows) - 1) * inner * 4..][..inner * 4];
+        rimmed.extend_from_slice(&line[..4]);
+        rimmed.extend_from_slice(line);
+        rimmed.extend_from_slice(&line[(inner - 1) * 4..]);
+    }
+    Some(rimmed)
+}
+
+fn rim_raster(
+    rgba: &[u8],
+    size: (u32, u32),
+    width: usize,
+    height: usize,
+) -> Option<Rc<ImageRaster>> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let rimmed = rimmed_pixels(rgba, size)?;
+    let own = (size.0 + 2, size.1 + 2);
+    let rgba = if (width, height) == (own.0 as usize, own.1 as usize) {
+        rimmed
+    } else {
+        resample_rgba(&rimmed, own, width, height)
+    };
+    Some(Rc::new(ImageRaster { width, height, rgba }))
 }
 
 // MARK: - Feeds: a picture whose bytes change and whose identity stays
@@ -1487,6 +1553,7 @@ impl ImageEngine for RawImages {
             | ImageSource::Feed { .. }
             | ImageSource::Faded { .. }
             | ImageSource::Mirrored { .. }
+            | ImageSource::Rimmed { .. }
             | ImageSource::World { .. } => {
                 // the door intercepts what the house draws before any
                 // engine — a regression at a call site should be LOUD
@@ -1523,6 +1590,7 @@ impl ImageEngine for RawImages {
             | ImageSource::Feed { .. }
             | ImageSource::Faded { .. }
             | ImageSource::Mirrored { .. }
+            | ImageSource::Rimmed { .. }
             | ImageSource::World { .. } => {
                 debug_assert!(false, "a house drawing never reaches an engine");
                 return None;
@@ -1541,6 +1609,20 @@ impl ImageEngine for RawImages {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rim_copies_the_edge_beside_it_and_leaves_the_picture_its_own() {
+        let pixels = [[1_u8; 4], [2; 4], [3; 4], [4; 4], [5; 4], [6; 4]].concat();
+        let source = ImageSource::rgba(7, (3, 2), Rc::<[u8]>::from(pixels.as_slice()));
+        let rimmed = source.rimmed().expect("the app holds the pixels");
+        assert_ne!(rimmed.key(), source.key());
+        assert_eq!(source.rimmed(), Some(rimmed.clone()));
+        let engine = RawImages::default();
+        assert_eq!(intrinsic_of(&engine, &rimmed), Some((5, 4)));
+        let raster = raster_source(&engine, &rimmed, 5, 4).expect("pixels");
+        let shown: Vec<u8> = raster.rgba.chunks_exact(4).map(|pixel| pixel[0]).collect();
+        assert_eq!(shown, [1, 1, 2, 3, 3, 1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 4, 4, 5, 6, 6]);
+    }
 
     #[test]
     fn planar_yuv_reads_its_range_and_depth_on_the_cpu() {

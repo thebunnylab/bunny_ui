@@ -511,10 +511,10 @@ const DEDICATED_AREA: u32 = 512 * 512;
 /// A frame that reads more keeps them all: the collector can only take
 /// a texture no walk needs. A web page shows a dozen big pictures at a
 /// time (a landing page's screenshots, the layers a browser flattened),
-/// and a frame that needs one more than the cap drains and re-uploads
-/// every picture, frame after frame — so the cap leaves room for a few
-/// screens of them…
-const DEDICATED_KEEP: usize = 32;
+/// and an image search a hundred, and a frame that needs one more than the
+/// cap drains and re-uploads every picture, frame after frame — so the cap
+/// leaves room for a few screens of them…
+const DEDICATED_KEEP: usize = 256;
 /// …while the stale ones go first once the kept ones hold these bytes.
 const DEDICATED_BYTES: u64 = 256 << 20;
 /// Feeds kept warm between frames: a camera or a video is a handful on a

@@ -280,6 +280,7 @@ impl CoreGraphicsImageEngine {
             | ImageSource::Feed { .. }
             | ImageSource::Faded { .. }
             | ImageSource::Mirrored { .. }
+            | ImageSource::Rimmed { .. }
             | ImageSource::World { .. } => std::ptr::null_mut(),
         };
         let entry = (!image.is_null()).then(|| OwnedImage(image));
@@ -343,6 +344,7 @@ impl ImageEngine for CoreGraphicsImageEngine {
             | ImageSource::Feed { .. }
             | ImageSource::Faded { .. }
             | ImageSource::Mirrored { .. }
+            | ImageSource::Rimmed { .. }
             | ImageSource::World { .. } => {
                 debug_assert!(false, "a house drawing never reaches an engine");
                 return None;

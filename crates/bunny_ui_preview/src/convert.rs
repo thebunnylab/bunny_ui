@@ -597,6 +597,7 @@ pub fn image_key(source: &ImageSource) -> u64 {
         | ImageSource::Feed { key, .. }
         | ImageSource::Faded { key, .. }
         | ImageSource::Mirrored { key, .. }
+        | ImageSource::Rimmed { key, .. }
         | ImageSource::World { key, .. } => *key,
     }
 }
@@ -639,6 +640,10 @@ pub fn resource(source: &ImageSource) -> Option<Resource> {
         }
         },
         ImageSource::Rgba { size, rgba, .. } => ResourceKind::Rgba { size: *size, rgba: rgba.to_vec() },
+        ImageSource::Rimmed { size, rgba, .. } => ResourceKind::Rgba {
+            size: (size.0 + 2, size.1 + 2),
+            rgba: bunny_ui_core::image_engine::rimmed_pixels(rgba, *size)?,
+        },
         // the wire speaks straight alpha
         ImageSource::Premultiplied { size, rgba, .. } => ResourceKind::Rgba {
             size: *size,
