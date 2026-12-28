@@ -5233,8 +5233,9 @@ pub struct Placement {
     /// whoever records a hit consults it; the raster redoes the cut in
     /// physical px.
     clip: Vec<Rect>,
-    /// Stack of scroll CONTENT origins — animated origins anchor here,
-    /// so scrolling moves content 1:1 and never bends a spring.
+    /// Stack of scroll CONTENT and split LANE origins — animated origins
+    /// anchor here, so scrolling and dragging a seam move content 1:1 and
+    /// never bend a spring.
     anchors: Vec<Point>,
     /// Stack of the enclosing scroll region paths — a virtual window
     /// that misses reports against the innermost one.
@@ -9616,7 +9617,11 @@ impl LayoutNode {
                             Size { width: frame.size.width, height: size.height },
                         ),
                     };
+                    // what a lane holds moves with it 1:1: a seam under
+                    // the hand never bends a spring
+                    out.anchors.push(origin);
                     child.place(Rect { origin, size: lane }, fit, env, out);
+                    out.anchors.pop();
                     cursor += match axis {
                         Axis::Horizontal => size.width,
                         Axis::Vertical => size.height,

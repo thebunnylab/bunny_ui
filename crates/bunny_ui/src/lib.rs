@@ -2921,6 +2921,39 @@ mod tests {
     }
 
     #[test]
+    fn a_seam_carries_what_is_animated_in_its_lanes_without_bending_the_spring() {
+        #[derive(Clone, Copy)]
+        struct Halves {
+            at: State<f64>,
+        }
+        impl Component for Halves {
+            fn body(self) -> impl View {
+                hsplit(self.at.binding(), text("a"), text("b").animated(crate::anim::Spring::smooth()))
+                    .min_sizes(10.0, 10.0)
+            }
+        }
+        let halves = Halves { at: State::new(100.0) };
+        let runtime = Runtime::new();
+        let size = crate::layout::Size { width: 400.0, height: 40.0 };
+        let line = || {
+            let display = runtime.display_frame(&halves, size);
+            display.iter().find_map(|command| match command {
+                crate::layout::DrawCommand::TextLine { origin, content, .. }
+                    if content.as_ref() == "b" =>
+                {
+                    Some(origin.x)
+                }
+                _ => None,
+            })
+        };
+        let before = line().expect("the lane paints its text");
+        halves.at.set(160.0);
+        let after = line().expect("the lane paints its text");
+        assert!((after - before - 60.0).abs() < 0.01, "{before} {after}");
+        assert!(!runtime.wants_frame(), "nothing is left to fly");
+    }
+
+    #[test]
     fn animated_rows_slide_on_reorder_and_settle_on_the_real_frame() {
         use crate::anim::Spring;
 
@@ -16257,6 +16290,75 @@ mod tests {
 
     /// An app of two windows: the scene a drag lifts in follows it past its edges, and the
     /// other one previews the value and takes it with the targets it has.
+    #[test]
+    fn a_field_in_a_drag_source_opens_on_a_click_and_goes_along_with_a_drag() {
+        #[derive(Clone)]
+        struct Pill {
+            name: State<String>,
+            landed: State<Option<usize>>,
+        }
+        impl Component for Pill {
+            fn body(self) -> impl View {
+                let landed = self.landed;
+                vstack!(
+                    text_field("name", self.name.binding())
+                        .frame(200.0, 30.0)
+                        .on_drag(|| drag(Tab { index: 7 }, "tab 7")),
+                    empty()
+                        .frame(200.0, 100.0)
+                        .on_drop(move |tab: &Tab| landed.set(Some(tab.index))),
+                )
+                .spacing(0.0)
+            }
+        }
+        let pill = Pill { name: State::new("hop".to_owned()), landed: State::new(None) };
+        let runtime = Runtime::new();
+        let size = crate::layout::Size { width: 200.0, height: 130.0 };
+        let _ = runtime.display_frame(&pill, size);
+        let _ = runtime.pointer_pressed(20.0, 15.0);
+        assert_eq!(runtime.focused(), None, "the drag has the first word");
+        let _ = runtime.pointer_moved(20.0, 80.0, false);
+        let _ = runtime.pointer_released(20.0, 80.0);
+        assert_eq!((pill.landed.get(), runtime.focused()), (Some(7), None));
+
+        let _ = runtime.pointer_pressed(20.0, 15.0);
+        let _ = runtime.pointer_released(20.0, 15.0);
+        assert!(runtime.focused().is_some(), "a click opens it");
+        pill.landed.set(None);
+        let _ = runtime.pointer_pressed(20.0, 15.0);
+        let _ = runtime.pointer_moved(20.0, 80.0, false);
+        let _ = runtime.pointer_released(20.0, 80.0);
+        assert_eq!(pill.landed.get(), None, "open, it selects its text instead");
+    }
+
+    #[test]
+    fn a_press_is_told_before_the_view_under_it_hears() {
+        #[derive(Clone)]
+        struct Button(Rc<RefCell<Vec<String>>>);
+        impl Component for Button {
+            fn body(self) -> impl View {
+                text("go").on_click(move || self.0.borrow_mut().push("click".to_owned()))
+            }
+        }
+        let heard: Rc<RefCell<Vec<String>>> = Rc::default();
+        let view = Button(Rc::clone(&heard));
+        let runtime = Runtime::new();
+        runtime.render_stable(&view);
+        let size = Size { width: 100.0, height: 40.0 };
+        let result = runtime.layout(&view, crate::layout::Proposal::exact(size));
+        let (_, frame) = result.hits.first().expect("the button is a target").clone();
+        let (x, y) = (frame.origin.x + 2.0, frame.origin.y + 2.0);
+        let pressed = Rc::clone(&heard);
+        runtime.observe_presses(move |at| {
+            assert_eq!((at.x, at.y), (x, y));
+            pressed.borrow_mut().push("press".to_owned());
+        });
+        let _ = runtime.pointer_pressed(x, y);
+        let _ = runtime.pointer_released(x, y);
+        let _ = runtime.context_click(x, y);
+        assert_eq!(*heard.borrow(), ["press", "click", "press"]);
+    }
+
     #[test]
     fn a_drag_is_followed_out_of_its_scene_and_lands_in_another() {
         use crate::layout::{DragStep, Point};

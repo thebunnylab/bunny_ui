@@ -112,6 +112,14 @@ struct LiveCell {
     paint: Rect,
 }
 
+/// A press a field waits for: where it was, and how often.
+struct FieldPress {
+    path: String,
+    at: Point,
+    clicks: u8,
+    shift: bool,
+}
+
 /// The wait between a hover and its bubble — armed by the pointer,
 /// aged by one shell tick, shown on the next. No clock in sight.
 #[derive(Default)]
@@ -535,6 +543,10 @@ pub struct Runtime {
     /// The pressed-but-not-lifted drag: its builder and where the
     /// press landed. Past the threshold it becomes the live value.
     drag_armed: RefCell<Option<(crate::layout::DragBuilder, Point)>>,
+    /// The press on a field without the keyboard that stands in a drag
+    /// source: the field hears it on the release, unless the hand lifted
+    /// the source first.
+    field_press: RefCell<Option<FieldPress>>,
     /// The click count of the press that ARMED the pressed target. The
     /// platform counts (AppKit's `clickCount`, the Win32 counter, the
     /// web shell's) — the framework holds no clock. One press arms at a
@@ -581,6 +593,8 @@ pub struct Runtime {
     drag_preview: RefCell<Option<(Rect, crate::layout::DragOverAction)>>,
     /// Who follows this scene's drags, past its edges included.
     drag_sink: RefCell<Option<DragSink>>,
+    /// Who hears where the scene is pressed, before what lies there.
+    press_sink: RefCell<Option<Rc<dyn Fn(crate::layout::Point)>>>,
     /// The tooltip's whole life — the runtime owns it, the scene only
     /// declares. CLOCKLESS: the delay is the shell's tick seen twice,
     /// so no Instant crosses into wasm and the tests drive it by hand.
@@ -1507,6 +1521,7 @@ impl Runtime {
         modifiers: crate::action::Modifiers,
     ) -> bool {
         self.enter_scene();
+        self.tell_press(x, y);
         self.note_pointer_source();
         let was_open = self.close_menu();
         let cleared = self.clear_tooltip();
@@ -1771,6 +1786,26 @@ impl Runtime {
         *self.drag_sink.borrow_mut() = Some(Rc::new(sink));
     }
 
+    /// Hears where every press of any button lands, before the view under
+    /// it does: an app whose window holds several documents learns which
+    /// one the hand went to. A press on an open menu is the menu's, not
+    /// of what it covers, and is not told. One sink: the last registered
+    /// wins.
+    pub fn observe_presses(&self, sink: impl Fn(crate::layout::Point) + 'static) {
+        *self.press_sink.borrow_mut() = Some(Rc::new(sink));
+    }
+
+    fn tell_press(&self, x: Px, y: Px) {
+        if self.interaction.borrow().menu.is_some() {
+            return;
+        }
+        // out of the borrow before it runs: the sink may read the runtime
+        let sink = self.press_sink.borrow().clone();
+        if let Some(sink) = sink {
+            sink(crate::layout::Point { x, y });
+        }
+    }
+
     /// Did the last press land on a drag source? The web's element
     /// mode asks right after a press, and opens its pointer-move door
     /// ONLY when the answer is yes — a hover with no button down can
@@ -1783,6 +1818,7 @@ impl Runtime {
     /// Ends the drag without landing it. `true` = one was live.
     fn cancel_drag(&self) -> bool {
         self.drag_armed.borrow_mut().take();
+        self.field_press.borrow_mut().take();
         let value = self.drag_value.borrow_mut().take();
         let previewed = self.clear_drag_preview();
         let live = self.interaction.borrow_mut().drag.take().is_some();
@@ -2063,6 +2099,7 @@ impl Runtime {
             last_drops: RefCell::new(Vec::new()),
             last_drop_rings: RefCell::new(Vec::new()),
             drag_armed: RefCell::new(None),
+            field_press: RefCell::new(None),
             pressed_clicks: Cell::new(1),
             pressed_modifiers: Cell::new(crate::action::Modifiers::NONE),
             field_unit_anchor: Cell::new(None),
@@ -2074,6 +2111,7 @@ impl Runtime {
             drag_value: RefCell::new(None),
             drag_preview: RefCell::new(None),
             drag_sink: RefCell::new(None),
+            press_sink: RefCell::new(None),
             tooltip: RefCell::new(TooltipLife::default()),
             last_drag_regions: RefCell::new(Vec::new()),
             last_control_regions: RefCell::new(Vec::new()),
@@ -3015,6 +3053,7 @@ impl Runtime {
     ) -> bool {
         self.enter_scene();
         self.note_pointer_source();
+        self.tell_press(x, y);
         // a press is a new intent: the scroll gesture is over
         self.wheel_latch.borrow_mut().take();
         let modifiers = modifiers.into();
@@ -3155,6 +3194,17 @@ impl Runtime {
         // release, so a sweep that leaves the box stays one gesture
         if let Some(path) = target.as_deref().filter(|path| reconciler::has_editor(path)) {
             let path = path.to_string();
+            // the drag source the field stands in has the first word: what
+            // is dragged goes along, and only a click opens the field
+            if self.drag_armed.borrow().is_some() && self.focused().as_deref() != Some(&path) {
+                let at = Point { x, y };
+                let mut interaction = self.interaction.borrow_mut();
+                interaction.pointer = Some(at);
+                interaction.hovered = Some(path.clone());
+                interaction.pressed = None;
+                *self.field_press.borrow_mut() = Some(FieldPress { path, at, clicks, shift });
+                return true;
+            }
             self.select_at(&path, x, y, clicks, shift);
             let mut interaction = self.interaction.borrow_mut();
             interaction.pointer = Some(Point { x, y });
@@ -3190,6 +3240,7 @@ impl Runtime {
             .pressed_modifiers
             .replace(crate::action::Modifiers::NONE);
         self.field_unit_anchor.set(None);
+        let field_press = self.field_press.borrow_mut().take();
         // a live drag ends here: over a compatible target the value
         // lands (the drag clears FIRST — the action writes state into
         // a world without it); anywhere else it just goes home
@@ -3249,6 +3300,12 @@ impl Runtime {
                 }
             }
             return None;
+        }
+        // the click a field waited for: nothing was dragged with it
+        if let Some(FieldPress { path, at, clicks, shift }) = field_press {
+            self.select_at(&path, at.x, at.y, clicks, shift);
+            self.interaction.borrow_mut().pointer = Some(Point { x, y });
+            return Some(path);
         }
         // a field's sweep ends with the button and what it selected
         // STAYS — focus and caret both moved on the press, so there is
@@ -3591,6 +3648,7 @@ impl Runtime {
         self.pressed_modifiers.set(crate::action::Modifiers::NONE);
         self.field_unit_anchor.set(None);
         self.drag_armed.borrow_mut().take();
+        self.field_press.borrow_mut().take();
         let carried = self.drag_value.borrow_mut().take();
         let dragged = carried.is_some();
         if let Some(value) = carried {
