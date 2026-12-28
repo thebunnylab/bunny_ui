@@ -66,6 +66,7 @@ pub mod ext;
 pub mod font_file;
 pub mod form;
 pub mod glass;
+pub mod glyph;
 pub mod app;
 pub mod window;
 pub mod host;

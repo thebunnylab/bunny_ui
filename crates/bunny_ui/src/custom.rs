@@ -775,8 +775,8 @@ impl<'a> Painter<'a> {
                 DrawCommand::Shadow { rect, radius, color, corner_radius } => {
                     DrawCommand::Shadow { rect: self.shift(rect), radius, color, corner_radius }
                 }
-                DrawCommand::Glyphs { rect, line } => {
-                    DrawCommand::Glyphs { rect: self.shift(rect), line }
+                DrawCommand::Glyphs { rect, line, color } => {
+                    DrawCommand::Glyphs { rect: self.shift(rect), line, color }
                 }
                 DrawCommand::BoxShadow { rect, shadow, color } => {
                     DrawCommand::BoxShadow { rect: self.shift(rect), shadow, color }

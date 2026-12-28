@@ -211,9 +211,11 @@ layout(std140) uniform Frame {
 in vec4 a_dest;
 in vec4 a_tex;
 in vec4 a_clip;
+in vec4 a_tint;
 
 flat out vec4 v_dest;
 flat out vec4 v_tex;
+flat out vec4 v_tint;
 
 const vec2 unit_corners[6] = vec2[6](
     vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0),
@@ -228,12 +230,14 @@ void main() {
     gl_Position = vec4(unit.x * 2.0 - 1.0, 1.0 - unit.y * 2.0, 0.0, 1.0);
     v_dest = a_dest;
     v_tex = a_tex;
+    v_tint = a_tint;
 }
 "#;
 
 pub const SPRITE_FRAG_BODY: &str = r#"
 flat in vec4 v_dest;
 flat in vec4 v_tex;
+flat in vec4 v_tint;
 out vec4 out_color;
 uniform sampler2D atlas;
 
@@ -242,7 +246,10 @@ void main() {
     vec2 texel = v_tex.xy + (floor(p) - floor(v_dest.xy));
     // straight alpha in, straight alpha out — only the coverage moves,
     // and text under a rounded corner loses its square edge at last
-    vec4 ink = texelFetch(atlas, ivec2(texel), 0);
+    // tinted first: a glyph is a white mask, and its strength rounds to a
+    // byte before the clip takes its share (`glyph::scaled`)
+    vec4 ink = texelFetch(atlas, ivec2(texel), 0) * v_tint;
+    ink.a = floor(ink.a * 255.0 + 0.5) / 255.0;
     out_color = vec4(ink.rgb, ink.a * clip_cov(p));
 }
 "#;

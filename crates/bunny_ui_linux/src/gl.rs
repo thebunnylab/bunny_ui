@@ -893,21 +893,21 @@ impl GlStack {
                 gl,
                 &[SHADER_PRELUDE, SPRITE_VERT],
                 &[SHADER_PRELUDE, SHARED_FRAG, SPRITE_FRAG_BODY],
-                &[c"a_dest", c"a_tex", c"a_clip"],
+                &[c"a_dest", c"a_tex", c"a_clip", c"a_tint"],
             )
             .map_err(|log| format!("sprite pipeline refused: {}", log.trim()))?;
             self.live_program = build_program(
                 gl,
                 &[SHADER_PRELUDE, SPRITE_VERT],
                 &[SHADER_PRELUDE, SHARED_FRAG, LIVE_FRAG_BODY],
-                &[c"a_dest", c"a_tex", c"a_clip"],
+                &[c"a_dest", c"a_tex", c"a_clip", c"a_tint"],
             )
             .map_err(|log| format!("live pipeline refused: {}", log.trim()))?;
             self.premultiplied_program = build_program(
                 gl,
                 &[SHADER_PRELUDE, SPRITE_VERT],
                 &[SHADER_PRELUDE, SHARED_FRAG, PREMULTIPLIED_FRAG_BODY],
-                &[c"a_dest", c"a_tex", c"a_clip"],
+                &[c"a_dest", c"a_tex", c"a_clip", c"a_tint"],
             )
             .map_err(|log| format!("premultiplied pipeline refused: {}", log.trim()))?;
             self.turned_program = build_program(
@@ -1548,11 +1548,11 @@ unsafe fn glass_attribs(gl: &GlFns, base: usize) {
     }
 }
 
-/// The sprite layout at `base` bytes: 3×vec4, stride 48, divisor 1.
+/// The sprite layout at `base` bytes: 4×vec4, stride 64, divisor 1.
 unsafe fn sprite_attribs(gl: &GlFns, base: usize) {
     let stride = std::mem::size_of::<SpriteInstance>() as i32;
     unsafe {
-        for (index, offset) in [(0u32, 0usize), (1, 16), (2, 32)] {
+        for (index, offset) in [(0u32, 0usize), (1, 16), (2, 32), (3, 48)] {
             (gl.enable_vertex_attrib_array)(index);
             (gl.vertex_attrib_pointer)(
                 index,

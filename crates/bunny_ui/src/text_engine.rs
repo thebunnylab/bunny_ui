@@ -17,9 +17,11 @@
 type CachedText<V> = HashMap<String, (V, std::cell::Cell<u32>)>;
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use motor::hash::FxHashMap as HashMap;
 
+use crate::glyph::TextGlyphs;
 use crate::layout::{Color, Px};
 
 /// A weight by name, on the scale CSS numbers 100 to 900
@@ -370,6 +372,28 @@ pub trait TextEngine {
     /// nothing.
     fn decoration_thickness(&self, _font: &FontSpec) -> Option<Px> {
         None
+    }
+
+    /// The one colour whose ink stands for `color`'s: two colours of one
+    /// shade share every glyph, and a line is asked for again only when
+    /// its shade moves. An engine that draws the colour INTO the pixels
+    /// keeps the answer here, and only the alpha is left to the painter.
+    fn shade(&self, color: Color) -> Color {
+        Color { a: 255, ..color }
+    }
+
+    /// The line's glyphs, shaped, placed and ready to be laid in any
+    /// colour of `shade` ([`TextEngine::shade`]). `None` = nothing to
+    /// paint. This is what every painter draws text from; an engine that
+    /// does not place glyphs answers its whole line as one picture.
+    fn line_glyphs(
+        &self,
+        text: &str,
+        font: &FontSpec,
+        shade: Color,
+        scale: usize,
+    ) -> Option<Rc<TextGlyphs>> {
+        self.raster_line(text, font, shade, scale).map(|raster| Rc::new(TextGlyphs::drawn(raster)))
     }
 
     /// `None` = nothing to paint (empty string, zero width). `scale` is

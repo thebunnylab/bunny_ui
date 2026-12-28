@@ -1078,6 +1078,7 @@ struct SpriteInstance {
     float4 dest;
     float4 tex;
     float4 clip;
+    float4 tint;
 };
 
 // a picture under an affine map: the texel box one texel wider all
@@ -1245,7 +1246,10 @@ float4 sprite_fragment(SpriteVary vary) : SV_Target {
     float2 texel = sprite.tex.xy + (floor(vary.position.xy) - floor(sprite.dest.xy));
     // straight alpha in, straight alpha out — only the coverage moves,
     // and text under a rounded corner loses its square edge at last
-    float4 ink = atlas.Load(int3(int2(texel), 0));
+    // tinted first: a glyph is a white mask, and its strength rounds to a
+    // byte before the clip takes its share (`glyph::scaled`)
+    float4 ink = atlas.Load(int3(int2(texel), 0)) * sprite.tint;
+    ink.a = floor(ink.a * 255.0 + 0.5) / 255.0;
     return float4(ink.rgb, ink.a * clip_cov(vary.position.xy));
 }
 
@@ -4285,7 +4289,7 @@ mod tests {
         // pipeline a band that rounds only the corners that end it
         assert_eq!(std::mem::size_of::<RectInstance>(), 80);
         assert_eq!(std::mem::align_of::<RectInstance>(), 4);
-        assert_eq!(std::mem::size_of::<SpriteInstance>(), 48);
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 64);
         assert_eq!(std::mem::size_of::<RoundClip>(), 32);
     }
 

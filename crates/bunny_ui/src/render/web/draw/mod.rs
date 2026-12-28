@@ -8,7 +8,6 @@ mod canvas;
 mod check;
 mod color;
 mod command;
-mod coverage;
 mod filters;
 mod gauss;
 mod gradient;
@@ -35,7 +34,7 @@ pub use color::{Rgba, composite};
 pub use command::{
     Command, GradientTile, Masks, Project, Recorder, Sampling, Stream, Surface, Warp,
 };
-pub use coverage::Coverage;
+pub use crate::glyph::Coverage;
 pub use filters::{Chain, Filter, filter};
 pub use gauss::Kernel;
 pub use gradient::{Ramp, Shading};

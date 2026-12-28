@@ -2363,6 +2363,7 @@ impl VkStack {
             VertexInputAttribute { location: 0, binding: 0, format: FORMAT_R32G32B32A32_SFLOAT, offset: 0 },
             VertexInputAttribute { location: 1, binding: 0, format: FORMAT_R32G32B32A32_SFLOAT, offset: 16 },
             VertexInputAttribute { location: 2, binding: 0, format: FORMAT_R32G32B32A32_SFLOAT, offset: 32 },
+            VertexInputAttribute { location: 3, binding: 0, format: FORMAT_R32G32B32A32_SFLOAT, offset: 48 },
         ];
         // the feeds ride the sprite's lattice, through another fragment
         let live_binding = VertexInputBinding { ..sprite_binding };

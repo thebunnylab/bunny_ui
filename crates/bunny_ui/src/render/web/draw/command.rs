@@ -9,7 +9,7 @@ use crate::render::web::vector::{
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::Rgba;
-use crate::render::web::draw::coverage::Coverage;
+use crate::glyph::Coverage;
 use crate::render::web::draw::filters::Chain;
 use crate::render::web::draw::gradient::Ramp;
 use crate::render::web::draw::pixmap::Pixmap;

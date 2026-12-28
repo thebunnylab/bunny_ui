@@ -2,13 +2,8 @@
 //!
 //! Implements the bunny-ui [`TextEngine`] border: measuring by the FONT's
 //! metrics (stable — the line's metrics jump when a glyph fallback kicks
-//! in, and line height must not jump per string) and rastering one line
-//! into a `CGBitmapContext` over our own buffer.
-//!
-//! The CG context only draws premultiplied; the bunny-ui compositor
-//! blends STRAIGHT alpha (a single path for all engines — on the web
-//! `putImageData` is straight too), so the rectangle is unpremultiplied
-//! in place before leaving — one pass over a small text rectangle.
+//! in, and line height must not jump per string) and handing over each
+//! line's glyphs, placed where CoreText shaped them ([`glyphs`]).
 //!
 //! Fonts: the `Default` design comes from `CTFontCreateUIFontForLanguage`
 //! (the system interface font); `Mono` tries Menlo and, if the family
@@ -21,12 +16,17 @@
 //! `--` ligature drew `--submit` as `-submit`, one cell and one character
 //! short, in every inline code span that carried a flag.
 
+#[path = "text_glyphs.rs"]
+mod glyphs;
 #[path = "text_geometry.rs"]
 mod geometry;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::rc::Rc;
+
+use bunny_ui::glyph::TextGlyphs;
 
 use bunny_ui::layout::Color;
 use bunny_ui::text_engine::{
@@ -87,7 +87,6 @@ unsafe extern "C" {
         descent: *mut f64,
         leading: *mut f64,
     ) -> f64;
-    fn CTLineDraw(line: CTLineRef, context: CGContextRef);
     /// Every family this Mac can shape, as a CFArray of CFStrings —
     /// the caller owns it.
     fn CTFontManagerCopyAvailableFontFamilyNames() -> *const c_void;
@@ -206,7 +205,6 @@ unsafe extern "C" {
     fn CGContextRelease(context: CGContextRef);
     fn CGContextScaleCTM(context: CGContextRef, sx: f64, sy: f64);
     fn CGContextTranslateCTM(context: CGContextRef, tx: f64, ty: f64);
-    fn CGContextSetTextPosition(context: CGContextRef, x: f64, y: f64);
     fn CGContextSetRGBFillColor(context: CGContextRef, r: f64, g: f64, b: f64, a: f64);
 }
 
@@ -501,11 +499,12 @@ unsafe fn make_line(text: &str, font: CTFontRef, spec: &FontSpec) -> CTLineRef {
 /// The Mac text engine. Single-thread, like the rest of the shell.
 pub struct CoreTextEngine {
     fonts: RefCell<HashMap<FontKey, OwnedFont>>,
+    glyphs: glyphs::GlyphStore,
 }
 
 impl CoreTextEngine {
     pub fn new() -> Self {
-        CoreTextEngine { fonts: RefCell::new(HashMap::new()) }
+        CoreTextEngine { fonts: RefCell::new(HashMap::new()), glyphs: glyphs::GlyphStore::default() }
     }
 
     /// Add a face this process SHIPS to the ones it can shape.
@@ -659,6 +658,22 @@ impl TextEngine for CoreTextEngine {
         }
     }
 
+    /// Text of one tone blends through the same table: its darkest gray
+    /// stands for it, and nothing else of a colour reaches the ink.
+    fn shade(&self, color: Color) -> Color {
+        glyphs::shade(color)
+    }
+
+    fn line_glyphs(
+        &self,
+        text: &str,
+        font: &FontSpec,
+        shade: Color,
+        scale: usize,
+    ) -> Option<Rc<TextGlyphs>> {
+        glyphs::line_glyphs(self, text, font, shade, scale).map(Rc::new)
+    }
+
     fn raster_line(
         &self,
         text: &str,
@@ -666,96 +681,7 @@ impl TextEngine for CoreTextEngine {
         color: Color,
         scale: usize,
     ) -> Option<TextRaster> {
-        if text.is_empty() {
-            return None;
-        }
-        let ct_font = self.font(font);
-        let (line, metrics) = unsafe {
-            // Shape once, then measure and draw the same tracked line.
-            let line = make_line(text, ct_font, font);
-            let width = CTLineGetTypographicBounds(
-                line,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            );
-            let ascent = CTFontGetAscent(ct_font);
-            let descent = CTFontGetDescent(ct_font) + CTFontGetLeading(ct_font);
-            (
-                line,
-                LineMetrics {
-                    width,
-                    ascent,
-                    descent,
-                },
-            )
-        };
-        let width = (metrics.width * scale as f64).ceil() as usize;
-        // the glyphs stand on a WHOLE row: CoreGraphics floors a fractional
-        // baseline to the pixel below (up to a whole pixel low), so the
-        // fraction is never handed to it — the compositor snaps the line's
-        // baseline instead, once, where it knows the origin
-        let baseline = (metrics.ascent * scale as f64).ceil() as usize;
-        let height = baseline + (metrics.descent * scale as f64).ceil() as usize;
-        if width == 0 || height == 0 {
-            unsafe { CFRelease(line) };
-            return None;
-        }
-
-        let mut rgba = vec![0u8; width * height * 4];
-        unsafe {
-            let space = CGColorSpaceCreateDeviceRGB();
-            let context = CGBitmapContextCreate(
-                rgba.as_mut_ptr() as *mut c_void,
-                width,
-                height,
-                8,
-                width * 4,
-                space,
-                ALPHA_PREMULTIPLIED_LAST,
-            );
-            CGColorSpaceRelease(space);
-            if context.is_null() {
-                CFRelease(line);
-                return None;
-            }
-            // CG counts y upward: the baseline row sits `height - baseline`
-            // whole pixels above the bottom, moved there BEFORE the scale so
-            // no division by it can leave a fraction to floor
-            CGContextTranslateCTM(context, 0.0, (height - baseline) as f64);
-            // drawing in logical points, context in physical px (retina)
-            CGContextScaleCTM(context, scale as f64, scale as f64);
-            CGContextSetTextPosition(context, 0.0, 0.0);
-            CGContextSetRGBFillColor(
-                context,
-                color.r as f64 / 255.0,
-                color.g as f64 / 255.0,
-                color.b as f64 / 255.0,
-                color.a as f64 / 255.0,
-            );
-            CTLineDraw(line, context);
-            CGContextRelease(context);
-            CFRelease(line);
-        }
-
-        // unpremultiplies in place — the compositor blends straight alpha
-        for pixel in rgba.chunks_exact_mut(4) {
-            let alpha = pixel[3] as u32;
-            if alpha > 0 && alpha < 255 {
-                for channel in 0..3 {
-                    pixel[channel] =
-                        ((pixel[channel] as u32 * 255 + alpha / 2) / alpha).min(255) as u8;
-                }
-            }
-        }
-
-        Some(TextRaster {
-            width,
-            height,
-            baseline,
-            ascent: metrics.ascent,
-            rgba,
-        })
+        Some(self.line_glyphs(text, font, self.shade(color), scale)?.raster(color))
     }
 }
 

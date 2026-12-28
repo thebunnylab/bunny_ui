@@ -2649,7 +2649,9 @@ fn island_commands(node: &DomNode, ctx: &LowerCtx) -> Vec<DrawCommand> {
             DrawCommand::Shadow { rect, radius, color, corner_radius } => {
                 DrawCommand::Shadow { rect: shift(rect), radius, color, corner_radius }
             }
-            DrawCommand::Glyphs { rect, line } => DrawCommand::Glyphs { rect: shift(rect), line },
+            DrawCommand::Glyphs { rect, line, color } => {
+                DrawCommand::Glyphs { rect: shift(rect), line, color }
+            }
             DrawCommand::BoxShadow { rect, shadow, color } => {
                 DrawCommand::BoxShadow { rect: shift(rect), shadow, color }
             }

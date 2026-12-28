@@ -4,6 +4,7 @@
 //! to a whole Metal frame. No layout node or application identity is needed.
 
 use super::*;
+use bunny_ui::glyph::{Glyph, Ink, TextGlyphs};
 use bunny_ui::layout::{DrawCommand, Rect};
 use bunny_ui::raster::{Bitmap, rasterize_with};
 use bunny_ui::text_engine::{FontKey, FontSpec, LineMetrics, TextRaster};
@@ -623,38 +624,44 @@ impl Scene {
     }
 }
 
-type RasterKey = (FontKey, [u8; 4], usize, String);
-struct CachedRaster {
-    pixels: TextRaster,
+type LineKey = (FontKey, [u8; 4], usize, String);
+struct CachedLine {
+    line: Rc<TextGlyphs>,
+    bytes: usize,
     used: u64,
 }
 
 #[derive(Default)]
-struct RasterCache {
-    entries: RefCell<HashMap<RasterKey, CachedRaster>>,
+struct LineCache {
+    entries: RefCell<HashMap<LineKey, CachedLine>>,
     bytes: Cell<usize>,
     tick: Cell<u64>,
 }
 
 struct CachedText<'a> {
     engine: &'a dyn TextEngine,
-    cache: &'a RasterCache,
+    cache: &'a LineCache,
 }
-fn copy_raster(r: &TextRaster) -> TextRaster {
-    TextRaster {
-        width: r.width,
-        height: r.height,
-        baseline: r.baseline,
-        ascent: r.ascent,
-        rgba: r.rgba.clone(),
-    }
+
+/// What a line holds past its glyphs' ink, which its engine keeps, or the
+/// whole of it for an engine that draws lines in one picture.
+fn weight(line: &TextGlyphs) -> usize {
+    let drawn = |glyph: &Glyph| match &glyph.ink {
+        Ink::Mask(_) => 0,
+        Ink::Picture(picture) => picture.rgba.len(),
+    };
+    line.glyphs.iter().map(|glyph| size_of::<Glyph>() + drawn(glyph)).sum()
 }
+
 impl TextEngine for CachedText<'_> {
     fn families(&self) -> Vec<std::sync::Arc<str>> {
         self.engine.families()
     }
     fn measure_line(&self, line: &str, font: &FontSpec) -> LineMetrics {
         self.engine.measure_line(line, font)
+    }
+    fn shade(&self, color: Color) -> Color {
+        self.engine.shade(color)
     }
     fn raster_line(
         &self,
@@ -663,41 +670,52 @@ impl TextEngine for CachedText<'_> {
         color: Color,
         scale: usize,
     ) -> Option<TextRaster> {
+        self.engine.raster_line(line, font, color, scale)
+    }
+    fn line_glyphs(
+        &self,
+        line: &str,
+        font: &FontSpec,
+        shade: Color,
+        scale: usize,
+    ) -> Option<Rc<TextGlyphs>> {
         let cache = self.cache;
         let tick = cache.tick.get().wrapping_add(1);
         cache.tick.set(tick);
         let key = (
             font.key(),
-            [color.r, color.g, color.b, color.a],
+            [shade.r, shade.g, shade.b, shade.a],
             scale,
             line.to_owned(),
         );
         let mut entries = cache.entries.borrow_mut();
-        if let Some(raster) = entries.get_mut(&key) {
-            raster.used = tick;
-            return Some(copy_raster(&raster.pixels));
+        if let Some(cached) = entries.get_mut(&key) {
+            cached.used = tick;
+            return Some(Rc::clone(&cached.line));
         }
-        let raster = self.engine.raster_line(line, font, color, scale)?;
+        let line = self.engine.line_glyphs(line, font, shade, scale)?;
         const LIMIT: usize = 2 * 1024 * 1024;
-        if raster.rgba.len() <= LIMIT {
-            while cache.bytes.get() + raster.rgba.len() > LIMIT || entries.len() >= 256 {
+        let bytes = weight(&line);
+        if bytes <= LIMIT {
+            while cache.bytes.get() + bytes > LIMIT || entries.len() >= 256 {
                 let key = entries
                     .iter()
-                    .min_by_key(|(_, raster)| raster.used)
+                    .min_by_key(|(_, cached)| cached.used)
                     .map(|(key, _)| key.clone())?;
                 let old = entries.remove(&key)?;
-                cache.bytes.set(cache.bytes.get() - old.pixels.rgba.len());
+                cache.bytes.set(cache.bytes.get() - old.bytes);
             }
-            cache.bytes.set(cache.bytes.get() + raster.rgba.len());
+            cache.bytes.set(cache.bytes.get() + bytes);
             entries.insert(
                 key,
-                CachedRaster {
-                    pixels: copy_raster(&raster),
+                CachedLine {
+                    line: Rc::clone(&line),
+                    bytes,
                     used: tick,
                 },
             );
         }
-        Some(raster)
+        Some(line)
     }
 }
 
@@ -884,7 +902,7 @@ pub(super) struct Presenter {
     viewport: Option<Layer>,
     shown: Vec<Shown>,
     overlays: Overlays,
-    cache: RasterCache,
+    cache: LineCache,
     surfaces: Surfaces,
     offset: i64,
     active: bool,
@@ -947,7 +965,7 @@ impl Presenter {
         self.prior = None;
         self.shown.clear();
         self.overlays = Overlays::default();
-        self.cache = RasterCache::default();
+        self.cache = LineCache::default();
         self.offset = 0;
     }
 

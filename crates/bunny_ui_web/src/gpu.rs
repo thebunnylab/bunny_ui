@@ -463,17 +463,17 @@ impl Pipelines {
         let sprite = program(
             &format!("{}{}", PRELUDE_300ES, src::SPRITE_VERT),
             &format!("{}{}{}", PRELUDE_300ES, src::SHARED_FRAG, src::SPRITE_FRAG_BODY),
-            &["a_dest", "a_tex", "a_clip"],
+            &["a_dest", "a_tex", "a_clip", "a_tint"],
         )?;
         let live = program(
             &format!("{}{}", PRELUDE_300ES, src::SPRITE_VERT),
             &format!("{}{}{}", PRELUDE_300ES, src::SHARED_FRAG, src::LIVE_FRAG_BODY),
-            &["a_dest", "a_tex", "a_clip"],
+            &["a_dest", "a_tex", "a_clip", "a_tint"],
         )?;
         let premultiplied = program(
             &format!("{}{}", PRELUDE_300ES, src::SPRITE_VERT),
             &format!("{}{}{}", PRELUDE_300ES, src::SHARED_FRAG, src::PREMULTIPLIED_FRAG_BODY),
-            &["a_dest", "a_tex", "a_clip"],
+            &["a_dest", "a_tex", "a_clip", "a_tint"],
         )?;
         let turned = program(
             &format!("{}{}", PRELUDE_300ES, src::TURNED_VERT),
@@ -592,7 +592,7 @@ fn rect_attribs(base: usize) {
 
 fn sprite_attribs(base: usize) {
     let stride = std::mem::size_of::<SpriteInstance>() as i32;
-    for (index, offset) in [(0u32, 0usize), (1, 16), (2, 32)] {
+    for (index, offset) in [(0u32, 0usize), (1, 16), (2, 32), (3, 48)] {
         unsafe {
             gl_enable_vertex_attrib_array(index);
             gl_vertex_attrib_pointer(index, 4, GL_FLOAT, 0, stride, (base + offset) as i32);

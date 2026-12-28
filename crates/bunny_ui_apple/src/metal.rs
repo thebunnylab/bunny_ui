@@ -353,10 +353,11 @@ const _: () = {
     assert!(std::mem::offset_of!(RectInstance, color) == 48);
     assert!(std::mem::offset_of!(RectInstance, pad) == 52);
     assert!(std::mem::offset_of!(RectInstance, radii) == 64);
-    assert!(std::mem::size_of::<SpriteInstance>() == 48);
+    assert!(std::mem::size_of::<SpriteInstance>() == 64);
     assert!(std::mem::offset_of!(SpriteInstance, dest) == 0);
     assert!(std::mem::offset_of!(SpriteInstance, tex) == 16);
     assert!(std::mem::offset_of!(SpriteInstance, clip) == 32);
+    assert!(std::mem::offset_of!(SpriteInstance, tint) == 48);
 };
 
 // MARK: - Shaders (compiled at runtime; the structs above, textually)
@@ -478,6 +479,7 @@ struct SpriteInstance {
     float4 dest;
     float4 tex;
     float4 clip;
+    float4 tint;
 };
 
 constant float2 unit_corners[6] = {
@@ -742,7 +744,10 @@ fragment float4 sprite_fragment(SpriteVary in [[stage_in]],
     float2 texel = sprite.tex.xy + (p - sprite.dest.xy) * ratio;
     // straight alpha in, straight alpha out — only the coverage moves,
     // and text under a rounded corner loses its square edge at last
-    float4 ink = atlas.read(uint2(texel));
+    // tinted first: a glyph is a white mask, and its strength rounds to a
+    // byte before the clip takes its share (`glyph::scaled`)
+    float4 ink = atlas.read(uint2(texel)) * sprite.tint;
+    ink.a = floor(ink.a * 255.0 + 0.5) / 255.0;
     return float4(ink.rgb, ink.a * clip_cov(p, round));
 }
 
@@ -5825,7 +5830,7 @@ mod tests {
         // pipeline a band that rounds only the corners that end it
         assert_eq!(std::mem::size_of::<RectInstance>(), 80);
         assert_eq!(std::mem::align_of::<RectInstance>(), 4);
-        assert_eq!(std::mem::size_of::<SpriteInstance>(), 48);
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 64);
         assert_eq!(std::mem::size_of::<RoundClip>(), 32);
     }
 
@@ -6110,7 +6115,8 @@ mod tests {
     /// glyphs over them.
     fn page_scene() -> impl View {
         use bunny_ui::custom::canvas;
-        use bunny_ui::image_engine::ImageSource;
+        use bunny_ui::glyph::{Coverage, Ink};
+        use bunny_ui::image_engine::ImageRaster;
         use bunny_ui::layout::{BoxShadow, Corners, DisplayList, DrawCommand, Glyph, GlyphLine, Point, Rect};
         use std::sync::Arc;
         let at = |x: f64, y: f64, width: f64, height: f64| Rect {
@@ -6130,18 +6136,18 @@ mod tests {
             let color = Color { r: 20, g: 40, b: 90, a: 180 };
             DrawCommand::BoxShadow { rect: at(x, y, 140.0, 120.0), shadow: Arc::new(shadow), color }
         };
-        let glyph = |key: u64, x: i32| Glyph {
-            at: (x, 3),
-            size: (4, 5),
-            source: ImageSource::rgba_shared(key, (4, 5), (0..80).map(|byte| byte * 3).collect()),
-        };
-        let line = GlyphLine { glyphs: vec![glyph(1, 0), glyph(2, 5), glyph(1, 11)] };
+        let shape = Ink::Mask(Arc::new(Coverage { width: 4, height: 5, alpha: (0..20).map(|level| level * 13).collect() }));
+        let picture = Ink::Picture(Arc::new(ImageRaster { width: 4, height: 5, rgba: (0..80).map(|byte| byte * 3).collect() }));
+        let glyph = |ink: &Ink, x: i32| Glyph { at: (x, 3), ink: ink.clone() };
+        let line = Arc::new(GlyphLine { glyphs: vec![glyph(&shape, 0), glyph(&picture, 5), glyph(&shape, 11)] });
+        let laid = |x: f64, color: Color| DrawCommand::Glyphs { rect: at(x, 20.75, 12.0, 6.0), line: line.clone(), color };
         let scene = DisplayList::from(vec![
             cast(0.0, 0.0, 0.0, 6.0, false),
             cast(140.0, 0.0, 12.0, 6.0, false),
             cast(0.0, 120.0, 20.0, 2.5, false),
             cast(140.0, 120.0, 12.0, 5.0, true),
-            DrawCommand::Glyphs { rect: at(30.25, 20.75, 12.0, 6.0), line: Arc::new(line) },
+            laid(30.25, Color::rgb(20, 40, 90)),
+            laid(60.0, Color::rgba(200, 30, 30, 140)),
         ]);
         canvas(move |_, p| p.draw_list(&scene)).frame(280.0, 240.0)
     }

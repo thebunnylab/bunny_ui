@@ -3275,10 +3275,10 @@ pub enum DrawCommand {
     WebBackdrop(Arc<WebBackdrop>),
     /// A line of glyphs already shaped and placed on the device grid, by
     /// whoever measured it: `rect` holds their ink, and each stands whole
-    /// device pixels from its corner, snapped once. A glyph is a picture
-    /// kept by its own identity, so one that repeats, on this line or
-    /// another, is one tile.
-    Glyphs { rect: Rect, line: Arc<GlyphLine> },
+    /// device pixels from its corner, snapped once. The glyphs are shapes
+    /// and `color` is what they are laid in, so one that repeats, on this
+    /// line or another, in this colour or another, is one tile.
+    Glyphs { rect: Rect, line: Arc<GlyphLine>, color: Color },
     /// The Gaussian shadow of a rounded box, as CSS casts it. `rect` is
     /// all it may touch; the boxes of `shadow` stand from its corner.
     BoxShadow { rect: Rect, shadow: Arc<BoxShadow>, color: Color },
@@ -3288,28 +3288,7 @@ pub enum DrawCommand {
     Hosted(Arc<Hosted>),
 }
 
-/// What a [`DrawCommand::Glyphs`] draws, in paint order.
-#[derive(Clone, Debug, PartialEq)]
-pub struct GlyphLine {
-    pub glyphs: Vec<Glyph>,
-}
-
-impl GlyphLine {
-    /// The same glyphs at `opacity` of their strength.
-    pub fn faded(&self, opacity: f64) -> GlyphLine {
-        let faded = |glyph: &Glyph| Glyph { source: glyph.source.faded(opacity), ..glyph.clone() };
-        GlyphLine { glyphs: self.glyphs.iter().map(faded).collect() }
-    }
-}
-
-/// One glyph of a [`GlyphLine`]: its pixels, already in their colour, and
-/// the device pixels from the line's corner to theirs.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Glyph {
-    pub at: (i32, i32),
-    pub size: (u32, u32),
-    pub source: crate::image_engine::ImageSource,
-}
+pub use crate::glyph::{Glyph, GlyphLine};
 
 /// What a [`DrawCommand::BoxShadow`] casts, in logical px from the
 /// command's corner.
@@ -3470,8 +3449,8 @@ impl PartialEq for DrawCommand {
                     if rect == r && source == s && transform == t && opacity == o),
             WebBackdrop(backdrop) => matches!(other,
                 WebBackdrop(b) if Arc::ptr_eq(backdrop, b) || backdrop == b),
-            Glyphs { rect, line } => matches!(other,
-                Glyphs { rect: r, line: l } if rect == r && (Arc::ptr_eq(line, l) || line == l)),
+            Glyphs { rect, line, color } => matches!(other,
+                Glyphs { rect: r, line: l, color: c } if rect == r && color == c && (Arc::ptr_eq(line, l) || line == l)),
             BoxShadow { rect, shadow, color } => matches!(other,
                 BoxShadow { rect: r, shadow: d, color: c } if rect == r && shadow == d && color == c),
             Hosted(hosted) => matches!(other, Hosted(h) if hosted == h),
@@ -3745,8 +3724,8 @@ impl DrawCommand {
             DrawCommand::Image { rect, source, placement } => {
                 DrawCommand::Image { rect: moved(rect), source: source.clone(), placement: *placement }
             }
-            DrawCommand::Glyphs { rect, line } => {
-                DrawCommand::Glyphs { rect: moved(rect), line: Arc::clone(line) }
+            DrawCommand::Glyphs { rect, line, color } => {
+                DrawCommand::Glyphs { rect: moved(rect), line: Arc::clone(line), color: *color }
             }
             DrawCommand::BoxShadow { rect, shadow, color } => {
                 DrawCommand::BoxShadow { rect: moved(rect), shadow: Arc::clone(shadow), color: *color }
@@ -3990,6 +3969,7 @@ impl DisplayList {
                 | DrawCommand::Shadow { color, .. }
                 | DrawCommand::BoxShadow { color, .. }
                 | DrawCommand::TextLine { color, .. }
+                | DrawCommand::Glyphs { color, .. }
                 | DrawCommand::TurnedText { color, .. } => fade(color),
                 // the pane fades whole: what it lands over is the scene it
                 // samples, so a pane at opacity 0.4 is 0.4 of itself over
@@ -4013,7 +3993,6 @@ impl DisplayList {
                     }
                 },
                 DrawCommand::Image { source, .. } => *source = source.faded(opacity),
-                DrawCommand::Glyphs { line, .. } => *line = Arc::new(line.faded(opacity)),
                 DrawCommand::Sprite {
                     opacity: strength, ..
                 } => *strength *= opacity,
@@ -4157,7 +4136,9 @@ impl DisplayList {
                 }
                 // placed by a web engine, which never turns one: they go with
                 // their box and stay upright
-                DrawCommand::Glyphs { rect: r, line } => DrawCommand::Glyphs { rect: rect(r), line },
+                DrawCommand::Glyphs { rect: r, line, color } => {
+                    DrawCommand::Glyphs { rect: rect(r), line, color }
+                }
                 DrawCommand::BoxShadow { rect: r, shadow, color } => {
                     DrawCommand::BoxShadow { rect: rect(r), shadow, color }
                 }
@@ -4272,8 +4253,8 @@ impl DisplayList {
                 DrawCommand::Image { rect, source, placement } => {
                     DrawCommand::Image { rect: shift_rect(rect), source, placement }
                 }
-                DrawCommand::Glyphs { rect, line } => {
-                    DrawCommand::Glyphs { rect: shift_rect(rect), line }
+                DrawCommand::Glyphs { rect, line, color } => {
+                    DrawCommand::Glyphs { rect: shift_rect(rect), line, color }
                 }
                 DrawCommand::BoxShadow { rect, shadow, color } => {
                     DrawCommand::BoxShadow { rect: shift_rect(rect), shadow, color }

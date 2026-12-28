@@ -23,7 +23,8 @@ use crate::layout::{
     Color, Corners, DisplayList, DrawCommand, GlassPaint, GradientPaint, ImagePlacement, Point, Rect,
 };
 use crate::angle::QuarterTurn;
-use crate::text_engine::{PixelFont, TextEngine, TextRaster};
+use crate::glyph::{Glyph, Ink, scaled};
+use crate::text_engine::{FontSpec, PixelFont, TextEngine, TextRaster};
 
 /// An RGBA buffer (one `0xRRGGBBAA` `u32` per pixel, rows top to
 /// bottom) — what the platform backend blits into the window.
@@ -564,15 +565,24 @@ impl Bitmap {
         }
     }
 
-    /// Lays `line` from `corner`, snapped once.
-    fn glyph_line(&mut self, corner: Point, line: &crate::layout::GlyphLine, scale: usize, images: &dyn ImageEngine) {
-        let factor = scale as f64;
-        let (x, y) = ((corner.x * factor).round() as i64, (corner.y * factor).round() as i64);
-        for glyph in &line.glyphs {
-            let (width, height) = (glyph.size.0 as usize, glyph.size.1 as usize);
-            if let Some(raster) = raster_source(images, &glyph.source, width, height) {
-                let (left, top) = (x + i64::from(glyph.at.0), y + i64::from(glyph.at.1));
-                self.blit_rgba(left, top, raster.width, raster.height, &raster.rgba);
+    /// Lays `glyphs` in `color`, `x` and `y` the pixel their line's corner
+    /// stands on.
+    fn glyphs(&mut self, (x, y): (i64, i64), glyphs: &[Glyph], color: Color) {
+        for Glyph { at, ink } in glyphs {
+            let (left, top) = (x + i64::from(at.0), y + i64::from(at.1));
+            let (width, height) = ink.size();
+            match ink {
+                Ink::Mask(mask) => {
+                    let rgb = u32::from_be_bytes([color.r, color.g, color.b, 0]);
+                    self.blit(left, top, width, height, |index| {
+                        rgb | u32::from(scaled(mask.alpha[index], color.a))
+                    });
+                }
+                Ink::Picture(picture) => self.blit(left, top, width, height, |index| {
+                    let at = index * 4;
+                    let texel = &picture.rgba[at..at + 4];
+                    u32::from_be_bytes([texel[0], texel[1], texel[2], scaled(texel[3], color.a)])
+                }),
             }
         }
     }
@@ -1199,27 +1209,39 @@ impl Bitmap {
         }
     }
 
-    /// Composites a line rasterized by the engine: across, by the logical
-    /// origin snapped ONCE; down, by its baseline snapped once
-    /// ([`baseline_row`]) — the raster already comes in physical pixels.
-    fn composite_text(&mut self, origin_x: f64, origin_y: f64, scale: usize, raster: &TextRaster) {
-        let base_x = (origin_x * scale as f64).round() as i64;
-        let base_y = baseline_row(origin_y, raster.ascent, scale) - raster.baseline as i64;
-        self.blit_rgba(base_x, base_y, raster.width, raster.height, &raster.rgba);
+    /// A line of text at its logical origin, snapped ONCE: across by the
+    /// corner, down by the baseline ([`baseline_row`]).
+    fn text_line(
+        &mut self,
+        origin: crate::layout::Point,
+        slice: &str,
+        font: &FontSpec,
+        color: Color,
+        scale: usize,
+        text: &dyn TextEngine,
+    ) {
+        let Some(line) = text.line_glyphs(slice, font, text.shade(color), scale) else { return };
+        let x = (origin.x * scale as f64).round() as i64;
+        let y = baseline_row(origin.y, line.ascent, scale) - line.baseline as i64;
+        self.glyphs((x, y), &line.glyphs, color);
     }
 
-    /// A turned line at its pivot — [`turn_raster`] then the same blit
-    /// every raster takes, at [`turned_corner`].
-    fn composite_turned(
+    /// A turned line at its pivot: the same glyphs, turned, at
+    /// [`turned_corner`].
+    #[allow(clippy::too_many_arguments, reason = "text_line's own, plus the turn")]
+    fn turned_text(
         &mut self,
         pivot: crate::layout::Point,
         turn: QuarterTurn,
+        slice: &str,
+        font: &FontSpec,
+        color: Color,
         scale: usize,
-        raster: &TextRaster,
+        text: &dyn TextEngine,
     ) {
-        let turned = turn_raster(raster, turn);
-        let (x, y) = turned_corner(pivot, (raster.width, raster.height, raster.baseline), turn, scale);
-        self.blit_rgba(x, y, turned.width, turned.height, &turned.rgba);
+        let Some(line) = text.line_glyphs(slice, font, text.shade(color), scale) else { return };
+        let corner = turned_corner(pivot, (line.width, line.height, line.baseline), turn, scale);
+        self.glyphs(corner, &line.turned(turn).glyphs, color);
     }
 
     /// Source-over blit of ANY straight-alpha RGBA rectangle (images, and
@@ -1457,6 +1479,13 @@ impl Bitmap {
 
     /// The source-over blit itself, at a PHYSICAL top-left already snapped.
     fn blit_rgba(&mut self, base_x: i64, base_y: i64, width: usize, height: usize, rgba: &[u8]) {
+        let texels = rgba.as_chunks::<4>().0;
+        self.blit(base_x, base_y, width, height, |index| u32::from_be_bytes(texels[index]));
+    }
+
+    /// Source-over blit of `width` by `height` texels, each a packed
+    /// straight-alpha colour by its index in rows.
+    fn blit(&mut self, base_x: i64, base_y: i64, width: usize, height: usize, texel: impl Fn(usize) -> u32) {
         // clamp the loop to the clip: a long line under a small damage
         // rect must cost the visible slice, not the line
         let (cx0, cy0, cx1, cy1) = self.clip_box();
@@ -1468,10 +1497,10 @@ impl Bitmap {
             return;
         }
         for row in row_first..row_last {
+            let start = row * width;
             if let Some(under) = self.open_row(base_x + col_first as i64, base_y + row as i64, col_last - col_first) {
-                let texels = &rgba[(row * width + col_first) * 4..(row * width + col_last) * 4];
-                for (under, texel) in under.iter_mut().zip(texels.as_chunks::<4>().0) {
-                    let texel = u32::from_be_bytes(*texel);
+                for (under, index) in under.iter_mut().zip(start + col_first..) {
+                    let texel = texel(index);
                     if texel & 0xFF != 0 {
                         *under = blend_px(texel, *under);
                     }
@@ -1479,16 +1508,10 @@ impl Bitmap {
                 continue;
             }
             for col in col_first..col_last {
-                let index = (row * width + col) * 4;
-                let alpha = rgba[index + 3];
-                if alpha == 0 {
-                    continue;
+                let texel = texel(start + col);
+                if texel & 0xFF != 0 {
+                    self.set(base_x + col as i64, base_y + row as i64, texel);
                 }
-                let packed = ((rgba[index] as u32) << 24)
-                    | ((rgba[index + 1] as u32) << 16)
-                    | ((rgba[index + 2] as u32) << 8)
-                    | alpha as u32;
-                self.set(base_x + col as i64, base_y + row as i64, packed);
             }
         }
     }
@@ -1602,11 +1625,7 @@ pub fn turn_raster(raster: &TextRaster, turn: QuarterTurn) -> crate::image_engin
     let mut rgba = vec![0u8; w * h * 4];
     for y in 0..h {
         for x in 0..w {
-            let (tx, ty) = match turn {
-                QuarterTurn::Clockwise => (h - 1 - y, x),
-                QuarterTurn::Half => (w - 1 - x, h - 1 - y),
-                QuarterTurn::Counterclockwise => (y, w - 1 - x),
-            };
+            let (tx, ty) = turn.texel((x, y), (w, h));
             let from = (y * w + x) * 4;
             let to = (ty * out_w + tx) * 4;
             rgba[to..to + 4].copy_from_slice(&raster.rgba[from..from + 4]);
@@ -2105,7 +2124,10 @@ fn paint(
             ),
             DrawCommand::WebBackdrop(web) => bitmap.web_backdrop(web, factor),
             DrawCommand::Hosted(_) => {}
-            DrawCommand::Glyphs { rect, line } => bitmap.glyph_line(rect.origin, line, scale, images),
+            DrawCommand::Glyphs { rect, line, color } => {
+                let at = |edge: f64| (edge * factor).round() as i64;
+                bitmap.glyphs((at(rect.origin.x), at(rect.origin.y)), &line.glyphs, *color);
+            }
             DrawCommand::BoxShadow { rect, shadow, color } => {
                 bitmap.box_shadow(*rect, shadow, *color, factor)
             }
@@ -2124,15 +2146,11 @@ fn paint(
             ),
             DrawCommand::TextLine { origin, content, range, color, font } => {
                 let slice = &content[range.0..range.1];
-                if let Some(raster) = text.raster_line(slice, font, *color, scale) {
-                    bitmap.composite_text(origin.x, origin.y, scale, &raster);
-                }
+                bitmap.text_line(*origin, slice, font, *color, scale, text);
             }
             DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
                 let slice = &content[range.0..range.1];
-                if let Some(raster) = text.raster_line(slice, font, *color, scale) {
-                    bitmap.composite_turned(*pivot, *turn, scale, &raster);
-                }
+                bitmap.turned_text(*pivot, *turn, slice, font, *color, scale, text);
             }
             DrawCommand::Image { rect, source, placement } => {
                 let width = physical_extent(rect.size.width, scale);
@@ -2672,8 +2690,9 @@ impl Surface {
                     }
                     DrawCommand::WebBackdrop(web) => self.bitmap.web_backdrop(web, factor),
                     DrawCommand::Hosted(_) => {}
-                    DrawCommand::Glyphs { rect, line } => {
-                        self.bitmap.glyph_line(rect.origin, line, self.scale, images)
+                    DrawCommand::Glyphs { rect, line, color } => {
+                        let at = |edge: f64| (edge * factor).round() as i64;
+                        self.bitmap.glyphs((at(rect.origin.x), at(rect.origin.y)), &line.glyphs, *color)
                     }
                     DrawCommand::BoxShadow { rect, shadow, color } => {
                         self.bitmap.box_shadow(*rect, shadow, *color, factor)
@@ -2696,15 +2715,11 @@ impl Surface {
                     }
                     DrawCommand::TextLine { origin, content, range, color, font } => {
                         let slice = &content[range.0..range.1];
-                        if let Some(raster) = text.raster_line(slice, font, *color, self.scale) {
-                            self.bitmap.composite_text(origin.x, origin.y, self.scale, &raster);
-                        }
+                        self.bitmap.text_line(*origin, slice, font, *color, self.scale, text);
                     }
                     DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
                         let slice = &content[range.0..range.1];
-                        if let Some(raster) = text.raster_line(slice, font, *color, self.scale) {
-                            self.bitmap.composite_turned(*pivot, *turn, self.scale, &raster);
-                        }
+                        self.bitmap.turned_text(*pivot, *turn, slice, font, *color, self.scale, text);
                     }
                     DrawCommand::Image { rect: image_rect, source, placement } => {
                         let width = physical_extent(image_rect.size.width, self.scale);

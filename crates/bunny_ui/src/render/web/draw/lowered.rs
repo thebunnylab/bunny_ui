@@ -13,7 +13,7 @@ use crate::render::web::draw::area::Area;
 use crate::render::web::draw::canvas::{ShadowRows, image_target, shadow_rows};
 use crate::render::web::draw::color::{Rgba, opacity_byte};
 use crate::render::web::draw::command::{Command, GradientTile, Sampling, Stream, Surface};
-use crate::render::web::draw::coverage::Coverage;
+use crate::glyph::Coverage;
 use crate::render::web::draw::gradient::gradient_window;
 use crate::render::web::draw::part::Part;
 use crate::render::web::draw::pixmap::Pixmap;

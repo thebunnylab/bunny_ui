@@ -468,7 +468,7 @@ impl<G: GlFamily> GlWorld<G> {
         let composite = gl.program(
             &format!("{prelude}{}", super::shaders::SPRITE_VERT),
             &format!("{prelude}{}{}", super::shaders::SHARED_FRAG, source::COMPOSITE_FRAG_BODY),
-            &["a_dest", "a_tex", "a_clip"],
+            &["a_dest", "a_tex", "a_clip", "a_tint"],
             &[("Frame", 0), ("Round", 1)],
         )?;
         let program = |gl: &mut G, handle: u32| {

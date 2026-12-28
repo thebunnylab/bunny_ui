@@ -5,7 +5,7 @@ use crate::render::web::draw::color::{
     Rgba, bitmap_over, blit_shadow, blit_solid, bytes, clipped, coverage_byte, lay_pixel,
     mul_div_255_round, pipeline_over, premultiplied, straight, write_full,
 };
-use crate::render::web::draw::coverage::Coverage as GlyphMask;
+use crate::glyph::Coverage as GlyphMask;
 use crate::render::web::draw::lowered::{Op, layer_frame};
 use crate::render::web::draw::command::Sampling;
 use crate::render::web::draw::part::Part;

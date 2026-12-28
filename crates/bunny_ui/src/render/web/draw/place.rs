@@ -10,7 +10,7 @@ use crate::render::web::vector::{
 
 use crate::render::web::draw::area::Area;
 use crate::render::web::draw::color::{Rgba, mul_div_255_round};
-use crate::render::web::draw::coverage::Coverage;
+use crate::glyph::Coverage;
 use crate::render::web::draw::shapes::{Polygon, Rounded};
 use crate::render::web::draw::skia::{self, Grid, Run, Runs, Shape};
 

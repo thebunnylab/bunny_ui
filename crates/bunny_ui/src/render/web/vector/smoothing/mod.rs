@@ -16,8 +16,10 @@ mod winding;
 
 use std::sync::OnceLock;
 
+pub use crate::glyph::Tone;
 pub use fit::{Fit, Zones};
 
+use crate::glyph::linear_coverage;
 use dilate::Element;
 
 use crate::render::web::vector::geometry::Point;
@@ -43,9 +45,6 @@ impl Vec2 {
         self.x.is_finite() && self.y.is_finite()
     }
 }
-
-/// The luminance buckets of `SkTMaskGamma<3, 3, 3>`.
-const BUCKETS: usize = 8;
 
 /// How far CoreText's smoothing pushes each side of an outline, per pixel of size.
 const DILATION_PER_PIXEL: f64 = 0.0058;
@@ -99,92 +98,6 @@ impl Rendering {
             }
         }
     }
-}
-
-/// Which of Skia's eight correcting tables a text color blends through.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Tone(u8);
-
-impl Tone {
-    /// `SkScalerContextRec`'s luminance for an A8 mask of `color` on macOS.
-    #[must_use]
-    pub fn of([r, g, b]: [u8; 3]) -> Self {
-        let canonical = |c: u8| scale255(c >> 5);
-        let halved = |c: u8| canonical(canonical(c) / 2);
-        let (r, g, b) = (halved(r), halved(g), halved(b));
-        let luminance = (u32::from(r) * 54 + u32::from(g) * 183 + u32::from(b) * 19) >> 8;
-        Self(u8::try_from(luminance >> 5).unwrap_or(7))
-    }
-
-    /// The mask alpha for each smoothed coverage CoreText leaves.
-    pub fn table(self) -> &'static [u8; 256] {
-        static TABLES: OnceLock<[[u8; 256]; BUCKETS]> = OnceLock::new();
-        let tables = TABLES.get_or_init(|| {
-            let mut tables = [[0u8; 256]; BUCKETS];
-            for (bucket, table) in tables.iter_mut().enumerate() {
-                let gamma = correcting_table(scale255(u8::try_from(bucket).unwrap_or(7)));
-                for (coverage, alpha) in table.iter_mut().enumerate() {
-                    *alpha = gamma[usize::from(linear_coverage(coverage))];
-                }
-            }
-            tables
-        });
-        &tables[usize::from(self.0).min(BUCKETS - 1)]
-    }
-}
-
-/// `sk_t_scale255<3>`: a 3-bit value spread over a byte.
-const fn scale255(value: u8) -> u8 {
-    (value << 5) | (value << 2) | (value >> 1)
-}
-
-/// `gLinearCoverageFromCGLCDValue` applied to the pixel CoreText left for `coverage`: CoreText
-/// blends smoothed text with a gamma of 2.
-#[allow(clippy::cast_possible_truncation, reason = "the result is at most 255")]
-const fn linear_coverage(coverage: usize) -> u8 {
-    let pixel = 255 - coverage;
-    255 - ((2 * pixel * pixel + 255) / 510) as u8
-}
-
-fn srgb_to_linear(value: f32) -> f32 {
-    if value <= 0.04045 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn srgb_from_linear(value: f32) -> f32 {
-    if value <= 0.003_130_8 {
-        value * 12.92
-    } else {
-        1.055f32.mul_add(value.powf(1.0 / 2.4), -0.055)
-    }
-}
-
-/// `SkTMaskGamma_build_correcting_lut` for a source luminance, sRGB on both sides and no
-/// contrast boost, which macOS's `onFilterRec` asks for.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the table holds rounded fractions of 255"
-)]
-fn correcting_table(source: u8) -> [u8; 256] {
-    let src = f32::from(source) / 255.0;
-    let dst = 1.0 - src;
-    let (linear_src, linear_dst) = (srgb_to_linear(src), srgb_to_linear(dst));
-    let mut table = [0u8; 256];
-    for (i, entry) in table.iter_mut().enumerate() {
-        let alpha = f32::from(u8::try_from(i).unwrap_or(u8::MAX)) / 255.0;
-        let result = if (src - dst).abs() < 1.0 / 256.0 {
-            alpha
-        } else {
-            let out = srgb_from_linear(linear_src.mul_add(alpha, (1.0 - alpha) * linear_dst));
-            (out - dst) / (src - dst)
-        };
-        *entry = (255.0f32.mul_add(result, 0.5)).floor().clamp(0.0, 255.0) as u8;
-    }
-    table
 }
 
 /// How far CoreText's smoothing moves an outline's left, right and lower sides out at `size`
@@ -288,36 +201,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tone_of_text_color_picks_skias_luminance_bucket() {
-        assert_eq!(Tone::of([0, 0, 0]), Tone(0));
-        assert_eq!(Tone::of([255, 255, 255]), Tone(3));
-        assert_eq!(Tone::of([0x77, 0x77, 0x77]), Tone(1));
-        assert_eq!(Tone::of([0xff, 0xff, 0x00]), Tone(3));
-    }
-
-    #[test]
-    fn table_of_black_text_undoes_coretexts_gamma_then_lightens() {
-        let table = Tone(0).table();
-        assert_eq!((table[0], table[255]), (0, 255));
-        assert_eq!(linear_coverage(128), 192);
-        assert_eq!(table[128], 119);
-        assert!(table.windows(2).all(|pair| pair[0] <= pair[1]));
-    }
-
-    #[test]
     fn a_filtered_glyph_takes_coverage_made_linear_and_no_tone() {
         let table = Rendering::Filtered.table();
         assert_eq!((table[0], table[128], table[255]), (0, 192, 255));
-        assert!(table[128] > Rendering::Smoothed(Tone(0)).table()[128]);
+        assert!(table[128] > Rendering::Smoothed(Tone::of([0, 0, 0])).table()[128]);
         assert_eq!(Rendering::Filtered.dilation(24.0), dilation(24.0));
-    }
-
-    #[test]
-    fn correcting_table_matches_skias_srgb_lut() {
-        let black = correcting_table(0);
-        assert_eq!((black[64], black[128], black[192]), (31, 68, 119));
-        let white = correcting_table(255);
-        assert_eq!((white[64], white[128], white[192]), (137, 188, 225));
     }
 
     #[test]
@@ -339,7 +227,7 @@ mod tests {
     #[test]
     fn smoothed_square_grows_twice_as_far_up() {
         let path = square([(2.0, -6.0), (6.0, -6.0), (6.0, -2.0), (2.0, -2.0)]);
-        let mask = path.smoothed((0, 0), (8, 8), 0.25, Rendering::Smoothed(Tone(0)), None);
+        let mask = path.smoothed((0, 0), (8, 8), 0.25, Rendering::Smoothed(Tone::of([0, 0, 0])), None);
         let at = |x: usize, y: usize| mask[y * 8 + x];
         assert_eq!(at(4, 4), 255);
         assert_eq!(at(4, 6), 0);
@@ -349,7 +237,7 @@ mod tests {
     #[test]
     fn smoothed_outline_grows_outward_whichever_way_it_winds() {
         let draw = |points| {
-            square(points).smoothed((0, 0), (8, 8), 0.25, Rendering::Smoothed(Tone(0)), None)
+            square(points).smoothed((0, 0), (8, 8), 0.25, Rendering::Smoothed(Tone::of([0, 0, 0])), None)
         };
         let clockwise = draw([(2.0, -2.0), (6.0, -2.0), (6.0, -6.0), (2.0, -6.0)]);
         let counter = draw([(2.0, -2.0), (2.0, -6.0), (6.0, -6.0), (6.0, -2.0)]);

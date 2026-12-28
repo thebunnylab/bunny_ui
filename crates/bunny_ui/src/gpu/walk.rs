@@ -20,7 +20,8 @@ use crate::image_engine::{
 };
 use crate::layout::{Color, Corners, DisplayList, DrawCommand, ImagePlacement, Rect};
 use crate::angle::QuarterTurn;
-use crate::raster::{baseline_row, physical_extent, sprite_texels, turn_raster, turned_corner};
+use crate::raster::{baseline_row, physical_extent, sprite_texels, turned_corner};
+use crate::glyph::{Glyph, Ink, TextGlyphs, WeakInk};
 use crate::text_engine::{FontKey, FontSpec, TextEngine};
 
 /// The run atlas: text tiles append into one shared texture. Runs wider
@@ -99,7 +100,14 @@ pub struct SpriteInstance {
     pub dest: [f32; 4], // x0, y0, x1, y1 in device px
     pub tex: [f32; 4],  // atlas texel origin + the same extent
     pub clip: [f32; 4],
+    /// What the texels are multiplied by, straight, each from 0 to 1: a
+    /// glyph's colour over its white mask, white for every picture. The
+    /// alpha rounds to a byte before the clip takes its share.
+    pub tint: [f32; 4],
 }
+
+/// The tint that leaves a picture as it is.
+const PLAIN: [f32; 4] = [1.0; 4];
 
 /// One picture under an affine map ([`DrawCommand::Sprite`]): the texels
 /// of `tex` laid onto device pixels by `axes` from `origin`. The fragment
@@ -139,10 +147,11 @@ const _: () = {
     assert!(std::mem::offset_of!(RectInstance, color) == 48);
     assert!(std::mem::offset_of!(RectInstance, pad) == 52);
     assert!(std::mem::offset_of!(RectInstance, radii) == 64);
-    assert!(std::mem::size_of::<SpriteInstance>() == 48);
+    assert!(std::mem::size_of::<SpriteInstance>() == 64);
     assert!(std::mem::offset_of!(SpriteInstance, dest) == 0);
     assert!(std::mem::offset_of!(SpriteInstance, tex) == 16);
     assert!(std::mem::offset_of!(SpriteInstance, clip) == 32);
+    assert!(std::mem::offset_of!(SpriteInstance, tint) == 48);
 };
 
 // MARK: - The walk vocabulary (all policy in f64)
@@ -436,32 +445,54 @@ const MOVING_SLOT_TAG: u64 = 0x626e_795f_6d6f_7665; // "bny_move"
 /// own: the same identity holds two readings of the bytes.
 const STRAIGHT_TAG: u64 = 0x626e_795f_7374_7261; // "bny_stra"
 
-/// One cached run: the engine's raster uploaded as chunk tiles. The
-/// color sits IN the key — the engine bakes it, which keeps emoji true
-/// and byte parity possible; a theme flip mints new tiles and the old
-/// ones fall with the next reset.
+/// One line of text, shaped: what its glyphs are and where they stand. Its
+/// colour is in the key only by its shade ([`TextEngine::shade`]), so a
+/// line that fades or changes colour is not shaped again; its glyphs hold
+/// the ink the atlas keeps the tiles of.
 pub struct RunEntry {
     font: FontKey,
-    color: u32,
+    shade: u32,
     scale: u32,
     content: String,
-    /// The turn its tiles were cut from — `None` for an upright line.
-    /// A turned entry holds the raster ALREADY turned, so it draws as
-    /// the upright sprites every entry draws as.
+    /// `None` for an upright line. A turned entry holds its glyphs ALREADY
+    /// turned, so it draws as every entry draws.
     turn: Option<QuarterTurn>,
-    pub tiles: Vec<Tile>,
-    pub width: u32,
-    pub height: u32,
-    /// The row its glyphs stand on, and the ascent the layout measured —
-    /// what places it ([`crate::text_engine::TextRaster`]).
-    pub baseline: u32,
-    pub ascent: f64,
-    /// The UPRIGHT raster's size — what a turned entry is placed by.
-    pub upright: (u32, u32),
-    /// The last walk that read it — what the collector asks before it
-    /// gives a shelf back.
+    pub line: Rc<TextGlyphs>,
+    /// The upright line's width, height and baseline: what a turned entry
+    /// is placed by ([`turned_corner`]).
+    pub upright: (usize, usize, usize),
+    /// The last walk that read it.
     pub walk: u64,
 }
+
+/// One glyph's ink on the shared atlas. The hold is weak: the pixels go
+/// with the last line that shows them, their identity stays taken.
+pub struct InkEntry {
+    _held: WeakInk,
+    place: InkPlace,
+    walk: u64,
+}
+
+enum InkPlace {
+    Shelf(ImageEntry),
+    /// Too tall for a shelf: a picture like any other, with a texture of
+    /// its own.
+    Own(ImageSource),
+}
+
+/// The picture key of a glyph with a texture of its own.
+fn ink_key() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut hasher = motor::hash::FxHasher::default();
+    hasher.write_u64(INK_TAG);
+    hasher.write_u64(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    hasher.finish()
+}
+
+const INK_TAG: u64 = 0x696e_6b5f_6f77_6e00;
+
+/// Lines kept past which those no recent walk read go.
+const LINES_KEPT: usize = 256;
 
 fn packed_color(color: Color) -> u32 {
     ((color.r as u32) << 24) | ((color.g as u32) << 16) | ((color.b as u32) << 8) | color.a as u32
@@ -550,6 +581,8 @@ pub struct RunAtlas {
     pub size: u32,
     pub packer: ShelfPacker,
     pub entries: HashMap<u64, Vec<RunEntry>>,
+    /// The ink of every glyph, by its identity.
+    pub inks: motor::hash::FxHashMap<usize, InkEntry>,
     pub images: HashMap<(u64, u32, u32), ImageEntry>,
     /// Images too big for a shelf get a texture of their own. Capped;
     /// overflow rides the same reset the atlas already does — but only
@@ -626,6 +659,7 @@ impl RunAtlas {
             size: ATLAS_INITIAL_SIZE,
             packer: ShelfPacker::new(ATLAS_INITIAL_SIZE, ATLAS_INITIAL_SIZE),
             entries: HashMap::new(),
+            inks: motor::hash::FxHashMap::default(),
             images: HashMap::new(),
             dedicated: HashMap::new(),
             live: HashMap::new(),
@@ -660,7 +694,7 @@ impl RunAtlas {
     /// Forgets a purged shared texture after in-flight frames have drained.
     pub fn reset_shared(&mut self) {
         self.packer.reset();
-        self.entries.clear();
+        self.inks.clear();
         self.images.clear();
         self.reset_walk = self.walk;
     }
@@ -700,10 +734,19 @@ impl RunAtlas {
         }
     }
 
-    /// Gives back the feeds no walk read for [`LIVE_IDLE_WALKS`] walks.
-    /// `build_frame` asks at the end of every walk.
+    /// Gives back the feeds no walk read for [`LIVE_IDLE_WALKS`] walks, and
+    /// the lines and the big glyphs past their own keep. `build_frame` asks
+    /// at the end of every walk.
     pub fn retire_live(&mut self, ground: &mut dyn AtlasGround) {
         let walk = self.walk;
+        let recent = |read: u64| walk.wrapping_sub(read) <= ATLAS_KEEP_WALKS;
+        if self.entries.len() > LINES_KEPT {
+            self.entries.retain(|_, bucket| {
+                bucket.retain(|entry| recent(entry.walk));
+                !bucket.is_empty()
+            });
+        }
+        self.inks.retain(|_, entry| matches!(entry.place, InkPlace::Shelf(_)) || recent(entry.walk));
         let idle: Vec<u64> = self
             .live
             .iter()
@@ -820,98 +863,87 @@ impl RunAtlas {
         Some(hasher.finish())
     }
 
-    /// The tiles for one run — warm from the map, or rasterized by the
-    /// engine, chunked and uploaded. `Ok(None)` means the engine had
-    /// nothing to paint (the CPU path skips those too).
+    /// The glyphs of one line, turned by `turn` when it is — warm from the
+    /// map, or shaped by the engine. `None` means the engine had nothing to
+    /// paint (the CPU path skips those too).
     pub fn resolve(
         &mut self,
-        ground: &mut dyn AtlasGround,
-        slice: &str,
-        font: &FontSpec,
-        color: Color,
-        scale: usize,
-        engine: &dyn TextEngine,
-    ) -> Result<Option<&RunEntry>, AtlasFull> {
-        self.resolve_turned(ground, slice, font, color, scale, None, engine)
-    }
-
-    /// [`Atlas::resolve`] for a line that may be TURNED: the engine's
-    /// upright raster goes through [`turn_raster`], the one turn the CPU
-    /// compositor takes too, before it is cut into tiles — so a turned
-    /// line's sprites carry the compositor's bytes. Its `width` and
-    /// `height` are the turned raster's; `baseline` stays the upright
-    /// row, which [`turned_corner`] places by.
-    #[allow(clippy::too_many_arguments, reason = "resolve's own six, plus the turn it threads through")]
-    pub fn resolve_turned(
-        &mut self,
-        ground: &mut dyn AtlasGround,
         slice: &str,
         font: &FontSpec,
         color: Color,
         scale: usize,
         turn: Option<QuarterTurn>,
         engine: &dyn TextEngine,
-    ) -> Result<Option<&RunEntry>, AtlasFull> {
+    ) -> Option<&RunEntry> {
         let key = font.key();
-        let packed = packed_color(color);
+        let shade = engine.shade(color);
+        let packed = packed_color(shade);
         let hash = run_hash(key, packed, scale as u32, slice, turn);
         let same = |entry: &RunEntry| {
             entry.font == key
-                && entry.color == packed
+                && entry.shade == packed
                 && entry.scale == scale as u32
                 && entry.turn == turn
                 && entry.content == slice
         };
-        let warm = self.entries.get(&hash).is_some_and(|bucket| bucket.iter().any(same));
-        if !warm {
-            let Some(upright) = engine.raster_line(slice, font, color, scale) else {
-                return Ok(None);
-            };
-            if !ground.ensure_shared(self.size) {
-                return Err(AtlasFull);
-            }
-            let (width, height, rgba) = match turn {
-                None => (upright.width as u32, upright.height as u32, std::borrow::Cow::Borrowed(&upright.rgba[..])),
-                Some(turn) => {
-                    let turned = turn_raster(&upright, turn);
-                    (turned.width as u32, turned.height as u32, std::borrow::Cow::Owned(turned.rgba))
-                }
-            };
-            let mut tiles = Vec::new();
-            let mut chunk_x: u32 = 0;
-            while chunk_x < width {
-                let chunk_width = (width - chunk_x).min(ATLAS_CHUNK_WIDTH);
-                let Some((x, y)) = self.packer.place(chunk_width, height) else {
-                    return Err(AtlasFull);
-                };
-                ground.upload_shared(x, y, chunk_width, height, &rgba[chunk_x as usize * 4..], width);
-                tiles.push(Tile { x, y, width: chunk_width, height });
-                chunk_x += chunk_width;
-            }
-            self.entries.entry(hash).or_default().push(RunEntry {
-                font: key,
-                color: packed,
-                scale: scale as u32,
-                content: slice.to_string(),
-                turn,
-                tiles,
-                width,
-                height,
-                baseline: upright.baseline as u32,
-                ascent: upright.ascent,
-                upright: (upright.width as u32, upright.height as u32),
-                walk: self.walk,
-            });
-        }
         let walk = self.walk;
-        let entry = self
-            .entries
-            .get_mut(&hash)
-            .and_then(|bucket| bucket.iter_mut().find(|entry| same(entry)))
-            .expect("a run just resolved lives in the atlas");
-        // read this walk: the collector keeps what a recent walk read
+        let bucket = self.entries.entry(hash).or_default();
+        let found = match bucket.iter().position(same) {
+            Some(found) => found,
+            None => {
+                let upright = engine.line_glyphs(slice, font, shade, scale)?;
+                bucket.push(RunEntry {
+                    font: key,
+                    shade: packed,
+                    scale: scale as u32,
+                    content: slice.to_string(),
+                    turn,
+                    upright: (upright.width, upright.height, upright.baseline),
+                    line: turn.map_or_else(|| Rc::clone(&upright), |turn| Rc::new(upright.turned(turn))),
+                    walk,
+                });
+                bucket.len() - 1
+            }
+        };
+        let entry = &mut bucket[found];
         entry.walk = walk;
-        Ok(Some(&*entry))
+        Some(entry)
+    }
+
+    /// The texels of one glyph's ink: warm from the map, or uploaded.
+    pub fn resolve_ink(
+        &mut self,
+        ground: &mut dyn AtlasGround,
+        ink: &Ink,
+        images: &dyn ImageEngine,
+    ) -> Result<Option<ResolvedImage<'_>>, AtlasFull> {
+        let walk = self.walk;
+        let identity = ink.identity();
+        let (width, height) = ink.size();
+        if let Some(entry) = self.inks.get_mut(&identity) {
+            entry.walk = walk;
+        } else {
+            let place = if height as u32 > DEDICATED_HEIGHT && width as u32 <= ATLAS_MAX_SIZE {
+                let size = (width as u32, height as u32);
+                InkPlace::Own(ImageSource::rgba_shared(ink_key(), size, ink.texels().into()))
+            } else {
+                let raster = ImageRaster { width, height, rgba: ink.texels() };
+                let tiles = self.shelve(ground, &raster, width as u32, height as u32)?;
+                InkPlace::Shelf(ImageEntry { tiles, walk })
+            };
+            self.inks.insert(identity, InkEntry { _held: ink.downgrade(), place, walk });
+        }
+        let own = match self.inks.get(&identity).map(|entry| &entry.place) {
+            Some(InkPlace::Own(source)) => Some(source.clone()),
+            _ => None,
+        };
+        if let Some(source) = own {
+            return self.resolve_image(ground, &source, width as u32, height as u32, images, true);
+        }
+        Ok(self.inks.get(&identity).and_then(|entry| match &entry.place {
+            InkPlace::Shelf(image) => Some(ResolvedImage::Tiles(image)),
+            InkPlace::Own(_) => None,
+        }))
     }
 
     /// The copying collector's cheaper cousin: a shelf nobody read for
@@ -934,9 +966,11 @@ impl RunAtlas {
                     slot.1 = slot.1.max(read);
                 }
             };
-            for entry in self.entries.values().flatten() {
-                for tile in &entry.tiles {
-                    touch(tile.y, entry.walk);
+            for entry in self.inks.values() {
+                if let InkPlace::Shelf(image) = &entry.place {
+                    for tile in &image.tiles {
+                        touch(tile.y, entry.walk);
+                    }
                 }
             }
             for image in self.images.values() {
@@ -957,9 +991,9 @@ impl RunAtlas {
         let on_freed = |tiles: &[Tile]| {
             tiles.iter().any(|tile| packer.shelf_y_of(tile.y).is_some_and(|y| freed.contains(&y)))
         };
-        self.entries.retain(|_, bucket| {
-            bucket.retain(|entry| !on_freed(&entry.tiles));
-            !bucket.is_empty()
+        self.inks.retain(|_, entry| match &entry.place {
+            InkPlace::Shelf(image) => !on_freed(&image.tiles),
+            InkPlace::Own(_) => true,
         });
         self.images.retain(|_, image| !on_freed(&image.tiles));
         self.packer.free_shelves(&freed);
@@ -1144,18 +1178,85 @@ impl RunAtlas {
         Ok(tiles)
     }
 
-    /// The atlas footprint — cached runs + images + dedicated, and the
+    /// The atlas footprint — cached glyphs + images + dedicated, and the
     /// shelf depth. The warm-frame tests pin upload reuse with it, and
     /// those tests live in the TIERS, one crate over — so this cannot
     /// hide behind `cfg(test)`. Nothing calls it in a shipped build,
     /// and the linker drops it there.
     pub fn footprint(&self) -> (usize, u32) {
-        let entries: usize = self.entries.values().map(Vec::len).sum();
         (
-            entries + self.images.len() + self.dedicated.len() + self.live.len(),
+            self.inks.len() + self.images.len() + self.dedicated.len() + self.live.len(),
             self.packer.next_y,
         )
     }
+}
+
+/// Where glyphs go: the frame's sprites, the textures they read and the
+/// runs that draw them, under one rounded clip.
+struct Sheet<'a> {
+    sprites: &'a mut Vec<SpriteInstance>,
+    textures: &'a mut Vec<u64>,
+    runs: &'a mut Vec<DrawRun>,
+    round: u32,
+}
+
+/// The sprites of a line of glyphs whose corner stands on `corner`, laid
+/// in `color`: the same walk for a native line and a page's.
+#[allow(clippy::too_many_arguments, reason = "the walk's own state, borrowed apart")]
+fn push_glyphs(
+    sheet: Sheet<'_>,
+    atlas: &mut RunAtlas,
+    ground: &mut dyn AtlasGround,
+    images: &dyn ImageEngine,
+    glyphs: &[Glyph],
+    corner: (i64, i64),
+    clip: Box4,
+    color: Color,
+) -> Result<(), AtlasFull> {
+    let Sheet { sprites, textures, runs, round } = sheet;
+    for Glyph { at, ink } in glyphs {
+        let (left, top) = (corner.0 + i64::from(at.0), corner.1 + i64::from(at.1));
+        let (width, height) = ink.size();
+        if box_intersect((left, top, left + width as i64, top + height as i64), clip).is_none() {
+            continue;
+        }
+        let tint = ink.tint(color);
+        let tint = [tint.r, tint.g, tint.b, tint.a].map(|channel| f32::from(channel) / 255.0);
+        let mut lay = |kind, x: i64, tex: [u32; 4]| {
+            let dest = (left + x, top, left + x + i64::from(tex[2] - tex[0]), top + i64::from(tex[3] - tex[1]));
+            if box_intersect(dest, clip).is_none() {
+                return;
+            }
+            sprites.push(SpriteInstance {
+                dest: [dest.0 as f32, dest.1 as f32, dest.2 as f32, dest.3 as f32],
+                tex: tex.map(|edge| edge as f32),
+                clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
+                tint,
+            });
+            let index = sprites.len() - 1;
+            let bounds = sprite_box(&sprites[index]);
+            note_run(runs, kind, round, index, bounds);
+        };
+        match atlas.resolve_ink(ground, ink, images)? {
+            None => {}
+            Some(ResolvedImage::Tiles(entry)) => {
+                let mut x = 0;
+                for tile in &entry.tiles {
+                    lay(RunKind::Sprites, x, [tile.x, tile.y, tile.x + tile.width, tile.y + tile.height]);
+                    x += i64::from(tile.width);
+                }
+            }
+            Some(ResolvedImage::Dedicated(id, across, down) | ResolvedImage::Live(id, across, down)) => {
+                let known = textures.iter().position(|texture| *texture == id);
+                let index = known.unwrap_or_else(|| {
+                    textures.push(id);
+                    textures.len() - 1
+                });
+                lay(RunKind::Texture(index as u16), 0, [0, 0, across, down]);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1756,42 +1857,16 @@ pub fn build_frame(
                 });
                 note_run(&mut batches.runs, RunKind::Rects, round, first + 1, bounds);
             }
-            DrawCommand::Glyphs { rect, line } => {
+            DrawCommand::Glyphs { rect, line, color } => {
                 let Some(clip) = effective_clip(&clips, whole) else { continue };
-                let (x, y) = ((rect.origin.x * factor).round() as i64, (rect.origin.y * factor).round() as i64);
-                let round = round_of(&clips);
-                for glyph in &line.glyphs {
-                    let (left, top) = (x + i64::from(glyph.at.0), y + i64::from(glyph.at.1));
-                    let (width, height) = glyph.size;
-                    let dest = (left, top, left + i64::from(width), top + i64::from(height));
-                    if box_intersect(dest, clip).is_none() {
-                        continue;
-                    }
-                    let (kind, tex) = match atlas.resolve_image(ground, &glyph.source, width, height, images, true)? {
-                        None => continue,
-                        Some(ResolvedImage::Tiles(entry)) => {
-                            let Some(tile) = entry.tiles.first() else { continue };
-                            let (right, bottom) = (tile.x + tile.width, tile.y + tile.height);
-                            (RunKind::Sprites, [tile.x, tile.y, right, bottom])
-                        }
-                        Some(ResolvedImage::Dedicated(id, across, down) | ResolvedImage::Live(id, across, down)) => {
-                            let known = batches.textures.iter().position(|texture| *texture == id);
-                            let index = known.unwrap_or_else(|| {
-                                batches.textures.push(id);
-                                batches.textures.len() - 1
-                            });
-                            (RunKind::Texture(index as u16), [0, 0, across, down])
-                        }
-                    };
-                    batches.sprites.push(SpriteInstance {
-                        dest: [dest.0 as f32, dest.1 as f32, dest.2 as f32, dest.3 as f32],
-                        tex: tex.map(|edge| edge as f32),
-                        clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
-                    });
-                    let index = batches.sprites.len() - 1;
-                    let bounds = sprite_box(&batches.sprites[index]);
-                    note_run(&mut batches.runs, kind, round, index, bounds);
-                }
+                let corner = ((rect.origin.x * factor).round() as i64, (rect.origin.y * factor).round() as i64);
+                let sheet = Sheet {
+                    sprites: &mut batches.sprites,
+                    textures: &mut batches.textures,
+                    runs: &mut batches.runs,
+                    round: round_of(&clips),
+                };
+                push_glyphs(sheet, atlas, ground, images, &line.glyphs, corner, clip, *color)?;
             }
             DrawCommand::TextLine { origin, content, range, color, font } => {
                 let Some(clip) = effective_clip(&clips, whole) else { continue };
@@ -1819,96 +1894,36 @@ pub fn build_frame(
                 if base_x + reach_x <= clip.0 || corner_y + reach_y <= clip.1 {
                     continue;
                 }
-                let Some(entry) = atlas.resolve(ground, slice, font, *color, scale, engine)?
-                else {
+                let Some(entry) = atlas.resolve(slice, font, *color, scale, None, engine) else {
                     continue;
                 };
-                let base_y =
-                    baseline_row(origin.y, entry.ascent, scale) - i64::from(entry.baseline);
-                let dest =
-                    (base_x, base_y, base_x + entry.width as i64, base_y + entry.height as i64);
-                if box_intersect(dest, clip).is_none() {
-                    continue;
-                }
-                let mut chunk_x: i64 = 0;
-                for tile in &entry.tiles {
-                    let chunk = (
-                        base_x + chunk_x,
-                        base_y,
-                        base_x + chunk_x + tile.width as i64,
-                        base_y + tile.height as i64,
-                    );
-                    chunk_x += tile.width as i64;
-                    if box_intersect(chunk, clip).is_none() {
-                        continue;
-                    }
-                    batches.sprites.push(SpriteInstance {
-                        dest: [chunk.0 as f32, chunk.1 as f32, chunk.2 as f32, chunk.3 as f32],
-                        tex: [
-                            tile.x as f32,
-                            tile.y as f32,
-                            (tile.x + tile.width) as f32,
-                            (tile.y + tile.height) as f32,
-                        ],
-                        clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
-                    });
-                    note_run(
-                        &mut batches.runs,
-                        RunKind::Sprites,
-                        round_of(&clips),
-                        batches.sprites.len() - 1,
-                        sprite_box(&batches.sprites[batches.sprites.len() - 1]),
-                    );
-                }
+                let line = Rc::clone(&entry.line);
+                let base_y = baseline_row(origin.y, line.ascent, scale) - line.baseline as i64;
+                let sheet = Sheet {
+                    sprites: &mut batches.sprites,
+                    textures: &mut batches.textures,
+                    runs: &mut batches.runs,
+                    round: round_of(&clips),
+                };
+                push_glyphs(sheet, atlas, ground, images, &line.glyphs, (base_x, base_y), clip, *color)?;
             }
             DrawCommand::TurnedText { pivot, content, range, color, font, turn } => {
                 let Some(clip) = effective_clip(&clips, whole) else { continue };
                 let slice = &content[range.0..range.1];
-                let Some(entry) =
-                    atlas.resolve_turned(ground, slice, font, *color, scale, Some(*turn), engine)?
-                else {
+                let Some(entry) = atlas.resolve(slice, font, *color, scale, Some(*turn), engine) else {
                     continue;
                 };
-                // the composite_turned mirror: the pivot snapped once, the
-                // turned raster's texels pasted 1:1 from the corner it
-                // names
-                let upright = (entry.upright.0 as usize, entry.upright.1 as usize, entry.baseline as usize);
-                let (base_x, base_y) = turned_corner(*pivot, upright, *turn, scale);
-                let dest =
-                    (base_x, base_y, base_x + entry.width as i64, base_y + entry.height as i64);
-                if box_intersect(dest, clip).is_none() {
-                    continue;
-                }
-                let mut chunk_x: i64 = 0;
-                for tile in &entry.tiles {
-                    let chunk = (
-                        base_x + chunk_x,
-                        base_y,
-                        base_x + chunk_x + tile.width as i64,
-                        base_y + tile.height as i64,
-                    );
-                    chunk_x += tile.width as i64;
-                    if box_intersect(chunk, clip).is_none() {
-                        continue;
-                    }
-                    batches.sprites.push(SpriteInstance {
-                        dest: [chunk.0 as f32, chunk.1 as f32, chunk.2 as f32, chunk.3 as f32],
-                        tex: [
-                            tile.x as f32,
-                            tile.y as f32,
-                            (tile.x + tile.width) as f32,
-                            (tile.y + tile.height) as f32,
-                        ],
-                        clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
-                    });
-                    note_run(
-                        &mut batches.runs,
-                        RunKind::Sprites,
-                        round_of(&clips),
-                        batches.sprites.len() - 1,
-                        sprite_box(&batches.sprites[batches.sprites.len() - 1]),
-                    );
-                }
+                // the pivot snapped once, the turned glyphs standing from
+                // the corner it names
+                let corner = turned_corner(*pivot, entry.upright, *turn, scale);
+                let line = Rc::clone(&entry.line);
+                let sheet = Sheet {
+                    sprites: &mut batches.sprites,
+                    textures: &mut batches.textures,
+                    runs: &mut batches.runs,
+                    round: round_of(&clips),
+                };
+                push_glyphs(sheet, atlas, ground, images, &line.glyphs, corner, clip, *color)?;
             }
             DrawCommand::Image { rect, source, placement } => {
                 let Some(clip) = effective_clip(&clips, whole) else { continue };
@@ -1968,6 +1983,7 @@ pub fn build_frame(
                         dest: [dest.0 as f32, dest.1 as f32, dest.2 as f32, dest.3 as f32],
                         tex: [*veil as f32 / 255.0, 0.0, picture.size.0 as f32, picture.size.1 as f32],
                         clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
+                        tint: PLAIN,
                     });
                     note_run(
                         &mut batches.runs,
@@ -1996,6 +2012,7 @@ pub fn build_frame(
                                     (tile.y + tile.height) as f32,
                                 ],
                                 clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
+                                tint: PLAIN,
                             });
                             note_run(
                                 &mut batches.runs,
@@ -2043,6 +2060,7 @@ pub fn build_frame(
                                     clip.2 as f32,
                                     clip.3 as f32,
                                 ],
+                                tint: PLAIN,
                             });
                             note_run(
                                 &mut batches.runs,
@@ -2069,6 +2087,7 @@ pub fn build_frame(
                             },
                             tex: [0.0, 0.0, tex_w as f32, tex_h as f32],
                             clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
+                            tint: PLAIN,
                         });
                         let kind = if premultiplied {
                             RunKind::PremultipliedTexture(index as u16)
@@ -2097,6 +2116,7 @@ pub fn build_frame(
                             dest: [dest.0 as f32, dest.1 as f32, dest.2 as f32, dest.3 as f32],
                             tex: [0.0, 0.0, tex_w as f32, tex_h as f32],
                             clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
+                            tint: PLAIN,
                         });
                         let kind = if premultiplied {
                             RunKind::PremultipliedTexture(index as u16)
@@ -2519,7 +2539,7 @@ mod tests {
         let upright = crate::text_engine::PixelFont
             .raster_line("Axis", &font, Color::rgba(20, 30, 40, 255), 2)
             .expect("the house font paints");
-        let turned = turn_raster(&upright, turn);
+        let turned = crate::raster::turn_raster(&upright, turn);
         let (x, y) = turned_corner(pivot, (upright.width, upright.height, upright.baseline), turn, 2);
         assert_eq!(batches.sprites.len(), 1, "one tile: the turned line is narrow");
         assert_eq!(
@@ -2531,10 +2551,9 @@ mod tests {
         assert_eq!((w as usize, h as usize), (turned.width, turned.height), "the atlas holds the turned raster");
         // an upright line of the same words is another entry, untouched
         let upright_entry = atlas
-            .resolve(&mut ground, "Axis", &font, Color::rgba(20, 30, 40, 255), 2, &crate::text_engine::PixelFont)
-            .expect("fits")
+            .resolve("Axis", &font, Color::rgba(20, 30, 40, 255), 2, None, &crate::text_engine::PixelFont)
             .expect("paints");
-        assert_eq!((upright_entry.width as usize, upright_entry.height as usize), (upright.width, upright.height));
+        assert_eq!((upright_entry.line.width, upright_entry.line.height), (upright.width, upright.height));
     }
 
     #[test]
@@ -2735,7 +2754,7 @@ mod tests {
         // in a place a failing CI can point at
         assert_eq!(std::mem::size_of::<RectInstance>(), 80);
         assert_eq!(std::mem::align_of::<RectInstance>(), 4);
-        assert_eq!(std::mem::size_of::<SpriteInstance>(), 48);
+        assert_eq!(std::mem::size_of::<SpriteInstance>(), 64);
         assert_eq!(std::mem::size_of::<RoundClip>(), 32);
     }
 
@@ -3059,7 +3078,7 @@ mod tests {
 
         atlas.reset_shared();
 
-        assert!(atlas.entries.is_empty() && atlas.images.is_empty());
+        assert!(atlas.inks.is_empty() && atlas.images.is_empty());
         assert_eq!(ground.dedicated, dedicated);
         assert!(present(&mut ground, &mut atlas, &frame));
         assert!(ground.uploads.len() > uploads, "shared pixels must be restored");
@@ -3496,40 +3515,92 @@ mod tests {
         let mut ground = RecordingGround::default();
         let mut atlas = RunAtlas::new();
         let font = FontSpec::DEFAULT;
-        let engine = crate::text_engine::PixelFont;
+        let read = |atlas: &mut RunAtlas, ground: &mut RecordingGround, text: &str| {
+            let entry = atlas.resolve(text, &font, Color::BLACK, 2, None, &crate::text_engine::PixelFont);
+            let line = Rc::clone(&entry.expect("the house font paints").line);
+            atlas.resolve_ink(ground, &line.glyphs[0].ink, &RawImages::default()).unwrap();
+            line.glyphs[0].ink.identity()
+        };
         // one walk fills shelves with runs nobody reads again — half the
         // first atlas, which is a megapixel now
         atlas.begin_walk();
         for i in 0..50 {
-            atlas.resolve(&mut ground, &format!("an old run number {i}"), &font, Color::BLACK, 2, &engine).unwrap();
+            read(&mut atlas, &mut ground, &format!("an old run number {i}"));
         }
         let shelves = atlas.packer.shelves.len();
         assert!(shelves >= 4, "the old runs opened shelves: {shelves}");
         let rows_used = atlas.packer.next_y;
         // the walks after it read one run each: that run's shelf stays warm
+        let mut kept = 0;
         for _ in 0..=ATLAS_KEEP_WALKS {
             atlas.begin_walk();
-            atlas.resolve(&mut ground, "the run still read", &font, Color::BLACK, 2, &engine).unwrap();
+            kept = read(&mut atlas, &mut ground, "the run still read");
         }
-        let old_before = atlas.entries.values().flatten().filter(|entry| entry.content.starts_with("an old")).count();
-        assert_eq!(old_before, 50);
+        assert_eq!(atlas.inks.len(), 51);
         let freed = atlas.evict_stale(ATLAS_KEEP_WALKS);
         assert!(freed >= 1, "shelves nobody read are given back: {freed}");
         assert!(freed < shelves, "the shelf of the run still read stands");
         assert_eq!(atlas.packer.next_y, rows_used, "no reset: the shelves keep their rows");
         assert_eq!(ground.drops, 0, "no reset: the texture stands");
-        let old_after = atlas.entries.values().flatten().filter(|entry| entry.content.starts_with("an old")).count();
-        assert!(old_after < old_before, "the old runs on the freed shelves are forgotten: {old_after} of {old_before}");
-        assert!(
-            atlas.entries.values().flatten().any(|entry| entry.content == "the run still read"),
-            "the run still read stands"
-        );
+        assert!(atlas.inks.len() < 51, "the old runs on the freed shelves are forgotten: {}", atlas.inks.len());
+        assert!(atlas.inks.contains_key(&kept), "the run still read stands");
         // the freed shelves take new tiles at their left edge
         atlas.begin_walk();
         let uploads = ground.uploads.len();
-        atlas.resolve(&mut ground, "a fresh run", &font, Color::BLACK, 2, &engine).unwrap();
+        read(&mut atlas, &mut ground, "a fresh run");
         assert!(ground.uploads.len() > uploads, "the fresh run landed on a shelf");
         assert_eq!(atlas.packer.next_y, rows_used, "on a freed shelf, not a new row");
+    }
+
+    #[test]
+    fn text_that_changes_colour_uploads_nothing_new() {
+        /// The house font placing its letters one by one, as shapes.
+        struct Letters;
+        impl TextEngine for Letters {
+            fn measure_line(&self, text: &str, font: &FontSpec) -> crate::text_engine::LineMetrics {
+                crate::text_engine::PixelFont.measure_line(text, font)
+            }
+            fn raster_line(&self, _: &str, _: &FontSpec, _: Color, _: usize) -> Option<crate::text_engine::TextRaster> {
+                None
+            }
+            fn shade(&self, _: Color) -> Color {
+                Color::BLACK
+            }
+            fn line_glyphs(&self, text: &str, _: &FontSpec, _: Color, scale: usize) -> Option<Rc<TextGlyphs>> {
+                thread_local! {
+                    static INKS: std::cell::RefCell<HashMap<char, Ink>> = std::cell::RefCell::default();
+                }
+                let side = 8 * scale;
+                let ink = |letter: char| {
+                    let level = letter as u8;
+                    let mask = crate::glyph::Coverage { width: side, height: side, alpha: vec![level; side * side] };
+                    INKS.with_borrow_mut(|inks| inks.entry(letter).or_insert_with(|| Ink::Mask(std::sync::Arc::new(mask))).clone())
+                };
+                let glyphs = text.chars().enumerate();
+                let glyphs = glyphs.map(|(at, letter)| Glyph { at: ((at * side) as i32, 0), ink: ink(letter) }).collect();
+                Some(Rc::new(TextGlyphs { width: text.len() * side, height: side, baseline: side, ascent: 8.0, glyphs }))
+            }
+        }
+        let mut ground = RecordingGround::default();
+        let mut atlas = RunAtlas::new();
+        let mut walk = |text: &str, color: Color| {
+            let mut display = DisplayList::default();
+            display.push(DrawCommand::TextLine {
+                origin: crate::layout::Point { x: 4.0, y: 4.0 },
+                content: text.into(),
+                range: (0, text.len()),
+                color,
+                font: FontSpec::DEFAULT,
+            });
+            let mut batches = FrameBatches::default();
+            build_frame(&mut ground, &display, 2, (400, 40), &Letters, &RawImages::default(), &mut atlas, &mut batches, None)
+                .expect("a short line fits");
+            (ground.uploads.len(), batches.sprites.len(), batches.sprites[0].tint)
+        };
+        assert_eq!(walk("abab", Color::rgb(0, 0, 0)), (2, 4, [0.0, 0.0, 0.0, 1.0]));
+        assert_eq!(walk("abab", Color::rgba(255, 0, 0, 51)), (2, 4, [1.0, 0.0, 0.0, 0.2]));
+        assert_eq!(walk("babba", Color::WHITE).0, 2, "other words of the same letters");
+        assert_eq!(walk("abc", Color::BLACK).0, 3, "one letter more, one tile more");
     }
 
     /// The presenters' retry loop: on overflow, the cheap road first —

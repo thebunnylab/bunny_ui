@@ -92,6 +92,16 @@ impl QuarterTurn {
         !matches!(self, QuarterTurn::Half)
     }
 
+    /// Where the texel at `(x, y)` of a `width` by `height` raster lands
+    /// once the raster is turned.
+    pub const fn texel(self, (x, y): (usize, usize), (width, height): (usize, usize)) -> (usize, usize) {
+        match self {
+            QuarterTurn::Clockwise => (height - 1 - y, x),
+            QuarterTurn::Half => (width - 1 - x, height - 1 - y),
+            QuarterTurn::Counterclockwise => (y, width - 1 - x),
+        }
+    }
+
     /// The same turn as an [`Angle`].
     pub fn angle(self) -> Angle {
         Angle::degrees(self.degrees())
