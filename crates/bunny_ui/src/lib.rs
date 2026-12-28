@@ -16255,6 +16255,85 @@ mod tests {
         assert_eq!(view.zone.get(), None, "the preview closed with the gesture");
     }
 
+    /// An app of two windows: the scene a drag lifts in follows it past its edges, and the
+    /// other one previews the value and takes it with the targets it has.
+    #[test]
+    fn a_drag_is_followed_out_of_its_scene_and_lands_in_another() {
+        use crate::layout::{DragStep, Point};
+        #[derive(Clone)]
+        struct Board {
+            landed: State<Option<(usize, i64)>>,
+            over: State<bool>,
+        }
+        impl Component for Board {
+            fn body(self) -> impl View {
+                let (landed, over) = (self.landed, self.over);
+                vstack!(
+                    text("tab").on_drag(|| drag(Tab { index: 7 }, "tab 7")),
+                    empty()
+                        .frame(200.0, 100.0)
+                        .on_drop_at(move |tab: &Tab, at| {
+                            landed.set(Some((tab.index, (at.fraction().0 * 100.0) as i64)));
+                        })
+                        .preview(move |at| over.set(at.is_some())),
+                )
+                .spacing(0.0)
+            }
+        }
+        let size = Size { width: 220.0, height: 160.0 };
+        let scene = || {
+            let view = Board { landed: State::new(None), over: State::new(false) };
+            let runtime = Runtime::new();
+            let result = runtime.layout(&view, crate::layout::Proposal::exact(size));
+            let source = result.drag_sources.first().expect("the tab lifts").rect;
+            let target = result.drops.first().expect("the body accepts").frame;
+            (runtime, view, source, target)
+        };
+        let (here, own, source, target) = scene();
+        let (there, other, _, _) = scene();
+        let steps: Rc<RefCell<Vec<(usize, DragStep)>>> = Rc::default();
+        let heard = Rc::clone(&steps);
+        here.observe_drags(move |value, step| {
+            let tab = value.downcast_ref::<Tab>().expect("the value lifted");
+            heard.borrow_mut().push((tab.index, step));
+        });
+        let last = || steps.borrow().last().copied().expect("a step");
+        let lift = || here.pointer_pressed(source.origin.x + 4.0, source.origin.y + 4.0);
+
+        lift();
+        assert!(steps.borrow().is_empty(), "a press is no drag yet");
+        here.pointer_moved(target.origin.x + 50.0, target.origin.y + 10.0, false);
+        let at = Point { x: target.origin.x + 50.0, y: target.origin.y + 10.0 };
+        assert_eq!(last(), (7, DragStep::Moved { at, taken: true }));
+        let out = Point { x: 500.0, y: -40.0 };
+        here.pointer_moved(out.x, out.y, false);
+        assert_eq!(last(), (7, DragStep::Moved { at: out, taken: false }));
+
+        assert!(there.carried_over(at.x, at.y, &Tab { index: 7 }));
+        assert!(other.over.get() && !own.over.get());
+        assert!(!there.carried_over(at.x, at.y, &"not a tab"), "it takes tabs alone");
+        assert!(!other.over.get());
+        assert!(there.carried_over(at.x, at.y, &Tab { index: 7 }));
+        there.carried_away();
+        assert!(!other.over.get());
+
+        here.pointer_released(out.x, out.y);
+        assert_eq!(last(), (7, DragStep::Released { at: out, taken: false }));
+        assert!(there.carried_drop(at.x, at.y, &Tab { index: 7 }));
+        assert_eq!(other.landed.get(), Some((7, 25)));
+        assert_eq!(own.landed.get(), None);
+        assert!(!there.carried_drop(500.0, 500.0, &Tab { index: 7 }));
+
+        lift();
+        here.pointer_moved(out.x, out.y, false);
+        here.key_stroke(crate::action::KeyPattern::key(crate::action::Key::Escape));
+        assert_eq!(last(), (7, DragStep::Cancelled));
+        lift();
+        here.pointer_moved(out.x, out.y, false);
+        assert!(here.pointer_cancelled());
+        assert_eq!(last(), (7, DragStep::Cancelled));
+    }
+
     #[test]
     fn a_preview_hears_the_leave_and_the_escape() {
         #[derive(Clone)]

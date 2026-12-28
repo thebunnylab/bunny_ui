@@ -200,6 +200,8 @@ type MenuKeys = Rc<dyn Fn(crate::menu::MenuKey) -> bool>;
 
 /// Who hears every stroke the keymap resolves ([`Runtime::observe_keys`]).
 type KeySink = Rc<dyn Fn(&crate::action::KeyReport)>;
+/// Who follows the drags that lift in this scene ([`Runtime::observe_drags`]).
+type DragSink = Rc<dyn Fn(&dyn std::any::Any, crate::layout::DragStep)>;
 /// The field that last heard it holds the keyboard (its path), and the word
 /// it gave for that (`TextField::on_focus`).
 type FocusHeard = (Option<String>, Option<Rc<dyn Fn(bool)>>);
@@ -577,6 +579,8 @@ pub struct Runtime {
     /// when the drag leaves it. Exactly ONE box is ever previewing, so
     /// the leaving `None` has one address and can never be lost.
     drag_preview: RefCell<Option<(Rect, crate::layout::DragOverAction)>>,
+    /// Who follows this scene's drags, past its edges included.
+    drag_sink: RefCell<Option<DragSink>>,
     /// The tooltip's whole life — the runtime owns it, the scene only
     /// declares. CLOCKLESS: the delay is the shell's tick seen twice,
     /// so no Instant crosses into wasm and the tests drive it by hand.
@@ -1709,7 +1713,8 @@ impl Runtime {
             let region = self.drop_at(x, y, &*payload.value);
             let over = region.as_ref().map(|region| region.rect);
             self.note_drag_preview(region.as_ref(), x, y);
-            *self.drag_value.borrow_mut() = Some(payload.value);
+            let value = payload.value;
+            *self.drag_value.borrow_mut() = Some(Rc::clone(&value));
             let mut interaction = self.interaction.borrow_mut();
             // the click dies at the lift: nothing fires on the release
             interaction.pressed = None;
@@ -1722,6 +1727,7 @@ impl Runtime {
             });
             drop(interaction);
             let _ = self.clear_tooltip();
+            self.tell_drag(&*value, Self::drag_moved(x, y, region.is_some()));
             return Some(true);
         }
         let value = self.drag_value.borrow().clone()?;
@@ -1736,7 +1742,33 @@ impl Runtime {
         live.at = Point { x, y };
         live.over = over;
         interaction.pointer = Some(Point { x, y });
+        drop(interaction);
+        self.tell_drag(&*value, Self::drag_moved(x, y, region.is_some()));
         Some(moved || previewed)
+    }
+
+    fn drag_moved(x: Px, y: Px, taken: bool) -> crate::layout::DragStep {
+        crate::layout::DragStep::Moved { at: Point { x, y }, taken }
+    }
+
+    fn tell_drag(&self, value: &dyn std::any::Any, step: crate::layout::DragStep) {
+        let sink = self.drag_sink.borrow().clone();
+        if let Some(sink) = sink {
+            sink(value, step);
+        }
+    }
+
+    /// Hears every step of a drag that lifts in this scene: where the
+    /// hand is, whether a target here takes the value, and how it ends.
+    /// The hand keeps speaking past the window's edges, so an app of
+    /// several windows learns here that a value left this one, and lands
+    /// it in another through [`Runtime::carried_over`] and
+    /// [`Runtime::carried_drop`]. One sink: the last registered wins.
+    pub fn observe_drags(
+        &self,
+        sink: impl Fn(&dyn std::any::Any, crate::layout::DragStep) + 'static,
+    ) {
+        *self.drag_sink.borrow_mut() = Some(Rc::new(sink));
     }
 
     /// Did the last press land on a drag source? The web's element
@@ -1751,9 +1783,13 @@ impl Runtime {
     /// Ends the drag without landing it. `true` = one was live.
     fn cancel_drag(&self) -> bool {
         self.drag_armed.borrow_mut().take();
-        self.drag_value.borrow_mut().take();
+        let value = self.drag_value.borrow_mut().take();
         let previewed = self.clear_drag_preview();
-        self.interaction.borrow_mut().drag.take().is_some() || previewed
+        let live = self.interaction.borrow_mut().drag.take().is_some();
+        if let Some(value) = value {
+            self.tell_drag(&*value, crate::layout::DragStep::Cancelled);
+        }
+        live || previewed
     }
 
     /// The row under a point of the OPEN menu — the same walk the
@@ -2037,6 +2073,7 @@ impl Runtime {
             press_held: Cell::new(0.0),
             drag_value: RefCell::new(None),
             drag_preview: RefCell::new(None),
+            drag_sink: RefCell::new(None),
             tooltip: RefCell::new(TooltipLife::default()),
             last_drag_regions: RefCell::new(Vec::new()),
             last_control_regions: RefCell::new(Vec::new()),
@@ -3163,10 +3200,13 @@ impl Runtime {
             // the preview closes FIRST — the landing action writes its
             // state into a world with no drag and no leftover preview
             self.clear_drag_preview();
+            let taken = target.is_some();
             if let Some(region) = target {
                 let at = Self::drop_point(&region, x, y);
                 (region.action.0)(&*value, at);
             }
+            let at = Point { x, y };
+            self.tell_drag(&*value, crate::layout::DragStep::Released { at, taken });
             return None;
         }
         // the box that owns the pointer hears the release and the
@@ -3551,10 +3591,12 @@ impl Runtime {
         self.pressed_modifiers.set(crate::action::Modifiers::NONE);
         self.field_unit_anchor.set(None);
         self.drag_armed.borrow_mut().take();
-        let dragged = self.drag_value.borrow_mut().take().is_some();
-        if dragged {
+        let carried = self.drag_value.borrow_mut().take();
+        let dragged = carried.is_some();
+        if let Some(value) = carried {
             self.interaction.borrow_mut().drag = None;
             self.clear_drag_preview();
+            self.tell_drag(&*value, crate::layout::DragStep::Cancelled);
         }
         let (grabbed, at, changed) = {
             let mut interaction = self.interaction.borrow_mut();
@@ -9360,10 +9402,38 @@ pub struct ExternalPaths(pub Vec<std::path::PathBuf>);
 impl Runtime {
     /// Preview a native file drag using the same clipped drop targets as an internal drag.
     pub fn external_drag(&self, x: Px, y: Px, files: &ExternalPaths) -> bool {
+        self.carried_over(x, y, files) && !files.0.is_empty()
+    }
+
+    /// Previews a value lifted in another scene of the app, held at this point of this one.
+    /// Whether a target here takes it.
+    pub fn carried_over(&self, x: Px, y: Px, value: &dyn std::any::Any) -> bool {
         self.enter_scene();
-        let region = self.drop_at(x, y, files);
-        self.note_drag_preview(region.as_ref(), x, y);
-        region.is_some() && !files.0.is_empty()
+        let region = self.drop_at(x, y, value);
+        if self.note_drag_preview(region.as_ref(), x, y) {
+            self.frame_asked.set(true);
+        }
+        region.is_some()
+    }
+
+    /// Lands a value lifted in another scene of the app on the target of this one under the
+    /// point. Whether there was one.
+    pub fn carried_drop(&self, x: Px, y: Px, value: &dyn std::any::Any) -> bool {
+        self.enter_scene();
+        let region = self.drop_at(x, y, value);
+        self.note_drag_preview(None, x, y);
+        self.frame_asked.set(true);
+        let Some(region) = region else { return false };
+        (region.action.0)(value, Self::drop_point(&region, x, y));
+        true
+    }
+
+    /// The value lifted in another scene is over this one no more: its preview closes.
+    pub fn carried_away(&self) {
+        self.enter_scene();
+        if self.clear_drag_preview() {
+            self.frame_asked.set(true);
+        }
     }
 
     /// Deliver native files only to the accepting target under the pointer.

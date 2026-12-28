@@ -4824,6 +4824,18 @@ impl std::fmt::Debug for DropRegion {
     }
 }
 
+/// One step of a drag, as [`crate::runtime::Runtime::observe_drags`] tells it. Points are the
+/// lifting scene's, and lie past its edges while the hand is out of the window.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum DragStep {
+    /// The hand is here; `taken` says a target of the scene would take the value.
+    Moved { at: Point, taken: bool },
+    /// Let go here; `taken` says a target of the scene took the value.
+    Released { at: Point, taken: bool },
+    /// Escaped, or lost to the system.
+    Cancelled,
+}
+
 /// A live drag as the STAMP carries it — data only, the value stays
 /// with the runtime and lands on the drop.
 #[derive(Clone, PartialEq, Debug)]
