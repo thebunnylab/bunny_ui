@@ -16329,6 +16329,18 @@ mod tests {
         let _ = runtime.pointer_moved(20.0, 80.0, false);
         let _ = runtime.pointer_released(20.0, 80.0);
         assert_eq!(pill.landed.get(), None, "open, it selects its text instead");
+
+        let _ = runtime.pointer_clicked(20.0, 15.0, 3, crate::action::Modifiers::NONE);
+        let _ = runtime.pointer_released(20.0, 15.0);
+        for (text, why) in [("hop", "all of it selected"), ("", "with nothing to select")] {
+            pill.name.set(text.to_owned());
+            let _ = runtime.display_frame(&pill, size);
+            pill.landed.set(None);
+            let _ = runtime.pointer_pressed(20.0, 15.0);
+            let _ = runtime.pointer_moved(20.0, 80.0, false);
+            let _ = runtime.pointer_released(20.0, 80.0);
+            assert_eq!(pill.landed.get(), Some(7), "{why}, it goes along");
+        }
     }
 
     #[test]

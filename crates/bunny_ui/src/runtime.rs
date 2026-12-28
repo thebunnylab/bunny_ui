@@ -3195,8 +3195,9 @@ impl Runtime {
         if let Some(path) = target.as_deref().filter(|path| reconciler::has_editor(path)) {
             let path = path.to_string();
             // the drag source the field stands in has the first word: what
-            // is dragged goes along, and only a click opens the field
-            if self.drag_armed.borrow().is_some() && self.focused().as_deref() != Some(&path) {
+            // is dragged goes along, and only a click opens the field. An
+            // open one sweeps, once it has text not yet selected
+            if self.drag_armed.borrow().is_some() && !self.sweeps(&path) {
                 let at = Point { x, y };
                 let mut interaction = self.interaction.borrow_mut();
                 interaction.pointer = Some(at);
@@ -5110,6 +5111,20 @@ impl Runtime {
             self.deliver(&placement, crate::custom::ElementEvent::Focused(true));
             self.dirty_island_of(&placement.path);
         }
+    }
+
+    /// Whether a press on this field can begin a selection: it is open, and
+    /// its text is neither empty nor selected whole.
+    fn sweeps(&self, path: &str) -> bool {
+        if self.focused().as_deref() != Some(path) {
+            return false;
+        }
+        let mut probe = CaretState::default();
+        let Some(text) = reconciler::read_editor(path, &mut probe) else { return false };
+        let state = self.carets.borrow().get(path).copied().unwrap_or_default();
+        let anchor = state.anchor.unwrap_or(state.caret);
+        let (from, to) = (state.caret.min(anchor), state.caret.max(anchor).min(text.len()));
+        from != 0 || to < text.len()
     }
 
     /// The press that opens a selection: focuses, puts the caret under
