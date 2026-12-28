@@ -50,6 +50,36 @@ impl Vec2 {
 const DILATION_PER_PIXEL: f64 = 0.0058;
 const DILATION_LIMIT: f32 = 0.3;
 
+/// The CoreGraphics glyphs are drawn as. The one of macOS 27 finds where a curve turns by its own
+/// coordinate and fills by the non-zero winding rule; the one before it did neither, so Chrome's
+/// letters differ between the two.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CoreGraphics {
+    Macos26,
+    #[default]
+    Macos27,
+}
+
+static DRAWN_AS: OnceLock<CoreGraphics> = OnceLock::new();
+
+impl CoreGraphics {
+    /// The one that ships with macOS `major`, or stands closest to it.
+    #[must_use]
+    pub const fn of_macos(major: u32) -> Self {
+        if major < 27 { Self::Macos26 } else { Self::Macos27 }
+    }
+
+    /// Draws the process's glyphs as this one does, unless some were asked for before: masks
+    /// already kept are not made again.
+    pub fn draw_glyphs(self) {
+        let _ = DRAWN_AS.set(self);
+    }
+
+    fn current() -> Self {
+        *DRAWN_AS.get_or_init(Self::default)
+    }
+}
+
 /// How a glyph's mask is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Rendering {
@@ -143,14 +173,26 @@ impl GlyphPath {
     /// The outline dilated by `dilation` as CoreGraphics dilates smoothed text, bent along
     /// `fit`, filled over the `width` by `height` mask whose top left pixel sits at `left`,
     /// `top` (y down) as `rendering` draws it.
+    pub fn smoothed(
+        &self,
+        origin: (i32, i32),
+        size: (usize, usize),
+        dilation: f32,
+        rendering: Rendering,
+        fit: Option<Fit>,
+    ) -> Vec<u8> {
+        self.smoothed_as(CoreGraphics::current(), origin, size, dilation, rendering, fit)
+    }
+
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
         clippy::cast_sign_loss,
         reason = "mask sides are small"
     )]
-    pub fn smoothed(
+    fn smoothed_as(
         &self,
+        system: CoreGraphics,
         (left, top): (i32, i32),
         (width, height): (usize, usize),
         dilation: f32,
@@ -162,13 +204,17 @@ impl GlyphPath {
             None => *element,
         };
         let outline = if dilation > 0.0 {
-            dilate::flatten(dilate::dilate(&self.elements, dilation).iter().map(bent))
+            dilate::flatten(dilate::dilate(&self.elements, dilation, system).iter().map(bent))
         } else {
             dilate::flatten(self.elements.iter().map(bent))
         };
         let table = rendering.table();
         let mut out = vec![0u8; width * height];
-        let coverage = match winding::resolve(&outline) {
+        let resolved = match system {
+            CoreGraphics::Macos26 => None,
+            CoreGraphics::Macos27 => winding::resolve(&outline),
+        };
+        let coverage = match resolved {
             Some(edges) => raster::coverage(edges.into_iter()),
             None => raster::coverage(outline.edges()),
         };
@@ -243,6 +289,59 @@ mod tests {
         let counter = draw([(2.0, -2.0), (2.0, -6.0), (6.0, -6.0), (6.0, -2.0)]);
         assert_eq!(clockwise, counter);
         assert!(clockwise[4 * 8 + 1] > 0, "the left side grew");
+    }
+
+    /// Helvetica's `j` at 15.5 pixels, as macOS 26's CoreText lays its path and draws it.
+    #[test]
+    fn macos_26s_helvetica_j_is_coretexts_to_the_byte() {
+        let at = |x: f64, y: f64| Point::new(x, y);
+        let mut path = GlyphPath::default();
+        path.move_to(at(2.361_328_125, 9.543_701_171_875));
+        path.line_to(at(0.999_023_437_5, 9.543_701_171_875));
+        path.line_to(at(0.999_023_437_5, 11.117_919_921_875));
+        path.line_to(at(2.361_328_125, 11.117_919_921_875));
+        path.close();
+        path.move_to(at(-0.287_597_656_25, -2.051_025_390_625));
+        path.quad_to(at(0.628_173_828_125, -2.020_751_953_125), at(0.813_598_632_812_5, -1.888_305_664_062_5));
+        path.quad_to(at(0.999_023_437_5, -1.755_859_375), at(0.999_023_437_5, -1.059_570_312_5));
+        path.line_to(at(0.999_023_437_5, 8.067_871_093_75));
+        path.line_to(at(2.361_328_125, 8.067_871_093_75));
+        path.line_to(at(2.361_328_125, -1.203_369_140_625));
+        path.quad_to(at(2.361_328_125, -2.088_867_187_5), at(2.073_730_468_75, -2.527_832_031_25));
+        path.quad_to(at(1.596_923_828_125, -3.269_531_25), at(0.264_892_578_125, -3.269_531_25));
+        path.quad_to(at(0.166_503_906_25, -3.269_531_25), at(0.056_762_695_312_5, -3.261_962_890_625));
+        path.quad_to(at(-0.052_978_515_625, -3.254_394_531_25), at(-0.287_597_656_25, -3.231_689_453_125));
+        path.close();
+        let draw = |system| {
+            path.smoothed_as(system, (-1, -12), (4, 16), dilation(15.5), Rendering::Filtered, None)
+        };
+        let stem = [0, 44, 255, 178];
+        let mut drawn = vec![[0, 10, 129, 62], stem, [0, 18, 179, 92], [0, 8, 110, 51]];
+        drawn.extend([stem; 9]);
+        drawn.extend([[29, 161, 255, 158], [156, 255, 254, 60], [46, 104, 31, 0]]);
+        assert_eq!(draw(CoreGraphics::Macos26), drawn.concat());
+    }
+
+    #[test]
+    fn only_macos_27_counts_the_loop_of_an_inner_corner_once() {
+        let mut path = GlyphPath::default();
+        path.move_to(Point::new(1.0, 1.0));
+        for (x, y) in [(1.0, 7.0), (3.5, 7.0), (3.5, 3.5), (7.0, 3.5), (7.0, 1.0)] {
+            path.line_to(Point::new(x, y));
+        }
+        path.close();
+        let draw = |system| {
+            path.smoothed_as(system, (0, -8), (8, 8), 0.25, Rendering::Filtered, None)
+        };
+        assert_ne!(draw(CoreGraphics::Macos26), draw(CoreGraphics::Macos27));
+    }
+
+    #[test]
+    fn a_system_older_than_27_draws_as_26_does() {
+        assert_eq!(CoreGraphics::of_macos(15), CoreGraphics::Macos26);
+        assert_eq!(CoreGraphics::of_macos(26), CoreGraphics::Macos26);
+        assert_eq!(CoreGraphics::of_macos(27), CoreGraphics::Macos27);
+        assert_eq!(CoreGraphics::of_macos(28), CoreGraphics::Macos27);
     }
 
     #[test]
@@ -328,7 +427,7 @@ mod tests {
             clippy::cast_possible_truncation,
             reason = "as the probe passed 12.01 px"
         )]
-        let dilated = dilate::dilate(&path, (DILATION_PER_PIXEL * 12.01) as f32);
+        let dilated = dilate::dilate(&path, (DILATION_PER_PIXEL * 12.01) as f32, CoreGraphics::Macos27);
         let kinds: String = dilated
             .iter()
             .map(|element| match element {

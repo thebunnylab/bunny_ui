@@ -29,12 +29,13 @@ pub struct Coverage {
     pub rows: Vec<u8>,
 }
 
+/// The points halving a curve leaves keep their doubles all the way here.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "glyph coordinates are a few hundred pixels, well inside 20.12 fixed point"
 )]
 fn fixed(value: f64) -> i32 {
-    (f64::from(value as f32) * f64::from(ONE) + 0.5) as i32
+    value.mul_add(f64::from(ONE), 0.5) as i32
 }
 
 #[allow(

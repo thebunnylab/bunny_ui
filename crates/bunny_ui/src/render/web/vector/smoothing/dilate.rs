@@ -7,11 +7,14 @@
 //! by halving them until both second differences are small on both axes.
 //!
 //! The arithmetic follows CoreGraphics to the bit where it decides anything: current points
-//! held as `f32` and the cubic's first control in `f32`.
+//! held as `f32` and the cubic's first control in `f32`. macOS 26 solves the turning points of x
+//! with `y1 - y0` where the quadratic's constant term belongs, which splits off slivers whose
+//! direction, and so whose corner, depends on where the glyph sits.
 //!
-//! The joins of an inner corner cross each other; `winding` takes the loop between them out
-//! before the rasterizer sums signed areas.
+//! The joins of an inner corner cross each other. For macOS 27 `winding` takes the loop between
+//! them out before the rasterizer sums signed areas; macOS 26 sums it too.
 
+use super::CoreGraphics;
 use super::winding::Outline;
 use crate::render::web::vector::geometry::Point;
 
@@ -61,7 +64,7 @@ fn single(value: f64) -> f64 {
 }
 
 /// The path dilated by `dilation` on each side across and twice that upward, y up.
-pub fn dilate(path: &[Element], dilation: f32) -> Vec<Element> {
+pub fn dilate(path: &[Element], dilation: f32, system: CoreGraphics) -> Vec<Element> {
     let reversed;
     let path = if area(path) > 0.0 {
         reversed = reverse(path);
@@ -69,7 +72,7 @@ pub fn dilate(path: &[Element], dilation: f32) -> Vec<Element> {
     } else {
         path
     };
-    let mut dilator = Dilator::new(f64::from(dilation), 4 * path.len());
+    let mut dilator = Dilator::new(f64::from(dilation), system, 4 * path.len());
     for element in path {
         match *element {
             Element::Move(to) => dilator.move_to(to),
@@ -185,6 +188,7 @@ fn reverse(path: &[Element]) -> Vec<Element> {
 }
 
 struct Dilator {
+    system: CoreGraphics,
     across: f64,
     up: f64,
     current: (f64, f64),
@@ -194,9 +198,10 @@ struct Dilator {
 }
 
 impl Dilator {
-    fn new(dilation: f64, room: usize) -> Self {
+    fn new(dilation: f64, system: CoreGraphics, room: usize) -> Self {
         let dilation = single(dilation);
         Self {
+            system,
             across: dilation,
             up: dilation,
             current: (0.0, 0.0),
@@ -283,13 +288,17 @@ impl Dilator {
     }
 
     fn cubic(&mut self, from: Point, first: Point, second: Point, to: Point) {
-        let turns = turns(from.x, first.x, second.x, to.x);
+        let constant = match self.system {
+            CoreGraphics::Macos26 => first.y - from.y,
+            CoreGraphics::Macos27 => first.x - from.x,
+        };
+        let turns = turns(from.x, first.x, second.x, to.x, constant);
         self.split(turns, [from, first, second, to], Self::cubic_across);
     }
 
     fn cubic_across(&mut self, first: Point, second: Point, to: Point) {
         let from = self.current();
-        let turns = turns(from.y, first.y, second.y, to.y);
+        let turns = turns(from.y, first.y, second.y, to.y, first.y - from.y);
         self.split(turns, [from, first, second, to], Self::monotonic);
     }
 
@@ -327,8 +336,9 @@ impl Dilator {
     }
 }
 
-/// Where a cubic's coordinate turns: the first cut and, when there is one, the second.
-fn turns(v0: f64, v1: f64, v2: f64, v3: f64) -> Option<(f64, Option<f64>)> {
+/// Where a cubic's coordinate turns, solved with `constant` in place of `v1 - v0`: the first cut
+/// and, when there is one, the second.
+fn turns(v0: f64, v1: f64, v2: f64, v3: f64, constant: f64) -> Option<(f64, Option<f64>)> {
     let discriminant = fma(v3, v0 - v1, fma(v2, v2 - v0, v1 * (v1 - v2)));
     if discriminant < 0.0 {
         return None;
@@ -345,7 +355,7 @@ fn turns(v0: f64, v1: f64, v2: f64, v3: f64) -> Option<(f64, Option<f64>)> {
     } else {
         let sign = if b < 0.0 { -1.0 } else { 1.0 };
         let q = -b - sign * discriminant.sqrt();
-        let (r1, r2) = (q / a, (v1 - v0) / q);
+        let (r1, r2) = (q / a, constant / q);
         (if r1 < r2 { r1 } else { r2 }, if r1 > r2 { r1 } else { r2 })
     };
     let (first, second) = if low < EDGE { (high, 2.0) } else { (low, high) };
@@ -374,7 +384,7 @@ fn tail([p1, p2, p3]: [Point; 3], s: f64) -> (Point, Point) {
     let axis = |v1: f64, v2: f64, v3: f64| {
         let last = v3 - v2;
         let first = fma(fma(last, -2.0, (v1 + fma(v2, -2.0, v3)) * s), s, v3);
-        (first, v3 - last * s)
+        (first, fma(last, -s, v3))
     };
     let (x1, x2) = axis(p1.x, p2.x, p3.x);
     let (y1, y2) = axis(p1.y, p2.y, p3.y);

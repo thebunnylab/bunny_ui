@@ -389,6 +389,7 @@ fn winding_right_of(outline: &Outline, point: Point, own: usize) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::CoreGraphics;
     use super::super::dilate::{Element, dilate, flatten};
     use super::*;
 
@@ -485,7 +486,7 @@ mod tests {
         let mut path = vec![Element::Move(point(LOOPED[0]))];
         path.extend(LOOPED[1..].iter().map(|&at| Element::Line(point(at))));
         path.push(Element::Close);
-        let drawn = flatten(dilate(&path, 0.0638).into_iter());
+        let drawn = flatten(dilate(&path, 0.0638, CoreGraphics::Macos27).into_iter());
         let moved = 0.0638;
         let side = 1.0 + 2.0 * moved;
         // The joins cut the four outer corners straight across.
