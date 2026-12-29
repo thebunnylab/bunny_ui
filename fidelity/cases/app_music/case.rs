@@ -341,6 +341,11 @@ pub fn view() -> impl View {
         .shadow_offset(0.0, 18.0)
         .clipped()
         .backdrop_blur(20.0)
+        .backdrop_tint(Color::rgba(0, 0, 0, 0))
+        .backdrop_refraction(0.0, 0.0)
+        .backdrop_highlight(Color::rgba(0, 0, 0, 0), 0.0, 0.0)
+        .backdrop_saturation(1.0)
+        .backdrop_brightness(1.0)
         .test_id("section.card-10")
         .offset(16.0, 58.0))
     .overlay(UnitPoint::TOP_LEADING, vstack!(
