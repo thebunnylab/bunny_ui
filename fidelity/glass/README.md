@@ -251,3 +251,8 @@ floor of 5.2 device pixels — the system's clear glass blurs by about 2.5.
 That last one is why one zone grew: over the picture of dots the clear
 material's face went from 6.06 to 6.28, a dot drawn sharper and still
 not sharp enough.
+
+The baseline holds this material. It was blessed with six zones
+accepted: that face, in light and in dark, and four means of the window
+against the CPU over the dots and the flat picture — hundredths of a
+level each, every one with a worst channel no larger than before.
