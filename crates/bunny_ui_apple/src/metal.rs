@@ -220,6 +220,7 @@ unsafe extern "C" {
     // like the region above.
     // `dispatchThreadgroups:threadsPerThreadgroup:` — two `MTLSize`s, each
     // passed INDIRECTLY like the region above.
+    #[cfg(feature = "web-renderer")]
     #[link_name = "objc_msgSend"]
     fn msg_void_dispatch(obj: Id, sel: Sel, groups: MTLSize, per_group: MTLSize);
     #[link_name = "objc_msgSend"]
@@ -260,6 +261,7 @@ const BLEND_SOURCE1_ALPHA: u64 = 17;
 const STORAGE_MODE_SHARED: u64 = 0;
 const STORAGE_MODE_PRIVATE: u64 = 2;
 const TEXTURE_USAGE_SHADER_READ: u64 = 1;
+#[cfg(feature = "web-renderer")]
 const TEXTURE_USAGE_SHADER_WRITE: u64 = 2;
 const TEXTURE_USAGE_RENDER_TARGET: u64 = 4;
 // CPUCacheModeWriteCombined | StorageModeShared — the CPU only writes
@@ -373,9 +375,10 @@ const _: () = {
 // center sits at least 0.5 inside an integer edge, so coverage saturates
 // to 1.0 with no `radius < 0.5` branch.
 /// Planar YUV 4:2:0 in the staging buffer to straight RGBA in a feed's
-/// texture: one thread a pixel, the affine map the core derives from the
-/// matrix and range (`Yuv::to_rgb`).
-const YUV_KERNEL: &str = r#"
+/// texture, the affine map the core derives from the matrix and range
+/// (`Yuv::to_rgb`). A pass that draws, and no compute kernel: the driver holds
+/// a second set of blocks (110 MB on an M5) for a process that does both.
+const YUV_SHADER: &str = r#"
 #include <metal_stdlib>
 using namespace metal;
 
@@ -389,15 +392,17 @@ struct YuvParams {
     float4 blue;
 };
 
-kernel void yuv_to_rgba(
+vertex float4 yuv_vertex(uint index [[vertex_id]]) {
+    float2 corner = float2((index << 1) & 2, index & 2);
+    return float4(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+
+fragment float4 yuv_fragment(
+    float4 position [[position]],
     device const uchar* planes [[buffer(0)]],
-    constant YuvParams& p [[buffer(1)]],
-    texture2d<float, access::write> out [[texture(0)]],
-    uint2 at [[thread_position_in_grid]]
+    constant YuvParams& p [[buffer(1)]]
 ) {
-    if (at.x >= p.width || at.y >= p.height) {
-        return;
-    }
+    uint2 at = uint2(position.xy);
     uint chroma_width = (p.width + 1) / 2;
     uint chroma_height = (p.height + 1) / 2;
     uint luma = at.y * p.width + at.x;
@@ -413,11 +418,11 @@ kernel void yuv_to_rgba(
     }
     float4 s = float4(yuv * p.scale, 1.0);
     float3 rgb = clamp(float3(dot(p.red, s), dot(p.green, s), dot(p.blue, s)), 0.0, 1.0);
-    out.write(float4(rgb, 1.0), at);
+    return float4(rgb, 1.0);
 }
 "#;
 
-/// What the YUV kernel reads besides the planes: `YuvParams` above.
+/// What the YUV shader reads besides the planes: `YuvParams` above.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct YuvParams {
@@ -430,7 +435,7 @@ struct YuvParams {
     blue: [f32; 4],
 }
 
-/// The YUV kernel's pipeline, compiled on its own so a failure costs the
+/// The YUV shader's pipeline, compiled on its own so a failure costs the
 /// shader conversion only; null when it fails.
 unsafe fn build_yuv(device: Id) -> Id {
     unsafe {
@@ -438,19 +443,27 @@ unsafe fn build_yuv(device: Id) -> Id {
         let library = msg_id_id_id_ptr(
             device,
             sel("newLibraryWithSource:options:error:"),
-            ns_string(YUV_KERNEL),
+            ns_string(YUV_SHADER),
             null_mut(),
             &mut error,
         );
         if library.is_null() {
-            crate::trace::mark("X", format_args!("what=yuv-kernel {}", error_message(error)));
+            crate::trace::mark("X", format_args!("what=yuv-shader {}", error_message(error)));
             return null_mut();
         }
-        let function = msg_id_arg(library, sel("newFunctionWithName:"), ns_string("yuv_to_rgba"));
-        if function.is_null() {
-            return null_mut();
-        }
-        msg_id_id_ptr(device, sel("newComputePipelineStateWithFunction:error:"), function, &mut error)
+        let pipeline = build_pipeline(
+            device,
+            library,
+            "yuv_vertex",
+            "yuv_fragment",
+            PIXEL_FORMAT_RGBA8,
+            PassBlend::Off,
+        );
+        msg_void(library, sel("release"));
+        pipeline.unwrap_or_else(|error| {
+            crate::trace::mark("X", format_args!("what=yuv-shader {error}"));
+            null_mut()
+        })
     }
 }
 
@@ -1241,7 +1254,7 @@ struct MetalStack {
     glass_pipeline: Id,
     blur_pipeline: Id,
     blit_pipeline: Id,
-    /// The kernel that turns a planar YUV feed into its RGBA texture, or
+    /// The pass that turns a planar YUV feed into its RGBA texture, or
     /// null when it did not compile (the walk then converts on the CPU).
     yuv_pipeline: Id,
     /// The render-target format the pipelines bound to — the scene
@@ -1441,18 +1454,13 @@ impl MetalStack {
     /// Returns the autoreleased command plus receipt eligibility. The caller
     /// owns the pool and decides how to present; eligibility alone is not a receipt.
     /// The planar feeds' new frames, turned into their RGBA textures by the
-    /// YUV kernel straight from the staging buffer — after the blits, before
+    /// YUV shader straight from the staging buffer — after the blits, before
     /// the pass that samples them.
     unsafe fn encode_conversions(&self, command: Id, staging: Id, copies: &[LiveCopy]) {
         if self.yuv_pipeline.is_null() || !copies.iter().any(|copy| copy.yuv.is_some()) {
             return;
         }
         unsafe {
-            let encoder = msg_id(command, sel("computeCommandEncoder"));
-            if encoder.is_null() {
-                return;
-            }
-            msg_void_id(encoder, sel("setComputePipelineState:"), self.yuv_pipeline);
             for copy in copies {
                 let Some(yuv) = copy.yuv else { continue };
                 let [red, green, blue] = yuv.to_rgb().rows;
@@ -1465,24 +1473,29 @@ impl MetalStack {
                     green,
                     blue,
                 };
-                msg_void_id_u64_u64(encoder, sel("setBuffer:offset:atIndex:"), staging, copy.offset, 0);
+                let encoder =
+                    self.begin_pass(command, copy.texture, 0, LOAD_ACTION_DONT_CARE, Color::BLACK);
+                if encoder.is_null() {
+                    return;
+                }
+                msg_void_id(encoder, self.sels.set_pipeline, self.yuv_pipeline);
+                msg_void_id_u64_u64(
+                    encoder,
+                    self.sels.set_fragment_buffer,
+                    staging,
+                    copy.offset,
+                    0,
+                );
                 msg_void_ptr_u64_u64(
                     encoder,
-                    sel("setBytes:length:atIndex:"),
+                    self.sels.set_fragment_bytes,
                     (&raw const params).cast(),
                     std::mem::size_of::<YuvParams>() as u64,
                     1,
                 );
-                msg_void_id_u64(encoder, sel("setTexture:atIndex:"), copy.texture, 0);
-                let side = 16;
-                msg_void_dispatch(
-                    encoder,
-                    sel("dispatchThreadgroups:threadsPerThreadgroup:"),
-                    MTLSize { width: copy.width.div_ceil(side), height: copy.height.div_ceil(side), depth: 1 },
-                    MTLSize { width: side, height: side, depth: 1 },
-                );
+                msg_void_u64x3(encoder, self.sels.draw_plain, PRIMITIVE_TRIANGLE, 0, 3);
+                msg_void(encoder, self.sels.end_encoding);
             }
-            msg_void(encoder, self.sels.end_encoding);
         }
     }
 
@@ -2221,7 +2234,7 @@ struct MetalGround {
     /// The live textures fed planar YUV, by handle: their bytes go through
     /// the stack's kernel instead of a blit.
     planar: HashMap<u64, Yuv>,
-    /// Whether the stack has the YUV kernel.
+    /// Whether the stack has the YUV shader.
     yuv: bool,
     /// The atlas was offered back to the system while the window rested.
     volatile: bool,
@@ -2510,7 +2523,7 @@ impl AtlasGround for MetalGround {
             return None;
         }
         let usage = match format {
-            PixelFormat::I420(_) => TEXTURE_USAGE_SHADER_READ | TEXTURE_USAGE_SHADER_WRITE,
+            PixelFormat::I420(_) => TEXTURE_USAGE_SHADER_READ | TEXTURE_USAGE_RENDER_TARGET,
             _ => TEXTURE_USAGE_SHADER_READ,
         };
         let texture = unsafe {
