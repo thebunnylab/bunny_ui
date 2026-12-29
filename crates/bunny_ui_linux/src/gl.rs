@@ -4034,8 +4034,11 @@ mod tests {
                 .to_rgba_bytes();
             let mut gpu = OffscreenGl::new(width, height).expect("offscreen gpu");
             gpu.present_wait(&display, 2, Color::CANVAS, &PixelFont, &RawImages::default());
+            // read before the gate asks for the renderer: it opens a
+            // context of its own, and that one is then the current one
+            let gpu = gpu.read_rgba();
             let (worst, share) = glass_gate((3, 0.005), (12, 0.10));
-            assert_glass_close(&gpu.read_rgba(), &cpu, worst, share, label);
+            assert_glass_close(&gpu, &cpu, worst, share, label);
         }
     }
 

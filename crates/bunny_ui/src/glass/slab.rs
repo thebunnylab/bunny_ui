@@ -219,7 +219,7 @@ pub fn contour(strokes: &[Stroke], point: (f64, f64), width: f64, fade: f64) -> 
             if along < b || along > c {
                 continue;
             }
-            let side = if code % 2 == 0 { 1.0 } else { -1.0 };
+            let side = if code.is_multiple_of(2) { 1.0 } else { -1.0 };
             let sdf = (across - a) * side;
             if sdf.abs() < near {
                 near = sdf.abs();
