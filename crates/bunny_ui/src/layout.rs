@@ -1383,6 +1383,10 @@ pub enum LayoutNode {
     /// it, which is what makes the mark inside a chip stay lit when the
     /// pointer finally reaches it (the rule CSS keeps for `:hover`).
     HoverGroup { path: String, child: Box<LayoutNode> },
+    /// `glass_container(…)` — the panes of glass placed under it that
+    /// stand side by side are painted as one piece. Transparent to the
+    /// layout: what it changes is the draw list.
+    GlassContainer { join: crate::glass::slab::GlassJoin, child: Box<LayoutNode> },
     /// Reference to a retained boundary (skipped by the reconciler);
     /// measure and place resolve ON-THE-FLY against the retention — the
     /// frame's tree is never stitched into a copy. `hints` are what an
@@ -1965,6 +1969,7 @@ impl LayoutNode {
             | LayoutNode::HoverGroup { child, .. }
             | LayoutNode::Island { child, .. }
             | LayoutNode::Live { child, .. }
+            | LayoutNode::GlassContainer { child, .. }
             | LayoutNode::DragRegion { child }
             | LayoutNode::IgnoresSafeArea { child }
             | LayoutNode::ControlRegion { child, .. }
@@ -3033,6 +3038,25 @@ impl GlassPaint {
         }
     }
 
+    /// The same material, reaching `depth` further for what it shows: a
+    /// seam's bend adds to the rim's where the two meet.
+    #[must_use]
+    pub fn reaching(self, depth: Px) -> GlassPaint {
+        GlassPaint { refraction_amount: self.refraction_amount.abs() + depth.abs(), ..self }
+    }
+
+    /// Whether two panes are cut from the same glass. A pool of light is
+    /// a thing ON the glass, and a pane may carry its own.
+    pub(crate) fn same_glass(&self, other: &GlassPaint) -> bool {
+        let bare = |paint: &GlassPaint| GlassPaint {
+            spot_center: Point { x: 0.0, y: 0.0 },
+            spot_radius: 0.0,
+            spot_alpha: 0.0,
+            ..*paint
+        };
+        bare(self) == bare(other)
+    }
+
     /// Shifted into another surface's coordinates.
     pub(crate) fn shifted(self, dx: Px, dy: Px) -> GlassPaint {
         GlassPaint {
@@ -3597,7 +3621,10 @@ pub enum DrawCommand {
     /// what it paints on, which is why it must keep its place in paint
     /// order — a pane moved earlier shows a scene that did not exist
     /// yet.
-    Backdrop { rect: Rect, glass: GlassPaint, corner_radius: Corners },
+    ///
+    /// With a `slab` it is several panes fused into one piece: `rect` is
+    /// the box around them and the outline is the slab's.
+    Backdrop { rect: Rect, glass: GlassPaint, corner_radius: Corners, slab: Option<Rc<crate::glass::slab::GlassSlab>> },
     /// A soft halo OUTSIDE the rounded rect: alpha falls off
     /// quadratically from the edge over `radius` px. `corner_radius`
     /// makes the halo follow the corners — including the little notch
@@ -3693,8 +3720,9 @@ impl PartialEq for DrawCommand {
                     if rect == r && corner_radius == k && opacity == o),
             Gradient { rect, paint, corner_radius } => matches!(other,
                 Gradient { rect: r, paint: p, corner_radius: k } if rect == r && paint == p && corner_radius == k),
-            Backdrop { rect, glass, corner_radius } => matches!(other,
-                Backdrop { rect: r, glass: g, corner_radius: k } if rect == r && glass == g && corner_radius == k),
+            Backdrop { rect, glass, corner_radius, slab } => matches!(other,
+                Backdrop { rect: r, glass: g, corner_radius: k, slab: s }
+                    if rect == r && glass == g && corner_radius == k && slab == s),
             Shadow { rect, radius, color, corner_radius } => matches!(other,
                 Shadow { rect: r, radius: d, color: c, corner_radius: k }
                     if rect == r && radius == d && color == c && corner_radius == k),
@@ -4332,10 +4360,11 @@ impl DisplayList {
                     color,
                     corner_radius: corners(corner_radius),
                 },
-                DrawCommand::Backdrop { rect: r, glass, corner_radius } => DrawCommand::Backdrop {
+                DrawCommand::Backdrop { rect: r, glass, corner_radius, slab } => DrawCommand::Backdrop {
                     rect: rect(r),
                     glass,
                     corner_radius: corners(corner_radius),
+                    slab: slab.map(|slab| Rc::new(slab.mapped(rect, corners))),
                 },
                 DrawCommand::Gradient { rect: r, paint, corner_radius } => DrawCommand::Gradient {
                     rect: rect(r),
@@ -4449,10 +4478,11 @@ impl DisplayList {
                 DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
                     DrawCommand::StrokeRect { rect: shift_rect(rect), color, width, corner_radius }
                 }
-                DrawCommand::Backdrop { rect, glass, corner_radius } => DrawCommand::Backdrop {
+                DrawCommand::Backdrop { rect, glass, corner_radius, slab } => DrawCommand::Backdrop {
                     rect: shift_rect(rect),
                     glass: glass.shifted(dx, dy),
                     corner_radius,
+                    slab: slab.map(|slab| Rc::new(slab.shifted(dx, dy))),
                 },
                 DrawCommand::Gradient { rect, paint, corner_radius } => DrawCommand::Gradient {
                     rect: shift_rect(rect),
@@ -5404,6 +5434,32 @@ struct BlurScope {
     hosts: usize,
 }
 
+/// A glass container while its subtree is placed.
+#[derive(Debug)]
+struct Fusing {
+    join: crate::glass::slab::GlassJoin,
+    /// Where its commands start in the display list.
+    from: usize,
+    /// How many panes, clips and pixel effects were open around it: a
+    /// pane under more of any is not one of its own.
+    depth: usize,
+    clips: usize,
+    compositing: usize,
+    /// The capture its panes read, once the first is placed.
+    capture: Option<usize>,
+    panes: Vec<Fused>,
+}
+
+/// A pane a container may fuse.
+#[derive(Debug)]
+struct Fused {
+    /// Its command, unless it stands past the clip.
+    at: Option<usize>,
+    rect: Rect,
+    glass: GlassPaint,
+    corner_radius: Corners,
+}
+
 #[derive(Default, Debug)]
 pub struct Placement {
     /// Nested pixel effects keep custom and scrollbar paint on the scene.
@@ -5459,6 +5515,9 @@ pub struct Placement {
     /// moment its own was taken. A pane inside finds the enclosing
     /// capture still live when the count has not moved since.
     panes: Vec<usize>,
+    /// Stack of the open glass containers, each with the panes it may
+    /// fuse.
+    fusing: Vec<Fusing>,
     /// Stack of the inherited foreground — the top colors the text.
     foreground: Vec<Color>,
     /// Stack of the open foreground ramps, each with the depth of the
@@ -5679,6 +5738,121 @@ impl Placement {
     /// its ink — so what is dropped is exactly what the clip would have
     /// erased.
     #[inline]
+    /// A pane of glass, and the capture of the scene it reads. Under a
+    /// container it is also noted there, to be fused when that closes.
+    fn draw_pane(&mut self, rect: Rect, glass: GlassPaint, corner_radius: Corners) {
+        let quiet = self.skip_display || self.muted > 0 || self.dom.is_some();
+        let fuses = !quiet
+            && !glass.shares
+            && self.fusing.last().is_some_and(|open| {
+                open.depth == self.panes.len()
+                    && open.clips == self.clip.len()
+                    && open.compositing == self.compositing
+            });
+        // the panes of one piece read one capture: the first takes it
+        let taken = match self.fusing.last_mut().filter(|_| fuses) {
+            Some(open) => *open.capture.get_or_insert_with(|| {
+                self.captures += 1;
+                self.captures
+            }),
+            None => {
+                self.captures += usize::from(!glass.shares);
+                self.captures
+            }
+        };
+        self.panes.push(taken);
+        let at = self.display.len();
+        self.draw(DrawCommand::Backdrop { rect, glass, corner_radius, slab: None });
+        if fuses {
+            // a pane past the clip paints nothing and still shapes the
+            // piece: what is seen of it must not change as it scrolls out
+            let at = (self.display.len() > at).then_some(at);
+            let open = self.fusing.last_mut().expect("the container the filter found");
+            open.panes.push(Fused { at, rect, glass, corner_radius });
+        }
+    }
+
+    /// Closes a glass container: the panes that stand side by side become
+    /// one piece, painted where the first of them stood.
+    fn fuse(&mut self) {
+        use crate::glass::slab::{GlassSlab, SlabPane};
+        let Some(open) = self.fusing.pop() else { return };
+        // what a fade between the pane and the container made of it since
+        let panes: Vec<Fused> = open
+            .panes
+            .into_iter()
+            .filter(|pane| match pane.at.map(|at| &self.display.commands[at]) {
+                Some(DrawCommand::Backdrop { glass, .. }) => *glass == pane.glass,
+                Some(_) => false,
+                None => true,
+            })
+            .collect();
+        // the piece each pane belongs to, by the first pane of it
+        let mut piece: Vec<usize> = (0..panes.len()).collect();
+        for later in 0..panes.len() {
+            for earlier in 0..later {
+                let (a, b) = (&panes[earlier], &panes[later]);
+                if piece[earlier] != piece[later]
+                    && a.glass.same_glass(&b.glass)
+                    && open.join.joins(a.rect, b.rect)
+                {
+                    let (into, from) = (piece[earlier].min(piece[later]), piece[earlier].max(piece[later]));
+                    for of in &mut piece {
+                        if *of == from {
+                            *of = into;
+                        }
+                    }
+                }
+            }
+        }
+        for first in 0..panes.len() {
+            let members: Vec<&Fused> =
+                panes.iter().zip(&piece).filter(|(_, of)| **of == first).map(|(pane, _)| pane).collect();
+            let Some(at) = members.iter().find_map(|pane| pane.at) else { continue };
+            if members.len() < 2 {
+                continue;
+            }
+            let slab = GlassSlab {
+                panes: members
+                    .iter()
+                    .map(|pane| SlabPane { rect: pane.rect, corners: pane.corner_radius })
+                    .collect(),
+                join: open.join,
+            };
+            // the light a pane carries is the piece's: the last one lit
+            let lit = members.iter().rev().find(|pane| pane.glass.spot_alpha > 0.0).unwrap_or(&members[0]);
+            // the panes' own commands stay where they are, as paint that
+            // paints nothing: what noted an index keeps its place
+            for pane in &members {
+                if let Some(at) = pane.at {
+                    self.display.commands[at] = DrawCommand::FillRect {
+                        rect: pane.rect,
+                        color: Color { r: 0, g: 0, b: 0, a: 0 },
+                        corner_radius: Corners::ZERO,
+                    };
+                }
+            }
+            self.display.commands[at] = DrawCommand::Backdrop {
+                rect: slab.bounds(),
+                glass: lit.glass,
+                corner_radius: Corners::ZERO,
+                slab: Some(Rc::new(slab)),
+            };
+        }
+        // more than one capture was taken after all: a pane inside that
+        // counted on the first being the last reads the scene as it stands
+        let mut captures = 0;
+        for command in &mut self.display.commands[open.from..] {
+            if let DrawCommand::Backdrop { glass, .. } = command {
+                if !glass.shares {
+                    captures += 1;
+                } else if captures > 1 && open.capture.is_some() {
+                    glass.shares = false;
+                }
+            }
+        }
+    }
+
     fn draw(&mut self, command: DrawCommand) {
         if self.skip_display || self.muted > 0 {
             return;
@@ -7660,6 +7834,7 @@ impl LayoutNode {
             | LayoutNode::Animated { child, .. }
             | LayoutNode::Island { child, .. }
             | LayoutNode::Live { child, .. }
+            | LayoutNode::GlassContainer { child, .. }
             | LayoutNode::Sheet { child, .. }
             | LayoutNode::Anchored { child, .. }
             | LayoutNode::DragRegion { child }
@@ -7792,6 +7967,7 @@ impl LayoutNode {
             | Self::HoverGroup { child, .. }
             | Self::Island { child, .. }
             | Self::Live { child, .. }
+            | Self::GlassContainer { child, .. }
             | Self::Sheet { child, .. }
             | Self::Anchored { child, .. }
             | Self::DragRegion { child, .. }
@@ -7882,6 +8058,7 @@ impl LayoutNode {
             LayoutNode::Animated { child, .. }
             | LayoutNode::Island { child, .. }
             | LayoutNode::Live { child, .. }
+            | LayoutNode::GlassContainer { child, .. }
             | LayoutNode::Interactive { child, .. }
             | LayoutNode::HoverGroup { child, .. }
             | LayoutNode::Sheet { child, .. }
@@ -8561,7 +8738,7 @@ impl LayoutNode {
 
             // the loop claims a clock, never a pixel of geometry — the
             // measure of a looping box is phase-blind by contract
-            LayoutNode::Live { child, .. } => {
+            LayoutNode::Live { child, .. } | LayoutNode::GlassContainer { child, .. } => {
                 let (size, fit) = child.measure(proposal, env);
                 (size, Fit::Wrapped(size, Box::new(fit)))
             }
@@ -10584,15 +10761,11 @@ impl LayoutNode {
                     // scene as it stands, like any pane
                     let shares = props.blend == Some(BackgroundBlend::Replace)
                         && out.panes.last().is_some_and(|taken| *taken == out.captures);
-                    if !shares {
-                        out.captures += 1;
-                    }
-                    out.panes.push(out.captures);
-                    out.draw(DrawCommand::Backdrop {
-                        rect: frame,
-                        glass: GlassPaint { shares, ..glass.resolve(frame) },
-                        corner_radius: props.corner_radius.unwrap_or_default(),
-                    });
+                    out.draw_pane(
+                        frame,
+                        GlassPaint { shares, ..glass.resolve(frame) },
+                        props.corner_radius.unwrap_or_default(),
+                    );
                 }
                 // a box that follows a GROUP paints by the ancestor's
                 // pointer, not by the target it belongs to — the mark
@@ -10839,6 +11012,20 @@ impl LayoutNode {
                 // below resolve their phase against it at paint time
                 let env = LayoutEnv { live: Some(*spec), ..*env };
                 child.place(frame, fit, &env, out);
+            }
+
+            (LayoutNode::GlassContainer { join, child }, Fit::Wrapped(_, fit)) => {
+                out.fusing.push(Fusing {
+                    join: *join,
+                    from: out.display.len(),
+                    depth: out.panes.len(),
+                    clips: out.clip.len(),
+                    compositing: out.compositing,
+                    capture: None,
+                    panes: Vec::new(),
+                });
+                child.place(frame, fit, env, out);
+                out.fuse();
             }
 
             (LayoutNode::Island { child, .. }, Fit::Wrapped(_, fit)) => {

@@ -403,3 +403,31 @@ fn a_faded_pane_rides_a_tag_of_its_own() {
     reader.feed(&faded);
     assert_eq!(reader.pull().unwrap(), Some(Received::Message(with(0.4))), "and it decodes to itself");
 }
+
+#[test]
+fn fused_glass_rides_a_tag_of_its_own() {
+    // the golden frame's one pane, as a piece of two
+    let mut fused = frame();
+    for command in &mut fused.commands {
+        if let Draw::Backdrop { rect: around, glass, .. } = command {
+            let mut glass = *glass;
+            glass.opacity = 0.5;
+            *command = Draw::FusedGlass {
+                rect: *around,
+                glass,
+                join: GlassJoin { spacing: 8.0, fillet: 18.0, seam: SeamKind::Step, width: 14.0, depth: 6.0 },
+                panes: vec![(rect(0.0, 0.0, 40.0, 10.0), corners(4.0)), (rect(0.0, 11.0, 20.0, 30.0), corners(0.0))],
+            };
+        }
+    }
+    let message = Message::ToIde(ToIde::Frame(fused));
+    let (plain, with) = (encode(&Message::ToIde(ToIde::Frame(frame()))), encode(&message));
+    // the corners give way to the opacity, the flag, the join, and two
+    // panes of a rect and four corners
+    assert_eq!(with.len(), plain.len() - 32 + 8 + 1 + 33 + 4 + 2 * 64);
+    let first = plain[4..].iter().zip(&with[4..]).find(|(a, b)| a != b).map(|(a, b)| (*a, *b));
+    assert_eq!(first, Some((2, 14)));
+    let mut reader = Reader::new();
+    reader.feed(&with);
+    assert_eq!(reader.pull().unwrap(), Some(Received::Message(message)), "and it decodes to itself");
+}

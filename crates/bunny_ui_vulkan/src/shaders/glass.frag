@@ -9,9 +9,14 @@ layout(push_constant) uniform Push {
     vec4 quad;
     vec4 round_radii;
     vec2 viewport;
+    uint first_stroke;
 } pc;
 
 layout(set = 0, binding = 0) uniform sampler2D pyramid;
+// the strokes of every fused piece of the frame
+layout(std430, set = 1, binding = 0) readonly buffer Strokes {
+    vec4 strokes[];
+};
 
 layout(location = 0) flat in vec4 v_rect;
 layout(location = 1) flat in vec4 v_radii;
@@ -22,6 +27,7 @@ layout(location = 5) flat in vec4 v_tint;
 layout(location = 6) flat in vec4 v_highlight;
 layout(location = 7) flat in float v_spot_alpha;
 layout(location = 8) flat in float v_opacity;
+layout(location = 9) flat in vec4 v_slab;
 
 // One source, two modules. Baked as it stands, the fragment writes one
 // colour with straight alpha, for the house blend. Baked with `-DPANE`
@@ -51,6 +57,8 @@ const float GLASS_VIBRANT_SATURATION = 2.069;
 const float GLASS_VIBRANT_GAIN = 1.45;
 const float GLASS_VIBRANT_BIAS = 0.05;
 const float GLASS_GRAD_RADIUS_FACTOR = 1.5;
+const float GLASS_DIP_STEEPEST = 3.493856;
+const float GLASS_SEAM_LIGHT = 0.1;
 
 float corner_at(vec2 p, vec4 rect, vec4 radii) {
     vec2 mid = (rect.xy + rect.zw) * 0.5;
@@ -102,25 +110,157 @@ vec2 glass_normal(vec2 center_to_point, vec2 corner_center) {
     return corner_center.x > corner_center.y ? vec2(s.x, 0.0) : vec2(0.0, s.y);
 }
 
+// A fused piece (`glass::slab`): the nearest stroke of its outline gives
+// the distance and the way out, exactly, and the seams are one worked
+// surface: how it leans, and how much of a seam there is. The codes are
+// that module's.
+struct GlassContour {
+    float sdf;
+    vec2 normal;
+    vec2 slope;
+    float seam;
+};
+
+// the profile of a worked edge, `t` half bands from its line, and how
+// steep it is there
+float glass_dip(float t) {
+    float c = max(1.0 - t * t, 0.0);
+    return c * c * c;
+}
+
+float glass_dip_slope(float t) {
+    float c = max(1.0 - t * t, 0.0);
+    return GLASS_DIP_STEEPEST * t * c * c;
+}
+
+// how much of a seam there is `room` from its end, and how that grows
+vec2 glass_run(float run, float room) {
+    if (run <= 0.0) {
+        return vec2(1.0, 0.0);
+    }
+    float span = max(run, 1.0);
+    float x = clamp(room / span, 0.0, 1.0);
+    return vec2(x * x * (3.0 - 2.0 * x), 6.0 * x * (1.0 - x) / span);
+}
+
+GlassContour glass_contour(vec2 p, vec4 slab) {
+    GlassContour found;
+    found.sdf = 1e9;
+    found.normal = vec2(0.0, 0.0);
+    found.slope = vec2(0.0, 0.0);
+    found.seam = 0.0;
+    float nearest = 1e9;
+    float half_band = max(slab.y * 0.5, 0.5);
+    // what is left of the surface's height, and the way it falls
+    float left = 1.0;
+    vec2 fall = vec2(0.0, 0.0);
+    int count = int(slab.x);
+    for (int i = 0; i < count; i++) {
+        vec4 stroke = strokes[pc.first_stroke + uint(i)];
+        int code = int(stroke.w);
+        if (code < 4) {
+            // a straight edge: right, left, down, up
+            bool down = code >= 2;
+            float across = down ? p.y : p.x;
+            float along = down ? p.x : p.y;
+            if (along < stroke.y || along > stroke.z) {
+                continue;
+            }
+            float side = (code & 1) == 0 ? 1.0 : -1.0;
+            float sdf = (across - stroke.x) * side;
+            if (abs(sdf) < nearest) {
+                nearest = abs(sdf);
+                found.sdf = sdf;
+                found.normal = down ? vec2(0.0, side) : vec2(side, 0.0);
+            }
+        } else if (code < 16) {
+            // a corner, convex and then concave, in its own quarter
+            vec2 away = p - stroke.xy;
+            float sx = (code & 1) == 0 ? 1.0 : -1.0;
+            float sy = (code & 2) == 0 ? 1.0 : -1.0;
+            if (away.x * sx < 0.0 || away.y * sy < 0.0) {
+                continue;
+            }
+            float span = length(away);
+            float turn = code < 8 ? 1.0 : -1.0;
+            float sdf = (span - stroke.z) * turn;
+            if (abs(sdf) < nearest) {
+                nearest = abs(sdf);
+                found.sdf = sdf;
+                found.normal = away * (turn / max(span, 1e-5));
+            }
+        } else {
+            // a seam: a groove, and from 32 on a step
+            bool level_run = (code & 1) != 0;
+            float across = level_run ? p.y : p.x;
+            float along = level_run ? p.x : p.y;
+            if (along < stroke.y || along > stroke.z) {
+                continue;
+            }
+            float away = (across - stroke.x) / half_band;
+            if (abs(away) >= 1.0) {
+                continue;
+            }
+            float stops = code >= 32 ? half_band : 0.0;
+            vec2 first = glass_run((code & 2) != 0 ? slab.w : ((code & 64) != 0 ? stops : 0.0),
+                                   along - stroke.y);
+            vec2 last = glass_run((code & 4) != 0 ? slab.w : ((code & 128) != 0 ? stops : 0.0),
+                                  stroke.z - along);
+            float held = first.x * last.x;
+            float deep = glass_dip(away);
+            if (code >= 32) {
+                float steep = ((code & 8) == 0 ? 1.0 : -1.0) * deep * held;
+                fall += level_run ? vec2(0.0, steep) : vec2(steep, 0.0);
+                left *= 1.0 - deep * held;
+                continue;
+            }
+            // it falls toward its line, and along it as it fills
+            float over = (away < 0.0 ? 1.0 : -1.0) * glass_dip_slope(abs(away)) * held;
+            float down_run = deep * (first.y * last.x - last.y * first.x)
+                * half_band * GLASS_DIP_STEEPEST / 6.0;
+            float keep = 1.0 - deep * held;
+            fall = fall * keep + (level_run ? vec2(down_run, over) : vec2(over, down_run)) * left;
+            left *= keep;
+        }
+    }
+    if (slab.y > 0.0) {
+        found.slope = fall / max(length(fall), 1.0);
+        found.seam = 1.0 - left;
+    }
+    return found;
+}
+
 void main() {
     vec2 p = gl_FragCoord.xy;
-    vec2 half_size = (v_rect.zw - v_rect.xy) * 0.5;
-    vec2 center_to_point = p - v_rect.xy - half_size;
-    float radius = corner_at(p, v_rect, v_radii);
-    vec2 corner_to_point = abs(center_to_point) - half_size;
-    vec2 corner_center = corner_to_point + radius;
-    float sdf = length(max(corner_center, vec2(0.0)))
-        + min(max(corner_center.x, corner_center.y), 0.0) - radius;
+    float sdf;
+    vec2 normal;
+    vec2 slope = vec2(0.0, 0.0);
+    float seam = 0.0;
+    if (v_slab.x > 0.0) {
+        GlassContour found = glass_contour(p, v_slab);
+        sdf = found.sdf;
+        normal = found.normal;
+        slope = found.slope;
+        seam = found.seam;
+    } else {
+        vec2 half_size = (v_rect.zw - v_rect.xy) * 0.5;
+        vec2 center_to_point = p - v_rect.xy - half_size;
+        float radius = corner_at(p, v_rect, v_radii);
+        vec2 corner_to_point = abs(center_to_point) - half_size;
+        vec2 corner_center = corner_to_point + radius;
+        sdf = length(max(corner_center, vec2(0.0)))
+            + min(max(corner_center.x, corner_center.y), 0.0) - radius;
+
+        // the direction field, ovalised so a corner sweeps instead of
+        // kinking. The true radius already cut the shape above
+        float grad_radius = min(radius * GLASS_GRAD_RADIUS_FACTOR, min(half_size.x, half_size.y));
+        normal = glass_normal(center_to_point, corner_to_point + grad_radius);
+    }
     float coverage = clamp(0.5 - sdf, 0.0, 1.0);
     if (coverage <= 0.0) {
         discard;
     }
     float depth = max(-sdf, 0.0);
-
-    // the direction field, ovalised so a corner sweeps instead of
-    // kinking. The true radius already cut the shape above
-    float grad_radius = min(radius * GLASS_GRAD_RADIUS_FACTOR, min(half_size.x, half_size.y));
-    vec2 normal = glass_normal(center_to_point, corner_to_point + grad_radius);
 
     // two opposed bands on one quarter-circle profile. The main one
     // samples INWARD: the rim magnifies, a convex lens. Outward pinches
@@ -128,10 +268,12 @@ void main() {
     float inner = glass_circle_map(1.0 - depth / band);
     float outer = glass_circle_map(1.0 - depth / (band * GLASS_OUTER_HEIGHT_RATIO));
     float profile = inner - outer * GLASS_OUTER_AMOUNT_RATIO;
-    vec2 displace = normal * (-v_lens.z * profile);
+    vec2 displace = normal * (-v_lens.z * profile)
+        // a seam falls into the glass and bends what it shows the same way
+        - slope * v_slab.z;
 
     // sharper where the lens works, frosted on the face
-    float sharpen = 1.0 - clamp(depth / band, 0.0, 1.0);
+    float sharpen = max(1.0 - clamp(depth / band, 0.0, 1.0), seam);
     float mip = max(glass_level(v_lens.x) - sharpen, 0.0);
     vec2 inv_viewport = 1.0 / pc.viewport;
     vec2 base = p * inv_viewport;
@@ -164,9 +306,15 @@ void main() {
     float rim = 1.0 - clamp(depth / max(v_finish.x, 1.0), 0.0, 1.0);
     float axis = abs(dot(normal, GLASS_LIGHT_DIR));
     float ring = GLASS_RIM_FLOOR + (1.0 - GLASS_RIM_FLOOR) * pow(axis, GLASS_RIM_FALLOFF);
-    float strength = v_finish.y * rim * rim * ring * v_highlight.a;
+    // a seam is that rim folded into the piece: the same light, by how
+    // much of the seam there is. Glass that is bright already has little
+    // room for more, and takes less
+    float grey = dot(color.rgb, GLASS_LUMA);
+    float room = max(1.0 - grey * grey, 0.0);
+    float along = GLASS_RIM_FLOOR
+        + (1.0 - GLASS_RIM_FLOOR) * pow(abs(GLASS_LIGHT_DIR.x), GLASS_RIM_FALLOFF);
+    float strength = v_finish.y * (rim * rim * ring + seam * seam * along * room * GLASS_SEAM_LIGHT) * v_highlight.a;
     if (strength > 0.0) {
-        float grey = dot(color.rgb, GLASS_LUMA);
         vec3 vibrant = clamp(
             (grey + (color.rgb - grey) * GLASS_VIBRANT_SATURATION) * GLASS_VIBRANT_GAIN
             + GLASS_VIBRANT_BIAS, 0.0, 1.0);

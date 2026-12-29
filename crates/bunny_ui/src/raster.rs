@@ -18,7 +18,8 @@
 //! canvas, one day).
 
 use crate::image_engine::{ImageEngine, RawImages, raster_source};
-use crate::glass::{Lens, Pyramid};
+use crate::glass::slab::GlassSlab;
+use crate::glass::{Lens, Piece, Pyramid, Worked};
 use crate::layout::{
     Color, Corners, DisplayList, DrawCommand, GlassPaint, GradientPaint, ImagePlacement, Point, Rect,
 };
@@ -582,8 +583,30 @@ impl Bitmap {
     /// The only paint that samples its own target, which is why the
     /// pyramid is built from a copy of the neighbourhood: the write of
     /// one pixel must never move the blur of the next.
-    fn glass_pane(&mut self, rect: Rect, glass: GlassPaint, corner_radius: Corners) {
-        let (x0, y0, x1, y1) = Self::snap(rect);
+    ///
+    /// `slab` is a fused piece in LOGICAL px and the scale it is painted
+    /// at: the pane is then that piece and not its box.
+    fn glass_pane(
+        &mut self,
+        rect: Rect,
+        glass: GlassPaint,
+        corner_radius: Corners,
+        slab: Option<(&GlassSlab, f64)>,
+    ) {
+        let cut = match slab {
+            None => None,
+            Some((slab, factor)) => {
+                let Some(cut) = slab.cut(factor) else {
+                    // too intricate to say: the panes stay their own
+                    for pane in &slab.panes {
+                        self.glass_pane(scale_rect(pane.rect, factor), glass, pane.corners * factor, None);
+                    }
+                    return;
+                };
+                Some((cut, Worked::of(&slab.join, factor)))
+            }
+        };
+        let (x0, y0, x1, y1) = cut.as_ref().map_or_else(|| Self::snap(rect), |(cut, _)| cut.bounds);
         if x1 <= x0 || y1 <= y0 || glass.opacity <= 0.0 {
             return;
         }
@@ -592,11 +615,16 @@ impl Bitmap {
             return;
         }
         let radii = corner_radius.clamped((x1 - x0) as f64, (y1 - y0) as f64);
+        let (quads, piece) = match cut {
+            Some((cut, worked)) => (cut.quads, Some(Piece { strokes: cut.strokes, worked })),
+            None => (vec![(x0, y0, x1, y1)], None),
+        };
         let lens = Lens {
             rect: (x0 as f64, y0 as f64, x1 as f64, y1 as f64),
             radii,
             glass,
             viewport: (self.width as f64, self.height as f64),
+            piece,
         };
         // The scene the pane bends: this bitmap, or what the host said is
         // under it. A pane over nothing shows nothing, and a panel that
@@ -615,13 +643,19 @@ impl Bitmap {
         let shaded = Memo::answer(&lens, source, self.width, (bx0, by0, bx1, by1), || {
             let pyramid =
                 Pyramid::build(source, self.width, self.height, lens.area(), lens.levels());
-            let mut out = Vec::with_capacity(((bx1 - bx0) * (by1 - by0)).max(0) as usize);
-            for y in by0..by1 {
-                for x in bx0..bx1 {
-                    out.push(lens.shade(&pyramid, x, y).map_or((0u32, 0.0f32), |(color, cov)| {
-                        #[expect(clippy::cast_possible_truncation, reason = "coverage is 0..=1")]
-                        (pack(color), cov as f32)
-                    }));
+            // what the quads leave out is no glass: the hollow a piece
+            // stands around costs nothing
+            let wide = (bx1 - bx0).max(0);
+            let mut out = vec![(0u32, 0.0f32); (wide * (by1 - by0)).max(0) as usize];
+            for quad in &quads {
+                for y in quad.1.max(by0)..quad.3.min(by1) {
+                    for x in quad.0.max(bx0)..quad.2.min(bx1) {
+                        if let Some((color, cov)) = lens.shade(&pyramid, x, y) {
+                            #[expect(clippy::cast_possible_truncation, reason = "coverage is 0..=1")]
+                            let cov = cov as f32;
+                            out[((y - by0) * wide + x - bx0) as usize] = (pack(color), cov);
+                        }
+                    }
                 }
             }
             out
@@ -1878,10 +1912,11 @@ fn paint(
                 paint.scaled(factor),
                 corner_radius * factor,
             ),
-            DrawCommand::Backdrop { rect, glass, corner_radius } => bitmap.glass_pane(
+            DrawCommand::Backdrop { rect, glass, corner_radius, slab } => bitmap.glass_pane(
                 scale_rect(*rect, factor),
                 glass.scaled(factor),
                 corner_radius * factor,
+                slab.as_deref().map(|slab| (slab, factor)),
             ),
             DrawCommand::StrokeRect { rect, color, width, corner_radius } => bitmap
                 .stroke_rect(
@@ -2313,7 +2348,9 @@ impl Surface {
         loop {
             let mut grew = false;
             for (index, command) in new.iter().enumerate() {
-                let DrawCommand::Backdrop { glass, .. } = command else { continue };
+                let DrawCommand::Backdrop { glass, slab, .. } = command else { continue };
+                let depth = slab.as_ref().map_or(0.0, |slab| slab.join.seam.depth);
+                let glass = glass.reaching(depth);
                 let (Some(bounds), false) = (new_bounds[index], panes.contains(&index)) else {
                     continue;
                 };
@@ -2408,11 +2445,12 @@ impl Surface {
                             corner_radius * factor,
                         )
                     }
-                    DrawCommand::Backdrop { rect, glass, corner_radius } => {
+                    DrawCommand::Backdrop { rect, glass, corner_radius, slab } => {
                         self.bitmap.glass_pane(
                             scale_rect(*rect, factor),
                             glass.scaled(factor),
                             corner_radius * factor,
+                            slab.as_deref().map(|slab| (slab, factor)),
                         )
                     }
                     DrawCommand::StrokeRect { rect, color, width, corner_radius } => {
@@ -3383,6 +3421,7 @@ mod tests {
             rect: pane,
             glass: Glass::frosted().resolve(pane),
             corner_radius: Corners::ZERO,
+            slab: None,
         });
         let mut moved = glass.clone();
         if let DrawCommand::FillRect { color, .. } = &mut moved[7] {
@@ -3785,6 +3824,7 @@ mod tests {
             rect,
             glass: glass.resolve(rect),
             corner_radius: Corners::all(radius),
+            slab: None,
         }
     }
 
@@ -4188,6 +4228,7 @@ mod tests {
                 rect: inner,
                 glass: crate::layout::GlassPaint { shares, ..clear.resolve(inner) },
                 corner_radius: Corners::ZERO,
+                slab: None,
             });
             rasterize(&display, 120, 80, Color::WHITE)
         };
@@ -4219,6 +4260,7 @@ mod tests {
                 rect,
                 glass: crate::layout::GlassPaint { shares, ..Glass::frosted().resolve(rect) },
                 corner_radius: Corners::ZERO,
+                slab: None,
             });
             rasterize(&display, 120, 80, Color::WHITE)
         };

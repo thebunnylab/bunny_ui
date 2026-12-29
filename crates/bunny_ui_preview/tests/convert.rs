@@ -8,7 +8,7 @@ use bunny_ui_core as bunny_ui;
 use bunny_ui::icon::Verb::{Close, Cubic, Line, Move};
 use bunny_ui::icon::{Draw, Glyph};
 use bunny_ui::image_engine::{ImageSource, raster_source};
-use bunny_ui::layout::{DisplayList, DrawCommand, ImagePlacement};
+use bunny_ui::layout::{DisplayList, DrawCommand, Glass, ImagePlacement};
 use bunny_ui::prelude::*;
 use bunny_ui::preview::{Device, Preview, Traits as CoreTraits};
 use bunny_ui::raster::rasterize_scaled;
@@ -670,4 +670,22 @@ fn a_picture_between_pixels_crosses_the_wire_as_itself() {
         })
         .collect();
     assert_eq!(placements, [ImagePlacement::Pixel, ImagePlacement::Subpixel]);
+}
+
+#[test]
+fn fused_glass_crosses_the_wire_and_paints_the_same() {
+    let pane = |width: f64, height: f64| {
+        rectangle().foreground_color(Color::rgba(200, 60, 40, 90)).frame(width, height).glass(Glass::regular())
+    };
+    for seam in [GlassSeam::chamfer(), GlassSeam::step().depth(3.0), GlassSeam::smooth()] {
+        let docks = glass_container(vstack((pane(120.0, 20.0), pane(40.0, 40.0))).spacing(1.0)).seam(seam);
+        let display = Runtime::new().display_frame(&docks, Size { width: 140.0, height: 80.0 });
+        assert!(display.iter().any(|command| matches!(command, DrawCommand::Backdrop { slab: Some(_), .. })));
+        let mut strings = Strings::new();
+        let (commands, _) = lower(&display, &mut strings);
+        let raised = raise(&commands, &strings.into_table(), &HashMap::new()).unwrap();
+        assert_eq!(raised.as_slice(), display.as_slice(), "{seam:?}");
+        let paint = |list: &DisplayList| rasterize_scaled(list, 280, 160, 2, Color::WHITE).to_rgba_bytes();
+        assert!(paint(&raised) == paint(&display), "{seam:?}");
+    }
 }

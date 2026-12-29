@@ -1547,6 +1547,11 @@ impl Walk<'_> {
                 // browser animates from the transition specs
                 self.lower_into(child, out);
             }
+            LayoutNode::GlassContainer { child, .. } => {
+                // a browser blurs what is behind one element's box: it
+                // has no way to fuse two, and each pane stays its own
+                self.lower_into(child, out);
+            }
             LayoutNode::ControlRegion { child, .. } => {
                 // a window control means nothing in a browser tab
                 self.lower_into(child, out);

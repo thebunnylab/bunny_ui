@@ -54,6 +54,7 @@ use bunny_ui::image_engine::ImageEngine;
 use bunny_ui::layout::{Color, DisplayList, Size};
 use bunny_ui::text_engine::TextEngine;
 
+use bunny_ui::glass::slab::Stroke;
 use bunny_ui::gpu::walk::{
     build_frame, AtlasFull, AtlasGround, DrawRun, FrameBatches, GlassInstance, RectInstance,
     RoundClip, RunAtlas, RunKind, SpriteInstance, TurnedInstance, GLASS_MAX_LEVEL,
@@ -327,6 +328,7 @@ struct GlFns {
     get_uniform_location: unsafe extern "C" fn(u32, *const c_char) -> i32,
     uniform1i: unsafe extern "C" fn(i32, i32),
     uniform4f: unsafe extern "C" fn(i32, f32, f32, f32, f32),
+    uniform4fv: unsafe extern "C" fn(i32, i32, *const f32),
     get_uniform_block_index: unsafe extern "C" fn(u32, *const c_char) -> u32,
     uniform_block_binding: unsafe extern "C" fn(u32, u32, u32),
     bind_buffer_base: unsafe extern "C" fn(GlEnum, u32, u32),
@@ -402,6 +404,7 @@ fn resolve_gl(egl: &EglFns) -> Option<GlFns> {
         get_uniform_location: gl!("glGetUniformLocation"),
         uniform1i: gl!("glUniform1i"),
         uniform4f: gl!("glUniform4f"),
+        uniform4fv: gl!("glUniform4fv"),
         get_uniform_block_index: gl!("glGetUniformBlockIndex"),
         uniform_block_binding: gl!("glUniformBlockBinding"),
         bind_buffer_base: gl!("glBindBufferBase"),
@@ -588,6 +591,8 @@ struct GlStack {
     /// separable blur pass, and the copy of the offscreen scene onto
     /// the target a frame with glass cannot draw into directly.
     glass_program: u32,
+    /// Where the pane's program keeps the strokes of a fused piece.
+    glass_strokes: i32,
     blur_program: u32,
     blit_program: u32,
     blur_step: i32,
@@ -847,6 +852,7 @@ impl GlStack {
                 mask_program: 0,
                 mask_quad: -1,
                 glass_program: 0,
+                glass_strokes: -1,
                 blur_program: 0,
                 blit_program: 0,
                 blur_step: -1,
@@ -942,10 +948,12 @@ impl GlStack {
                     c"a_tint",
                     c"a_highlight",
                     c"a_spot",
+                    c"a_slab",
                 ],
             )
             .map_err(|log| format!("glass pipeline refused: {}", log.trim()))?;
             (gl.use_program)(self.glass_program);
+            self.glass_strokes = (gl.get_uniform_location)(self.glass_program, c"strokes".as_ptr());
             let pyramid = (gl.get_uniform_location)(self.glass_program, c"pyramid".as_ptr());
             if pyramid >= 0 {
                 (gl.uniform1i)(pyramid, 0);
@@ -1038,6 +1046,7 @@ impl GlStack {
         slot: &FrameSlot,
         runs: &[DrawRun],
         rounds: &[RoundClip],
+        strokes: &[Stroke],
         atlas_texture: u32,
         textures: &[u64],
         corner_mask: Option<f64>,
@@ -1091,7 +1100,7 @@ impl GlStack {
                     // found it, so the next run rebinds nothing it did
                     // not already have to
                     if let Some(targets) = glass {
-                        glass_pass(self, targets, scene_fbo, viewport, slot, *run, rounds);
+                        glass_pass(self, targets, scene_fbo, viewport, slot, *run, rounds, strokes);
                     }
                     bound = None;
                     bound_round = None;
@@ -1341,10 +1350,10 @@ impl GlStack {
         &self,
         targets: &GlassTargets,
         scene_fbo: u32,
-        _viewport: (f32, f32),
         slot: &FrameSlot,
         run: DrawRun,
         rounds: &[RoundClip],
+        strokes: &[Stroke],
     ) {
         unsafe {
             let gl = &self.gl;
@@ -1365,6 +1374,10 @@ impl GlStack {
                 GL_STREAM_DRAW,
             );
             (gl.use_program)(self.glass_program);
+            if run.strokes.1 > 0 {
+                let own = &strokes[run.strokes.0 as usize..][..run.strokes.1 as usize];
+                (gl.uniform4fv)(self.glass_strokes, own.len() as i32, own.as_ptr().cast());
+            }
             (gl.bind_vertex_array)(self.vao_glass);
             (gl.bind_buffer)(GL_ARRAY_BUFFER, slot.glass.buffer);
             glass_attribs(gl, run.base as usize * std::mem::size_of::<GlassInstance>());
@@ -1498,6 +1511,7 @@ unsafe fn rect_attribs(gl: &GlFns, base: usize) {
 
 /// The two passes one glass batch takes, together — a free function so
 /// the encoder's borrow of the run list does not fight the stack's own.
+#[allow(clippy::too_many_arguments)]
 unsafe fn glass_pass(
     stack: &GlStack,
     targets: &GlassTargets,
@@ -1506,6 +1520,7 @@ unsafe fn glass_pass(
     slot: &FrameSlot,
     run: DrawRun,
     rounds: &[RoundClip],
+    strokes: &[Stroke],
 ) {
     unsafe {
         // a batch that shares reads the pyramid the pane around it had
@@ -1513,12 +1528,12 @@ unsafe fn glass_pass(
         if !run.reuse {
             stack.build_pyramid(targets, viewport, run.levels);
         }
-        stack.draw_glass(targets, scene_fbo, viewport, slot, run, rounds);
+        stack.draw_glass(targets, scene_fbo, slot, run, rounds, strokes);
     }
 }
 
 /// The pane layout at `base` bytes: 6×vec4 + 2 normalized ubyte4 + a
-/// float, stride 112, divisor 1.
+/// float, then a vec4, stride 128, divisor 1.
 unsafe fn glass_attribs(gl: &GlFns, base: usize) {
     let stride = std::mem::size_of::<GlassInstance>() as i32;
     unsafe {
@@ -1533,6 +1548,8 @@ unsafe fn glass_attribs(gl: &GlFns, base: usize) {
             (7, 100, 4, GL_UNSIGNED_BYTE, 1),
             // the spot's alpha and the pad, read as a vec2 of floats
             (8, 104, 2, GL_FLOAT, 0),
+            // a fused piece: its strokes, and its seams' numbers
+            (9, 112, 4, GL_FLOAT, 0),
         ] {
             (gl.enable_vertex_attrib_array)(index);
             (gl.vertex_attrib_pointer)(
@@ -2560,6 +2577,7 @@ impl GlPresenter {
                 &self.slots[index],
                 &self.batches.runs,
                 &self.batches.rounds,
+                &self.batches.strokes,
                 self.shared.unwrap_or(0),
                 &self.batches.textures,
                 corner_mask,
@@ -3004,6 +3022,7 @@ impl OffscreenGl {
                 &self.slots[index],
                 &self.batches.runs,
                 &self.batches.rounds,
+                &self.batches.strokes,
                 self.shared.unwrap_or(0),
                 &self.batches.textures,
                 None,
@@ -3997,6 +4016,27 @@ mod tests {
             share * 100.0,
             share_beyond * 100.0
         );
+    }
+
+    /// Panes fused into one piece, by each seam: the outline, the concave
+    /// corners and the seams are the raster's, and the pane that comes
+    /// after the piece is still a pane of its own.
+    #[test]
+    fn a_fused_piece_matches_the_raster() {
+        if !device_present() {
+            return;
+        }
+        use bunny_ui::gpu::scenes;
+        let (width, height) = (scenes::SIZE.width as usize * 2, scenes::SIZE.height as usize * 2);
+        for index in scenes::FUSED {
+            let (display, label) = scenes::scene(index);
+            let cpu = rasterize_with(&display, width, height, 2, Color::CANVAS, &PixelFont, &RawImages::default())
+                .to_rgba_bytes();
+            let mut gpu = OffscreenGl::new(width, height).expect("offscreen gpu");
+            gpu.present_wait(&display, 2, Color::CANVAS, &PixelFont, &RawImages::default());
+            let (worst, share) = glass_gate((3, 0.005), (12, 0.10));
+            assert_glass_close(&gpu.read_rgba(), &cpu, worst, share, label);
+        }
     }
 
     #[test]

@@ -717,9 +717,10 @@ impl<'a> Painter<'a> {
                     },
                     corner_radius,
                 },
-                DrawCommand::Backdrop { rect, mut glass, corner_radius } => {
+                DrawCommand::Backdrop { rect, mut glass, corner_radius, slab } => {
                     glass.spot_center = self.at(glass.spot_center);
-                    DrawCommand::Backdrop { rect: self.shift(rect), glass, corner_radius }
+                    let slab = slab.map(|slab| Rc::new(slab.mapped(|rect| self.shift(rect), |corners| corners)));
+                    DrawCommand::Backdrop { rect: self.shift(rect), glass, corner_radius, slab }
                 }
                 DrawCommand::Shadow { rect, radius, color, corner_radius } => {
                     DrawCommand::Shadow { rect: self.shift(rect), radius, color, corner_radius }

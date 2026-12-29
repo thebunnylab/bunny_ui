@@ -277,6 +277,7 @@ pub mod prelude {
         FeedBytes, FeedKey, ImageEngine, ImageFeed, ImageRaster, ImageSource, PixelFormat, RawImages,
         Yuv, YuvMatrix, file_icon,
     };
+    pub use crate::glass::slab::GlassSeam;
     // geometry is app vocabulary the moment the app paints a box of
     // its own (`custom(…)` / `canvas(…)`)
     pub use crate::layout::{

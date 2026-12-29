@@ -58,6 +58,9 @@ device that runs it:
 | a pixel-font run | 0 | 0.0000% |
 | one pane of glass | 2 | 0.0234% |
 | two panes stacked | 3 | 0.0938% |
+| fused panes, chamfered | 2 | 0.0078% |
+| fused panes, stepped | 2 | 0.0104% |
+| fused panes, smooth | 2 | 0.0078% |
 
 Flat colour and pixel-font text are byte-exact. The anti-aliased shapes
 stay within one step, where the gate allows two. Glass allows three for

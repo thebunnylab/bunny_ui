@@ -2825,10 +2825,11 @@ fn island_commands(node: &DomNode, ctx: &LowerCtx) -> Vec<DrawCommand> {
             DrawCommand::Shadow { rect, radius, color, corner_radius } => {
                 DrawCommand::Shadow { rect: shift(rect), radius, color, corner_radius }
             }
-            DrawCommand::Backdrop { rect, glass, corner_radius } => DrawCommand::Backdrop {
+            DrawCommand::Backdrop { rect, glass, corner_radius, slab } => DrawCommand::Backdrop {
                 rect: shift(rect),
                 glass: glass.shifted(dx, dy),
                 corner_radius,
+                slab: slab.map(|slab| Rc::new(slab.shifted(dx, dy))),
             },
             DrawCommand::TextLine { origin, content, range, color, font } => {
                 DrawCommand::TextLine {
