@@ -40,6 +40,7 @@ pub const OPTIONS: &[Opt] = &[
     Opt::value("knobs", "LIST", "glass: knobs laid over bunny's material, as blur=12,refraction=16/24"),
     Opt::value("pane", "NAME", "glass fit: count this pane alone (may repeat)"),
     Opt::value("rounds", "N", "glass fit: how many times the search goes over the knobs (default 4)"),
+    Opt::value("move", "KNOB", "glass fit: move this knob alone and hold the others (may repeat)"),
     Opt::flag("recapture", "glass: capture the system's glass again where its picture is kept (takes the focus)"),
     HELP,
 ];
@@ -98,6 +99,7 @@ pub fn run(matches: &Matches) -> Result<()> {
                 panes: owned("pane"),
                 knobs: one("knobs", ""),
                 rounds,
+                moves: owned("move"),
             })
         }
         [other, ..] => Err(Error::usage(format!("unknown fidelity command `{other}`")).hint("bunny fidelity sweep, or bunny fidelity glass")),

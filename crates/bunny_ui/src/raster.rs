@@ -3966,6 +3966,38 @@ mod tests {
         assert!(covered, "the whole pane repaints, not just the box that moved: {damage:?}");
     }
 
+    /// A pane that named no tint is washed for the palette it is laid
+    /// in; a tint it named is its own in both.
+    #[test]
+    fn the_tuned_wash_follows_the_palette() {
+        let pane = box_at(0.0, 0.0, 100.0, 100.0);
+        crate::theme::install(crate::theme::Theme::light());
+        assert_eq!(Glass::regular().resolve(pane).tint, Glass::TUNED_TINT);
+        let light = Glass::regular().resolve(pane);
+
+        crate::theme::install(crate::theme::Theme::dark());
+        let dark = Glass::regular().resolve(pane);
+        assert_eq!(dark.tint, Glass::TUNED_TINT_DARK);
+        assert_eq!(GlassPaint { tint: light.tint, ..dark }, light, "the wash is all that follows the palette");
+
+        let named = Color { r: 10, g: 20, b: 30, a: 40 };
+        assert_eq!(Glass::regular().tint(named).resolve(pane).tint, named);
+        assert_eq!(Glass::clear().resolve(pane).tint, Glass::clear().tint.unwrap(), "clear glass is one material in both");
+        crate::theme::install(crate::theme::Theme::light());
+        assert_eq!(Glass::clear().resolve(pane).tint, Glass::clear().tint.unwrap());
+    }
+
+    /// The frosted pane names every number the tuned material could move
+    /// under it, so it draws as it did when the tuned one is fitted again.
+    #[test]
+    fn a_frosted_pane_keeps_its_own_numbers() {
+        let frost = Glass::frosted().resolve(box_at(0.0, 0.0, 100.0, 100.0));
+        assert_eq!((frost.blur, frost.tint), (24.0, Color { r: 255, g: 255, b: 255, a: 61 }));
+        assert_eq!((frost.refraction_band, frost.refraction_amount), (0.0, 0.0));
+        assert_eq!((frost.highlight, frost.highlight_band, frost.highlight_intensity), (Color::WHITE, 2.0, 0.9));
+        assert_eq!((frost.saturation, frost.brightness, frost.chromatic), (1.5, 1.0, 0.0));
+    }
+
     #[test]
     fn the_material_merges_knob_by_knob() {
         // `.liquid_glass().backdrop_blur(16)` is ONE material: the

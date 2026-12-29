@@ -2747,14 +2747,32 @@ pub struct Glass {
 }
 
 impl Glass {
-    /// The tuned material. The numbers are a lens, not a frost: a small
-    /// blur over nearly-legible content, a displacement about one and a
-    /// half times its band, saturation above one, and no fringe.
-    pub const TUNED_BLUR: Px = 8.0;
-    pub const TUNED_TINT: Color = Color { r: 255, g: 255, b: 255, a: 51 };
-    pub const TUNED_REFRACTION: (Px, Px) = (16.0, 24.0);
-    pub const TUNED_HIGHLIGHT: (Color, Px, f64) = (Color::WHITE, 2.0, 0.9);
-    pub const TUNED_SATURATION: f64 = 1.5;
+    /// The tuned material: the numbers nearest the system's regular
+    /// glass, as `bunny fidelity glass fit` found them against macOS 27
+    /// at 2x, over pictures made to tell one knob from another. A blur
+    /// that takes thin detail away, under a wash of about half the pane;
+    /// colour held up through both; a shallow lens at the edge and a rim
+    /// light one pixel wide; no fringe.
+    ///
+    /// The wash follows the palette: white over a light one, grey over a
+    /// dark one ([`Glass::tuned_tint`]). Every other number is one
+    /// material in both.
+    pub const TUNED_BLUR: Px = 13.0;
+    /// The wash over a light palette.
+    pub const TUNED_TINT: Color = Color { r: 255, g: 255, b: 255, a: 135 };
+    /// The wash over a dark palette: the system's glass darkens what is
+    /// behind it there, where a white wash would light it.
+    pub const TUNED_TINT_DARK: Color = Color { r: 72, g: 72, b: 72, a: 125 };
+    pub const TUNED_REFRACTION: (Px, Px) = (18.0, 16.0);
+    pub const TUNED_HIGHLIGHT: (Color, Px, f64) = (Color::WHITE, 0.5, 0.6);
+    pub const TUNED_SATURATION: f64 = 2.2;
+
+    /// The tuned wash for the palette installed now: what a pane that
+    /// named no tint is laid over with.
+    #[must_use]
+    pub fn tuned_tint() -> Color {
+        if crate::theme::current().is_dark() { Glass::TUNED_TINT_DARK } else { Glass::TUNED_TINT }
+    }
 
     /// The tuned material, with nothing pinned — an outer
     /// `.backdrop_*()` can still move any knob.
@@ -2773,24 +2791,39 @@ impl Glass {
         }
     }
 
-    /// Barely there: a thin tint and a stronger lens. What a control
-    /// over a photograph wants.
+    /// Barely there: the system's clear glass, by the same fit. A thin
+    /// wash, the picture nearly as sharp as it was, a lens strong enough
+    /// to read at the edge and a bright rim. What a control over a
+    /// photograph wants. It is the same over a light palette and a dark
+    /// one, as the system's is.
+    ///
+    /// The blur is the system's, about a pixel and a quarter. The
+    /// material's floor is above that, so the pane draws at the floor.
     pub const fn clear() -> Glass {
         Glass {
-            blur: Some(4.0),
-            tint: Some(Color { r: 255, g: 255, b: 255, a: 26 }),
-            refraction: Some((12.0, 28.0)),
+            blur: Some(1.25),
+            tint: Some(Color { r: 255, g: 255, b: 255, a: 32 }),
+            refraction: Some((27.0, 31.0)),
+            highlight: Some((Color::WHITE, 1.5, 1.45)),
+            saturation: Some(1.1),
+            brightness: Some(1.08),
             ..Glass::regular()
         }
     }
 
     /// A flat frosted pane: a heavy blur and NO lens. What a panel
     /// full of text wants — a bent rim under a paragraph is noise.
+    ///
+    /// Its rim light and its colour are its own: nothing of the system's
+    /// was measured for it, so it does not move when the tuned material
+    /// does.
     pub const fn frosted() -> Glass {
         Glass {
             blur: Some(24.0),
             tint: Some(Color { r: 255, g: 255, b: 255, a: 61 }),
             refraction: Some((0.0, 0.0)),
+            highlight: Some((Color::WHITE, 2.0, 0.9)),
+            saturation: Some(1.5),
             ..Glass::regular()
         }
     }
@@ -2930,7 +2963,7 @@ impl Glass {
         };
         GlassPaint {
             blur: self.blur.unwrap_or(Glass::TUNED_BLUR).max(0.0),
-            tint: self.tint.unwrap_or(Glass::TUNED_TINT),
+            tint: self.tint.unwrap_or_else(Glass::tuned_tint),
             refraction_band: refraction_band.max(0.0),
             refraction_amount,
             chromatic: self.chromatic.unwrap_or(0.0).max(0.0),
@@ -7183,11 +7216,7 @@ fn menu_node(open: &MenuOpen, env: &LayoutEnv<'_>) -> LayoutNode {
     }
     let _ = env;
     let glass = look.material.map(|material| {
-        let canvas = theme.canvas;
-        let luma =
-            299 * u32::from(canvas.r) + 587 * u32::from(canvas.g) + 114 * u32::from(canvas.b);
-        let dark = luma < 128_000;
-        let veil = if dark {
+        let veil = if theme.is_dark() {
             material.veil.1
         } else {
             material.veil.0

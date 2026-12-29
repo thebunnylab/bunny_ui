@@ -316,6 +316,18 @@ impl Theme {
     }
 }
 
+impl Theme {
+    /// Whether this is a dark palette: its canvas is nearer black than
+    /// white. What a material that follows the scheme asks — the palette
+    /// is the application's, and need not be the system's appearance.
+    #[must_use]
+    pub const fn is_dark(&self) -> bool {
+        let canvas = self.canvas;
+        let luma = 299 * canvas.r as u32 + 587 * canvas.g as u32 + 114 * canvas.b as u32;
+        luma < 128_000
+    }
+}
+
 thread_local! {
     static THEME: Cell<Theme> = const { Cell::new(Theme::light()) };
     /// The app palette, installed explicitly or supplied by the system —
@@ -493,6 +505,17 @@ mod tests {
     #[test]
     fn the_default_theme_is_the_light_one() {
         assert_eq!(Theme::default(), Theme::light());
+    }
+
+    /// A palette is dark by its canvas, whatever the system prefers.
+    #[test]
+    fn a_palette_is_dark_by_its_canvas() {
+        assert!(!Theme::light().is_dark());
+        assert!(Theme::dark().is_dark());
+        let night = Theme { canvas: Color::hex(0x0B1020), ..Theme::light() };
+        assert!(night.is_dark(), "a light palette on a dark canvas is a dark one");
+        let paper = Theme { canvas: Color::hex(0xFAF7F0), ..Theme::dark() };
+        assert!(!paper.is_dark());
     }
 
     #[test]

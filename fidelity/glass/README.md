@@ -188,6 +188,14 @@ pictures come closer, with a step that halves each round (`--rounds`,
 half. The frames it reads are drawn by Metal with no window, so a search
 opens nothing on the screen. `--pane` counts some panes alone, which
 matters: the system's regular glass is not one material at every size.
+`--move` names the knobs that may move and holds the others where they
+start — how the dark wash was fitted under the light material's lens:
+
+```sh
+bunny fidelity glass fit --variant regular --scheme dark --move tint \
+    --knobs tint=4848487d
+```
+
 What it finds is a suggestion — a sweep with the same `--knobs` measures
 it through the window.
 
@@ -204,6 +212,29 @@ On macOS 27.0 (26A425), at 2×:
   below, up to 18 levels deep at the edge; around the small ones, 10 pt
   below and 3 levels. bunny's glass casts none.
 - **It follows the appearance.** In dark the regular material darkens
-  what is behind it; bunny's lightens in both.
+  what is behind it. bunny's lightened in both; since the first fit its
+  wash follows the palette.
 - **The clear glass does not**: light and dark are the same picture.
 - **A window that is not in front gets another material** (above).
+
+## The first fit
+
+`Glass::regular()` and `Glass::clear()` carry the numbers the search
+found, rounded: one lens for the regular material in both schemes with a
+wash for each, and the clear material's own. Mean error of a channel
+against the system's glass, in levels of 255, through the window — the
+face, then the rim, from the nearest picture to the farthest:
+
+| material | face before | face now | rim before | rim now |
+|---|---|---|---|---|
+| regular, light | 23 – 72 | 2 – 12 | 31 – 65 | 5 – 11 |
+| regular, dark | 27 – 77 | 3 – 21 | 25 – 64 | 5 – 21 |
+| clear | 6 – 27 | 1 – 15 | 11 – 34 | 5 – 19 |
+
+What no knob reaches, and so is left: the size the regular material
+answers to, its shadow, a wash that reads the picture's own lightness in
+dark, the clear material's lens profile, and a blur below the material's
+floor of 5.2 device pixels — the system's clear glass blurs by about 2.5.
+That last one is why one zone grew: over the picture of dots the clear
+material's face went from 6.06 to 6.28, a dot drawn sharper and still
+not sharp enough.

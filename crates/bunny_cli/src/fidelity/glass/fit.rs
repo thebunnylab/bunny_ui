@@ -38,7 +38,14 @@ pub struct Options {
     pub knobs: String,
     /// How many times it goes over the knobs.
     pub rounds: usize,
+    /// The knobs the search may move, by the names `--knobs` spells them
+    /// with; empty for every knob. The others stay where they start, which
+    /// is how one material is fitted to share its lens with another.
+    pub moves: Vec<String>,
 }
+
+/// The names a `--move` may give.
+pub const MOVABLE: [&str; 7] = ["blur", "tint", "saturation", "brightness", "refraction", "chromatic", "highlight"];
 
 /// One number of the material, and how far a first step moves it.
 struct Knob {
@@ -65,11 +72,13 @@ const KNOBS: [Knob; 10] = [
 type Values = [f64; 10];
 
 /// The numbers a variant starts from: `Glass::regular()` and
-/// `Glass::clear()` as they stand in `bunny_ui::layout`.
-fn start(variant: &str) -> Values {
-    match variant {
-        "clear" => [4.0, 255.0, 26.0, 1.5, 1.0, 12.0, 28.0, 0.0, 2.0, 0.9],
-        _ => [8.0, 255.0, 51.0, 1.5, 1.0, 16.0, 24.0, 0.0, 2.0, 0.9],
+/// `Glass::clear()` as they stand in `bunny_ui::layout`. The regular
+/// material's wash is the one number that follows the scheme.
+fn start(variant: &str, scheme: &str) -> Values {
+    match (variant, scheme) {
+        ("clear", _) => [1.25, 255.0, 32.0, 1.1, 1.08, 27.0, 31.0, 0.0, 1.5, 1.45],
+        (_, "dark") => [13.0, 72.0, 125.0, 2.2, 1.0, 18.0, 16.0, 0.0, 0.5, 0.6],
+        _ => [13.0, 255.0, 135.0, 2.2, 1.0, 18.0, 16.0, 0.0, 0.5, 0.6],
     }
 }
 
@@ -226,7 +235,11 @@ pub fn run(options: &Options) -> Result<()> {
         return Err(Error::new("nothing to fit over"));
     }
 
-    let mut values = start(&options.variant);
+    if let Some(unknown) = options.moves.iter().find(|name| !MOVABLE.contains(&name.as_str())) {
+        return Err(Error::usage(format!("there is no knob `{unknown}`: the knobs are {}", MOVABLE.join(", "))));
+    }
+    let free = |knob: &Knob| options.moves.is_empty() || options.moves.iter().any(|name| knob.name.starts_with(name.as_str()));
+    let mut values = start(&options.variant, &options.scheme);
     lay(&mut values, &options.knobs)?;
     let first = measure(&ground, &targets, &spell(&values))?;
     let mut best = total(&first).cost();
@@ -240,7 +253,7 @@ pub fn run(options: &Options) -> Result<()> {
     );
     println!("  start                     {best:7.3}   {}", term::dim(&spell(&values)));
     for round in 0..options.rounds.max(1) {
-        for (index, knob) in KNOBS.iter().enumerate() {
+        for (index, knob) in KNOBS.iter().enumerate().filter(|(_, knob)| free(knob)) {
             let step = knob.step / f64::from(1u32 << round.min(16));
             'directions: for direction in [1.0, -1.0] {
                 let mut moved = false;
@@ -304,13 +317,15 @@ mod tests {
     /// reads.
     #[test]
     fn the_knobs_are_spelled_as_they_are_read() {
-        let regular = start("regular");
+        let regular = start("regular", "light");
         assert_eq!(
             spell(&regular),
-            "blur=8.000,tint=ffffff33,saturation=1.500,brightness=1.000,refraction=16.000/24.000,chromatic=0.000,highlight=ffffffff/2.000/0.900"
+            "blur=13.000,tint=ffffff87,saturation=2.200,brightness=1.000,refraction=18.000/16.000,chromatic=0.000,highlight=ffffffff/0.500/0.600"
         );
-        let mut values = start("clear");
-        assert_eq!((values[0], values[2]), (4.0, 26.0));
+        assert!(spell(&start("regular", "dark")).contains("tint=4848487d"), "the wash follows the scheme");
+        assert_eq!(start("clear", "light"), start("clear", "dark"), "clear glass is one material in both");
+        let mut values = start("clear", "light");
+        assert_eq!((values[0], values[2]), (1.25, 32.0));
         lay(&mut values, &spell(&regular)).unwrap();
         assert_eq!(values, regular);
         lay(&mut values, "blur=20,tint=1c1c1e99").unwrap();
