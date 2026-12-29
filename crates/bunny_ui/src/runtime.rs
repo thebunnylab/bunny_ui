@@ -6066,10 +6066,13 @@ impl Runtime {
         background: crate::layout::Color,
     ) -> crate::raster::Bitmap {
         let display = self.display_frame(root, size);
+        let (width, height) =
+            ((size.width.round() as usize) * scale, (size.height.round() as usize) * scale);
+        crate::raster::expect_modest_paths(&display, (width, height), scale);
         crate::raster::rasterize_with(
             &display,
-            (size.width.round() as usize) * scale,
-            (size.height.round() as usize) * scale,
+            width,
+            height,
             scale,
             background,
             &*self.text,
@@ -8822,10 +8825,13 @@ impl Runtime {
         // pixel grid reads the same number the rasterizer will use
         self.set_device_scale(scale as Px);
         let result = self.layout(root, crate::layout::Proposal::exact(size));
+        let (width, height) =
+            ((size.width.round() as usize) * scale, (size.height.round() as usize) * scale);
+        crate::raster::expect_modest_paths(&result.display, (width, height), scale);
         crate::raster::rasterize_with(
             &result.display,
-            (size.width.round() as usize) * scale,
-            (size.height.round() as usize) * scale,
+            width,
+            height,
             scale,
             crate::layout::Color::WHITE,
             &*self.text,

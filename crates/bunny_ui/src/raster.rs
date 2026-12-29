@@ -2093,6 +2093,38 @@ pub fn rasterize_translucent(
     bitmap
 }
 
+/// Says when a path of a whole scene asks for a tile ABSURD beside its
+/// surface, in a debug build.
+///
+/// A traced path allocates its BOUNDING BOX, whatever it covers of it:
+/// contours near in depth and far apart on screen (a mesh batched by
+/// shading band, a face pulled into a shard) ask for tens of millions of
+/// pixels for a few thousand of ink, and nothing fails loudly — the frame
+/// just takes a second. An image may legitimately outgrow the surface
+/// (cover-and-clip is exactly that), so only a path is asked, and only of
+/// a WHOLE scene: a panel's ground, a damaged patch or a segment holds a
+/// part of one, whose paths are as large as the scene is.
+pub(crate) fn expect_modest_paths(
+    display: &DisplayList,
+    (width, height): (usize, usize),
+    scale: usize,
+) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    for command in display.as_slice() {
+        if let DrawCommand::Image { rect, source: crate::image_engine::ImageSource::Path { .. }, .. } = command {
+            let across = physical_extent(rect.size.width, scale);
+            let down = physical_extent(rect.size.height, scale);
+            assert!(
+                across * down <= 4 * width * height,
+                "a traced path asks for a {across}x{down} tile on a {width}x{height} surface — \
+                 batch by contour, or cap the box before you trace it",
+            );
+        }
+    }
+}
+
 /// Paints the list onto a bitmap that already holds its ground.
 fn paint(
     bitmap: &mut Bitmap,
@@ -2155,23 +2187,6 @@ fn paint(
             DrawCommand::Image { rect, source, placement } => {
                 let width = physical_extent(rect.size.width, scale);
                 let height = physical_extent(rect.size.height, scale);
-                // A traced path allocates its BOUNDING BOX, whatever it
-                // covers of it: contours near in depth and far apart on
-                // screen (a mesh batched by shading band, a face pulled
-                // into a shard) ask for tens of millions of pixels for a
-                // few thousand of ink, and nothing fails loudly — the
-                // frame just takes a second. An image may legitimately
-                // outgrow the surface (cover-and-clip is exactly that),
-                // so only a path is asked, and only when the box is
-                // ABSURD beside the surface rather than merely larger.
-                debug_assert!(
-                    !matches!(source, crate::image_engine::ImageSource::Path { .. })
-                        || width * height <= 4 * bitmap.width() * bitmap.height(),
-                    "a traced path asks for a {width}x{height} tile on a {}x{} surface — \
-                     batch by contour, or cap the box before you trace it",
-                    bitmap.width(),
-                    bitmap.height(),
-                );
                 let size = (width, height);
                 bitmap.composite_source(rect.origin, scale, *placement, size, source, images);
             }
@@ -2853,6 +2868,48 @@ impl Surface {
 mod tests {
 
     /// A run washed as one is every pixel of it blended alone.
+    /// A band as wide as a window of 900 by 630, as a painter leaves it.
+    fn landscape() -> DisplayList {
+        use crate::icon::Verb;
+        let size = Size { width: 900.0, height: 630.0 };
+        let (right, bottom) = (900.0, 630.0);
+        let verbs = vec![
+            Verb::Move(0.0, 0.0),
+            Verb::Line(right, 0.0),
+            Verb::Line(right, bottom),
+            Verb::Line(0.0, bottom),
+            Verb::Close,
+        ];
+        let source = crate::image_engine::ImageSource::path(
+            verbs,
+            crate::icon::Paint::Fill(crate::icon::Rule::NonZero),
+            Color::rgb(0, 128, 0).into(),
+            (right, bottom),
+        );
+        let mut display = DisplayList::default();
+        display.push(DrawCommand::Image {
+            rect: Rect { origin: Point::ZERO, size },
+            source,
+            placement: ImagePlacement::Pixel,
+        });
+        display
+    }
+
+    #[test]
+    fn the_part_of_a_window_under_a_panel_holds_a_path_as_large_as_the_window() {
+        let scene = landscape();
+        let under = scene.translated_slice((0, scene.len()), -300.0, -200.0);
+        let part = rasterize_scaled(&under, 295, 264, 1, Color::WHITE);
+        assert_eq!(part.to_rgba_bytes()[..4], [0, 128, 0, 255]);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "a traced path asks for a 900x630 tile")]
+    fn a_whole_scene_with_an_absurd_path_says_so() {
+        expect_modest_paths(&landscape(), (295, 264), 1);
+    }
+
     #[test]
     fn a_ramp_laid_by_row_is_the_ramp_of_every_pixel() {
         let (from, to) = (Color::rgba(9, 200, 31, 255), Color::rgba(250, 4, 90, 70));
