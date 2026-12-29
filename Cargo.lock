@@ -501,6 +501,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fidelity-glass"
+version = "0.1.0"
+dependencies = [
+ "bunny-ui-core",
+ "bunny-ui-macos",
+]
+
+[[package]]
 name = "finder-web"
 version = "0.1.0"
 dependencies = [

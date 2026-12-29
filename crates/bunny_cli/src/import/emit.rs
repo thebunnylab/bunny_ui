@@ -891,14 +891,14 @@ impl Writer<'_> {
     }
 
     fn filters(&mut self, node: &Node, view: &mut String) {
-        for (property, modifier) in [("filter", "blur"), ("backdrop-filter", "backdrop_blur")] {
+        for property in ["filter", "backdrop-filter"] {
             let value = node.css(property);
             if value.is_empty() || value == "none" {
                 continue;
             }
             for function in css::split_top(value, ' ') {
-                if let Some(radius) = function.strip_prefix("blur(").and_then(|rest| rest.strip_suffix(')')).and_then(css::px) {
-                    let _ = write!(view, "\n.{modifier}({})", num(radius));
+                if let Some(code) = blur_filter(property, function) {
+                    view.push_str(&code);
                 } else if let Some(code) = color_filter(function).filter(|_| property == "filter") {
                     view.push_str(&code);
                 } else {
@@ -1828,6 +1828,24 @@ fn rotation(node: &Node) -> Option<String> {
     })
 }
 
+/// A `blur()` of `filter` or of `backdrop-filter`, as its modifier.
+///
+/// `.backdrop_blur` turns on the whole glass material — its wash, its
+/// lens, its rim light, its lifted colour — and a page asked for the blur
+/// alone. So the rest of the material is written out as nothing, and the
+/// pane is what the page drew whatever the tuned glass becomes.
+fn blur_filter(property: &str, function: &str) -> Option<String> {
+    let radius = function.strip_prefix("blur(").and_then(|rest| rest.strip_suffix(')')).and_then(css::px)?;
+    Some(if property == "backdrop-filter" {
+        format!(
+            "\n.backdrop_blur({})\n.backdrop_tint(Color::rgba(0, 0, 0, 0))\n.backdrop_refraction(0.0, 0.0)\n.backdrop_highlight(Color::rgba(0, 0, 0, 0), 0.0, 0.0)\n.backdrop_saturation(1.0)\n.backdrop_brightness(1.0)",
+            num(radius)
+        )
+    } else {
+        format!("\n.blur({})", num(radius))
+    })
+}
+
 /// A CSS color filter function as the modifier that draws it: `None` for
 /// one bunny has none for — a brightness (`SwiftUI`'s adds where CSS's
 /// multiplies), a sepia, a shadow, an inversion part of the way.
@@ -2288,6 +2306,25 @@ mod tests {
         assert_eq!(color_filter("brightness(1.2)"), None, "SwiftUI's brightness adds, CSS's multiplies");
         assert_eq!(color_filter("sepia(0.6)"), None);
         assert_eq!(color_filter("drop-shadow(rgba(0, 0, 0, 0.4) 0px 1px 2px)"), None);
+    }
+
+    /// A page's backdrop blur is the blur alone: the glass material it
+    /// turns on is told to add nothing of its own.
+    #[test]
+    fn a_backdrop_blur_is_only_a_blur() {
+        assert_eq!(blur_filter("filter", "blur(6px)").as_deref(), Some("\n.blur(6.0)"));
+        let backdrop = blur_filter("backdrop-filter", "blur(20px)").expect("a blur");
+        assert!(backdrop.starts_with("\n.backdrop_blur(20.0)"), "{backdrop}");
+        for nothing in [
+            ".backdrop_tint(Color::rgba(0, 0, 0, 0))",
+            ".backdrop_refraction(0.0, 0.0)",
+            ".backdrop_highlight(Color::rgba(0, 0, 0, 0), 0.0, 0.0)",
+            ".backdrop_saturation(1.0)",
+            ".backdrop_brightness(1.0)",
+        ] {
+            assert!(backdrop.contains(nothing), "{nothing} is missing from {backdrop}");
+        }
+        assert_eq!(blur_filter("backdrop-filter", "saturate(1.8)"), None, "still a gap");
     }
 
     /// `font-variant-numeric: tabular-nums` is `.monospaced_digit()`, and
