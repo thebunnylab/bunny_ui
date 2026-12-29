@@ -74,8 +74,8 @@ fn edges(x: f64, y: f64, width: f64, height: f64) -> Rgb {
         BARS[stripe(x, width / 8.0).min(7)]
     } else if y < band * 2.0 {
         // steps a blur turns into ramps, along x
-        if stripe(x, 50.0) % 2 == 0 { BLACK } else { WHITE }
-    } else if stripe(y - band * 2.0, 25.0) % 2 == 0 {
+        if stripe(x, 50.0).is_multiple_of(2) { BLACK } else { WHITE }
+    } else if stripe(y - band * 2.0, 25.0).is_multiple_of(2) {
         // and along y
         WHITE
     } else {
