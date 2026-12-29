@@ -58,5 +58,9 @@ name = "counter_headless"
 required-features = ["canvas"]
 
 [[example]]
+name = "glass_docks"
+required-features = ["canvas"]
+
+[[example]]
 name = "bench_world"
 required-features = ["3d"]

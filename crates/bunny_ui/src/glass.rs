@@ -26,6 +26,8 @@
 
 use crate::layout::{Color, Corners, GlassPaint};
 
+pub mod slab;
+
 // MARK: - The material
 
 /// Sigma, in device px, of level 0 of the blur pyramid. Levels compose,
@@ -163,6 +165,11 @@ fn field_normal(center_to_point: (f64, f64), corner_center: (f64, f64)) -> (f64,
         (0.0, sy)
     }
 }
+
+/// How much of the rim's light a seam carries. It is the same light: the
+/// scene's own colour, added, and the same on both sides of the line. A
+/// seam never darkens, so it cannot read as a shadow.
+const SEAM_LIGHT: f64 = 0.1;
 
 // MARK: - The blur pyramid
 
@@ -506,6 +513,36 @@ pub struct Lens {
     pub glass: GlassPaint,
     /// The surface, for the uv the pyramid is sampled by.
     pub viewport: (f64, f64),
+    /// The outline and the seams of a fused piece: the pane is then the
+    /// piece and not its box.
+    pub piece: Option<Piece>,
+}
+
+/// What a fused piece adds to a [`Lens`], in device pixels.
+pub struct Piece {
+    pub strokes: Vec<slab::Stroke>,
+    pub worked: Worked,
+}
+
+/// The numbers a piece's seams are worked by, in device pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Worked {
+    pub width: f64,
+    pub depth: f64,
+    /// How long a seam takes to run out into the outline.
+    pub fade: f64,
+}
+
+impl Worked {
+    /// How far a seam reaches for what it shows, never less than nothing.
+    pub fn of(join: &slab::GlassJoin, factor: f64) -> Worked {
+        let worked = join.seam.kind != slab::SeamKind::Smooth;
+        Worked {
+            width: if worked { join.seam.width.max(0.0) * factor } else { 0.0 },
+            depth: if worked { join.seam.depth * factor } else { 0.0 },
+            fade: join.fillet.max(0.0) * factor,
+        }
+    }
 }
 
 impl Lens {
@@ -538,20 +575,26 @@ impl Lens {
             out.extend_from_slice(&value.to_le_bytes());
         }
         out.extend_from_slice(&self.glass.signature());
+        if let Some(piece) = &self.piece {
+            for value in [piece.worked.width, piece.worked.depth, piece.worked.fade] {
+                out.extend_from_slice(&value.to_bits().to_le_bytes());
+            }
+            for value in piece.strokes.iter().flatten() {
+                out.extend_from_slice(&value.to_bits().to_le_bytes());
+            }
+        }
         out
     }
 
     /// The device-px area the pane reads — its own box plus the reach
     /// of the lens.
     pub fn area(&self) -> Area {
-        read_area(self.rect, &self.glass)
+        let depth = self.piece.as_ref().map_or(0.0, |piece| piece.worked.depth);
+        read_area(self.rect, &self.glass.reaching(depth))
     }
 
-    /// The colour one pixel of the pane becomes, and how much of the
-    /// pixel the pane covers. `None` means the pane does not reach this
-    /// pixel at all.
-    pub fn shade(&self, pyramid: &Pyramid, x: i64, y: i64) -> Option<(Color, f64)> {
-        let point = (x as f64 + 0.5, y as f64 + 0.5);
+    /// A box of its own: the rounded rect's distance and the way out.
+    fn box_contour(&self, point: (f64, f64)) -> slab::Contour {
         let half = (
             (self.rect.2 - self.rect.0) / 2.0,
             (self.rect.3 - self.rect.1) / 2.0,
@@ -569,12 +612,6 @@ impl Lens {
         let outside = corner_center.0.max(0.0).hypot(corner_center.1.max(0.0));
         let inside = corner_center.0.max(corner_center.1).min(0.0);
         let sdf = outside + inside - radius;
-        let coverage = (0.5 - sdf).clamp(0.0, 1.0);
-        if coverage <= 0.0 {
-            return None;
-        }
-        let depth = (-sdf).max(0.0);
-
         // the direction field, ovalised so a corner sweeps instead of
         // kinking. The true radius still cut the shape above
         let grad_radius = (radius * GRAD_RADIUS_FACTOR).min(half.0.min(half.1));
@@ -582,6 +619,25 @@ impl Lens {
             center_to_point,
             (corner_to_point.0 + grad_radius, corner_to_point.1 + grad_radius),
         );
+        slab::Contour { sdf, normal, slope: (0.0, 0.0), seam: 0.0 }
+    }
+
+    /// The colour one pixel of the pane becomes, and how much of the
+    /// pixel the pane covers. `None` means the pane does not reach this
+    /// pixel at all.
+    pub fn shade(&self, pyramid: &Pyramid, x: i64, y: i64) -> Option<(Color, f64)> {
+        let point = (x as f64 + 0.5, y as f64 + 0.5);
+        let slab::Contour { sdf, normal, slope, seam } = match &self.piece {
+            Some(piece) => {
+                slab::contour(&piece.strokes, point, piece.worked.width, piece.worked.fade)
+            }
+            None => self.box_contour(point),
+        };
+        let coverage = (0.5 - sdf).clamp(0.0, 1.0);
+        if coverage <= 0.0 {
+            return None;
+        }
+        let depth = (-sdf).max(0.0);
 
         // Two opposed bands on the same quarter-circle profile. The
         // main one samples INWARD — the rim MAGNIFIES what is under the
@@ -592,12 +648,15 @@ impl Lens {
         let outer = circle_map(1.0 - depth / (band * OUTER_HEIGHT_RATIO));
         let profile = inner - outer * OUTER_AMOUNT_RATIO;
         let bend = -self.glass.refraction_amount * profile;
-        let displace = (normal.0 * bend, normal.1 * bend);
+        // a seam falls into the glass as the rim falls out of it, and
+        // bends what it shows the same way
+        let worked = self.piece.as_ref().map_or(0.0, |piece| -piece.worked.depth);
+        let displace = (normal.0 * bend + slope.0 * worked, normal.1 * bend + slope.1 * worked);
 
         // sharper where the lens works, frosted on the face: the blur
         // backs off by up to one level across the band, which is how
         // the material keeps the bent content legible at the rim
-        let sharpen = 1.0 - (depth / band).clamp(0.0, 1.0);
+        let sharpen = (1.0 - (depth / band).clamp(0.0, 1.0)).max(seam);
         let level = (level_for(self.glass.blur) - sharpen).max(0.0);
         let inv = (1.0 / self.viewport.0, 1.0 / self.viewport.1);
         let base = (point.0 * inv.0, point.1 * inv.1);
@@ -648,13 +707,17 @@ impl Lens {
         let axis = (normal.0 * LIGHT_DIR.0 + normal.1 * LIGHT_DIR.1).abs();
         let ring = RIM_FLOOR + (1.0 - RIM_FLOOR) * axis.powf(RIM_FALLOFF);
         let highlight = self.glass.highlight;
+        // a seam is that rim folded into the piece: the same light, by how
+        // much of the seam there is. It runs up or across, and the light
+        // comes at 45 degrees, so every seam takes the same of it. Glass
+        // that is bright already has little room for more, and takes less
+        let grey = color[0] * LUMA.0 + color[1] * LUMA.1 + color[2] * LUMA.2;
+        let room = (1.0 - grey * grey).max(0.0);
+        let along = RIM_FLOOR + (1.0 - RIM_FLOOR) * LIGHT_DIR.0.abs().powf(RIM_FALLOFF);
         let strength = self.glass.highlight_intensity
-            * rim
-            * rim
-            * ring
+            * (rim * rim * ring + seam * seam * along * room * SEAM_LIGHT)
             * (highlight.a as f64 / 255.0);
         if strength > 0.0 {
-            let grey = color[0] * LUMA.0 + color[1] * LUMA.1 + color[2] * LUMA.2;
             for (channel, value) in [highlight.r, highlight.g, highlight.b].into_iter().enumerate()
             {
                 let vibrant = ((grey + (color[channel] - grey) * VIBRANT_SATURATION) * VIBRANT_GAIN
@@ -729,6 +792,8 @@ mod tests {
             ("GLASS_VIBRANT_GAIN", format!("{VIBRANT_GAIN}")),
             ("GLASS_VIBRANT_BIAS", format!("{VIBRANT_BIAS}")),
             ("GLASS_GRAD_RADIUS_FACTOR", format!("{GRAD_RADIUS_FACTOR}")),
+            ("GLASS_DIP_STEEPEST", format!("{}", slab::DIP_STEEPEST)),
+            ("GLASS_SEAM_LIGHT", format!("{SEAM_LIGHT}")),
         ] {
             let declaration = format!("const float {name} = {spelled};");
             assert!(

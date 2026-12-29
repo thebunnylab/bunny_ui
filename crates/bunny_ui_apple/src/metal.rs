@@ -41,7 +41,7 @@ use bunny_ui::gpu::walk::{
     AtlasFull, AtlasGround, DrawRun, FrameBatches, GLASS_MAX_LEVEL, GlassInstance, RectInstance,
     RoundClip, RunAtlas, RunKind, SpriteInstance, TurnedInstance, build_frame, ATLAS_KEEP_WALKS,
 };
-use bunny_ui::glass;
+use bunny_ui::glass::{self, slab::Stroke};
 use bunny_ui::image_engine::ImageEngine;
 use bunny_ui::image_engine::{PixelFormat, Yuv};
 use bunny_ui::image_engine::ImageSource;
@@ -289,7 +289,7 @@ struct MTLScissorRect {
 // tier reads the same bytes. The shaders below spell them textually,
 // and the asserts here pin the two spellings to one layout.
 const _: () = {
-    assert!(std::mem::size_of::<GlassInstance>() == 112);
+    assert!(std::mem::size_of::<GlassInstance>() == 128);
     assert!(std::mem::offset_of!(GlassInstance, rect) == 0);
     assert!(std::mem::offset_of!(GlassInstance, clip) == 16);
     assert!(std::mem::offset_of!(GlassInstance, radii) == 32);
@@ -300,6 +300,7 @@ const _: () = {
     assert!(std::mem::offset_of!(GlassInstance, highlight) == 100);
     assert!(std::mem::offset_of!(GlassInstance, spot_alpha) == 104);
     assert!(std::mem::offset_of!(GlassInstance, opacity) == 108);
+    assert!(std::mem::offset_of!(GlassInstance, slab) == 112);
 };
 
 /// What one blur pass needs — the twin of `BlurParams` in the shader.
@@ -814,6 +815,8 @@ constant float GLASS_VIBRANT_SATURATION = 2.069;
 constant float GLASS_VIBRANT_GAIN = 1.45;
 constant float GLASS_VIBRANT_BIAS = 0.05;
 constant float GLASS_GRAD_RADIUS_FACTOR = 1.5;
+constant float GLASS_DIP_STEEPEST = 3.493856;
+constant float GLASS_SEAM_LIGHT = 0.1;
 
 static float3 srgb_to_linear3(float3 c) {
     return select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045);
@@ -863,6 +866,7 @@ struct GlassInstance {
     uchar4 highlight;
     float spot_alpha;
     float opacity;  // how much of the pane lands over the scene
+    float4 slab;    // a fused piece: strokes, seam width, depth, fade
 };
 
 struct GlassVary {
@@ -896,6 +900,126 @@ static float2 glass_normal(float2 center_to_point, float2 corner_center) {
     return corner_center.x > corner_center.y ? float2(s.x, 0.0) : float2(0.0, s.y);
 }
 
+// A fused piece (`glass::slab`): the nearest stroke of its outline gives
+// the distance and the way out, exactly, and the seams are one worked
+// surface: how it leans, and how much of a seam there is. The codes are
+// that module's.
+struct GlassContour {
+    float sdf;
+    float2 normal;
+    float2 slope;
+    float seam;
+};
+
+// the profile of a worked edge, `t` half bands from its line, and how
+// steep it is there
+static float glass_dip(float t) {
+    float c = max(1.0 - t * t, 0.0);
+    return c * c * c;
+}
+
+static float glass_dip_slope(float t) {
+    float c = max(1.0 - t * t, 0.0);
+    return GLASS_DIP_STEEPEST * t * c * c;
+}
+
+// how much of a seam there is `room` from its end, and how that grows
+static float2 glass_run(float run, float room) {
+    if (run <= 0.0) {
+        return float2(1.0, 0.0);
+    }
+    float span = max(run, 1.0);
+    float x = clamp(room / span, 0.0, 1.0);
+    return float2(x * x * (3.0 - 2.0 * x), 6.0 * x * (1.0 - x) / span);
+}
+
+static GlassContour glass_contour(float2 p, float4 slab, constant float4* strokes) {
+    GlassContour found;
+    found.sdf = 1e9;
+    found.normal = float2(0.0, 0.0);
+    found.slope = float2(0.0, 0.0);
+    found.seam = 0.0;
+    float nearest = 1e9;
+    float half_band = max(slab.y * 0.5, 0.5);
+    // what is left of the surface's height, and the way it falls
+    float left = 1.0;
+    float2 fall = float2(0.0, 0.0);
+    int count = int(slab.x);
+    for (int i = 0; i < count; i++) {
+        float4 stroke = strokes[i];
+        int code = int(stroke.w);
+        if (code < 4) {
+            // a straight edge: right, left, down, up
+            bool down = code >= 2;
+            float across = down ? p.y : p.x;
+            float along = down ? p.x : p.y;
+            if (along < stroke.y || along > stroke.z) {
+                continue;
+            }
+            float side = (code & 1) == 0 ? 1.0 : -1.0;
+            float sdf = (across - stroke.x) * side;
+            if (abs(sdf) < nearest) {
+                nearest = abs(sdf);
+                found.sdf = sdf;
+                found.normal = down ? float2(0.0, side) : float2(side, 0.0);
+            }
+        } else if (code < 16) {
+            // a corner, convex and then concave, in its own quarter
+            float2 away = p - stroke.xy;
+            float sx = (code & 1) == 0 ? 1.0 : -1.0;
+            float sy = (code & 2) == 0 ? 1.0 : -1.0;
+            if (away.x * sx < 0.0 || away.y * sy < 0.0) {
+                continue;
+            }
+            float span = length(away);
+            float turn = code < 8 ? 1.0 : -1.0;
+            float sdf = (span - stroke.z) * turn;
+            if (abs(sdf) < nearest) {
+                nearest = abs(sdf);
+                found.sdf = sdf;
+                found.normal = away * (turn / max(span, 1e-5));
+            }
+        } else {
+            // a seam: a groove, and from 32 on a step
+            bool level_run = (code & 1) != 0;
+            float across = level_run ? p.y : p.x;
+            float along = level_run ? p.x : p.y;
+            if (along < stroke.y || along > stroke.z) {
+                continue;
+            }
+            float away = (across - stroke.x) / half_band;
+            if (abs(away) >= 1.0) {
+                continue;
+            }
+            float stops = code >= 32 ? half_band : 0.0;
+            float2 first = glass_run((code & 2) != 0 ? slab.w : ((code & 64) != 0 ? stops : 0.0),
+                                   along - stroke.y);
+            float2 last = glass_run((code & 4) != 0 ? slab.w : ((code & 128) != 0 ? stops : 0.0),
+                                  stroke.z - along);
+            float held = first.x * last.x;
+            float deep = glass_dip(away);
+            if (code >= 32) {
+                float steep = ((code & 8) == 0 ? 1.0 : -1.0) * deep * held;
+                fall += level_run ? float2(0.0, steep) : float2(steep, 0.0);
+                left *= 1.0 - deep * held;
+                continue;
+            }
+            // it falls toward its line, and along it as it fills
+            float over = (away < 0.0 ? 1.0 : -1.0) * glass_dip_slope(abs(away)) * held;
+            float down_run = deep * (first.y * last.x - last.y * first.x)
+                * half_band * GLASS_DIP_STEEPEST / 6.0;
+            float keep = 1.0 - deep * held;
+            fall = fall * keep + (level_run ? float2(down_run, over) : float2(over, down_run)) * left;
+            left *= keep;
+        }
+    }
+    if (slab.y > 0.0) {
+        found.slope = fall / max(length(fall), 1.0);
+        found.seam = 1.0 - left;
+    }
+    return found;
+}
+
 vertex GlassVary glass_vertex(uint vid [[vertex_id]],
                               uint iid [[instance_id]],
                               device const GlassInstance* panes [[buffer(0)]],
@@ -925,6 +1049,7 @@ fragment PaneOut glass_fragment(GlassVary in [[stage_in]],
                                 device const GlassInstance* panes [[buffer(0)]],
                                 constant ClipRound& round [[buffer(1)]],
                                 constant Uniforms& uniforms [[buffer(2)]],
+                                constant float4* strokes [[buffer(3)]],
                                 texture2d<float> pyramid [[texture(0)]]) {
     // trilinear, so a blur that crosses a level slides instead of
     // snapping
@@ -933,23 +1058,35 @@ fragment PaneOut glass_fragment(GlassVary in [[stage_in]],
     GlassInstance pane = panes[in.id];
     float2 point = in.position.xy + uniforms.origin;
 
-    float2 half_size = (pane.rect.zw - pane.rect.xy) * 0.5;
-    float2 center_to_point = point - pane.rect.xy - half_size;
-    float radius = corner_at(point, pane.rect, pane.radii);
-    float2 corner_to_point = abs(center_to_point) - half_size;
-    float2 corner_center = corner_to_point + radius;
-    float sdf = length(max(corner_center, 0.0)) +
-                min(max(corner_center.x, corner_center.y), 0.0) - radius;
+    float sdf;
+    float2 normal;
+    float2 slope = float2(0.0, 0.0);
+    float seam = 0.0;
+    if (pane.slab.x > 0.0) {
+        GlassContour found = glass_contour(point, pane.slab, strokes);
+        sdf = found.sdf;
+        normal = found.normal;
+        slope = found.slope;
+        seam = found.seam;
+    } else {
+        float2 half_size = (pane.rect.zw - pane.rect.xy) * 0.5;
+        float2 center_to_point = point - pane.rect.xy - half_size;
+        float radius = corner_at(point, pane.rect, pane.radii);
+        float2 corner_to_point = abs(center_to_point) - half_size;
+        float2 corner_center = corner_to_point + radius;
+        sdf = length(max(corner_center, 0.0)) +
+                    min(max(corner_center.x, corner_center.y), 0.0) - radius;
+
+        // the direction field, ovalised so a corner sweeps instead of
+        // kinking. The true radius already cut the shape above
+        float grad_radius = min(radius * GLASS_GRAD_RADIUS_FACTOR, min(half_size.x, half_size.y));
+        normal = glass_normal(center_to_point, corner_to_point + grad_radius);
+    }
     float coverage = clamp(0.5 - sdf, 0.0, 1.0);
     if (coverage <= 0.0) {
         return PaneOut{float4(0.0), float4(0.0)};
     }
     float depth = max(-sdf, 0.0);
-
-    // the direction field, ovalised so a corner sweeps instead of
-    // kinking. The true radius already cut the shape above
-    float grad_radius = min(radius * GLASS_GRAD_RADIUS_FACTOR, min(half_size.x, half_size.y));
-    float2 normal = glass_normal(center_to_point, corner_to_point + grad_radius);
 
     // two opposed bands on one quarter-circle profile. The main one
     // samples INWARD: the rim magnifies, a convex lens. Outward pinches
@@ -957,10 +1094,12 @@ fragment PaneOut glass_fragment(GlassVary in [[stage_in]],
     float inner = glass_circle_map(1.0 - depth / band);
     float outer = glass_circle_map(1.0 - depth / (band * GLASS_OUTER_HEIGHT_RATIO));
     float profile = inner - outer * GLASS_OUTER_AMOUNT_RATIO;
-    float2 displace = normal * (-pane.lens.z * profile);
+    float2 displace = normal * (-pane.lens.z * profile)
+        // a seam falls into the glass and bends what it shows the same way
+        - slope * pane.slab.z;
 
     // sharper where the lens works, frosted on the face
-    float sharpen = 1.0 - saturate(depth / band);
+    float sharpen = max(1.0 - saturate(depth / band), seam);
     float mip = max(glass_level(pane.lens.x) - sharpen, 0.0);
     float2 inv_viewport = 1.0 / uniforms.viewport;
     float2 base = point * inv_viewport;
@@ -994,9 +1133,15 @@ fragment PaneOut glass_fragment(GlassVary in [[stage_in]],
     float axis = abs(dot(normal, GLASS_LIGHT_DIR));
     float ring = GLASS_RIM_FLOOR + (1.0 - GLASS_RIM_FLOOR) * pow(axis, GLASS_RIM_FALLOFF);
     float4 highlight = float4(pane.highlight) / 255.0;
-    float strength = pane.finish.y * rim * rim * ring * highlight.a;
+    // a seam is that rim folded into the piece: the same light, by how
+    // much of the seam there is. Glass that is bright already has little
+    // room for more, and takes less
+    float grey = dot(color.rgb, GLASS_LUMA);
+    float room = max(1.0 - grey * grey, 0.0);
+    float along = GLASS_RIM_FLOOR
+        + (1.0 - GLASS_RIM_FLOOR) * pow(abs(GLASS_LIGHT_DIR.x), GLASS_RIM_FALLOFF);
+    float strength = pane.finish.y * (rim * rim * ring + seam * seam * along * room * GLASS_SEAM_LIGHT) * highlight.a;
     if (strength > 0.0) {
-        float grey = dot(color.rgb, GLASS_LUMA);
         float3 vibrant = saturate(
             (grey + (color.rgb - grey) * GLASS_VIBRANT_SATURATION) * GLASS_VIBRANT_GAIN
             + GLASS_VIBRANT_BIAS);
@@ -1707,6 +1852,19 @@ impl MetalStack {
                 32,
                 1,
             );
+            // a piece's strokes are a kilobyte at most, small enough to ride
+            // the encoder. A run of plain panes reads none, and the shader
+            // names the buffer all the same
+            const NONE: [Stroke; 1] = [[0.0; 4]];
+            let (first, count) = (run.strokes.0 as usize, run.strokes.1 as usize);
+            let strokes = if count == 0 { &NONE[..] } else { &frame.strokes[first..first + count] };
+            msg_void_ptr_u64_u64(
+                encoder,
+                self.sels.set_fragment_bytes,
+                strokes.as_ptr().cast(),
+                std::mem::size_of_val(strokes) as u64,
+                3,
+            );
             msg_void_id_u64(encoder, self.sels.set_fragment_texture, pyramid.ping, 0);
             msg_void_u64x5(
                 encoder,
@@ -1876,6 +2034,8 @@ struct EncodeFrame<'a> {
     glass_offset: usize,
     turned_offset: usize,
     runs: &'a [DrawRun],
+    /// The strokes of the frame's fused panes; a glass run names its own.
+    strokes: &'a [Stroke],
     rounds: &'a [RoundClip],
     atlas_texture: Id,
     textures: &'a [Id],
@@ -3698,6 +3858,7 @@ impl MetalPresenter {
                 glass_offset,
                 turned_offset: turned_offset(glass_offset, &self.batches),
                 runs: &self.batches.runs,
+                strokes: &self.batches.strokes,
                 rounds: &self.batches.rounds,
                 atlas_texture: self.ground.shared,
                 textures: &textures,
@@ -3855,6 +4016,7 @@ impl MetalPresenter {
                 glass_offset,
                 turned_offset: turned_offset(glass_offset, &self.batches),
                 runs: &self.batches.runs,
+                strokes: &self.batches.strokes,
                 rounds: &self.batches.rounds,
                 atlas_texture: self.ground.shared,
                 textures,
@@ -4066,6 +4228,7 @@ impl MetalPresenter {
                 glass_offset,
                 turned_offset: turned_offset(glass_offset, &self.batches),
                 runs: &self.batches.runs,
+                strokes: &self.batches.strokes,
                 rounds: &self.batches.rounds,
                 atlas_texture: self.ground.shared,
                 textures: &textures,
@@ -4447,6 +4610,7 @@ impl OffscreenGpu {
                 glass_offset,
                 turned_offset: turned_offset(glass_offset, &self.batches),
                 runs: &self.batches.runs,
+                strokes: &self.batches.strokes,
                 rounds: &self.batches.rounds,
                 atlas_texture: self.ground.shared,
                 textures: &textures,
@@ -4567,6 +4731,7 @@ impl OffscreenGpu {
                 glass_offset,
                 turned_offset: turned_offset(glass_offset, &self.batches),
                 runs: &self.batches.runs,
+                strokes: &self.batches.strokes,
                 rounds: &self.batches.rounds,
                 atlas_texture: self.ground.shared,
                 textures: &textures,
@@ -6666,6 +6831,26 @@ mod tests {
         );
     }
 
+    /// Panes fused into one piece, by each seam: the outline, the concave
+    /// corners and the seams are the raster's, and the pane that comes
+    /// after the piece is still a pane of its own.
+    #[test]
+    fn a_fused_piece_matches_the_raster() {
+        if !device_present() {
+            return;
+        }
+        use bunny_ui::gpu::scenes;
+        let (width, height) = (scenes::SIZE.width as usize * 2, scenes::SIZE.height as usize * 2);
+        for index in scenes::FUSED {
+            let (display, label) = scenes::scene(index);
+            let cpu = rasterize_with(&display, width, height, 2, Color::CANVAS, &PixelFont, &RawImages::default())
+                .to_rgba_bytes();
+            let mut gpu = OffscreenGpu::new(width, height).expect("offscreen gpu");
+            gpu.present_wait(&display, 2, Color::CANVAS, &PixelFont, &RawImages::default());
+            assert_glass_close(&gpu.read_rgba(), &cpu, 3, 0.005, label);
+        }
+    }
+
     #[test]
     fn the_material_matches_the_raster() {
         if !device_present() {
@@ -6859,6 +7044,7 @@ mod tests {
                 rect: card,
                 glass: glass.resolve(card),
                 corner_radius: Corners::all(12.0),
+                slab: None,
             });
             commands.push(DrawCommand::FillRect {
                 rect: at(card.origin.x + 10.0, card.origin.y + 10.0, 24.0, 6.0),
@@ -6905,7 +7091,7 @@ mod tests {
         ] {
             let mut glass = Glass::frosted().resolve(card);
             glass.opacity = opacity;
-            commands.push(DrawCommand::Backdrop { rect: card, glass, corner_radius: Corners::all(10.0) });
+            commands.push(DrawCommand::Backdrop { rect: card, glass, corner_radius: Corners::all(10.0), slab: None });
         }
         let display = DisplayList::from(commands);
         let cpu = rasterize_with(&display, width, height, 1, Color::CANVAS, &PixelFont, &RawImages::default())
@@ -6962,6 +7148,7 @@ mod tests {
                 rect: piece,
                 glass: frost.resolve(piece),
                 corner_radius: Corners::ZERO,
+                slab: None,
             });
             commands.push(DrawCommand::FillRect {
                 rect: piece,

@@ -72,6 +72,7 @@ unsafe extern "C" {
     fn gl_uniform_block(program: u32, pointer: *const u8, len: usize, binding: u32);
     fn gl_uniform1i(location: u32, value: i32);
     fn gl_uniform4f(location: u32, x: f32, y: f32, z: f32, w: f32);
+    fn gl_uniform4fv(location: u32, pointer: *const f32, count: usize);
     fn gl_last_log(out: *mut u8, cap: usize) -> usize;
 
     fn gl_create_buffer() -> u32;
@@ -142,8 +143,6 @@ unsafe extern "C" {
 
     // the world pass's verbs (feature `3d`): what a pass with depth,
     // samples and indexed meshes asks of GL beyond the 2D pass
-    #[cfg(feature = "3d")]
-    fn gl_uniform4fv(location: u32, pointer: *const f32, count: usize);
     #[cfg(feature = "3d")]
     fn gl_buffer_data(target: u32, pointer: *const u8, len: usize, usage: u32);
     #[cfg(feature = "3d")]
@@ -263,6 +262,8 @@ struct Pipelines {
     /// Pictures under an affine map — [`RunKind::Turned`].
     turned: u32,
     glass: u32,
+    /// Where the pane's program keeps the strokes of a fused piece.
+    glass_strokes: u32,
     blur: u32,
     blit: u32,
     vao_rect: u32,
@@ -495,7 +496,7 @@ impl Pipelines {
             &format!("{}{}{}", PRELUDE_300ES, src::SHARED_FRAG, src::GLASS_FRAG_BODY),
             &[
                 "a_rect", "a_clip", "a_radii", "a_lens", "a_finish", "a_touch", "a_tint",
-                "a_highlight", "a_spot",
+                "a_highlight", "a_spot", "a_slab",
             ],
         )?;
         let blur = program(
@@ -521,6 +522,11 @@ impl Pipelines {
         sampler(glass, "pyramid");
         sampler(blur, "source");
         sampler(blit, "source");
+        let glass_strokes = unsafe {
+            gl_use_program(glass);
+            let name = "strokes";
+            gl_uniform_location(glass, name.as_ptr(), name.len())
+        };
         let (blur_step, blur_mode) = unsafe {
             gl_use_program(blur);
             let step = "blur_step";
@@ -538,6 +544,7 @@ impl Pipelines {
                 premultiplied,
                 turned,
                 glass,
+                glass_strokes,
                 blur,
                 blit,
                 blur_step,
@@ -828,6 +835,8 @@ fn glass_attribs(base: usize) {
         (7, 100, 4, GL_UNSIGNED_BYTE, 1),
         // the spot's alpha and the pad, read as a vec2 of floats
         (8, 104, 2, GL_FLOAT, 0),
+        // a fused piece: its strokes, and its seams' numbers
+        (9, 112, 4, GL_FLOAT, 0),
     ] {
         unsafe {
             gl_enable_vertex_attrib_array(index);
@@ -1499,6 +1508,10 @@ fn draw_part(
                     );
                     gl_viewport(0, 0, physical.0 as i32, physical.1 as i32);
                     gl_use_program(program);
+                    if run.strokes.1 > 0 {
+                        let own = &tier.batches.strokes[run.strokes.0 as usize..][..run.strokes.1 as usize];
+                        gl_uniform4fv(tier.pipelines.glass_strokes, own.as_ptr().cast::<f32>(), own.len());
+                    }
                     gl_bind_vertex_array(tier.pipelines.vao_glass);
                     gl_bind_buffer(GL_ARRAY_BUFFER, tier.pipelines.glass_buffer);
                     gl_active_texture(GL_TEXTURE0);

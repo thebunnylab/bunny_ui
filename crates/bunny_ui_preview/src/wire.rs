@@ -36,6 +36,8 @@
 //! two-color bytes): a two-color ramp keeps tags 0 and 1 and its bytes.
 //! A line whose figures take one advance each grew the draws once more
 //! (`Draw` tag 13, the `TextLine` bytes): any other line keeps tag 5.
+//! Panes a `glass_container` fused into one piece grew them once more
+//! (`Draw` tag 14): a pane of its own keeps its tag and its bytes.
 
 use std::fmt;
 
@@ -330,6 +332,24 @@ pub struct ImageRef {
     pub mirrored: bool,
 }
 
+/// How the seam between two fused panes is worked — `SeamKind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeamKind {
+    Chamfer,
+    Step,
+    Smooth,
+}
+
+/// How fused panes meet — `GlassJoin`, its seam's numbers beside its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassJoin {
+    pub spacing: f64,
+    pub fillet: f64,
+    pub seam: SeamKind,
+    pub width: f64,
+    pub depth: f64,
+}
+
 /// One draw command — `DrawCommand`, variant for variant.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Draw {
@@ -338,6 +358,9 @@ pub enum Draw {
     /// A pane of glass. One faded under an opacity travels as a tag of
     /// its own (10), so a whole pane is the bytes it was.
     Backdrop { rect: Rect, glass: Glass, corners: Corners },
+    /// Panes fused into one piece, `rect` the box around them. Its glass
+    /// always carries its opacity and whether it shares.
+    FusedGlass { rect: Rect, glass: Glass, join: GlassJoin, panes: Vec<(Rect, Corners)> },
     Shadow { rect: Rect, radius: f64, color: Color, corners: Corners },
     StrokeRect { rect: Rect, color: Color, width: f64, corners: Corners },
     /// One wrapped line: `text` names the string, `range` the byte span of it painted.
@@ -1193,6 +1216,7 @@ tagged_enum!(Weight {
     ExtraLight = 7,
     Light = 8,
 });
+tagged_enum!(SeamKind { Chamfer = 0, Step = 1, Smooth = 2 });
 tagged_enum!(Design { Default = 0, Mono = 1 });
 tagged_enum!(Slant { Upright = 0, Italic = 1 });
 tagged_enum!(Scheme { Light = 0, Dark = 1, Both = 2 });
@@ -1451,6 +1475,25 @@ impl Wire for ImageRef {
     }
 }
 
+impl Wire for GlassJoin {
+    fn put(&self, out: &mut Vec<u8>) {
+        out.f64(self.spacing);
+        out.f64(self.fillet);
+        self.seam.put(out);
+        out.f64(self.width);
+        out.f64(self.depth);
+    }
+    fn get(c: &mut Cursor<'_>) -> Result<Self, Malformed> {
+        Ok(GlassJoin {
+            spacing: c.f64()?,
+            fillet: c.f64()?,
+            seam: SeamKind::get(c)?,
+            width: c.f64()?,
+            depth: c.f64()?,
+        })
+    }
+}
+
 impl Wire for Draw {
     fn put(&self, out: &mut Vec<u8>) {
         match self {
@@ -1477,6 +1520,18 @@ impl Wire for Draw {
                 if faded || glass.shares {
                     out.f64(glass.opacity);
                 }
+            }
+            Draw::FusedGlass { rect, glass, join, panes } => {
+                out.u8(14);
+                rect.put(out);
+                glass.put(out);
+                out.f64(glass.opacity);
+                out.bool(glass.shares);
+                join.put(out);
+                out.list(panes, |out, (rect, corners)| {
+                    rect.put(out);
+                    corners.put(out);
+                });
             }
             Draw::Shadow { rect, radius, color, corners } => {
                 out.u8(3);
@@ -1549,6 +1604,14 @@ impl Wire for Draw {
                 glass.opacity = c.f64()?;
                 glass.shares = true;
                 Draw::Backdrop { rect, glass, corners }
+            }
+            14 => {
+                let (rect, mut glass) = (Rect::get(c)?, Glass::get(c)?);
+                glass.opacity = c.f64()?;
+                glass.shares = c.bool()?;
+                let join = GlassJoin::get(c)?;
+                let panes = c.list(|c| Ok((Rect::get(c)?, Corners::get(c)?)))?;
+                Draw::FusedGlass { rect, glass, join, panes }
             }
             tag => return Err(Malformed::BadTag { what: "Draw", tag }),
         })

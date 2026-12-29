@@ -53,6 +53,7 @@ use std::hash::Hasher;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use bunny_ui_core::glass::slab::{GlassJoin, GlassSeam, GlassSlab, SeamKind, SlabPane};
 use bunny_ui_core::icon;
 use bunny_ui_core::image_engine::{ImageSource, PixelFormat};
 use bunny_ui_core::layout::{self, DisplayList, DrawCommand, ImagePlacement};
@@ -935,7 +936,26 @@ pub fn lower(display: &DisplayList, strings: &mut Strings) -> (Vec<Draw>, Vec<Im
             DrawCommand::Gradient { rect, paint, corner_radius } => {
                 Draw::Gradient { rect: (*rect).into(), paint: (*paint).into(), corners: (*corner_radius).into() }
             }
-            DrawCommand::Backdrop { rect, glass, corner_radius } => {
+            DrawCommand::Backdrop { rect, glass, slab: Some(slab), .. } => {
+                let GlassJoin { spacing, fillet, seam } = slab.join;
+                Draw::FusedGlass {
+                    rect: (*rect).into(),
+                    glass: (*glass).into(),
+                    join: wire::GlassJoin {
+                        spacing,
+                        fillet,
+                        seam: match seam.kind {
+                            SeamKind::Chamfer => wire::SeamKind::Chamfer,
+                            SeamKind::Step => wire::SeamKind::Step,
+                            SeamKind::Smooth => wire::SeamKind::Smooth,
+                        },
+                        width: seam.width,
+                        depth: seam.depth,
+                    },
+                    panes: slab.panes.iter().map(|pane| (pane.rect.into(), pane.corners.into())).collect(),
+                }
+            }
+            DrawCommand::Backdrop { rect, glass, corner_radius, slab: None } => {
                 Draw::Backdrop { rect: (*rect).into(), glass: (*glass).into(), corners: (*corner_radius).into() }
             }
             DrawCommand::Shadow { rect, radius, color, corner_radius } => Draw::Shadow {
@@ -1019,8 +1039,32 @@ pub fn raise(commands: &[Draw], strings: &[String], images: &HashMap<u64, ImageS
                 DrawCommand::Gradient { rect: (*rect).into(), paint: (*paint).into(), corner_radius: (*corners).into() }
             }
             Draw::Backdrop { rect, glass, corners } => {
-                DrawCommand::Backdrop { rect: (*rect).into(), glass: (*glass).into(), corner_radius: (*corners).into() }
+                DrawCommand::Backdrop { rect: (*rect).into(), glass: (*glass).into(), corner_radius: (*corners).into(), slab: None }
             }
+            Draw::FusedGlass { rect, glass, join, panes } => DrawCommand::Backdrop {
+                rect: (*rect).into(),
+                glass: (*glass).into(),
+                corner_radius: layout::Corners::ZERO,
+                slab: Some(Rc::new(GlassSlab {
+                    panes: panes
+                        .iter()
+                        .map(|(rect, corners)| SlabPane { rect: (*rect).into(), corners: (*corners).into() })
+                        .collect(),
+                    join: GlassJoin {
+                        spacing: join.spacing,
+                        fillet: join.fillet,
+                        seam: GlassSeam {
+                            kind: match join.seam {
+                                wire::SeamKind::Chamfer => SeamKind::Chamfer,
+                                wire::SeamKind::Step => SeamKind::Step,
+                                wire::SeamKind::Smooth => SeamKind::Smooth,
+                            },
+                            width: join.width,
+                            depth: join.depth,
+                        },
+                    },
+                })),
+            },
             Draw::Shadow { rect, radius, color, corners } => DrawCommand::Shadow {
                 rect: (*rect).into(),
                 radius: *radius,

@@ -2587,6 +2587,95 @@ pub fn zstack<C: Views>(children: C) -> ZStack<C> {
     }
 }
 
+/// Panes of glass that stand side by side, fused into one piece — see
+/// [`glass_container`].
+#[derive(Clone)]
+pub struct GlassContainer<C> {
+    children: C,
+    join: crate::glass::slab::GlassJoin,
+    site: crate::provenance::Site,
+}
+
+impl<C: Views> View for GlassContainer<C> {
+    crate::__no_body!();
+
+    fn render_node(&self, ctx: &Context, out: &mut NodeList) {
+        let mark = out.layout_mark();
+        let mut children = NodeList::new();
+        self.children.render_into(ctx, &mut children);
+        let (prints, layouts) = children.into_parts();
+        out.push(RenderNode::branch(crate::view::print_label("GlassContainer"), prints));
+        out.push_layout(LayoutNode::GlassContainer {
+            join: self.join,
+            child: Box::new(wrap_layout(layouts)),
+        });
+        crate::provenance::seal(ctx, out, mark, self.site, crate::provenance::NodeKind::GlassContainer, None);
+    }
+}
+
+impl<C> GlassContainer<C> {
+    /// The widest gap two panes are joined across, in px. Zero joins the
+    /// panes that touch and no others.
+    #[must_use]
+    pub fn spacing(mut self, spacing: f64) -> Self {
+        self.join.spacing = spacing;
+        self
+    }
+
+    /// The radius of the concave corner the glass takes where two panes
+    /// meet at a right angle. Zero leaves it sharp.
+    #[must_use]
+    pub fn fillet(mut self, radius: f64) -> Self {
+        self.join.fillet = radius;
+        self
+    }
+
+    /// How the glass is worked where two panes meet.
+    #[must_use]
+    pub fn seam(mut self, seam: crate::glass::slab::GlassSeam) -> Self {
+        self.join.seam = seam;
+        self
+    }
+}
+
+/// `GlassEffectContainer { … }` — the panes of glass inside it that stand
+/// side by side are ONE piece of glass: one outline, one rim around the
+/// whole, a concave corner where two of them meet at a right angle, and a
+/// seam that bends the glass without cutting it.
+///
+/// ```ignore
+/// glass_container(zstack!(header, tools, inspector))
+///     .spacing(8.0)
+///     .fillet(18.0)
+///     .seam(GlassSeam::chamfer())
+/// ```
+///
+/// The panes are ordinary views, at any depth and in any component: each
+/// asks for its glass with `.glass(…)` and its own corners with
+/// `.corner_radius(…)`, and the container finds them. What is fused:
+///
+/// - panes of the SAME material, spots of light apart, no further from
+///   each other than the spacing. Another material stays its own pane.
+/// - the outermost panes. A pane inside a pane is laid on it.
+/// - whole panes. One faded by an opacity, or under a clip, a turn or a
+///   filter that the container is not under, paints by itself.
+///
+/// The piece is painted where the FIRST of its panes stands, under what
+/// all of them hold. It reads what was painted before that, so what it is
+/// to bend goes behind the container. A border and a shadow are still the
+/// view's own and go around its box: leave them off a pane that fuses.
+///
+/// In a page of real elements a browser cannot fuse two boxes, and each
+/// pane stays its own.
+#[track_caller]
+pub fn glass_container<C: Views>(children: C) -> GlassContainer<C> {
+    GlassContainer {
+        children,
+        join: crate::glass::slab::GlassJoin::TUNED,
+        site: crate::provenance::here(),
+    }
+}
+
 /// Equal-width columns with sparse row-major placement and optional child spans.
 #[derive(Clone)]
 pub struct Grid<C> {

@@ -74,10 +74,14 @@ pub struct GlassInstance {
     pub highlight: [u8; 4],
     pub spot_alpha: f32,
     pub opacity: f32, // how much of the pane lands over the scene
+    /// A fused piece: how many strokes draw it (the run says where they
+    /// start), the seam's band, its bend and the fade of a free end. All
+    /// zero for a pane of its own, which is its rounded rect.
+    pub slab: [f32; 4],
 }
 
 const _: () = {
-    assert!(std::mem::size_of::<GlassInstance>() == 112);
+    assert!(std::mem::size_of::<GlassInstance>() == 128);
     assert!(std::mem::offset_of!(GlassInstance, rect) == 0);
     assert!(std::mem::offset_of!(GlassInstance, clip) == 16);
     assert!(std::mem::offset_of!(GlassInstance, radii) == 32);
@@ -88,6 +92,7 @@ const _: () = {
     assert!(std::mem::offset_of!(GlassInstance, highlight) == 100);
     assert!(std::mem::offset_of!(GlassInstance, spot_alpha) == 104);
     assert!(std::mem::offset_of!(GlassInstance, opacity) == 108);
+    assert!(std::mem::offset_of!(GlassInstance, slab) == 112);
 };
 
 /// One text run (or chunk of one): a rectangle of atlas texels copied
@@ -1274,6 +1279,10 @@ pub struct DrawRun {
     /// ([`crate::glass::read_area`]). The blur pyramid is built over this
     /// and nothing more. Empty for every other run.
     pub reads: Box4,
+    /// Glass only: the strokes of the fused piece this run is, as the
+    /// first and the count in the frame's list. Empty for panes of their
+    /// own: a piece is always a run by itself.
+    pub strokes: (u32, u32),
 }
 
 /// Which instance list a run reads: rects (and shadows and ramps), the
@@ -1336,7 +1345,7 @@ fn note_run(runs: &mut Vec<DrawRun>, kind: RunKind, round: u32, index: usize, bo
             break;
         }
     }
-    runs.push(DrawRun { kind, base: index as u32, count: 1, round, levels: 0, reuse: false, bounds, reads: NO_READS });
+    runs.push(DrawRun { kind, base: index as u32, count: 1, round, levels: 0, reuse: false, bounds, reads: NO_READS, strokes: (0, 0) });
 }
 
 /// What a run that is not glass reads of the scene beneath it: nothing.
@@ -1407,9 +1416,93 @@ fn note_glass(
         run.reads = box_union(run.reads, reads);
         *batch = batch.map(|acc| box_union(acc, bounds));
     } else {
-        runs.push(DrawRun { kind: RunKind::Glass, base: index as u32, count: 1, round, levels, reuse: false, bounds, reads });
+        runs.push(DrawRun { kind: RunKind::Glass, base: index as u32, count: 1, round, levels, reuse: false, bounds, reads, strokes: (0, 0) });
         *batch = Some(bounds);
     }
+}
+
+/// One pane's instance: its box, its clip and its material in device px.
+fn glass_instance(snapped: Box4, radii: Corners, paint: &crate::layout::GlassPaint, clip: Box4) -> GlassInstance {
+    GlassInstance {
+        rect: [snapped.0 as f32, snapped.1 as f32, snapped.2 as f32, snapped.3 as f32],
+        clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
+        radii: wire_radii(radii),
+        lens: [
+            paint.blur as f32,
+            paint.refraction_band as f32,
+            paint.refraction_amount as f32,
+            paint.chromatic as f32,
+        ],
+        finish: [
+            paint.highlight_band as f32,
+            paint.highlight_intensity as f32,
+            paint.saturation as f32,
+            paint.brightness as f32,
+        ],
+        touch: [
+            paint.sheen as f32,
+            paint.spot_center.x as f32,
+            paint.spot_center.y as f32,
+            paint.spot_radius as f32,
+        ],
+        tint: [paint.tint.r, paint.tint.g, paint.tint.b, paint.tint.a],
+        highlight: [
+            paint.highlight.r,
+            paint.highlight.g,
+            paint.highlight.b,
+            paint.highlight.a,
+        ],
+        spot_alpha: paint.spot_alpha as f32,
+        opacity: paint.opacity.min(1.0) as f32,
+        slab: [0.0; 4],
+    }
+}
+
+/// What a pane reads of the scene. The quad is the box cut by the clip:
+/// only those pixels shade, so only their lens reads.
+fn glass_reads(visible: Box4, paint: &crate::layout::GlassPaint) -> Box4 {
+    crate::glass::read_area(
+        (visible.0 as f64, visible.1 as f64, visible.2 as f64, visible.3 as f64),
+        paint,
+    )
+}
+
+/// A fused piece as one run of its quads, all reading one capture. The
+/// run's index, or nothing when the clip shows none of it.
+fn push_slab(
+    (panes, strokes, runs): (&mut Vec<GlassInstance>, &mut Vec<crate::glass::slab::Stroke>, &mut Vec<DrawRun>),
+    cut: &crate::glass::slab::Cut,
+    worked: crate::glass::Worked,
+    paint: &crate::layout::GlassPaint,
+    clip: Box4,
+    round: u32,
+) -> Option<usize> {
+    let base = panes.len();
+    let count = cut.strokes.len();
+    let mut shown: Option<Box4> = None;
+    for quad in &cut.quads {
+        let Some(visible) = box_intersect(*quad, clip) else { continue };
+        shown = Some(shown.map_or(visible, |all| box_union(all, visible)));
+        panes.push(GlassInstance {
+            slab: [count as f32, worked.width as f32, worked.depth as f32, worked.fade as f32],
+            ..glass_instance(*quad, Corners::ZERO, paint, clip)
+        });
+    }
+    let bounds = shown?;
+    let first = strokes.len();
+    strokes.extend_from_slice(&cut.strokes);
+    runs.push(DrawRun {
+        kind: RunKind::Glass,
+        base: base as u32,
+        count: (panes.len() - base) as u32,
+        round,
+        levels: crate::glass::levels_for(paint.blur) as u32,
+        reuse: false,
+        bounds,
+        reads: glass_reads(bounds, &paint.reaching(worked.depth)),
+        strokes: (first as u32, count as u32),
+    });
+    Some(runs.len() - 1)
 }
 
 /// The instance lists of one frame, retained so their capacity survives
@@ -1419,6 +1512,9 @@ pub struct FrameBatches {
     pub rects: Vec<RectInstance>,
     pub sprites: Vec<SpriteInstance>,
     pub glass: Vec<GlassInstance>,
+    /// What draws the frame's fused pieces ([`crate::glass::slab`]): a
+    /// run's own are the ones it names.
+    pub strokes: Vec<crate::glass::slab::Stroke>,
     pub turned: Vec<TurnedInstance>,
     pub runs: Vec<DrawRun>,
     /// The frame's interned curves — slot 0 is always [`NO_ROUND`].
@@ -1565,6 +1661,7 @@ fn walk(
     batches.rects.clear();
     batches.sprites.clear();
     batches.glass.clear();
+    batches.strokes.clear();
     batches.turned.clear();
     batches.runs.clear();
     batches.textures.clear();
@@ -1640,53 +1737,47 @@ fn walk(
                 push_rect(out, snapped, clip, *color, radii, 0.0, KIND_FILL, 0.0);
                 note_run(&mut batches.runs, RunKind::Rects, round_of(&clips), out.len() - 1, rect_box(&out[out.len() - 1]));
             }
-            DrawCommand::Backdrop { rect, glass, corner_radius } => {
+            DrawCommand::Backdrop { rect, glass, corner_radius, slab } => {
                 let Some(clip) = effective_clip(&clips, whole) else { continue };
+                let paint = glass.scaled(factor);
+                // a fused piece is a run by itself: its quads never cover
+                // each other, so one capture and one draw are all of it
+                if let Some(slab) = slab {
+                    if let Some(cut) = slab.cut(factor) {
+                        let worked = crate::glass::Worked::of(&slab.join, factor);
+                        let lists = (&mut batches.glass, &mut batches.strokes, &mut batches.runs);
+                        if let Some(run) = push_slab(lists, &cut, worked, &paint, clip, round_of(&clips)) {
+                            capture = Some(run);
+                            glass_batch = None;
+                        }
+                        continue;
+                    }
+                    // too intricate to say: the panes stay their own
+                    for pane in &slab.panes {
+                        let snapped = snap_scaled(pane.rect, factor);
+                        let Some(visible) = box_intersect(snapped, clip) else { continue };
+                        batches.glass.push(glass_instance(snapped, corner_clamp(pane.corners * factor, snapped), &paint, clip));
+                        note_glass(
+                            &mut batches.runs,
+                            round_of(&clips),
+                            batches.glass.len() - 1,
+                            visible,
+                            glass_reads(visible, &paint),
+                            crate::glass::levels_for(paint.blur) as u32,
+                            &mut glass_batch,
+                        );
+                        capture = Some(batches.runs.len() - 1);
+                    }
+                    continue;
+                }
                 let snapped = snap_scaled(*rect, factor);
                 if snapped.2 <= snapped.0 || snapped.3 <= snapped.1 {
                     continue;
                 }
                 let Some(visible) = box_intersect(snapped, clip) else { continue };
                 let radii = corner_clamp(corner_radius * factor, snapped);
-                let paint = glass.scaled(factor);
-                batches.glass.push(GlassInstance {
-                    rect: [snapped.0 as f32, snapped.1 as f32, snapped.2 as f32, snapped.3 as f32],
-                    clip: [clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32],
-                    radii: wire_radii(radii),
-                    lens: [
-                        paint.blur as f32,
-                        paint.refraction_band as f32,
-                        paint.refraction_amount as f32,
-                        paint.chromatic as f32,
-                    ],
-                    finish: [
-                        paint.highlight_band as f32,
-                        paint.highlight_intensity as f32,
-                        paint.saturation as f32,
-                        paint.brightness as f32,
-                    ],
-                    touch: [
-                        paint.sheen as f32,
-                        paint.spot_center.x as f32,
-                        paint.spot_center.y as f32,
-                        paint.spot_radius as f32,
-                    ],
-                    tint: [paint.tint.r, paint.tint.g, paint.tint.b, paint.tint.a],
-                    highlight: [
-                        paint.highlight.r,
-                        paint.highlight.g,
-                        paint.highlight.b,
-                        paint.highlight.a,
-                    ],
-                    spot_alpha: paint.spot_alpha as f32,
-                    opacity: paint.opacity.min(1.0) as f32,
-                });
-                // the quad is the box cut by the clip: only those pixels
-                // shade, so only their lens reads the scene
-                let reads = crate::glass::read_area(
-                    (visible.0 as f64, visible.1 as f64, visible.2 as f64, visible.3 as f64),
-                    &paint,
-                );
+                batches.glass.push(glass_instance(snapped, radii, &paint, clip));
+                let reads = glass_reads(visible, &paint);
                 let levels = crate::glass::levels_for(paint.blur) as u32;
                 if paint.shares
                     && let Some(taken) = capture
@@ -1708,6 +1799,7 @@ fn walk(
                         reuse: true,
                         bounds: visible,
                         reads,
+                        strokes: (0, 0),
                     });
                     glass_batch = None;
                 } else {
@@ -3471,6 +3563,7 @@ mod tests {
                 rect: outer,
                 glass: crate::layout::Glass::regular().blur(2.0).resolve(outer),
                 corner_radius: Corners::ZERO,
+                slab: None,
             });
             display.push(DrawCommand::Backdrop {
                 rect: inner,
@@ -3479,6 +3572,7 @@ mod tests {
                     ..crate::layout::Glass::frosted().resolve(inner)
                 },
                 corner_radius: Corners::ZERO,
+                slab: None,
             });
             let mut ground = RecordingGround::default();
             let mut atlas = RunAtlas::new();
@@ -3514,6 +3608,7 @@ mod tests {
             rect: inner,
             glass: crate::layout::GlassPaint { shares: true, ..crate::layout::Glass::frosted().resolve(inner) },
             corner_radius: Corners::ZERO,
+            slab: None,
         });
         assert_eq!(glass_batches(&display), vec![1]);
     }
@@ -3539,6 +3634,7 @@ mod tests {
             rect,
             glass: crate::layout::Glass::frosted().resolve(rect),
             corner_radius: Corners::ZERO,
+            slab: None,
         }
     }
 
@@ -3580,7 +3676,7 @@ mod tests {
             glass.opacity = opacity;
             let display = DisplayList::from(vec![
                 pane(at(10.0, 10.0, 40.0, 40.0)),
-                DrawCommand::Backdrop { rect, glass, corner_radius: Corners::ZERO },
+                DrawCommand::Backdrop { rect, glass, corner_radius: Corners::ZERO, slab: None },
             ]);
             let mut batches = FrameBatches::default();
             build_frame(
@@ -3657,6 +3753,7 @@ mod tests {
             rect: at(80.0, 90.0, 200.0, 200.0),
             glass,
             corner_radius: Corners::all(12.0),
+            slab: None,
         });
         display.push(DrawCommand::PopClip);
         let mut ground = RecordingGround::default();
@@ -3693,7 +3790,7 @@ mod tests {
     fn the_pane_instance_holds_its_layout() {
         // the const asserts already gate the build; this pins the
         // numbers in a place a person reads
-        assert_eq!(std::mem::size_of::<GlassInstance>(), 112);
+        assert_eq!(std::mem::size_of::<GlassInstance>(), 128);
         assert_eq!(std::mem::offset_of!(GlassInstance, tint), 96);
     }
 

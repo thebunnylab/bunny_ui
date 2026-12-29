@@ -19,6 +19,7 @@ layout(location = 5) in vec4 a_touch;
 layout(location = 6) in vec4 a_tint;
 layout(location = 7) in vec4 a_highlight;
 layout(location = 8) in vec2 a_spot;
+layout(location = 9) in vec4 a_slab;
 
 layout(location = 0) flat out vec4 v_rect;
 layout(location = 1) flat out vec4 v_radii;
@@ -29,6 +30,7 @@ layout(location = 5) flat out vec4 v_tint;
 layout(location = 6) flat out vec4 v_highlight;
 layout(location = 7) flat out float v_spot_alpha;
 layout(location = 8) flat out float v_opacity;
+layout(location = 9) flat out vec4 v_slab;
 
 vec2 unit_corners[6] = vec2[6](
     vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0),
@@ -51,4 +53,5 @@ void main() {
     v_highlight = a_highlight;
     v_spot_alpha = a_spot.x;
     v_opacity = a_spot.y;
+    v_slab = a_slab;
 }

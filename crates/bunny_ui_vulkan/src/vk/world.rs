@@ -232,10 +232,8 @@ const IMAGE_ASPECT_DEPTH: u32 = 0x2;
 const IMAGE_LAYOUT_DEPTH_ATTACHMENT: u32 = 3;
 const MEMORY_PROPERTY_LAZILY_ALLOCATED: u32 = 0x10;
 const BUFFER_USAGE_UNIFORM: u32 = 0x10;
-const BUFFER_USAGE_STORAGE: u32 = 0x20;
 const BUFFER_USAGE_INDEX: u32 = 0x40;
 const DESCRIPTOR_TYPE_UNIFORM_BUFFER: u32 = 6;
-const DESCRIPTOR_TYPE_STORAGE_BUFFER: u32 = 7;
 const VERTEX_INPUT_RATE_VERTEX: u32 = 0;
 const INDEX_TYPE_UINT32: u32 = 1;
 const ATTACHMENT_STORE_DONT_CARE: u32 = 1;
@@ -284,13 +282,6 @@ struct PipelineDepthStencil {
     back: StencilOpState,
     min_bounds: f32,
     max_bounds: f32,
-}
-
-#[repr(C)]
-struct DescriptorBufferInfo {
-    buffer: BufferHandle,
-    offset: u64,
-    range: u64,
 }
 
 /// The draw's values the shaders read as push constants.

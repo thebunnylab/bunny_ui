@@ -95,7 +95,7 @@ const FULL_VERT_SPV: &[u8] = include_bytes!("shaders/full.vert.spv");
 const BLUR_FRAG_SPV: &[u8] = include_bytes!("shaders/blur.frag.spv");
 const BLIT_FRAG_SPV: &[u8] = include_bytes!("shaders/blit.frag.spv");
 
-/// The 56-byte push range every pipeline shares — layout mirrored in
+/// The 60-byte push range every pipeline shares — layout mirrored in
 /// each shader's `Push` block, asserts are the defense against drift.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -107,13 +107,17 @@ struct Push {
     /// far under the 128 every device promises.
     round_radii: [f32; 4],
     viewport: [f32; 2],
+    /// Where a fused piece's strokes start in the frame's buffer of them.
+    /// The glass fragment alone reads it.
+    first_stroke: u32,
 }
 
 const _: () = {
-    assert!(std::mem::size_of::<Push>() == 56);
+    assert!(std::mem::size_of::<Push>() == 60);
     assert!(std::mem::offset_of!(Push, quad) == 16);
     assert!(std::mem::offset_of!(Push, round_radii) == 32);
     assert!(std::mem::offset_of!(Push, viewport) == 48);
+    assert!(std::mem::offset_of!(Push, first_stroke) == 56);
 };
 
 // MARK: - FFI border (dlopen the door, GetInstanceProcAddr the hallway)
@@ -222,6 +226,7 @@ const IMAGE_USAGE_COLOR_ATTACHMENT: u32 = 0x10;
 const BUFFER_USAGE_TRANSFER_SRC: u32 = 0x1;
 const BUFFER_USAGE_TRANSFER_DST: u32 = 0x2;
 const BUFFER_USAGE_VERTEX: u32 = 0x80;
+const BUFFER_USAGE_STORAGE: u32 = 0x20;
 
 const MEMORY_PROPERTY_DEVICE_LOCAL: u32 = 0x1;
 const MEMORY_PROPERTY_HOST_VISIBLE: u32 = 0x2;
@@ -285,6 +290,7 @@ const FILTER_LINEAR: u32 = 1;
 const SAMPLER_MIPMAP_MODE_LINEAR: u32 = 1;
 const SAMPLER_ADDRESS_CLAMP_TO_EDGE: u32 = 2;
 const DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: u32 = 1;
+const DESCRIPTOR_TYPE_STORAGE_BUFFER: u32 = 7;
 const IMAGE_VIEW_TYPE_2D: u32 = 1;
 const IMAGE_TYPE_2D: u32 = 1;
 const IMAGE_TILING_OPTIMAL: u32 = 0;
@@ -795,6 +801,13 @@ struct DescriptorImageInfo {
     sampler: Sampler,
     image_view: ImageView,
     layout: u32,
+}
+
+#[repr(C)]
+struct DescriptorBufferInfo {
+    buffer: BufferHandle,
+    offset: u64,
+    range: u64,
 }
 
 #[repr(C)]
@@ -1578,6 +1591,9 @@ struct VkStack {
     memory: PhysicalDeviceMemoryProperties,
     sampler: Sampler,
     set_layout: DescriptorSetLayout,
+    /// The second set of the glass pipeline: the strokes of the frame's
+    /// fused pieces, one buffer a slot.
+    strokes_layout: DescriptorSetLayout,
     descriptor_pool: DescriptorPool,
     pipeline_layout: PipelineLayout,
     render_pass: RenderPass,
@@ -1886,20 +1902,35 @@ impl VkStack {
                 std::ptr::null(),
                 &mut set_layout,
             );
+            let strokes_binding =
+                DescriptorSetLayoutBinding { descriptor_type: DESCRIPTOR_TYPE_STORAGE_BUFFER, ..binding };
+            let strokes_info =
+                DescriptorSetLayoutCreateInfo { bindings: &strokes_binding, ..layout_info };
+            let mut strokes_layout: DescriptorSetLayout = 0;
+            (fns.create_descriptor_set_layout)(
+                device,
+                &strokes_info,
+                std::ptr::null(),
+                &mut strokes_layout,
+            );
             // a set lives as long as its picture and is given back with it:
             // a pool that only ever handed sets out ran dry after its 64th
             // picture, however few were alive
-            let pool_size = DescriptorPoolSize {
-                descriptor_type: DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                count: 1024,
-            };
+            let pool_sizes = [
+                DescriptorPoolSize {
+                    descriptor_type: DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    count: 1024,
+                },
+                // one a slot of the ring
+                DescriptorPoolSize { descriptor_type: DESCRIPTOR_TYPE_STORAGE_BUFFER, count: 3 },
+            ];
             let pool_info = DescriptorPoolCreateInfo {
                 s_type: ST_DESCRIPTOR_POOL_CREATE,
                 p_next: std::ptr::null(),
                 flags: DESCRIPTOR_POOL_FREE_SETS,
-                max_sets: 1024,
-                pool_size_count: 1,
-                pool_sizes: &pool_size,
+                max_sets: 1024 + 3,
+                pool_size_count: pool_sizes.len() as u32,
+                pool_sizes: pool_sizes.as_ptr(),
             };
             let mut descriptor_pool: DescriptorPool = 0;
             (fns.create_descriptor_pool)(
@@ -1913,12 +1944,15 @@ impl VkStack {
                 offset: 0,
                 size: std::mem::size_of::<Push>() as u32,
             };
+            // every pipeline shares the layout, and only the glass one's
+            // fragment names the second set: the others draw without it
+            let set_layouts = [set_layout, strokes_layout];
             let pipeline_layout_info = PipelineLayoutCreateInfo {
                 s_type: ST_PIPELINE_LAYOUT_CREATE,
                 p_next: std::ptr::null(),
                 flags: 0,
-                set_layout_count: 1,
-                set_layouts: &set_layout,
+                set_layout_count: set_layouts.len() as u32,
+                set_layouts: set_layouts.as_ptr(),
                 push_range_count: 1,
                 push_ranges: &push_range,
             };
@@ -2063,6 +2097,7 @@ impl VkStack {
             (fns.create_command_pool)(device, &pool_info, std::ptr::null(), &mut command_pool);
             if sampler == 0
                 || set_layout == 0
+                || strokes_layout == 0
                 || descriptor_pool == 0
                 || pipeline_layout == 0
                 || render_pass == 0
@@ -2090,6 +2125,7 @@ impl VkStack {
                 memory,
                 sampler,
                 set_layout,
+                strokes_layout,
                 descriptor_pool,
                 pipeline_layout,
                 render_pass,
@@ -2381,8 +2417,8 @@ impl VkStack {
         });
         // and a knockout rides the rect's, under another blend
         let erase_binding = VertexInputBinding { ..rect_binding };
-        // a pane's instance: six vec4 and two normalized ubyte4, the
-        // 112-byte lattice every tier shares
+        // a pane's instance: seven vec4 and two normalized ubyte4, the
+        // 128-byte lattice every tier shares
         let glass_binding = VertexInputBinding {
             binding: 0,
             stride: std::mem::size_of::<GlassInstance>() as u32,
@@ -2398,6 +2434,7 @@ impl VkStack {
             VertexInputAttribute { location: 6, binding: 0, format: FORMAT_R8G8B8A8_UNORM_ATTR, offset: 96 },
             VertexInputAttribute { location: 7, binding: 0, format: FORMAT_R8G8B8A8_UNORM_ATTR, offset: 100 },
             VertexInputAttribute { location: 8, binding: 0, format: FORMAT_R32G32_SFLOAT, offset: 104 },
+            VertexInputAttribute { location: 9, binding: 0, format: FORMAT_R32G32B32A32_SFLOAT, offset: 112 },
         ];
         // a pass that covers its whole destination has nothing to blend
         // with: the blur and the blit REPLACE what they write
@@ -2733,11 +2770,9 @@ impl Drop for VkStack {
                 self.descriptor_pool,
                 std::ptr::null(),
             );
-            (self.fns.destroy_descriptor_set_layout)(
-                self.device,
-                self.set_layout,
-                std::ptr::null(),
-            );
+            for layout in [self.set_layout, self.strokes_layout] {
+                (self.fns.destroy_descriptor_set_layout)(self.device, layout, std::ptr::null());
+            }
             (self.fns.destroy_sampler)(self.device, self.sampler, std::ptr::null());
             (self.fns.destroy_device)(self.device, std::ptr::null());
             destroy_surface_raw(self.wsi.as_ref(), self.instance, self.surface);
@@ -3254,6 +3289,14 @@ struct VkSlot {
     glass_memory: DeviceMemory,
     glass_map: *mut u8,
     glass_capacity: usize,
+    /// The strokes of the frame's fused panes, and the set that reads
+    /// them: it lives as long as the slot, and is pointed again whenever
+    /// the buffer is made again.
+    strokes: BufferHandle,
+    strokes_memory: DeviceMemory,
+    strokes_map: *mut u8,
+    strokes_capacity: usize,
+    strokes_set: DescriptorSet,
     turned: BufferHandle,
     turned_memory: DeviceMemory,
     turned_map: *mut u8,
@@ -3308,6 +3351,17 @@ impl VkSlot {
             if fence == 0 || acquire == 0 || render == 0 {
                 return None;
             }
+            let strokes = DescriptorSetAllocateInfo {
+                s_type: ST_DESCRIPTOR_SET_ALLOCATE,
+                p_next: std::ptr::null(),
+                pool: stack.descriptor_pool,
+                count: 1,
+                layouts: &stack.strokes_layout,
+            };
+            let mut strokes_set: DescriptorSet = 0;
+            if !ok((stack.fns.allocate_descriptor_sets)(stack.device, &strokes, &mut strokes_set)) {
+                return None;
+            }
             Some(VkSlot {
                 command,
                 fence,
@@ -3329,6 +3383,11 @@ impl VkSlot {
                 glass_memory: 0,
                 glass_map: std::ptr::null_mut(),
                 glass_capacity: 0,
+                strokes: 0,
+                strokes_memory: 0,
+                strokes_map: std::ptr::null_mut(),
+                strokes_capacity: 0,
+                strokes_set,
                 turned: 0,
                 turned_memory: 0,
                 turned_map: std::ptr::null_mut(),
@@ -3347,6 +3406,7 @@ impl VkSlot {
         map: &mut *mut u8,
         capacity: &mut usize,
         needed: usize,
+        usage: u32,
     ) -> bool {
         if needed == 0 || *capacity >= needed {
             return true;
@@ -3360,7 +3420,7 @@ impl VkSlot {
         let grown = needed.next_multiple_of(64 * 64);
         let Some((new_buffer, new_memory, new_map)) = stack.buffer(
             grown as u64,
-            BUFFER_USAGE_VERTEX,
+            usage,
             MEMORY_PROPERTY_HOST_VISIBLE | MEMORY_PROPERTY_HOST_COHERENT,
         ) else {
             return false;
@@ -3369,6 +3429,45 @@ impl VkSlot {
         *memory = new_memory;
         *map = new_map;
         *capacity = grown;
+        true
+    }
+
+    /// Room for the frame's strokes, and the set pointed at it. A frame
+    /// with glass has the buffer even with no fused piece in it: the
+    /// fragment names it, so a draw wants something bound there.
+    fn ensure_strokes(&mut self, stack: &VkStack, batches: &FrameBatches) -> bool {
+        if batches.glass.is_empty() {
+            return true;
+        }
+        let needed = std::mem::size_of_val(batches.strokes.as_slice()).max(16);
+        let held = self.strokes_capacity;
+        if !VkSlot::ensure_side(
+            stack,
+            &mut self.strokes,
+            &mut self.strokes_memory,
+            &mut self.strokes_map,
+            &mut self.strokes_capacity,
+            needed,
+            BUFFER_USAGE_STORAGE,
+        ) {
+            return false;
+        }
+        if self.strokes_capacity != held {
+            let info = DescriptorBufferInfo { buffer: self.strokes, offset: 0, range: self.strokes_capacity as u64 };
+            let write = WriteDescriptorSet {
+                s_type: ST_WRITE_DESCRIPTOR_SET,
+                p_next: std::ptr::null(),
+                set: self.strokes_set,
+                binding: 0,
+                array_element: 0,
+                count: 1,
+                descriptor_type: DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                image_info: std::ptr::null(),
+                buffer_info: (&raw const info).cast(),
+                texel_view: std::ptr::null(),
+            };
+            unsafe { (stack.fns.update_descriptor_sets)(stack.device, 1, &write, 0, std::ptr::null()) };
+        }
         true
     }
 
@@ -3748,6 +3847,7 @@ fn record_frame(
             quad: [0.0; 4],
             round_radii: [0.0; 4],
             viewport: [extent.0 as f32, extent.1 as f32],
+            first_stroke: 0,
         };
         let push_all = |command: CommandBuffer, push: &Push| {
             (fns.cmd_push_constants)(
@@ -3955,6 +4055,7 @@ fn build_pyramid(
                     quad: [inv.0, inv.1, direction.0, direction.1],
                     round_radii: [0.0; 4],
                     viewport: [width as f32, height as f32],
+                    first_stroke: 0,
                 };
                 (fns.cmd_push_constants)(
                     command,
@@ -3986,6 +4087,7 @@ fn draw_glass(
         let round: &RoundClip = &batches.rounds[run.round as usize];
         push.round_box = round.box4;
         push.round_radii = round.radii;
+        push.first_stroke = run.strokes.0;
         (fns.cmd_push_constants)(
             command,
             stack.pipeline_layout,
@@ -4000,8 +4102,8 @@ fn draw_glass(
             PIPELINE_BIND_POINT_GRAPHICS,
             stack.pipeline_layout,
             0,
-            1,
-            &glass.ping.set,
+            2,
+            [glass.ping.set, slot.strokes_set].as_ptr(),
             0,
             std::ptr::null(),
         );
@@ -4025,6 +4127,7 @@ fn upload_instances(stack: &VkStack, slot: &mut VkSlot, batches: &FrameBatches) 
         &mut slot.turned_map,
         &mut slot.turned_capacity,
         turned_len,
+        BUFFER_USAGE_VERTEX,
     ) || !VkSlot::ensure_side(
         stack,
         &mut slot.rects,
@@ -4032,6 +4135,7 @@ fn upload_instances(stack: &VkStack, slot: &mut VkSlot, batches: &FrameBatches) 
         &mut slot.rects_map,
         &mut slot.rects_capacity,
         rects_len,
+        BUFFER_USAGE_VERTEX,
     ) || !VkSlot::ensure_side(
         stack,
         &mut slot.sprites,
@@ -4039,6 +4143,7 @@ fn upload_instances(stack: &VkStack, slot: &mut VkSlot, batches: &FrameBatches) 
         &mut slot.sprites_map,
         &mut slot.sprites_capacity,
         sprites_len,
+        BUFFER_USAGE_VERTEX,
     ) || !VkSlot::ensure_side(
         stack,
         &mut slot.glass,
@@ -4046,7 +4151,8 @@ fn upload_instances(stack: &VkStack, slot: &mut VkSlot, batches: &FrameBatches) 
         &mut slot.glass_map,
         &mut slot.glass_capacity,
         glass_len,
-    ) {
+        BUFFER_USAGE_VERTEX,
+    ) || !slot.ensure_strokes(stack, batches) {
         return false;
     }
     unsafe {
@@ -4069,6 +4175,13 @@ fn upload_instances(stack: &VkStack, slot: &mut VkSlot, batches: &FrameBatches) 
                 batches.glass.as_ptr() as *const u8,
                 slot.glass_map,
                 glass_len,
+            );
+        }
+        if !batches.strokes.is_empty() {
+            std::ptr::copy_nonoverlapping(
+                batches.strokes.as_ptr() as *const u8,
+                slot.strokes_map,
+                std::mem::size_of_val(batches.strokes.as_slice()),
             );
         }
         if turned_len > 0 {
@@ -6154,7 +6267,7 @@ mod tests {
 
     #[test]
     fn the_push_range_holds_its_layout() {
-        assert_eq!(std::mem::size_of::<Push>(), 56);
+        assert_eq!(std::mem::size_of::<Push>(), 60);
         assert_eq!(std::mem::offset_of!(Push, quad), 16);
         assert_eq!(std::mem::offset_of!(Push, round_radii), 32);
         assert_eq!(std::mem::offset_of!(Push, viewport), 48);
@@ -6269,6 +6382,27 @@ mod tests {
             share * 100.0,
             share_beyond * 100.0
         );
+    }
+
+    /// Panes fused into one piece, by each seam: the outline, the concave
+    /// corners and the seams are the raster's, and the pane that comes
+    /// after the piece is still a pane of its own.
+    #[test]
+    fn a_fused_piece_matches_the_raster() {
+        if !device_present() {
+            return;
+        }
+        use bunny_ui::gpu::scenes;
+        let (width, height) = (scenes::SIZE.width as usize * 2, scenes::SIZE.height as usize * 2);
+        for index in scenes::FUSED {
+            let (display, label) = scenes::scene(index);
+            let cpu = rasterize_with(&display, width, height, 2, Color::CANVAS, &PixelFont, &RawImages::default())
+                .to_rgba_bytes();
+            let mut gpu = OffscreenVk::new(width, height).expect("offscreen gpu");
+            gpu.present_wait(&display, 2, Color::CANVAS, &PixelFont, &RawImages::default());
+            let (worst, share) = glass_gate((3, 0.005), (12, 0.10));
+            assert_glass_close(&gpu.read_rgba(), &cpu, worst, share, label);
+        }
     }
 
     #[test]
