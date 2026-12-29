@@ -13,6 +13,7 @@ pub mod capture;
 pub mod cdp;
 pub mod chrome;
 pub mod compare;
+pub mod glass;
 pub mod site;
 pub mod ws;
 

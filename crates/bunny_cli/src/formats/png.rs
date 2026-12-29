@@ -14,6 +14,17 @@ pub const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n
 /// `rgba` — `width × height` pixels of four bytes, rows top down — as a
 /// PNG. The wrong number of bytes is refused by name.
 pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
+    write(width, height, rgba, false)
+}
+
+/// [`encode`], with the chunk that says the samples are sRGB. A reader
+/// that manages colour shows such a picture as it is; an untagged one is
+/// shown by whatever the reader assumes.
+pub fn encode_srgb(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
+    write(width, height, rgba, true)
+}
+
+fn write(width: u32, height: u32, rgba: &[u8], srgb: bool) -> Result<Vec<u8>> {
     let row = width as usize * 4;
     if rgba.len() != row * height as usize {
         return Err(Error::new(format!("{} bytes are not {width}×{height} RGBA pixels", rgba.len())));
@@ -33,6 +44,9 @@ pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(zlib.len() + 64);
     out.extend_from_slice(&SIGNATURE);
     chunk(&mut out, b"IHDR", &ihdr);
+    if srgb {
+        chunk(&mut out, b"sRGB", &[0]); // the perceptual intent
+    }
     chunk(&mut out, b"IDAT", &zlib);
     chunk(&mut out, b"IEND", &[]);
     Ok(out)
@@ -160,6 +174,21 @@ mod tests {
         assert_eq!(&png[png.len() - 12..], &[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82]);
         assert!(encode(2, 2, &[0; 4]).is_err(), "the wrong number of bytes is refused");
         assert_eq!(size(b"not a png at all, not at all"), None);
+    }
+
+    /// A picture that says it is sRGB says so before its pixels, and is
+    /// the same picture otherwise: whoever shows it must not guess.
+    #[test]
+    fn a_picture_can_name_its_colour_space() {
+        let rgba = [255, 0, 0, 255, 0, 0, 255, 128];
+        let png = encode_srgb(2, 1, &rgba).unwrap();
+        assert_eq!(&png[37..41], b"sRGB", "right after the header");
+        assert_eq!(u32::from_be_bytes(png[33..37].try_into().unwrap()), 1);
+        assert_eq!(png[41], 0, "perceptual");
+        assert_eq!(&png[42..46], &zip::crc32(&png[37..42]).to_be_bytes());
+        assert_eq!(&png[50..54], b"IDAT");
+        assert_eq!(decode(&png).unwrap(), (2, 1, rgba.to_vec()));
+        assert_eq!(png.len(), encode(2, 1, &rgba).unwrap().len() + 13);
     }
 
     #[test]

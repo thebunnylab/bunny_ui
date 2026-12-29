@@ -1,0 +1,17 @@
+# A scene of the glass harness: the window's content in points, then one
+# pane per line. Both apps read this file, so the two sides cannot
+# disagree on where a pane is.
+#
+# kind	name	x	y	width	height	radius	shape
+#
+# `x` and `y` run from the content's top left. `shape` is `rect` (the
+# radius rounds its four corners, circular arcs), `capsule` or `circle`.
+# Panes keep 64 points from each other and 40 from the content's edge,
+# so every pane has a halo of its own and the window's rounded corners
+# stay out of every zone.
+window	800	600
+pane	card	60	60	320	200	28	rect
+pane	pill	450	90	280	56	28	capsule
+pane	dot	558	210	64	64	32	circle
+pane	sheet	60	340	440	200	40	rect
+pane	chip	580	420	140	44	12	rect
