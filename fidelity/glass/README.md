@@ -42,6 +42,7 @@ cargo run -p bunny-cli --release -- fidelity glass
 | `--recapture` | Capture the system's glass again where its picture is kept |
 | `--check-determinism` | Capture both windows twice and compare the two |
 | `--bless` | Write the numbers that shrank, and new cases, into `baseline.tsv` |
+| `--accept CASE` | With `--bless`: write this case's zones that grew too (may repeat; below) |
 
 macOS 26 or later, with Xcode's command line tools: the two Swift
 programs are built with `swiftc` the first time, and again when their
@@ -158,6 +159,18 @@ A sweep fails when a zone is worse. `--bless` writes the zones that are
 better and the cases that are new — never the ones that held, or the
 slack would let them creep — and refuses while any is worse, while a
 gate fails, or with `--knobs`.
+
+A material fitted again trades one zone for others, and such a trade is
+a decision, so it is made by name:
+
+```sh
+bunny fidelity glass --bless --accept shapes/dots/clear/light@2x
+```
+
+`--accept` takes a case as a sweep prints it, may repeat, and lets the
+bless write that case's zones that grew. A case named where nothing grew
+refuses the bless, so a list of accepted cases never outlives its reason.
+Say in the commit which zones were accepted and why.
 
 A sweep on another build of macOS warns: the reference may have moved.
 

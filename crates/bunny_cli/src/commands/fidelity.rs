@@ -37,6 +37,7 @@ pub const OPTIONS: &[Opt] = &[
     Opt::value("background", "NAME", "glass: the picture behind the panes — edges, dots, grid, flat, clouds (may repeat)"),
     Opt::value("variant", "NAME", "glass: the material — regular, clear, or none for the scene without panes (may repeat)"),
     Opt::value("scheme", "NAME", "glass: the appearance — light, dark (may repeat)"),
+    Opt::value("accept", "CASE", "glass: with --bless, write this case's zones that grew too (may repeat)"),
     Opt::value("knobs", "LIST", "glass: knobs laid over bunny's material, as blur=12,refraction=16/24"),
     Opt::value("pane", "NAME", "glass fit: count this pane alone (may repeat)"),
     Opt::value("rounds", "N", "glass fit: how many times the search goes over the knobs (default 4)"),
@@ -76,9 +77,13 @@ pub fn run(matches: &Matches) -> Result<()> {
                 schemes: owned("scheme"),
                 knobs: matches.value("knobs").unwrap_or_default().to_owned(),
                 bless: matches.flag("bless"),
+                accept: owned("accept"),
                 check_determinism: matches.flag("check-determinism"),
                 recapture: matches.flag("recapture"),
             };
+            if !options.accept.is_empty() && !options.bless {
+                return Err(Error::usage("--accept goes with --bless: it names the cases whose grown zones a bless writes"));
+            }
             if glass::sweep(&options)? {
                 Ok(())
             } else {

@@ -57,6 +57,11 @@ pub struct Options {
     pub knobs: String,
     /// Write the numbers that shrank into the baseline.
     pub bless: bool,
+    /// Cases, by the names a sweep prints, whose zones that grew a bless
+    /// writes too. A material fitted again trades one zone for others,
+    /// and the trade is somebody's decision: it is made by naming the
+    /// case here, never by the sweep.
+    pub accept: Vec<String>,
     /// Capture both windows twice and require the same bytes.
     pub check_determinism: bool,
     /// Capture the reference again where a picture of it is kept.
@@ -373,6 +378,18 @@ fn measure(ground: &Ground, scene: &Scene, case: &Case, options: &Options) -> Re
 /// A measured score against the table.
 pub type Judged = (table::Key, Verdict, baseline::Score);
 
+/// Whether a bless writes a zone: one that shrank or is new always, one
+/// that grew only where its case was named to `--accept`, one that held
+/// never — written again each time, the slack of the rule would let it
+/// creep.
+fn written(verdict: Verdict, case: &str, accept: &[String]) -> bool {
+    match verdict {
+        Verdict::Better | Verdict::New => true,
+        Verdict::Worse => accept.iter().any(|name| name == case),
+        Verdict::Same => false,
+    }
+}
+
 /// Captures every case, compares, reports, and holds the numbers against
 /// the baseline. `Ok(false)` when a number grew or a gate did not hold.
 ///
@@ -447,31 +464,41 @@ pub fn sweep(options: &Options) -> Result<bool> {
         println!("{} {case} {} {}: {was:?} → {score:?} ({})", term::red("worse:"), pair.name(), zone.name(), table::COLUMNS.join(", "));
     }
     let moved = verdicts.iter().any(|(_, verdict, _)| matches!(verdict, Verdict::Better | Verdict::New));
+    let grew = |name: &str| worse.iter().any(|((case, _, _), _, _)| case == name);
+    let refused = worse.iter().filter(|((case, _, _), _, _)| !options.accept.contains(case)).count();
+    let mut blessed = false;
     if options.bless {
         if !options.knobs.is_empty() {
             println!("{} a run with --knobs measures a material that is not the one in the code", term::red("refused:"));
         } else if !gates_hold {
             println!("{} a gate did not hold: nothing is blessed until the two apps show the same picture", term::red("refused:"));
-        } else if worse.is_empty() {
+        } else if let Some(idle) = options.accept.iter().find(|name| !grew(name)) {
+            println!("{} nothing of `{idle}` grew: --accept names only the cases a bless would refuse", term::red("refused:"));
+        } else if refused == 0 {
             let mut next = kept;
             next.about = about;
-            // a zone that held keeps its numbers: written again each
-            // time, the slack of the rule would let them creep
             for (key, verdict, score) in &verdicts {
-                if matches!(verdict, Verdict::Better | Verdict::New) {
+                if written(*verdict, &key.0, &options.accept) {
                     next.scores.insert(key.clone(), *score);
                 }
             }
             fs::write(&path, next.write()).map_err(error::at(&path))?;
+            if !worse.is_empty() {
+                println!("{} {} zone{} that grew, in the cases named to --accept", term::yellow("accepted:"), worse.len(), if worse.len() == 1 { "" } else { "s" });
+            }
             println!("{} {}", term::green("blessed:"), path.display());
+            blessed = true;
         } else {
-            println!("{} a number grew: nothing is blessed until it shrinks back", term::red("refused:"));
+            println!(
+                "{} a number grew: nothing is blessed until it shrinks back, or its case is named to --accept",
+                term::red("refused:")
+            );
         }
     } else if moved && worse.is_empty() && gates_hold && options.knobs.is_empty() {
         println!("{} numbers shrank or cases are new: `bunny fidelity glass --bless` records them", term::green("better:"));
     }
     println!("{} {}", term::dim("report:"), report_path.display());
-    Ok(worse.is_empty() && gates_hold)
+    Ok(gates_hold && (worse.is_empty() || blessed))
 }
 
 #[cfg(test)]
@@ -480,6 +507,19 @@ mod tests {
 
     fn stage(name: &str) -> Scene {
         scene::parse(name, Path::new("s.tsv"), "window\t200\t160\npane\tcard\t60\t50\t80\t60\t10\trect\n").unwrap()
+    }
+
+    /// A bless writes what shrank and what is new; what grew only for a
+    /// case somebody named; what held, never.
+    #[test]
+    fn a_bless_writes_a_grown_zone_only_for_a_case_that_was_named() {
+        let named = vec![String::from("shapes/dots/clear/light@2x")];
+        assert!(written(Verdict::Better, "shapes/grid/clear/light@2x", &[]));
+        assert!(written(Verdict::New, "shapes/grid/clear/light@2x", &[]));
+        assert!(!written(Verdict::Same, "shapes/dots/clear/light@2x", &named));
+        assert!(!written(Verdict::Worse, "shapes/dots/clear/light@2x", &[]));
+        assert!(written(Verdict::Worse, "shapes/dots/clear/light@2x", &named));
+        assert!(!written(Verdict::Worse, "shapes/dots/clear/dark@2x", &named), "the name is the whole case");
     }
 
     /// With nothing asked, a scene is taken over every picture in both
