@@ -790,9 +790,11 @@ impl RunAtlas {
     }
 
     /// The window rests: the big pictures no walk read for a while go, all
-    /// of them. The caller MUST have drained the frames in flight.
+    /// of them, and the shapes traced large, which textures hold too. The
+    /// caller MUST have drained the frames in flight.
     pub fn rest(&mut self, ground: &mut dyn AtlasGround) {
         self.keep_unread(ground, u64::MAX, 0);
+        crate::icon::rest_traces();
     }
 
     /// The window rests for long, or nobody sees it: the big pictures and

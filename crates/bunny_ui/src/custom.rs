@@ -648,6 +648,7 @@ pub fn picture(size: (u32, u32), paint: impl FnOnce(&mut Painter<'_>, Metrics<'_
     let images = crate::image_engine::RawImages::default();
     let (width, height) = (size.0 as usize, size.1 as usize);
     let drawn = crate::raster::rasterize_translucent(&display, width, height, 1, clear, &engine, &images);
+    crate::raster::rest_glass();
     crate::raster::unpremultiplied(&drawn.to_rgba_bytes())
 }
 

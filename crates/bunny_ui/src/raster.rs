@@ -265,6 +265,13 @@ impl Memo {
     }
 }
 
+/// Lets go of what drawing glass keeps for the thread's next frame: for a
+/// thread that draws one picture and then waits, megabytes nothing reads.
+#[cfg(feature = "canvas")]
+pub(crate) fn rest_glass() {
+    MEMO.take();
+}
+
 /// The scene inside `area`, row by row — what a pane reads, and nothing else.
 fn read_band(pixels: &[u32], stride: usize, area: (i64, i64, i64, i64)) -> Vec<u32> {
     let height = (pixels.len() / stride.max(1)) as i64;

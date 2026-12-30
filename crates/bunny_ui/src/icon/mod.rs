@@ -475,6 +475,15 @@ pub(crate) fn raster(
 /// geometry was bit-identical to the frame before.
 const TRACE_KEEP: usize = 2048;
 
+/// How many bytes of traced paths stay warm: a count alone held a dozen
+/// shapes as large as the window as gladly as a dozen sparklines.
+const TRACE_BYTES: usize = 16 << 20;
+
+/// A raster larger than this leaves when a GPU rests, which holds it as a
+/// texture; a smaller one is cheaper to keep than to trace again.
+#[cfg(feature = "gpu")]
+const TRACE_SMALL: usize = 64 << 10;
+
 /// One warm trace and the tick it was last asked for.
 struct Trace {
     raster: Rc<ImageRaster>,
@@ -586,9 +595,36 @@ pub(crate) fn raster_trace(
             cache.retain(|_, entry| entry.used > cutoff);
         }
         let raster = Rc::new(rasterize_trace(path, paint, ink, box_size, width, height));
+        fit_traces(cache, TRACE_BYTES.saturating_sub(raster.rgba.len()));
         cache.insert((key, width, height), Trace { raster: Rc::clone(&raster), used: now });
         Some(raster)
     })
+}
+
+/// Lets the paths asked for longest ago go until the rest take `room` bytes.
+fn fit_traces(cache: &mut HashMap<(u64, usize, usize), Trace>, room: usize) {
+    let mut bytes: usize = cache.values().map(|entry| entry.raster.rgba.len()).sum();
+    if bytes <= room {
+        return;
+    }
+    let mut old: Vec<_> = cache.iter().map(|(key, entry)| (entry.used, *key)).collect();
+    old.sort_unstable();
+    for (_, key) in old {
+        if bytes <= room {
+            break;
+        }
+        if let Some(gone) = cache.remove(&key) {
+            bytes -= gone.raster.rgba.len();
+        }
+    }
+}
+
+/// Lets go of the large rasters a resting GPU holds as textures.
+#[cfg(feature = "gpu")]
+pub(crate) fn rest_traces() {
+    TRACES.with_borrow_mut(|(cache, _)| {
+        cache.retain(|_, entry| entry.raster.rgba.len() <= TRACE_SMALL);
+    });
 }
 
 /// One traced path, rasterized. The scale comes from the LONGER side
@@ -815,6 +851,42 @@ mod tests {
     fn trace_alpha(paint: Paint, x: usize, y: usize) -> u8 {
         let raster = rasterize_trace(LINE, paint, Ink::Solid(INK), (20.0, 10.0), 20, 10);
         raster.rgba[(y * 20 + x) * 4 + 3]
+    }
+
+    fn held_traces() -> usize {
+        TRACES.with_borrow(|(cache, _)| cache.values().map(|entry| entry.raster.rgba.len()).sum())
+    }
+
+    #[test]
+    fn traced_paths_stay_within_their_bytes_and_keep_the_latest() {
+        let trace = |key| {
+            let paint = Paint::Stroke { width: 2.0 };
+            raster_trace(key, LINE, paint, Ink::Solid(INK), (20.0, 10.0), 1600, 800)
+                .expect("a raster")
+        };
+        let first = trace(1);
+        for key in 2..9 {
+            trace(key);
+        }
+        assert!(held_traces() <= TRACE_BYTES, "{} bytes", held_traces());
+        let latest = trace(8);
+        assert!(Rc::ptr_eq(&latest, &trace(8)), "the latest stays warm");
+        assert!(!Rc::ptr_eq(&first, &trace(1)), "the oldest went");
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_resting_gpu_leaves_the_small_traces_warm() {
+        let paint = Paint::Stroke { width: 2.0 };
+        let trace = |key, size: (usize, usize)| {
+            raster_trace(key, LINE, paint, Ink::Solid(INK), (20.0, 10.0), size.0, size.1)
+                .expect("a raster")
+        };
+        let (small, large) = (trace(1, (20, 10)), trace(2, (800, 400)));
+        rest_traces();
+        assert_eq!(held_traces(), small.rgba.len());
+        assert!(Rc::ptr_eq(&small, &trace(1, (20, 10))));
+        assert_eq!(large.rgba, trace(2, (800, 400)).rgba, "traced again as it was");
     }
 
     #[test]
