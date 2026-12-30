@@ -2825,7 +2825,10 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
                 && !handler_resizing()
                 && beat_lost(last_display_beat, frame_clock.elapsed())
             {
-                metal::rest_unseen(window.view());
+                if metal::rest_unseen(window.view()) {
+                    // decoded again by the next frame that shows them
+                    runtime.images().drop_caches();
+                }
             }
             // the slow clock is also the sweep's: a scene left alone frees
             // what fell within half a second

@@ -767,6 +767,9 @@ pub struct WindowPresenter {
     /// What reads under a page's backdrops, made at the first one.
     #[cfg(feature = "web-renderer")]
     web: Option<(super::OffscreenGpu, bunny_ui::render::web::backdrop::Resolved)>,
+    /// Whether the last frame had a page's backdrops in it.
+    #[cfg(feature = "web-renderer")]
+    web_read: bool,
 }
 
 impl WindowPresenter {
@@ -834,6 +837,8 @@ impl WindowPresenter {
             changed: false,
             #[cfg(feature = "web-renderer")]
             web: None,
+            #[cfg(feature = "web-renderer")]
+            web_read: false,
         })
     }
 
@@ -899,10 +904,10 @@ impl WindowPresenter {
         text: &dyn TextEngine,
         images: &dyn ImageEngine,
     ) -> Option<DisplayList> {
-        if !display
+        self.web_read = display
             .iter()
-            .any(|command| matches!(command, bunny_ui::layout::DrawCommand::WebBackdrop(_)))
-        {
+            .any(|command| matches!(command, bunny_ui::layout::DrawCommand::WebBackdrop(_)));
+        if !self.web_read {
             return None;
         }
         let physical = (
@@ -1296,10 +1301,23 @@ impl WindowPresenter {
 
     /// Offers idle GPU resources only after the Metal Strategy was needed.
     pub fn rest(&mut self) -> bool {
+        #[cfg(feature = "web-renderer")]
+        if !self.web_read {
+            self.web = None;
+        }
         match &mut self.strategy {
             Strategy::Native(_) => true,
             Strategy::Metal(m) => m.presenter.rest(),
         }
+    }
+    /// Rests a window nobody can see, which keeps nothing to paint its next
+    /// frame sooner with.
+    pub fn rest_unseen(&mut self) -> bool {
+        #[cfg(feature = "web-renderer")]
+        {
+            self.web = None;
+        }
+        self.rest()
     }
     /// Whether nothing was painted since [`WindowPresenter::rest`].
     pub fn is_resting(&self) -> bool {
