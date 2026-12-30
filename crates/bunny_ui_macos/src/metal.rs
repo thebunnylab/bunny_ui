@@ -193,6 +193,36 @@ pub(crate) fn rest() {
     if !each_presenter(MetalPresenter::rest) {
         offer_later(0);
     }
+    let rests = RESTS.with(|rests| {
+        rests.set(rests.get().wrapping_add(1));
+        rests.get()
+    });
+    unsafe {
+        dispatch_after_f(
+            dispatch_time(0, LONG_REST_NS),
+            &raw const _dispatch_main_q,
+            rests as *mut std::ffi::c_void,
+            rest_long,
+        );
+    }
+}
+
+thread_local! {
+    /// How many times the shell parked.
+    static RESTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How long the windows rest before they keep what they show alone.
+const LONG_REST_NS: i64 = 10_000_000_000;
+
+extern "C" fn rest_long(rests: *mut std::ffi::c_void) {
+    // parked again since: that rest has a wait of its own
+    if RESTS.with(std::cell::Cell::get) == rests as usize {
+        each_presenter(|presenter| {
+            presenter.rest_long();
+            true
+        });
+    }
 }
 
 /// The presenter of `view` rests, unless it does: what a window the display

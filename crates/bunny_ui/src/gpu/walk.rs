@@ -795,6 +795,31 @@ impl RunAtlas {
         self.keep_unread(ground, u64::MAX, 0);
     }
 
+    /// The window rests for long, or nobody sees it: the big pictures and
+    /// the feeds no walk read since `whole` go, that being the walk of the last frame
+    /// painted whole. What a page left behind in fewer walks than
+    /// [`ATLAS_KEEP_WALKS`] stays through [`RunAtlas::rest`], for the reader
+    /// who comes right back. The caller MUST have drained the frames in
+    /// flight.
+    pub fn rest_long(&mut self, ground: &mut dyn AtlasGround, whole: u64) {
+        let shown = self.walk.wrapping_sub(whole);
+        let walk = self.walk;
+        self.dedicated.retain(|_, entry| {
+            let kept = walk.wrapping_sub(entry.walk) <= shown;
+            if !kept {
+                ground.drop_dedicated(entry.id);
+            }
+            kept
+        });
+        self.live.retain(|_, entry| {
+            let kept = walk.wrapping_sub(entry.walk) <= shown;
+            if !kept {
+                ground.drop_live(entry.id);
+            }
+            kept
+        });
+    }
+
     /// Gives back big pictures no walk read for a while, the longest unread
     /// first, until the `held` bytes of them are `budget` at most.
     fn keep_unread(&mut self, ground: &mut dyn AtlasGround, mut held: u64, budget: u64) {
@@ -3870,6 +3895,38 @@ mod tests {
         assert!(ground.dedicated.len() <= 2, "at rest only those just shown: {}", ground.dedicated.len());
         assert!(last <= UNREAD_BYTES + 3 * 4_000_000, "the rest went: {last}");
         assert_eq!(ground.drops, 0, "no drain");
+    }
+
+    #[test]
+    fn a_long_rest_keeps_only_the_pictures_of_the_last_whole_frame() {
+        let mut ground = RecordingGround::default();
+        let mut atlas = RunAtlas::new();
+        let show = |ground: &mut RecordingGround, atlas: &mut RunAtlas, keys: &[u64]| {
+            let pictures = keys.iter().map(|key| DrawCommand::Image {
+                rect: crate::layout::Rect {
+                    origin: crate::layout::Point { x: 0.0, y: 0.0 },
+                    size: crate::layout::Size { width: 500.0, height: 500.0 },
+                },
+                source: photo(0xd16 + key),
+                placement: ImagePlacement::Pixel,
+            });
+            let display = DisplayList::from(pictures.collect::<Vec<_>>());
+            present_as_tiers(ground, atlas, &display, (1000, 1000));
+        };
+        show(&mut ground, &mut atlas, &[0, 1]);
+        show(&mut ground, &mut atlas, &[0]);
+        let whole = atlas.walk;
+        // a part of the window painted over it shows another picture
+        show(&mut ground, &mut atlas, &[0, 2]);
+        atlas.rest(&mut ground);
+        assert_eq!(ground.dedicated.len(), 2, "a short rest keeps what was just left");
+        atlas.rest_long(&mut ground, whole);
+        assert_eq!(ground.dedicated.len(), 1, "the picture gone before the whole frame went");
+        assert_eq!(atlas.live.len(), 1, "the one shown since stays");
+        show(&mut ground, &mut atlas, &[0]);
+        let whole = atlas.walk;
+        atlas.rest_long(&mut ground, whole);
+        assert_eq!((ground.dedicated.len(), atlas.live.len()), (1, 0));
     }
 
     #[test]

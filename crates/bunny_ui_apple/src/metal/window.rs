@@ -1322,6 +1322,12 @@ impl WindowPresenter {
             Strategy::Metal(m) => m.presenter.rest_unseen(),
         }
     }
+    /// The window rested a while ago, and keeps what it shows alone.
+    pub fn rest_long(&mut self) {
+        if let Strategy::Metal(m) = &mut self.strategy {
+            m.presenter.rest_long();
+        }
+    }
     /// Whether nothing was painted since [`WindowPresenter::rest`].
     pub fn is_resting(&self) -> bool {
         match &self.strategy {

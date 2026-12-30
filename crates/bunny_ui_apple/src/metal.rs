@@ -3406,6 +3406,8 @@ pub struct MetalPresenter {
     /// The last submitted whole frame. Patches require its presentation receipt.
     base: Option<KeptFrame>,
     base_submission: Option<landing::Submission>,
+    /// The atlas walk of the base's frame.
+    base_walk: u64,
     presentations: landing::Presentations,
     /// The layers that carry a change too small to repaint the window
     /// for — two per strategy at most, so a change that comes back (the caret's blink,
@@ -3538,10 +3540,19 @@ impl MetalPresenter {
     /// the last frame landed.
     pub fn rest_unseen(&mut self) -> bool {
         let landed = self.rest();
+        self.rest_long();
         if !landed {
             unsafe { self.drawables.offer_unseen(&self.presentations) };
         }
         landed
+    }
+
+    /// The window rested a while ago: the pictures its last whole frame
+    /// did not show go too.
+    pub fn rest_long(&mut self) {
+        if self.resting && self.base.is_some() {
+            self.atlas.rest_long(&mut self.ground, self.base_walk);
+        }
     }
 
     /// Whether the window rested and painted nothing since.
@@ -4035,6 +4046,7 @@ impl MetalPresenter {
             let kept = (Rc::new(display.clone()), physical, scale, canvas);
             self.base = Some(kept.clone());
             self.base_submission = Some(submission);
+            self.base_walk = self.atlas.walk;
             self.retained = Some(kept);
             objc_autoreleasePoolPop(pool);
         }
@@ -4441,6 +4453,7 @@ impl MetalPresenter {
             retained: None,
             base: None,
             base_submission: None,
+            base_walk: 0,
             presentations: landing::Presentations::default(),
             patches: Vec::new(),
             #[cfg(target_os = "macos")]
