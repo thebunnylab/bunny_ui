@@ -546,8 +546,14 @@ const DEDICATED_AREA: u32 = 512 * 512;
 /// cap drains and re-uploads every picture, frame after frame — so the cap
 /// leaves room for a few screens of them…
 const DEDICATED_KEEP: usize = 256;
-/// …while the stale ones go first once the kept ones hold these bytes.
-const DEDICATED_BYTES: u64 = 256 << 20;
+/// …while the ones no walk read for a while go, the longest unread first,
+/// once they hold more than this many frames of pixels (or than the ones
+/// the frame shows). A picture read at the mipmap level under it holds up
+/// to four texels a pixel, so four frames are the screen a scroll turns
+/// back to; a page scrolled for minutes keeps no more.
+const UNREAD_FRAMES: u64 = 4;
+/// The least of them kept, for a small window.
+const UNREAD_BYTES: u64 = 16 << 20;
 /// Feeds kept warm between frames: a camera or a video is a handful on a
 /// screen, never a crowd. A frame that reads more keeps them all.
 pub const LIVE_KEEP: usize = 16;
@@ -612,6 +618,9 @@ pub struct RunAtlas {
     crowded: bool,
     /// The walk the last reset closed — `fresh` reads the pair.
     pub reset_walk: u64,
+    /// The pixels of the largest frame walked: a patch of the window walks
+    /// a smaller one, and the window's pictures stay for it.
+    largest: u64,
     /// What the ground holds for worlds: targets by slot, meshes,
     /// textures and segments by identity. Outside the collector's reach,
     /// like the feeds, and retired on idleness.
@@ -668,6 +677,7 @@ impl RunAtlas {
             big_count: 0,
             crowded: false,
             reset_walk: 0,
+            largest: 0,
             #[cfg(feature = "3d")]
             worlds: super::world::WorldResidency::default(),
         }
@@ -747,6 +757,7 @@ impl RunAtlas {
             });
         }
         self.inks.retain(|_, entry| matches!(entry.place, InkPlace::Shelf(_)) || recent(entry.walk));
+        self.retire_dedicated(ground);
         let idle: Vec<u64> = self
             .live
             .iter()
@@ -756,6 +767,56 @@ impl RunAtlas {
         for key in idle {
             if let Some(entry) = self.live.remove(&key) {
                 ground.drop_live(entry.id);
+            }
+        }
+    }
+
+    /// Gives back the big pictures no walk read for a while, the longest
+    /// unread first, past what the frame shows or [`UNREAD_FRAMES`]. No
+    /// frame in flight samples one of them.
+    fn retire_dedicated(&mut self, ground: &mut dyn AtlasGround) {
+        let walk = self.walk;
+        let bytes = |entry: &Dedicated| u64::from(entry.width) * u64::from(entry.height) * 4;
+        let (mut shown, mut held) = (0, 0);
+        for entry in self.dedicated.values() {
+            if walk.wrapping_sub(entry.walk) <= ATLAS_KEEP_WALKS {
+                shown += bytes(entry);
+            } else {
+                held += bytes(entry);
+            }
+        }
+        let budget = shown.max(UNREAD_BYTES).max(self.largest * 4 * UNREAD_FRAMES);
+        self.keep_unread(ground, held, budget);
+    }
+
+    /// The window rests: the big pictures no walk read for a while go, all
+    /// of them. The caller MUST have drained the frames in flight.
+    pub fn rest(&mut self, ground: &mut dyn AtlasGround) {
+        self.keep_unread(ground, u64::MAX, 0);
+    }
+
+    /// Gives back big pictures no walk read for a while, the longest unread
+    /// first, until the `held` bytes of them are `budget` at most.
+    fn keep_unread(&mut self, ground: &mut dyn AtlasGround, mut held: u64, budget: u64) {
+        if held <= budget {
+            return;
+        }
+        let walk = self.walk;
+        let bytes = |entry: &Dedicated| u64::from(entry.width) * u64::from(entry.height) * 4;
+        let mut unread: Vec<_> = self
+            .dedicated
+            .iter()
+            .map(|(key, entry)| (walk.wrapping_sub(entry.walk), *key, bytes(entry)))
+            .filter(|(age, ..)| *age > ATLAS_KEEP_WALKS)
+            .collect();
+        unread.sort_unstable_by(|one, other| other.cmp(one));
+        for (_, key, bytes) in unread {
+            if held <= budget {
+                break;
+            }
+            if let Some(entry) = self.dedicated.remove(&key) {
+                ground.drop_dedicated(entry.id);
+                held -= bytes;
             }
         }
     }
@@ -1109,12 +1170,7 @@ impl RunAtlas {
         // this walk read is not garbage; after the drain+reset the map
         // holds nothing else, and the walk that re-runs keeps what it
         // needs instead of running into the same wall
-        let held: u64 = self
-            .dedicated
-            .values()
-            .map(|entry| u64::from(entry.width) * u64::from(entry.height) * 4)
-            .sum();
-        if self.dedicated.len() >= DEDICATED_KEEP || held > DEDICATED_BYTES {
+        if self.dedicated.len() >= DEDICATED_KEEP {
             // the cheap road first, as for the shelves: a texture no walk
             // read for a while is one no frame in flight samples
             let stale: Vec<_> = self
@@ -1565,6 +1621,7 @@ pub fn build_frame(
     floor: Option<Color>,
 ) -> Result<(), AtlasFull> {
     atlas.begin_walk();
+    atlas.largest = atlas.largest.max(target.0 as u64 * target.1 as u64);
     batches.rects.clear();
     batches.sprites.clear();
     batches.glass.clear();
@@ -3785,6 +3842,34 @@ mod tests {
         }
         assert_eq!(ground.drops, 0, "no drain");
         assert!(atlas.dedicated.len() <= DEDICATED_KEEP, "within the cap: {}", atlas.dedicated.len());
+    }
+
+    #[test]
+    fn big_pictures_scrolled_away_keep_no_more_than_their_budget() {
+        let mut ground = RecordingGround::default();
+        let mut atlas = RunAtlas::new();
+        let mut last = 0;
+        for key in 0..40_u64 {
+            let display = DisplayList::from(vec![DrawCommand::Image {
+                rect: crate::layout::Rect {
+                    origin: crate::layout::Point { x: 0.0, y: 0.0 },
+                    size: crate::layout::Size { width: 500.0, height: 500.0 },
+                },
+                source: photo(0xc16 + key),
+                placement: ImagePlacement::Pixel,
+            }]);
+            for _ in 0..=ATLAS_KEEP_WALKS {
+                present_as_tiers(&mut ground, &mut atlas, &display, (1000, 1000));
+            }
+            let held: u64 =
+                ground.dedicated.iter().map(|(_, w, h)| u64::from(*w) * u64::from(*h) * 4).sum();
+            last = held;
+        }
+        assert!(last > UNREAD_BYTES / 2, "a screen of them stays warm: {last}");
+        atlas.rest(&mut ground);
+        assert!(ground.dedicated.len() <= 2, "at rest only those just shown: {}", ground.dedicated.len());
+        assert!(last <= UNREAD_BYTES + 3 * 4_000_000, "the rest went: {last}");
+        assert_eq!(ground.drops, 0, "no drain");
     }
 
     #[test]

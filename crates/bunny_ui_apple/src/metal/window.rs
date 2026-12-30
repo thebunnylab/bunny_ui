@@ -1301,6 +1301,13 @@ impl WindowPresenter {
             Strategy::Metal(m) => m.presenter.rest(),
         }
     }
+    /// Whether nothing was painted since [`WindowPresenter::rest`].
+    pub fn is_resting(&self) -> bool {
+        match &self.strategy {
+            Strategy::Native(_) => true,
+            Strategy::Metal(m) => m.presenter.is_resting(),
+        }
+    }
     /// Offers retired drawables when a Metal presentation has landed.
     pub fn offer_drawables(&mut self) -> bool {
         match &mut self.strategy {

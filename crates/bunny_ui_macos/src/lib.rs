@@ -106,6 +106,13 @@ fn frame_recovery_due(last_beat: Option<Duration>, now: Duration) -> bool {
     last_beat.is_none_or(|last| now.saturating_sub(last) >= Duration::from_millis(100))
 }
 
+/// Whether the display gave this window no beat for so long that nobody
+/// sees it: the link of a window in view beats within a refresh of being
+/// wanted.
+fn beat_lost(last_beat: Option<Duration>, now: Duration) -> bool {
+    now.saturating_sub(last_beat.unwrap_or_default()) >= Duration::from_secs(2)
+}
+
 /// Presents live blits on their layers — the islands' road, which the
 /// window behind them never takes. The flip is into the world the boxes
 /// were PLACED in: mid-resize the view is already the new size while the
@@ -2814,6 +2821,11 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
                 && frame_recovery_due(last_display_beat, frame_clock.elapsed())
             {
                 blit(runtime, root, trace::Origin::Blink);
+            } else if handler_pacer.is_beating()
+                && !handler_resizing()
+                && beat_lost(last_display_beat, frame_clock.elapsed())
+            {
+                metal::rest_unseen(window.view());
             }
             // the slow clock is also the sweep's: a scene left alone frees
             // what fell within half a second
@@ -3064,6 +3076,9 @@ mod tests {
     #[test]
     fn recovery_rescues_a_missing_link_and_yields_when_it_resumes() {
         assert!(frame_recovery_due(None, Duration::from_millis(500)));
+        assert!(!beat_lost(None, Duration::from_millis(1_500)));
+        assert!(beat_lost(None, Duration::from_secs(2)));
+        assert!(!beat_lost(Some(Duration::from_secs(5)), Duration::from_secs(6)));
         let last = Some(Duration::from_millis(500));
         assert!(!frame_recovery_due(last, Duration::from_millis(599)));
         assert!(frame_recovery_due(last, Duration::from_millis(600)));

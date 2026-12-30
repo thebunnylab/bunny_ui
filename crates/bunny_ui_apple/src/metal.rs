@@ -3477,11 +3477,20 @@ impl MetalPresenter {
             }
             self.ground.rest();
         }
+        self.atlas.rest(&mut self.ground);
+        // no frame in flight reads the glass's pyramid, and the next one
+        // that shows glass builds it again
+        self.glass = None;
         if retry {
             self.forget_failed_frame();
         }
         self.resting = true;
         self.offer_drawables()
+    }
+
+    /// Whether the window rested and painted nothing since.
+    pub fn is_resting(&self) -> bool {
+        self.resting
     }
 
     /// Offers the drawables off screen — the window's and the patch's —

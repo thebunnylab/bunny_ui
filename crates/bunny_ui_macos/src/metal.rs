@@ -207,6 +207,22 @@ pub(crate) fn rest() {
     }
 }
 
+/// The presenter of `view` rests, unless it does: what a window the display
+/// stopped beating for asks — covered, minimised, behind a locked screen —
+/// since its driver never parks while it waits for that beat.
+pub(crate) fn rest_unseen(view: Id) {
+    let landed = VIEW_PRESENTERS.with(|slot| {
+        let Ok(mut presenters) = slot.try_borrow_mut() else { return true };
+        presenters
+            .get_mut(&(view as usize))
+            .filter(|presenter| !presenter.renderer.is_resting())
+            .is_none_or(|presenter| presenter.renderer.rest())
+    });
+    if !landed {
+        offer_later(0);
+    }
+}
+
 /// Runs `f` on every window's presenter; true when every one answered true.
 fn each_presenter(f: impl Fn(&mut MetalPresenter) -> bool) -> bool {
     let mut all = true;

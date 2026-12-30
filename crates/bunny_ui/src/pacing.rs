@@ -411,6 +411,11 @@ impl FramePacer {
         self.beating.set(on);
     }
 
+    /// Whether the shell says a display-rate beat is wanted and running.
+    pub fn is_beating(&self) -> bool {
+        self.beating.get()
+    }
+
     /// Asks that wait for a beat.
     pub fn pending(&self) -> Asked {
         self.pending.get()
