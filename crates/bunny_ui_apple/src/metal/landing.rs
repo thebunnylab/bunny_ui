@@ -33,6 +33,12 @@ impl Presentations {
         submission
     }
 
+    /// Whether the screen may hold `submission` though a later one is not
+    /// known to have landed: a layer's first is never reported presented.
+    pub(super) fn may_show(&self, submission: Submission) -> bool {
+        submission == Submission(1) || self.contains(submission)
+    }
+
     #[cfg(test)]
     pub(super) fn confirm(&self, submission: Submission) {
         self.shown.fetch_max(submission.0, Ordering::Release);

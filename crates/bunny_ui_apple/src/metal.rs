@@ -3034,16 +3034,15 @@ impl Drawables {
 
     /// Offers back what a window nobody sees cannot show when it is seen
     /// again: every surface but that of the last frame known to have
-    /// landed, which the screen may still hold, and that of the newest,
-    /// which takes its place. Nothing while no frame is known to have
-    /// landed. A display that stopped reports no landing at all, and the
-    /// ordinary offer waits for one.
+    /// landed, or of the first, which is never said to, for the screen may
+    /// still hold it; and that of the newest, which takes its place. A
+    /// display that stopped reports no landing at all, and the ordinary
+    /// offer waits for one.
     unsafe fn offer_unseen(&mut self, presentations: &landing::Presentations) {
         let sent = || self.submitted.iter().copied();
-        let landed = sent().filter(|(_, at)| presentations.contains(*at)).max_by_key(|(_, at)| *at);
-        let (Some((landed, _)), Some((newest, _))) = (landed, sent().max_by_key(|(_, at)| *at)) else {
-            return;
-        };
+        let landed = sent().filter(|(_, at)| presentations.may_show(*at)).max_by_key(|(_, at)| *at);
+        let Some((newest, _)) = sent().max_by_key(|(_, at)| *at) else { return };
+        let landed = landed.map_or(newest, |(surface, _)| surface);
         if self.declined {
             return;
         }
@@ -5674,7 +5673,7 @@ mod tests {
             };
             paint(&mut presenter, 1);
             presenter.rest_unseen();
-            assert_eq!(presenter.drawables.offered(), 0, "no frame is known to have landed");
+            assert_eq!(presenter.drawables.offered(), 0, "the only frame there is may be on the screen");
             confirm_base(&presenter);
             let landed = presenter.drawables.submitted.last().expect("a frame went out").0;
             paint(&mut presenter, 2);
