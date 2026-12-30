@@ -566,6 +566,8 @@ struct Slot {
     /// Does this window answer a menu item now? Asked while the menu bar
     /// draws an item, and before Quit falls back to the system's.
     menu_answers: Box<dyn Fn(bunny_ui::menu::Pick) -> bool>,
+    /// What the app lets go of when the system is short of memory.
+    memory: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 /// The application: the run loop, and the windows on it.
@@ -845,6 +847,21 @@ impl App {
         Ok(())
     }
 
+    /// What the app lets go of for window `id` when the system says memory
+    /// is short. The window's own caches go by themselves, before it.
+    ///
+    /// # Errors
+    /// Returns [`WindowError::StaleWindow`] for a closed or foreign ID.
+    pub fn on_memory_warning(
+        &self,
+        id: WindowId,
+        release: impl Fn() + 'static,
+    ) -> Result<(), WindowError> {
+        let slot = self.slot(id).ok_or(WindowError::StaleWindow)?;
+        *slot.memory.borrow_mut() = Some(Rc::new(release));
+        Ok(())
+    }
+
     /// Restores default Close handling for subsequent user-close requests.
     ///
     /// # Errors
@@ -976,6 +993,13 @@ impl AppInner {
                     }
                     let mut handler = slot.handler.borrow_mut();
                     handler(event.clone());
+                    drop(handler);
+                    if matches!(event, AppEvent::MemoryPressure) {
+                        let release = slot.memory.borrow().clone();
+                        if let Some(release) = release {
+                            release();
+                        }
+                    }
                 }
             }
             if gone {
@@ -3017,6 +3041,7 @@ fn mount(spec: &WindowSpec, runtime: Rc<Runtime>, root: impl View) -> Rc<Slot> {
 
     Rc::new(Slot {
         background,
+        memory: RefCell::new(None),
         presentation: RefCell::new(None),
         presentation_view: window.view() as usize,
         lifecycle,

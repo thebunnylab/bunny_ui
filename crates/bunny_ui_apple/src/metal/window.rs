@@ -1317,7 +1317,10 @@ impl WindowPresenter {
         {
             self.web = None;
         }
-        self.rest()
+        match &mut self.strategy {
+            Strategy::Native(_) => true,
+            Strategy::Metal(m) => m.presenter.rest_unseen(),
+        }
     }
     /// Whether nothing was painted since [`WindowPresenter::rest`].
     pub fn is_resting(&self) -> bool {

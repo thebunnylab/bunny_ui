@@ -161,13 +161,7 @@ fn refresh_observation_visibility(view: Id, renderer: &mut MetalPresenter) {
     if !renderer.observing_feed() {
         return;
     }
-    let visible = unsafe {
-        let window = msg_id(view, sel("window"));
-        !window.is_null()
-            && observation_bool(window, sel("isVisible")) != 0
-            && observation_u64(window, sel("occlusionState")) & 2 != 0
-    };
-    renderer.observation_visibility(visible);
+    renderer.observation_visibility(in_view(view));
 }
 
 pub fn observation_visibility_changed(view: Id) {
@@ -175,13 +169,7 @@ pub fn observation_visibility_changed(view: Id) {
     if let Some(sender) = sender
         && sender.feed().is_some()
     {
-        let visible = unsafe {
-            let window = msg_id(view, sel("window"));
-            !window.is_null()
-                && observation_bool(window, sel("isVisible")) != 0
-                && observation_u64(window, sel("occlusionState")) & 2 != 0
-        };
-        if !visible {
+        if !in_view(view) {
             sender.suspend();
         }
     }
@@ -268,8 +256,36 @@ fn offer_later(attempt: usize) {
 extern "C" fn offer_again(context: *mut std::ffi::c_void) {
     let attempt = context as usize;
     // a presenter that painted since it rested has nothing to offer
-    if !each_presenter(MetalPresenter::offer_drawables) && attempt < 4 {
+    if each_presenter(MetalPresenter::offer_drawables) {
+        return;
+    }
+    if attempt < 4 {
         offer_later(attempt + 1);
+    } else {
+        rest_out_of_view();
+    }
+}
+
+/// Rests as unseen the windows that rested and that the system shows
+/// nothing of: the display says no frame of theirs landed.
+fn rest_out_of_view() {
+    VIEW_PRESENTERS.with(|slot| {
+        let Ok(mut presenters) = slot.try_borrow_mut() else { return };
+        for (view, presenter) in presenters.iter_mut() {
+            if presenter.renderer.is_resting() && !in_view(*view as Id) {
+                presenter.renderer.rest_unseen();
+            }
+        }
+    });
+}
+
+/// Whether the system shows any of the window of `view`.
+fn in_view(view: Id) -> bool {
+    unsafe {
+        let window = msg_id(view, sel("window"));
+        !window.is_null()
+            && observation_bool(window, sel("isVisible")) != 0
+            && observation_u64(window, sel("occlusionState")) & 2 != 0
     }
 }
 

@@ -2887,6 +2887,8 @@ struct Drawables {
     shown: Option<ShownSurface>,
     /// The system declined an offer once: no more asks.
     declined: bool,
+    /// The last submission each surface was presented in.
+    submitted: Vec<(Id, landing::Submission)>,
 }
 
 /// How many surfaces a layer keeps at most — three drawables, and a
@@ -3021,6 +3023,48 @@ impl Drawables {
         }
     }
 
+    /// The drawable just presented went out in `submission`.
+    unsafe fn sent(&mut self, texture: Id, submission: landing::Submission) {
+        let surface = unsafe { msg_id(texture, sel("iosurface")) };
+        self.submitted.retain(|(kept, _)| {
+            *kept != surface && self.surfaces.iter().any(|(held, _)| held == kept)
+        });
+        self.submitted.push((surface, submission));
+    }
+
+    /// Offers back what a window nobody sees cannot show when it is seen
+    /// again: every surface but that of the last frame known to have
+    /// landed, which the screen may still hold, and that of the newest,
+    /// which takes its place. Nothing while no frame is known to have
+    /// landed. A display that stopped reports no landing at all, and the
+    /// ordinary offer waits for one.
+    unsafe fn offer_unseen(&mut self, presentations: &landing::Presentations) {
+        let sent = || self.submitted.iter().copied();
+        let landed = sent().filter(|(_, at)| presentations.contains(*at)).max_by_key(|(_, at)| *at);
+        let (Some((landed, _)), Some((newest, _))) = (landed, sent().max_by_key(|(_, at)| *at)) else {
+            return;
+        };
+        if self.declined {
+            return;
+        }
+        unsafe {
+            if self.shown.as_mut().is_some_and(|shown| shown.settled().is_none()) {
+                return;
+            }
+            for (surface, offered) in &mut self.surfaces {
+                if *offered || *surface == landed || *surface == newest {
+                    continue;
+                }
+                let mut was = 0;
+                if IOSurfaceSetPurgeable(*surface, SURFACE_VOLATILE, &mut was) != 0 {
+                    self.declined = true;
+                    return;
+                }
+                *offered = true;
+            }
+        }
+    }
+
     /// The layer remade its drawables (a new size): the surfaces held are
     /// let go, whole.
     unsafe fn forget(&mut self) {
@@ -3032,6 +3076,7 @@ impl Drawables {
                 }
                 CFRelease(surface as *const c_void);
             }
+            self.submitted.clear();
             self.shown = None;
         }
     }
@@ -3486,6 +3531,17 @@ impl MetalPresenter {
         }
         self.resting = true;
         self.offer_drawables()
+    }
+
+    /// Rests a window nobody can see. Its drawables go but for the two the
+    /// screen may show when it comes back, whether or not the display said
+    /// the last frame landed.
+    pub fn rest_unseen(&mut self) -> bool {
+        let landed = self.rest();
+        if !landed {
+            unsafe { self.drawables.offer_unseen(&self.presentations) };
+        }
+        landed
     }
 
     /// Whether the window rested and painted nothing since.
@@ -3967,6 +4023,7 @@ impl MetalPresenter {
             self.slots[index].command = msg_id(command, self.stack.sels.retain);
             self.slots[index].submitted_uploads(&mut self.ground, &self.atlas);
             self.drawables.presented(drawable);
+            self.drawables.sent(msg_id(drawable, self.stack.sels.texture), submission);
             // a new base: what the patches hold was measured against the
             // old one
             for patch in &mut self.patches {
@@ -5580,6 +5637,45 @@ mod tests {
             presenter.offer_drawables();
             assert_eq!(bridged(&presenter), None);
             assert!(presenter.patches[at].shown.is_none(), "down once the frame landed under it");
+            drop(presenter);
+            msg_void(layer, sel("release"));
+            objc_autoreleasePoolPop(pool);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_unseen_window_keeps_only_the_frames_its_screen_may_show() {
+        if !device_present() {
+            return;
+        }
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let layer = msg_id(msg_id(class("CAMetalLayer"), sel("alloc")), sel("init"));
+            let mut presenter = MetalPresenter::attach(layer, 1.0).expect("a Metal presenter");
+            let paint = |presenter: &mut MetalPresenter, shade: u8| {
+                present_boxes(presenter, &boxes_scene(false, false, Color::rgb(shade, 22, 34)));
+                if let Some(ShownSurface::Presenting { at, .. }) = &mut presenter.drawables.shown {
+                    *at -= PRESENT_LANDS_IN;
+                }
+            };
+            paint(&mut presenter, 1);
+            presenter.rest_unseen();
+            assert_eq!(presenter.drawables.offered(), 0, "no frame is known to have landed");
+            confirm_base(&presenter);
+            let landed = presenter.drawables.submitted.last().expect("a frame went out").0;
+            paint(&mut presenter, 2);
+            paint(&mut presenter, 3);
+            let newest = presenter.drawables.submitted.last().expect("a frame went out").0;
+            assert!(!presenter.rest_unseen(), "the display said nothing of the last frame");
+            assert_eq!(presenter.drawables.offered(), 1, "the frame between them goes");
+            for (surface, offered) in &presenter.drawables.surfaces {
+                assert_eq!(*offered, *surface != landed && *surface != newest);
+            }
+            paint(&mut presenter, 4);
+            let painted = presenter.drawables.submitted.last().expect("a frame went out").0;
+            let taken = presenter.drawables.surfaces.iter().find(|(surface, _)| *surface == painted);
+            assert_eq!(taken.map(|(_, offered)| *offered), Some(false), "a frame takes it back");
             drop(presenter);
             msg_void(layer, sel("release"));
             objc_autoreleasePoolPop(pool);

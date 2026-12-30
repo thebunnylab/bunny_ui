@@ -2,7 +2,7 @@ use super::{Id, c_void, msg_f64, msg_void_id, sel};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) struct Submission(u64);
 
 #[derive(Default)]
