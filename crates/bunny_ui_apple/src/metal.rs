@@ -55,6 +55,7 @@ use crate::ffi::{CFRelease, CFRetain, CGPoint, CGRect, CGSize, Id, Sel, class, e
 mod software_patch;
 #[cfg(target_os = "macos")]
 mod patch_canvas;
+mod glass_part;
 mod presentation;
 mod landing;
 #[cfg(target_os = "macos")]
@@ -91,6 +92,8 @@ pub(crate) fn strip_census() -> (bool, u64, u64, u64) {
     strip::census()
 }
 #[cfg(test)]
+mod glass_part_tests;
+#[cfg(test)]
 mod premultiplied_tests;
 #[cfg(test)]
 mod upload_tests;
@@ -99,6 +102,7 @@ mod uploads;
 pub mod web;
 #[cfg(all(test, feature = "web-renderer"))]
 mod web_backdrop_tests;
+use glass_part::{GlassPart, PartFrame};
 use uploads::{LiveUpload, poll_uploads};
 #[cfg(target_os = "macos")]
 pub use window::WindowPresenter;
@@ -214,6 +218,14 @@ unsafe extern "C" {
     // INDIRECTLY like the region above.
     #[link_name = "objc_msgSend"]
     fn msg_void_scissor(obj: Id, sel: Sel, rect: MTLScissorRect);
+    // `MTLViewport` is 6 doubles, too many for an HFA: INDIRECTLY too.
+    #[link_name = "objc_msgSend"]
+    fn msg_void_viewport(obj: Id, sel: Sel, viewport: MTLViewport);
+    #[link_name = "objc_msgSend"]
+    fn msg_size_u64x3(obj: Id, sel: Sel, a: u64, b: u64, c: u64) -> MTLSize;
+    // `updateTextureMapping:mode:region:mipLevel:slice:`
+    #[link_name = "objc_msgSend"]
+    fn msg_void_map(obj: Id, sel: Sel, texture: Id, mode: u64, region: MTLRegion, level: u64, slice: u64);
     // `copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:
     // sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:`
     // — `MTLSize` and `MTLOrigin` are 3×u64 aggregates, passed INDIRECTLY
@@ -314,6 +326,16 @@ struct MTLScissorRect {
     y: u64,
     width: u64,
     height: u64,
+}
+
+#[repr(C)]
+struct MTLViewport {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    near: f64,
+    far: f64,
 }
 
 // MARK: - The wire format shared with the shaders
@@ -1571,6 +1593,10 @@ impl MetalStack {
             // the worlds next, each into its own target: the 2D pass
             // below samples them
             frame.worlds.encode(command, self.queue, &self.sels, self.pass_class, frame.staging);
+            if let Some(part) = &frame.part {
+                let command = if self.encode_part(command, &frame, part) { command } else { null_mut() };
+                return EncodedFrame { command, feed_uploads_encoded: false };
+            }
             let mut cleared = false;
             // a glass batch whose pyramid is built, waiting to head the
             // pass that paints what follows it
@@ -1597,7 +1623,7 @@ impl MetalStack {
                     // a batch that shares reads the pyramid the pane
                     // around it had built: the scene of that moment
                     if !run.reuse {
-                        self.build_pyramid(command, pyramid, frame.target, frame.viewport, run);
+                        self.build_pyramid(command, (pyramid.ping, pyramid.pong), frame.target, frame.viewport, run);
                     }
                     lead = Some((run, pyramid));
                 }
@@ -1613,12 +1639,69 @@ impl MetalStack {
         }
     }
 
+    /// A frame whose glass has textures of what it reads: what lies under
+    /// the batches that changed, drawn into the scene and blurred, and then
+    /// the frame in one pass, every pane over its own pyramid. False when a
+    /// pass could not begin.
+    unsafe fn encode_part(&self, command: Id, frame: &EncodeFrame, part: &PartFrame) -> bool {
+        unsafe {
+            let scene = (part.scene, Some(part.within));
+            let mut start = 0;
+            for (nth, &at) in part.stale.iter().enumerate() {
+                if part.within.2 <= part.within.0 || part.within.3 <= part.within.1 {
+                    break;
+                }
+                let (runs, panes) = (&frame.runs[start..at], &part.panes[start..at]);
+                if !self.encode_paint_into(command, frame, scene, None, runs, panes, nth == 0) {
+                    return false;
+                }
+                self.build_pyramid(command, (part.panes[at], part.pong), part.scene, frame.viewport, frame.runs[at]);
+                start = at;
+            }
+            self.encode_paint_into(command, frame, (frame.target, None), None, frame.runs, &part.panes, true)
+        }
+    }
+
+    /// Keeps a pass to a box of a target it stops short of the end of. The
+    /// viewport stays the whole target's.
+    unsafe fn confine(&self, encoder: Id, size: (f64, f64), within: glass::Area) {
+        unsafe {
+            let viewport = MTLViewport { x: 0.0, y: 0.0, width: size.0, height: size.1, near: 0.0, far: 1.0 };
+            msg_void_viewport(encoder, sel("setViewport:"), viewport);
+            let rect = MTLScissorRect {
+                x: within.0 as u64,
+                y: within.1 as u64,
+                width: (within.2 - within.0) as u64,
+                height: (within.3 - within.1) as u64,
+            };
+            msg_void_scissor(encoder, self.sels.set_scissor_rect, rect);
+        }
+    }
+
     /// A render pass over `target`, with the load action the caller
     /// owns: the FIRST pass of a frame clears to the canvas colour and
     /// every pass after it loads what is already there.
     unsafe fn begin_pass(&self, command: Id, target: Id, level: u64, load: u64, canvas: Color) -> Id {
+        unsafe { self.begin_pass_to(command, target, level, load, canvas, None) }
+    }
+
+    /// [`MetalStack::begin_pass`], which touches nothing of the target past
+    /// `end` when there is one.
+    unsafe fn begin_pass_to(
+        &self,
+        command: Id,
+        target: Id,
+        level: u64,
+        load: u64,
+        canvas: Color,
+        end: Option<(i64, i64)>,
+    ) -> Id {
         unsafe {
             let pass = msg_id(self.pass_class, self.sels.render_pass_descriptor);
+            if let Some((width, height)) = end {
+                msg_void_u64(pass, sel("setRenderTargetWidth:"), width as u64);
+                msg_void_u64(pass, sel("setRenderTargetHeight:"), height as u64);
+            }
             let attachment =
                 msg_id_u64(msg_id(pass, self.sels.color_attachments), self.sels.object_at, 0);
             msg_void_id(attachment, self.sels.set_texture, target);
@@ -1651,11 +1734,32 @@ impl MetalStack {
         runs: &[DrawRun],
         clear: bool,
     ) -> bool {
+        unsafe { self.encode_paint_into(command, frame, (frame.target, None), lead, runs, &[], clear) }
+    }
+
+    /// [`MetalStack::encode_paint`] into a target of its own, and only
+    /// within a box of it when there is one. `panes` has the pyramid of
+    /// each run that is glass, for those painted among the rest.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn encode_paint_into(
+        &self,
+        command: Id,
+        frame: &EncodeFrame,
+        (target, within): (Id, Option<glass::Area>),
+        lead: Option<(DrawRun, &GlassTextures)>,
+        runs: &[DrawRun],
+        panes: &[Id],
+        clear: bool,
+    ) -> bool {
         unsafe {
             let load = if clear { LOAD_ACTION_CLEAR } else { LOAD_ACTION_LOAD };
-            let encoder = self.begin_pass(command, frame.target, 0, load, frame.canvas);
+            let end = within.map(|within| (within.2, within.3));
+            let encoder = self.begin_pass_to(command, target, 0, load, frame.canvas, end);
             if encoder.is_null() {
                 return false;
+            }
+            if let Some(within) = within {
+                self.confine(encoder, (frame.viewport.0 as f64, frame.viewport.1 as f64), within);
             }
             if lead.is_some() || !runs.is_empty() {
                 let uniforms = [frame.viewport.0, frame.viewport.1, frame.origin.0, frame.origin.1];
@@ -1678,11 +1782,18 @@ impl MetalStack {
                 let mut bound: Option<RunKind> = None;
                 let mut bound_round: Option<u32> = None;
                 if let Some((run, pyramid)) = lead {
-                    self.draw_glass(encoder, frame, run, pyramid);
+                    self.draw_glass(encoder, frame, run, pyramid.ping);
                     bound = Some(RunKind::Glass);
                     bound_round = Some(run.round);
                 }
-                for run in runs {
+                for (at, run) in runs.iter().enumerate() {
+                    if run.kind == RunKind::Glass {
+                        let Some(&ping) = panes.get(at) else { continue };
+                        self.draw_glass(encoder, frame, *run, ping);
+                        bound = Some(RunKind::Glass);
+                        bound_round = Some(run.round);
+                        continue;
+                    }
                     // 32 bytes per SHAPE change — a frame with no
                     // rounded clip binds slot zero once; bindings
                     // persist across the pipeline swaps
@@ -1811,7 +1922,7 @@ impl MetalStack {
                                     0,
                                 );
                             }
-                            // glass never reaches this pass
+                            // drawn above
                             RunKind::Glass => continue,
                         }
                         bound = Some(run.kind);
@@ -1839,7 +1950,7 @@ impl MetalStack {
         encoder: Id,
         frame: &EncodeFrame,
         run: DrawRun,
-        pyramid: &GlassTextures,
+        ping: Id,
     ) {
         unsafe {
             msg_void_id(encoder, self.sels.set_pipeline, self.glass_pipeline);
@@ -1864,7 +1975,7 @@ impl MetalStack {
                 32,
                 1,
             );
-            msg_void_id_u64(encoder, self.sels.set_fragment_texture, pyramid.ping, 0);
+            msg_void_id_u64(encoder, self.sels.set_fragment_texture, ping, 0);
             msg_void_u64x5(
                 encoder,
                 self.sels.draw,
@@ -1895,7 +2006,7 @@ impl MetalStack {
     unsafe fn build_pyramid(
         &self,
         command: Id,
-        pyramid: &GlassTextures,
+        (ping, pong): (Id, Id),
         scene: Id,
         viewport: (f32, f32),
         run: DrawRun,
@@ -1909,12 +2020,12 @@ impl MetalStack {
                 // decodes for us
                 let (source, source_level, decode) = match level {
                     0 => (scene, 0.0, 1.0),
-                    _ => (pyramid.ping, (level - 1) as f32, 0.0),
+                    _ => (ping, (level - 1) as f32, 0.0),
                 };
                 self.blur_pass(
                     command,
                     source,
-                    pyramid.pong,
+                    pong,
                     level,
                     windows.wide,
                     BlurParams {
@@ -1927,8 +2038,8 @@ impl MetalStack {
                 );
                 self.blur_pass(
                     command,
-                    pyramid.pong,
-                    pyramid.ping,
+                    pong,
+                    ping,
                     level,
                     windows.window,
                     BlurParams {
@@ -2037,6 +2148,8 @@ struct EncodeFrame<'a> {
     atlas_texture: Id,
     textures: &'a [Id],
     pyramid: Option<&'a GlassTextures>,
+    /// In the place of a pyramid of the window's size.
+    part: Option<PartFrame>,
     /// The slot's staging buffer, and the feeds' copies out of it.
     staging: Id,
     live_copies: &'a [LiveCopy],
@@ -2259,6 +2372,10 @@ struct MetalGround {
     slot: usize,
     /// The copies the frame's blit pass makes, in order.
     pending: Vec<LiveCopy>,
+    /// Of each live texture how often it was fed, and how often the atlas
+    /// was written: a picture under glass is the same while they are.
+    fed: HashMap<u64, u64>,
+    uploads: u64,
     /// The live textures fed planar YUV, by handle: their bytes go through
     /// the stack's kernel instead of a blit.
     planar: HashMap<u64, Yuv>,
@@ -2364,6 +2481,8 @@ impl MetalGround {
             spare: Vec::new(),
             slot: 0,
             pending: Vec::new(),
+            fed: HashMap::new(),
+            uploads: 0,
             planar: HashMap::new(),
             yuv: false,
         }
@@ -2559,12 +2678,14 @@ impl AtlasGround for MetalGround {
     }
 
     fn upload_shared(&mut self, x: u32, y: u32, w: u32, h: u32, bytes: &[u8], pitch_px: u32) {
+        self.uploads += 1;
         if !self.shared.is_null() {
             unsafe { MetalGround::upload(self.shared, x, y, w, h, bytes, pitch_px) };
         }
     }
 
     fn drop_shared(&mut self) {
+        self.uploads += 1;
         self.volatile = false;
         if !self.shared.is_null() {
             unsafe { msg_void(self.shared, sel("release")) };
@@ -2632,6 +2753,7 @@ impl AtlasGround for MetalGround {
 
     fn update_live(&mut self, id: u64, w: u32, h: u32, bytes: &[u8], pitch_px: u32) -> bool {
         let Some(&texture) = self.textures.get(&id) else { return false };
+        *self.fed.entry(id).or_default() += 1;
         if let Some(&yuv) = self.planar.get(&id) {
             let needed = PixelFormat::I420(yuv).bytes_for((w, h));
             if bytes.len() < needed {
@@ -2673,6 +2795,7 @@ impl AtlasGround for MetalGround {
     }
 
     fn drop_live(&mut self, id: u64) {
+        self.fed.remove(&id);
         self.planar.remove(&id);
         if let Some(texture) = self.textures.remove(&id) {
             self.pending.retain(|copy| copy.texture != texture);
@@ -3514,6 +3637,9 @@ pub struct MetalPresenter {
     /// that carries glass and remade whenever the drawable resizes. A
     /// window that never shows glass never allocates them.
     glass: Option<GlassTextures>,
+    /// The same of a window whose panes read a part of it alone, in the
+    /// place of `glass`.
+    part: Option<GlassPart>,
     /// How long the last present waited for a drawable, in milliseconds.
     drawable_wait_ms: f64,
     /// Whether the last present changed what the window shows.
@@ -3597,6 +3723,7 @@ impl MetalPresenter {
         // no frame in flight reads the glass's pyramid, and the next one
         // that shows glass builds it again
         self.glass = None;
+        self.part = None;
         if retry {
             self.forget_failed_frame();
         }
@@ -3713,6 +3840,9 @@ impl MetalPresenter {
     /// A failed live upload invalidates cached display/patch equality too:
     /// the next identical display list must walk and upload again.
     fn forget_failed_frame(&mut self) {
+        if let Some(part) = &mut self.part {
+            part.forget();
+        }
         self.retained = None;
         self.base = None;
         self.base_submission = None;
@@ -4002,7 +4132,19 @@ impl MetalPresenter {
             // renders into a scene texture of its own and is copied
             // over at the end. A frame without glass never asks for
             // one, and never pays for one
-            self.ensure_glass(physical);
+            // — but where the panes read a part of it alone: that part
+            // is drawn for them, and the frame into the drawable
+            let floor = self.ground_color(canvas);
+            let part = if self.batches.glass.is_empty() {
+                None
+            } else {
+                GlassPart::plan(&mut self.part, &self.stack, &self.ground, &self.batches, physical, floor)
+            };
+            if part.is_some() {
+                self.glass = None;
+            } else {
+                self.ensure_glass(physical);
+            }
             let pyramid = (!self.batches.glass.is_empty()).then_some(()).and(self.glass.as_ref());
             let (target, present_to) = match pyramid {
                 Some(textures) => (textures.scene, drawable_texture),
@@ -4014,7 +4156,7 @@ impl MetalPresenter {
             let encoded = self.stack.encode_frame(EncodeFrame {
                 target,
                 present_to,
-                canvas: self.ground_color(canvas),
+                canvas: floor,
                 viewport: (physical.0 as f32, physical.1 as f32),
                 origin: (0.0, 0.0),
                 instances: self.slots[index].buffer,
@@ -4026,6 +4168,7 @@ impl MetalPresenter {
                 atlas_texture: self.ground.shared,
                 textures: &textures,
                 pyramid,
+                part,
                 staging: self.ground.staging_buffer(),
                 live_copies: &self.ground.pending,
                 worlds,
@@ -4042,6 +4185,9 @@ impl MetalPresenter {
                 );
             }
             if command.is_null() {
+                if let Some(part) = &mut self.part {
+                    part.forget();
+                }
                 objc_autoreleasePoolPop(pool);
                 return;
             }
@@ -4189,6 +4335,7 @@ impl MetalPresenter {
                 atlas_texture: self.ground.shared,
                 textures,
                 pyramid: None,
+                part: None,
                 staging: self.ground.staging_buffer(),
                 // the frame's own command copies them, ahead on the queue
                 live_copies: &[],
@@ -4406,6 +4553,7 @@ impl MetalPresenter {
                 atlas_texture: self.ground.shared,
                 textures: &textures,
                 pyramid: None,
+                part: None,
                 staging: self.ground.staging_buffer(),
                 live_copies: &self.ground.pending,
                 worlds,
@@ -4549,6 +4697,7 @@ impl MetalPresenter {
             changed: false,
             gpu_ms: 0.0,
             glass: None,
+            part: None,
             drawable_wait_ms: 0.0,
         })
     }
@@ -4631,6 +4780,9 @@ pub struct OffscreenGpu {
     target: Id,
     /// The blur pyramid, made on the first frame that carries glass.
     glass: Option<GlassTextures>,
+    /// Glass as a window has it, and whether this GPU draws it so.
+    part: Option<GlassPart>,
+    parted: bool,
     width: usize,
     height: usize,
     slots: [FrameSlot; 3],
@@ -4696,6 +4848,8 @@ impl OffscreenGpu {
                 stack,
                 target,
                 glass: None,
+                part: None,
+                parted: false,
                 width,
                 height,
                 slots: std::array::from_fn(|_| FrameSlot::empty()),
@@ -4858,7 +5012,14 @@ impl OffscreenGpu {
             );
             // the harness target is READABLE, so the panes read it
             // where it lies: no scene texture, no copy at the end
-            if !self.batches.glass.is_empty() && self.glass.is_none() {
+            let floor = if self.translucent { bunny_ui::raster::premultiply(canvas) } else { canvas };
+            let part = if self.parted && !self.batches.glass.is_empty() {
+                let size = (self.width, self.height);
+                GlassPart::plan(&mut self.part, &self.stack, &self.ground, &self.batches, size, floor)
+            } else {
+                None
+            };
+            if part.is_none() && !self.batches.glass.is_empty() && self.glass.is_none() {
                 self.glass = GlassTextures::new(
                     self.stack.device,
                     (self.width, self.height),
@@ -4873,7 +5034,7 @@ impl OffscreenGpu {
             let encoded = self.stack.encode_frame(EncodeFrame {
                 target: self.target,
                 present_to: null_mut(),
-                canvas: if self.translucent { bunny_ui::raster::premultiply(canvas) } else { canvas },
+                canvas: floor,
                 viewport: (self.width as f32, self.height as f32),
                 origin: (self.origin.0 as f32, self.origin.1 as f32),
                 instances: self.slots[index].buffer,
@@ -4885,6 +5046,7 @@ impl OffscreenGpu {
                 atlas_texture: self.ground.shared,
                 textures: &textures,
                 pyramid,
+                part,
                 staging: self.ground.staging_buffer(),
                 live_copies: &self.ground.pending,
                 worlds,
@@ -5033,6 +5195,7 @@ impl OffscreenGpu {
                 atlas_texture: self.ground.shared,
                 textures: &textures,
                 pyramid: None,
+                part: None,
                 staging: self.ground.staging_buffer(),
                 live_copies: &self.ground.pending,
                 worlds,
