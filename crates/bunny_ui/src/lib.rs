@@ -43,6 +43,7 @@ pub mod provenance;
 /// The preview vocabulary — a view with the traits it is shown under (Studio).
 pub mod preview;
 pub mod action;
+pub mod activity;
 pub mod angle;
 pub mod audio;
 pub mod autofill;

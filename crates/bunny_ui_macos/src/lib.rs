@@ -10,6 +10,7 @@
 pub use bunny_ui_apple::credentials;
 #[cfg(feature = "web-renderer")]
 pub use bunny_ui_apple::metal::web as web_renderer;
+pub mod activity;
 pub mod audio;
 use bunny_ui_apple::trace;
 pub mod dialog;

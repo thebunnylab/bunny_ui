@@ -110,6 +110,11 @@ pub use bunny_ui_web as platform;
 ))]
 pub use platform::{run_window, run_window_with};
 
+#[cfg(all(feature = "shell", target_os = "macos"))]
+pub use platform::activity::Activity;
+#[cfg(not(all(feature = "shell", target_os = "macos")))]
+pub use bunny_ui_core::activity::Activity;
+
 /// Sound out of this target's speakers — see [`audio`]. CoreAudio on the
 /// Mac, WASAPI on Windows, PulseAudio or ALSA on Linux; every other
 /// target, and a build without the shell, plays nothing and keeps the
