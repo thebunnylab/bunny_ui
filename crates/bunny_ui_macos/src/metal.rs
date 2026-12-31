@@ -13,6 +13,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use bunny_ui::image_engine::ImageEngine;
 use bunny_ui::layout::{Color, DisplayList, Size};
@@ -39,6 +40,8 @@ struct Presenter {
     renderer: MetalPresenter,
     congested: bool,
     changed: bool,
+    /// When it last painted, until it settles.
+    painted: Option<Instant>,
 }
 
 thread_local! {
@@ -81,6 +84,7 @@ pub(crate) fn try_install(
                         renderer,
                         congested: false,
                         changed: false,
+                        painted: None,
                     },
                 );
             });
@@ -193,6 +197,11 @@ pub(crate) fn rest() {
     if !each_presenter(MetalPresenter::rest) {
         offer_later(0);
     }
+    long_rest_later();
+}
+
+/// Counts to the long rest of the windows that rest now.
+fn long_rest_later() {
     let rests = RESTS.with(|rests| {
         rests.set(rests.get().wrapping_add(1));
         rests.get()
@@ -204,6 +213,60 @@ pub(crate) fn rest() {
             rests as *mut std::ffi::c_void,
             rest_long,
         );
+    }
+}
+
+/// How long a window paints nothing before it settles.
+const SETTLES_AFTER: Duration = Duration::from_secs(1);
+
+thread_local! {
+    /// Whether the look at which windows settled is already on its way.
+    static SETTLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Looks a second from now which windows settled: one look at a time,
+/// however many frames ask for it.
+fn settle_later() {
+    if SETTLING.with(|settling| settling.replace(true)) {
+        return;
+    }
+    let after = i64::try_from(SETTLES_AFTER.as_nanos()).unwrap_or(i64::MAX);
+    unsafe {
+        dispatch_after_f(dispatch_time(0, after), &raw const _dispatch_main_q, std::ptr::null_mut(), settle);
+    }
+}
+
+/// Has every window that painted nothing for a second let go of what only
+/// its next frame would write again. A frame painted for an event while the
+/// driver is parked is followed by no park, and would keep its drawables
+/// and its buffers for as long as the window stays still.
+extern "C" fn settle(_: *mut std::ffi::c_void) {
+    SETTLING.with(|settling| settling.set(false));
+    let (mut settled, mut landed, mut waits) = (false, true, false);
+    VIEW_PRESENTERS.with(|slot| {
+        let Ok(mut presenters) = slot.try_borrow_mut() else {
+            waits = true;
+            return;
+        };
+        for presenter in presenters.values_mut() {
+            let Some(painted) = presenter.painted else { continue };
+            if painted.elapsed() < SETTLES_AFTER {
+                waits = true;
+                continue;
+            }
+            presenter.painted = None;
+            settled = true;
+            landed &= presenter.renderer.settle();
+        }
+    });
+    if !landed {
+        offer_later(0);
+    }
+    if settled {
+        long_rest_later();
+    }
+    if waits {
+        settle_later();
     }
 }
 
@@ -356,7 +419,11 @@ pub(crate) fn present_view(
         presenter
             .renderer
             .present(display, size, scale, canvas, text, images, live);
-        presenter.changed |= presenter.renderer.changed();
+        if presenter.renderer.changed() {
+            presenter.changed = true;
+            presenter.painted = Some(Instant::now());
+            settle_later();
+        }
         let waited = presenter.renderer.drawable_wait_ms();
         if !live && waited > CONGESTED_MS {
             presenter.congested = true;

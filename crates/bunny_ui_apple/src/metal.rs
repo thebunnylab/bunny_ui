@@ -376,9 +376,11 @@ const _: () = {
 // to 1.0 with no `radius < 0.5` branch.
 /// Planar YUV 4:2:0 in the staging buffer to straight RGBA in a feed's
 /// texture, the affine map the core derives from the matrix and range
-/// (`Yuv::to_rgb`). A pass that draws, and no compute kernel: the driver holds
-/// a second set of blocks (110 MB on an M5) for a process that does both.
-const YUV_SHADER: &str = r#"
+/// (`Yuv::to_rgb`), and RGBA bytes there as they are. A pass that draws, and
+/// neither a compute kernel nor a copy from a buffer to a texture, which is
+/// one inside: the driver holds a second set of blocks (110 MB on an M5) for
+/// a process that does both.
+const FEED_SHADER: &str = r#"
 #include <metal_stdlib>
 using namespace metal;
 
@@ -420,6 +422,16 @@ fragment float4 yuv_fragment(
     float3 rgb = clamp(float3(dot(p.red, s), dot(p.green, s), dot(p.blue, s)), 0.0, 1.0);
     return float4(rgb, 1.0);
 }
+
+// a byte over 255 is the byte again in a texture of bytes
+fragment float4 rgba_fragment(
+    float4 position [[position]],
+    device const uchar4* texels [[buffer(0)]],
+    constant uint& row [[buffer(1)]]
+) {
+    uint2 at = uint2(position.xy);
+    return float4(texels[at.y * row + at.x]) / 255.0;
+}
 "#;
 
 /// What the YUV shader reads besides the planes: `YuvParams` above.
@@ -435,35 +447,33 @@ struct YuvParams {
     blue: [f32; 4],
 }
 
-/// The YUV shader's pipeline, compiled on its own so a failure costs the
-/// shader conversion only; null when it fails.
-unsafe fn build_yuv(device: Id) -> Id {
+/// The pipelines of the feed shaders, planar YUV's and RGBA's, compiled on
+/// their own so a failure costs the shader conversion only, and has RGBA
+/// copied by a blit; null when they fail.
+unsafe fn build_feeds(device: Id) -> [Id; 2] {
     unsafe {
         let mut error: Id = null_mut();
         let library = msg_id_id_id_ptr(
             device,
             sel("newLibraryWithSource:options:error:"),
-            ns_string(YUV_SHADER),
+            ns_string(FEED_SHADER),
             null_mut(),
             &mut error,
         );
         if library.is_null() {
             crate::trace::mark("X", format_args!("what=yuv-shader {}", error_message(error)));
-            return null_mut();
+            return [null_mut(); 2];
         }
-        let pipeline = build_pipeline(
-            device,
-            library,
-            "yuv_vertex",
-            "yuv_fragment",
-            PIXEL_FORMAT_RGBA8,
-            PassBlend::Off,
-        );
+        let pipelines = ["yuv_fragment", "rgba_fragment"].map(|fragment| {
+            let format = PIXEL_FORMAT_RGBA8;
+            build_pipeline(device, library, "yuv_vertex", fragment, format, PassBlend::Off)
+                .unwrap_or_else(|error| {
+                    crate::trace::mark("X", format_args!("what=yuv-shader {error}"));
+                    null_mut()
+                })
+        });
         msg_void(library, sel("release"));
-        pipeline.unwrap_or_else(|error| {
-            crate::trace::mark("X", format_args!("what=yuv-shader {error}"));
-            null_mut()
-        })
+        pipelines
     }
 }
 
@@ -1257,6 +1267,9 @@ struct MetalStack {
     /// The pass that turns a planar YUV feed into its RGBA texture, or
     /// null when it did not compile (the walk then converts on the CPU).
     yuv_pipeline: Id,
+    /// The pass that writes an RGBA feed's bytes into its texture, or null
+    /// when it did not compile (a blit then copies them).
+    rgba_pipeline: Id,
     /// The render-target format the pipelines bound to — the scene
     /// texture a glass frame renders into must match it.
     format: u64,
@@ -1318,6 +1331,7 @@ impl Drop for MetalStack {
             self.blur_pipeline,
             self.blit_pipeline,
             self.yuv_pipeline,
+            self.rgba_pipeline,
             self.queue,
             self.device,
         ] {
@@ -1413,6 +1427,7 @@ impl MetalStack {
                 device, library, "full_vertex", "blit_fragment", format, PassBlend::Off,
             )?;
             msg_void(library, sel("release"));
+            let [yuv_pipeline, rgba_pipeline] = build_feeds(device);
             Ok(MetalStack {
                 device,
                 queue,
@@ -1426,7 +1441,8 @@ impl MetalStack {
                 glass_pipeline,
                 blur_pipeline,
                 blit_pipeline,
-                yuv_pipeline: build_yuv(device),
+                yuv_pipeline,
+                rgba_pipeline,
                 format,
                 pass_class: class("MTLRenderPassDescriptor"),
                 sels: Sels::new(),
@@ -1453,50 +1469,57 @@ impl MetalStack {
     ///
     /// Returns the autoreleased command plus receipt eligibility. The caller
     /// owns the pool and decides how to present; eligibility alone is not a receipt.
-    /// The planar feeds' new frames, turned into their RGBA textures by the
-    /// YUV shader straight from the staging buffer — after the blits, before
-    /// the pass that samples them.
-    unsafe fn encode_conversions(&self, command: Id, staging: Id, copies: &[LiveCopy]) {
-        if self.yuv_pipeline.is_null() || !copies.iter().any(|copy| copy.yuv.is_some()) {
-            return;
-        }
+    /// The feeds' new frames, drawn into their RGBA textures straight from
+    /// the staging buffers, the planar ones by the YUV shader — before the
+    /// pass that samples them. False when a pass could not begin.
+    unsafe fn encode_conversions(&self, command: Id, copies: &[LiveCopy]) -> bool {
         unsafe {
             for copy in copies {
-                let Some(yuv) = copy.yuv else { continue };
-                let [red, green, blue] = yuv.to_rgb().rows;
-                let params = YuvParams {
-                    width: copy.width as u32,
-                    height: copy.height as u32,
-                    deep: u32::from(yuv.sample_bytes() == 2),
-                    scale: 1.0 / ((1u32 << yuv.bits.clamp(8, 16)) - 1) as f32,
-                    red,
-                    green,
-                    blue,
-                };
+                let pipeline = if copy.yuv.is_some() { self.yuv_pipeline } else { self.rgba_pipeline };
+                if pipeline.is_null() {
+                    continue;
+                }
                 let encoder =
                     self.begin_pass(command, copy.texture, 0, LOAD_ACTION_DONT_CARE, Color::BLACK);
                 if encoder.is_null() {
-                    return;
+                    return false;
                 }
-                msg_void_id(encoder, self.sels.set_pipeline, self.yuv_pipeline);
+                msg_void_id(encoder, self.sels.set_pipeline, pipeline);
                 msg_void_id_u64_u64(
                     encoder,
                     self.sels.set_fragment_buffer,
-                    staging,
+                    copy.staging,
                     copy.offset,
                     0,
                 );
-                msg_void_ptr_u64_u64(
-                    encoder,
-                    self.sels.set_fragment_bytes,
-                    (&raw const params).cast(),
-                    std::mem::size_of::<YuvParams>() as u64,
-                    1,
-                );
+                self.set_conversion(encoder, copy);
                 msg_void_u64x3(encoder, self.sels.draw_plain, PRIMITIVE_TRIANGLE, 0, 3);
                 msg_void(encoder, self.sels.end_encoding);
             }
         }
+        true
+    }
+
+    /// What the shader of `copy` reads besides its bytes.
+    unsafe fn set_conversion(&self, encoder: Id, copy: &LiveCopy) {
+        let set = |bytes: *const c_void, length: usize| unsafe {
+            msg_void_ptr_u64_u64(encoder, self.sels.set_fragment_bytes, bytes.cast(), length as u64, 1);
+        };
+        let Some(yuv) = copy.yuv else {
+            let row = (copy.per_row / 4) as u32;
+            return set((&raw const row).cast(), std::mem::size_of::<u32>());
+        };
+        let [red, green, blue] = yuv.to_rgb().rows;
+        let params = YuvParams {
+            width: copy.width as u32,
+            height: copy.height as u32,
+            deep: u32::from(yuv.sample_bytes() == 2),
+            scale: 1.0 / ((1u32 << yuv.bits.clamp(8, 16)) - 1) as f32,
+            red,
+            green,
+            blue,
+        };
+        set((&raw const params).cast(), std::mem::size_of::<YuvParams>());
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1515,7 +1538,8 @@ impl MetalStack {
             // the feeds' new bytes land first, from the slot's staging
             // buffer, on the queue — after every earlier frame that still
             // samples the textures, before this one does
-            let blits = frame.live_copies.iter().filter(|copy| copy.yuv.is_none());
+            let copies = if self.rgba_pipeline.is_null() { frame.live_copies } else { &[] };
+            let blits = copies.iter().filter(|copy| copy.yuv.is_none());
             if blits.clone().next().is_some() {
                 let blit = msg_id(command, self.sels.blit_encoder);
                 if blit.is_null() {
@@ -1528,7 +1552,7 @@ impl MetalStack {
                     msg_void_blit(
                         blit,
                         self.sels.copy_to_texture,
-                        frame.staging,
+                        copy.staging,
                         copy.offset,
                         copy.per_row,
                         copy.per_row * copy.height,
@@ -1541,7 +1565,9 @@ impl MetalStack {
                 }
                 msg_void(blit, self.sels.end_encoding);
             }
-            self.encode_conversions(command, frame.staging, frame.live_copies);
+            if !self.encode_conversions(command, frame.live_copies) {
+                return EncodedFrame { command: null_mut(), feed_uploads_encoded: false };
+            }
             // the worlds next, each into its own target: the 2D pass
             // below samples them
             frame.worlds.encode(command, self.queue, &self.sels, self.pass_class, frame.staging);
@@ -2222,11 +2248,13 @@ struct MetalGround {
     textures: HashMap<u64, Id>,
     next: u64,
     native: HashMap<u64, std::sync::Arc<dyn std::any::Any + Send + Sync>>,
-    /// One staging buffer per ring slot: a feed's new bytes are copied
-    /// here while the walk runs, and the frame's command buffer copies
-    /// them into the texture — after every earlier frame that still
-    /// samples it, which `replaceRegion` could not promise.
+    /// What each ring slot staged: a feed's new bytes are copied here
+    /// while the walk runs, and the frame's command buffer copies them
+    /// into the texture — after every earlier frame that still samples
+    /// it, which `replaceRegion` could not promise.
     staging: [Staging; 3],
+    /// The buffers no frame in flight reads, for the next to stage into.
+    spare: Vec<Stage>,
     /// The slot the frame in progress stages into.
     slot: usize,
     /// The copies the frame's blit pass makes, in order.
@@ -2243,31 +2271,48 @@ struct MetalGround {
     world: world::MetalWorld,
 }
 
-/// The bytes a slot's staging buffer keeps however little a frame asks of it.
-const STAGING_KEEP: usize = 1 << 20;
-/// Turns of a slot a larger one may go mostly unused before it is given back.
-const STAGING_IDLE: u32 = 20;
+/// The least a staging buffer is made of, for the small feeds of a frame
+/// to lie together in.
+const STAGE_LEAST: usize = 64 << 10;
+/// What a buffer is rounded up to: a page.
+const STAGE_PAGE: usize = 16 << 10;
+/// Frames a spare staging buffer waits to be written again before it is
+/// given back.
+const STAGE_IDLE: u32 = 20;
 
-/// The staging buffer of one ring slot. Grows when a frame's feeds
-/// outgrow it; the buffer it grew out of waits in `retired` until the
-/// slot comes round again, because the command buffer in flight still
-/// reads it.
+/// What the frame of one ring slot staged, in buffers no other frame
+/// writes until its commands completed. A feed that finds no room in the
+/// last has a buffer of its own size opened for it, so nothing written is
+/// copied again.
 struct Staging {
-    buffer: Id,
-    /// Turns in a row that needed less than a quarter of it.
-    idle: u32,
-    capacity: usize,
+    /// The last is the one written; those before it are full.
+    stages: Vec<Stage>,
+    /// Where the next bytes go in the last.
     cursor: usize,
-    retired: Vec<Id>,
 }
 
-/// One feed's bytes, staged: where they lie in the slot's buffer and
-/// the texture they go to. The blit pass at the head of the frame
+/// A buffer the CPU writes and one frame's commands read.
+struct Stage {
+    buffer: Id,
+    capacity: usize,
+    /// Frames begun since it was last written.
+    idle: u32,
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        unsafe { msg_void(self.buffer, sel("release")) };
+    }
+}
+
+/// One feed's bytes, staged: the buffer they lie in, where, and the
+/// texture they go to. The blit pass at the head of the frame
 /// moves them.
 #[derive(Clone, Copy)]
 struct LiveCopy {
     id: u64,
     texture: Id,
+    staging: Id,
     offset: u64,
     per_row: u64,
     width: u64,
@@ -2315,13 +2360,8 @@ impl MetalGround {
             textures: HashMap::new(),
             next: 1,
             native: HashMap::new(),
-            staging: std::array::from_fn(|_| Staging {
-                buffer: null_mut(),
-                idle: 0,
-                capacity: 0,
-                cursor: 0,
-                retired: Vec::new(),
-            }),
+            staging: std::array::from_fn(|_| Staging { stages: Vec::new(), cursor: 0 }),
+            spare: Vec::new(),
             slot: 0,
             pending: Vec::new(),
             planar: HashMap::new(),
@@ -2329,10 +2369,11 @@ impl MetalGround {
         }
     }
 
-    /// The frame about to walk stages into ring slot `index` — whose
-    /// previous command buffer has completed, so its buffer is free and
-    /// the buffers it retired can go.
-    fn begin_slot(&mut self, index: usize, atlas: &mut RunAtlas) {
+    /// The frame about to walk stages into ring slot `index`, whose
+    /// previous command buffer has completed. What it staged is spare
+    /// again, and so is what any other of `slots` did whose frame is done:
+    /// frames that finish before the next begins write one buffer in turn.
+    fn begin_slot(&mut self, index: usize, slots: &[FrameSlot; 3], atlas: &mut RunAtlas) {
         // Only committed copies leave `pending`. A failed drawable or encoder
         // abandons these bytes; retry even when the feed generation is unchanged.
         for copy in self.pending.drain(..) {
@@ -2343,57 +2384,86 @@ impl MetalGround {
             }
         }
         self.slot = index;
-        let staging = &mut self.staging[index];
-        // a page of pictures landing at once grows it far past what a feed
-        // asks: given back once a while of frames needed little of it
-        staging.idle = if staging.cursor * 4 < staging.capacity { staging.idle + 1 } else { 0 };
-        if staging.capacity > STAGING_KEEP && staging.idle > STAGING_IDLE {
-            staging.retired.push(std::mem::replace(&mut staging.buffer, null_mut()));
-            (staging.capacity, staging.idle) = (0, 0);
-        }
-        staging.cursor = 0;
-        for buffer in staging.retired.drain(..) {
-            unsafe { msg_void(buffer, sel("release")) };
+        self.spare.retain_mut(|stage| {
+            stage.idle += 1;
+            stage.idle <= STAGE_IDLE
+        });
+        for (staging, slot) in self.staging.iter_mut().zip(slots) {
+            let done = slot.command.is_null()
+                || unsafe { msg_u64(slot.command, sel("status")) } >= STATUS_COMPLETED;
+            if done {
+                self.spare.append(&mut staging.stages);
+                staging.cursor = 0;
+            }
         }
     }
 
-    /// Room for `bytes` in the slot's staging buffer, 256-aligned —
-    /// grown when short, the old buffer kept until the slot comes round.
-    unsafe fn stage(&mut self, bytes: &[u8]) -> u64 {
+    /// The staging buffers go, no frame being in flight to read one.
+    fn drop_stages(&mut self) {
+        self.spare = Vec::new();
+        for staging in &mut self.staging {
+            *staging = Staging { stages: Vec::new(), cursor: 0 };
+        }
+    }
+
+    /// Makes room for `bytes` more in one buffer of the slot: the one it
+    /// writes, a spare one they fill at least half of, or a new one no
+    /// larger than they are.
+    unsafe fn reserve(&mut self, bytes: usize) {
+        let staging = &mut self.staging[self.slot];
+        let fits = |stage: &Stage| staging.cursor.next_multiple_of(STAGING_ALIGN) + bytes <= stage.capacity;
+        if staging.stages.last().is_some_and(fits) {
+            return;
+        }
+        let capacity = bytes.max(STAGE_LEAST).next_multiple_of(STAGE_PAGE);
+        let spare = self
+            .spare
+            .iter()
+            .enumerate()
+            .filter(|(_, stage)| (capacity..=capacity * 2).contains(&stage.capacity))
+            .min_by_key(|(_, stage)| stage.capacity)
+            .map(|(at, _)| at);
+        let stage = match spare {
+            Some(at) => {
+                let mut stage = self.spare.swap_remove(at);
+                stage.idle = 0;
+                stage
+            },
+            None => {
+                crate::trace::mark("X", format_args!("what=staging-grow bytes={capacity}"));
+                let buffer = unsafe {
+                    msg_id_u64_u64(
+                        self.device,
+                        sel("newBufferWithLength:options:"),
+                        capacity as u64,
+                        RESOURCE_SHARED_WRITE_COMBINED,
+                    )
+                };
+                Stage { buffer, capacity, idle: 0 }
+            }
+        };
+        staging.stages.push(stage);
+        staging.cursor = 0;
+    }
+
+    /// Copies `bytes` into the slot's staging buffer, 256-aligned: the
+    /// buffer, and where in it they lie.
+    unsafe fn stage(&mut self, bytes: &[u8]) -> (Id, u64) {
         unsafe {
+            self.reserve(bytes.len());
             let staging = &mut self.staging[self.slot];
             let offset = staging.cursor.next_multiple_of(STAGING_ALIGN);
-            let needed = offset + bytes.len();
-            if staging.buffer.is_null() || staging.capacity < needed {
-                let capacity = (needed * 2).next_multiple_of(4096);
-                crate::trace::mark("X", format_args!("what=staging-grow bytes={capacity}"));
-                let grown = msg_id_u64_u64(
-                    self.device,
-                    sel("newBufferWithLength:options:"),
-                    capacity as u64,
-                    RESOURCE_SHARED_WRITE_COMBINED,
-                );
-                if !staging.buffer.is_null() {
-                    // the copies already recorded keep their offsets: the
-                    // bytes move with them, the old buffer waits its turn
-                    let from = msg_id(staging.buffer, sel("contents")) as *const u8;
-                    let to = msg_id(grown, sel("contents")) as *mut u8;
-                    std::ptr::copy_nonoverlapping(from, to, staging.cursor);
-                    staging.retired.push(staging.buffer);
-                }
-                staging.buffer = grown;
-                staging.capacity = capacity;
-            }
-            let contents = msg_id(staging.buffer, sel("contents")) as *mut u8;
+            let buffer = staging.stages.last().map_or(null_mut(), |stage| stage.buffer);
+            let contents = msg_id(buffer, sel("contents")) as *mut u8;
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.add(offset), bytes.len());
-            staging.cursor = needed;
-            offset as u64
+            staging.cursor = offset + bytes.len();
+            (buffer, offset as u64)
         }
     }
 
-    /// The staging buffer the frame's copies read from.
+    /// The buffer the frame's worlds read from: the last staged into.
     fn staging_buffer(&self) -> Id {
-        self.staging[self.slot].buffer
+        self.staging[self.slot].stages.last().map_or(null_mut(), |stage| stage.buffer)
     }
 
     /// The frame's world pass: each job's instances and materials staged
@@ -2403,9 +2473,20 @@ impl MetalGround {
     #[cfg(feature = "3d")]
     unsafe fn prepare_worlds(&mut self, batches: &FrameBatches) -> world::FramePass {
         let mut staged = Vec::with_capacity(batches.worlds.len());
-        for job in &batches.worlds {
-            let bytes = world::staged_bytes(job);
-            let mut place = |bytes: &[u8]| if bytes.is_empty() { 0 } else { unsafe { self.stage(bytes) } };
+        let jobs: Vec<_> = batches.worlds.iter().map(world::staged_bytes).collect();
+        // the pass reads every job from one buffer
+        let room: usize = jobs
+            .iter()
+            .flat_map(|job| {
+                [&job.instances, &job.materials, &job.casters, &job.moving_casters, &job.parts, &job.joints]
+            })
+            .map(|bytes| bytes.len().next_multiple_of(STAGING_ALIGN))
+            .sum();
+        if room > 0 {
+            unsafe { self.reserve(room) };
+        }
+        for bytes in &jobs {
+            let mut place = |bytes: &[u8]| if bytes.is_empty() { 0 } else { unsafe { self.stage(bytes) }.1 };
             staged.push(world::StagedAt {
                 instances: place(&bytes.instances),
                 materials: place(&bytes.materials),
@@ -2522,10 +2603,7 @@ impl AtlasGround for MetalGround {
         if !self.converts(format) {
             return None;
         }
-        let usage = match format {
-            PixelFormat::I420(_) => TEXTURE_USAGE_SHADER_READ | TEXTURE_USAGE_RENDER_TARGET,
-            _ => TEXTURE_USAGE_SHADER_READ,
-        };
+        let usage = TEXTURE_USAGE_SHADER_READ | TEXTURE_USAGE_RENDER_TARGET;
         let texture = unsafe {
             let descriptor = msg_id_u64_u64_u64_bool(
                 class("MTLTextureDescriptor"),
@@ -2559,11 +2637,12 @@ impl AtlasGround for MetalGround {
             if bytes.len() < needed {
                 return false;
             }
-            let offset = unsafe { self.stage(&bytes[..needed]) };
+            let (staging, offset) = unsafe { self.stage(&bytes[..needed]) };
             self.pending.retain(|copy| copy.texture != texture);
             self.pending.push(LiveCopy {
                 id,
                 texture,
+                staging,
                 offset,
                 per_row: u64::from(w),
                 width: u64::from(w),
@@ -2577,12 +2656,13 @@ impl AtlasGround for MetalGround {
         if bytes.len() < needed {
             return false;
         }
-        let offset = unsafe { self.stage(&bytes[..needed]) };
+        let (staging, offset) = unsafe { self.stage(&bytes[..needed]) };
         // one copy per texture per frame — the newest bytes win
         self.pending.retain(|copy| copy.texture != texture);
         self.pending.push(LiveCopy {
             id,
             texture,
+            staging,
             offset,
             per_row: per_row as u64,
             width: w as u64,
@@ -2665,16 +2745,6 @@ impl Drop for MetalGround {
         self.drop_shared();
         for (_, texture) in self.textures.drain() {
             unsafe { msg_void(texture, sel("release")) };
-        }
-        for staging in &mut self.staging {
-            unsafe {
-                if !staging.buffer.is_null() {
-                    msg_void(staging.buffer, sel("release"));
-                }
-                for buffer in staging.retired.drain(..) {
-                    msg_void(buffer, sel("release"));
-                }
-            }
         }
     }
 }
@@ -3534,11 +3604,20 @@ impl MetalPresenter {
         self.offer_drawables()
     }
 
+    /// The window rested and painted nothing for a second: the buffers its
+    /// frames write go. The next frame makes those it needs.
+    pub fn settle(&mut self) {
+        if self.resting {
+            self.ground.drop_stages();
+        }
+    }
+
     /// Rests a window nobody can see. Its drawables go but for the two the
     /// screen may show when it comes back, whether or not the display said
     /// the last frame landed.
     pub fn rest_unseen(&mut self) -> bool {
         let landed = self.rest();
+        self.settle();
         self.rest_long();
         if !landed {
             unsafe { self.drawables.offer_unseen(&self.presentations) };
@@ -3872,7 +3951,7 @@ impl MetalPresenter {
                 self.forget_failed_frame();
                 plan = Plan::Whole;
             }
-            self.ground.begin_slot(index, &mut self.atlas);
+            self.ground.begin_slot(index, &self.slots, &mut self.atlas);
             self.build_with_retries(display, scale, physical, text, images, self.floor(canvas));
             if self.base.is_none() {
                 plan = Plan::Whole;
@@ -4767,7 +4846,7 @@ impl OffscreenGpu {
                 &mut self.atlas,
             )
             .index;
-            self.ground.begin_slot(index, &mut self.atlas);
+            self.ground.begin_slot(index, &self.slots, &mut self.atlas);
             let floor =
                 if self.translucent { None } else { bunny_ui::raster::solid_floor(canvas) };
             self.walk(display, scale, text, images, floor);
@@ -4926,7 +5005,7 @@ impl OffscreenGpu {
                 &mut self.atlas,
             )
             .index;
-            self.ground.begin_slot(index, &mut self.atlas);
+            self.ground.begin_slot(index, &self.slots, &mut self.atlas);
             let floor =
                 if self.translucent { None } else { bunny_ui::raster::solid_floor(canvas) };
             self.walk(display, scale, text, images, floor);
@@ -5042,7 +5121,7 @@ impl OffscreenGpu {
                 &mut self.atlas,
             )
             .index;
-            self.ground.begin_slot(index, &mut self.atlas);
+            self.ground.begin_slot(index, &self.slots, &mut self.atlas);
             let job = make(&mut self.ground.world)?;
             let mut batches = FrameBatches::default();
             batches.worlds.push(job.clone());
@@ -7485,7 +7564,7 @@ mod tests {
                 assert_eq!(gpu.atlas.dedicated.get(key).map(|entry| entry.id), Some(*id));
             }
             assert_eq!(
-                gpu.ground.staging[gpu.ground.slot].cursor,
+                gpu.ground.staging[gpu.ground.slot].stages.len(),
                 0,
                 "unchanged feeds need no upload"
             );

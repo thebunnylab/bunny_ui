@@ -1310,6 +1310,15 @@ impl WindowPresenter {
             Strategy::Metal(m) => m.presenter.rest(),
         }
     }
+    /// The window painted nothing for a second: it rests, as it may have
+    /// painted since it last did, and its next frame makes its buffers anew.
+    pub fn settle(&mut self) -> bool {
+        let landed = self.is_resting() || self.rest();
+        if let Strategy::Metal(m) = &mut self.strategy {
+            m.presenter.settle();
+        }
+        landed
+    }
     /// Rests a window nobody can see, which keeps nothing to paint its next
     /// frame sooner with.
     pub fn rest_unseen(&mut self) -> bool {

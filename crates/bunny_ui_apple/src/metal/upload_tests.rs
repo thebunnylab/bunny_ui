@@ -5,11 +5,12 @@ use super::{
     class, msg_id, msg_void, msg_void_id, null_mut, objc_autoreleasePoolPop,
     objc_autoreleasePoolPush, sel,
 };
+use super::{STAGE_IDLE, STAGE_LEAST};
 use bunny_ui::ext::ViewExt;
 use bunny_ui::image_engine::{ImageFeed, RawImages};
 use bunny_ui::runtime::Runtime;
 use bunny_ui::text_engine::PixelFont;
-use bunny_ui::views::image;
+use bunny_ui::views::{hstack, image};
 
 fn frame(feed: &ImageFeed, color: [u8; 4]) -> DisplayList {
     feed.push((8, 8), color.repeat(64));
@@ -40,7 +41,7 @@ fn abandoned_live_upload_retries_the_same_generation_pixels() {
         &mut gpu.atlas,
     )
     .index;
-    gpu.ground.begin_slot(index, &mut gpu.atlas);
+    gpu.ground.begin_slot(index, &gpu.slots, &mut gpu.atlas);
     gpu.walk(&second, 1, &PixelFont, &images, Some(Color::CANVAS));
     assert_eq!(gpu.ground.pending.len(), 1);
     assert_eq!(gpu.atlas.live.values().next().unwrap().generation, 2);
@@ -63,7 +64,7 @@ fn failed_upload_status_retries_real_pixels_without_a_new_generation() {
         &mut gpu.atlas,
     )
     .index;
-    gpu.ground.begin_slot(index, &mut gpu.atlas);
+    gpu.ground.begin_slot(index, &gpu.slots, &mut gpu.atlas);
     gpu.walk(&second, 1, &PixelFont, &images, Some(Color::CANVAS));
     // Inject the terminal command result at the slot's outcome seam. The
     // staged bytes deliberately never reach the GPU; this is not a real GPU fault.
@@ -90,7 +91,7 @@ fn an_older_failed_generation_does_not_invalidate_a_later_upload() {
     let feed = ImageFeed::new();
     let images = RawImages::default();
     let first = frame(&feed, [255, 0, 0, 255]);
-    gpu.ground.begin_slot(0, &mut gpu.atlas);
+    gpu.ground.begin_slot(0, &gpu.slots, &mut gpu.atlas);
     gpu.walk(&first, 1, &PixelFont, &images, Some(Color::CANVAS));
     let mut failed = FrameSlot::empty();
     failed.submitted_uploads(&mut gpu.ground, &gpu.atlas);
@@ -107,7 +108,7 @@ fn an_older_failed_generation_does_not_invalidate_a_later_upload() {
         &mut gpu.atlas,
     )
     .index;
-    gpu.ground.begin_slot(index, &mut gpu.atlas);
+    gpu.ground.begin_slot(index, &gpu.slots, &mut gpu.atlas);
     gpu.walk(&newer, 1, &PixelFont, &images, Some(Color::CANVAS));
     assert!(gpu.ground.pending.is_empty());
 }
@@ -143,7 +144,7 @@ fn abandoned_upload_also_recovers_in_a_patch() {
         &mut gpu.atlas,
     )
     .index;
-    gpu.ground.begin_slot(index, &mut gpu.atlas);
+    gpu.ground.begin_slot(index, &gpu.slots, &mut gpu.atlas);
     gpu.walk(&second, 1, &PixelFont, &images, Some(Color::CANVAS));
     let pixels = gpu.patch_rgba(&second, 1, Color::BLACK, &PixelFont, &images, (2, 2, 6, 6));
     assert_eq!(pixels, [0, 255, 0, 255].repeat(16));
@@ -241,7 +242,7 @@ fn a_failed_upload_bypasses_the_identical_display_shortcut() {
         std::mem::swap(&mut presenter.ground, &mut gpu.ground);
         std::mem::swap(&mut presenter.atlas, &mut gpu.atlas);
         let second = frame(&feed, [0, 255, 0, 255]);
-        presenter.ground.begin_slot(0, &mut presenter.atlas);
+        presenter.ground.begin_slot(0, &presenter.slots, &mut presenter.atlas);
         presenter.build_with_retries(&second, 1, (8, 8), &PixelFont, &images, Some(Color::CANVAS));
         // A real empty command supplies native lifetime/queue behavior. The
         // injected failure leaves the live texture at its prior red pixels.
@@ -315,4 +316,73 @@ fn planar_yuv_feeds_are_converted_by_the_kernel_with_their_matrix_and_range() {
     gpu.present_wait(&frame(source), 1, Color::BLACK, &PixelFont, &images);
     let pixel = &gpu.read_rgba()[..4];
     assert!(pixel[1] > 200 && pixel[0] < 120 && pixel[2] < 120, "{pixel:?}");
+}
+
+fn held(gpu: &OffscreenGpu) -> Vec<usize> {
+    let slots = gpu.ground.staging.iter().flat_map(|staging| &staging.stages);
+    slots.chain(&gpu.ground.spare).map(|stage| stage.capacity).collect()
+}
+
+fn large(feed: &ImageFeed, color: [u8; 4]) -> DisplayList {
+    feed.push((512, 512), color.repeat(512 * 512));
+    let size = Size { width: 8.0, height: 8.0 };
+    Runtime::new().display_frame(&image(feed).resizable().frame(8.0, 8.0), size)
+}
+
+#[test]
+fn frames_that_finish_before_the_next_stage_into_one_buffer_of_their_size() {
+    let mut gpu = OffscreenGpu::new(8, 8).expect("this regression requires actual Metal");
+    let feed = ImageFeed::new();
+    let images = RawImages::default();
+    for level in 0..9u8 {
+        let color = [level * 20, 0, 0, 255];
+        gpu.present_wait(&large(&feed, color), 1, Color::BLACK, &PixelFont, &images);
+        assert_eq!(gpu.read_rgba(), color.repeat(64));
+        assert_eq!(held(&gpu), [512 * 512 * 4]);
+    }
+    let small = frame(&ImageFeed::new(), [0, 0, 255, 255]);
+    for _ in 0..STAGE_IDLE + 2 {
+        gpu.present_wait(&small, 1, Color::BLACK, &PixelFont, &images);
+    }
+    assert!(held(&gpu).iter().all(|bytes| *bytes <= STAGE_LEAST), "{:?}", held(&gpu));
+}
+
+#[test]
+fn feeds_of_one_frame_in_several_buffers_each_reach_their_texture() {
+    let mut gpu = OffscreenGpu::new(8, 8).expect("this regression requires actual Metal");
+    let images = RawImages::default();
+    let feeds = [ImageFeed::new(), ImageFeed::new(), ImageFeed::new()];
+    let colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+    for (feed, color) in feeds.iter().zip(colors) {
+        feed.push((256, 256), color.repeat(256 * 256));
+    }
+    let part = |at: usize, width: f32| image(&feeds[at]).resizable().frame(width.into(), 8.0);
+    let root = hstack((part(0, 2.0), part(1, 2.0), part(2, 4.0))).spacing(0.0);
+    let display = Runtime::new().display_frame(&root, Size { width: 8.0, height: 8.0 });
+    gpu.present_wait(&display, 1, Color::BLACK, &PixelFont, &images);
+    let row: Vec<u8> = [colors[0], colors[0], colors[1], colors[1], colors[2], colors[2], colors[2], colors[2]].concat();
+    assert_eq!(gpu.read_rgba(), row.repeat(8));
+    assert_eq!(held(&gpu).len(), 3);
+    gpu.drain();
+    gpu.ground.drop_stages();
+    assert!(held(&gpu).is_empty());
+    for (feed, color) in feeds.iter().zip(colors) {
+        feed.push((256, 256), color.repeat(256 * 256));
+    }
+    let display = Runtime::new().display_frame(&root, Size { width: 8.0, height: 8.0 });
+    gpu.present_wait(&display, 1, Color::BLACK, &PixelFont, &images);
+    assert_eq!(gpu.read_rgba(), row.repeat(8), "the first frame after a rest is whole");
+}
+
+#[test]
+fn an_rgba_feed_keeps_every_byte_on_its_way_to_the_texture() {
+    let mut gpu = OffscreenGpu::new(16, 16).expect("this regression requires actual Metal");
+    let feed = ImageFeed::new();
+    let texels: Vec<u8> = (0..=255u8).flat_map(|at| [at, 255 - at, at.rotate_left(3), 255]).collect();
+    feed.push((16, 16), texels.clone());
+    let size = Size { width: 16.0, height: 16.0 };
+    let display = Runtime::new().display_frame(&image(&feed).resizable().frame(16.0, 16.0), size);
+    gpu.present_wait(&display, 1, Color::BLACK, &PixelFont, &RawImages::default());
+    assert!(!gpu.stack.rgba_pipeline.is_null());
+    assert_eq!(gpu.read_rgba(), texels);
 }
